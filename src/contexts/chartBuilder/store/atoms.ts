@@ -1629,6 +1629,14 @@ export const currentResolvedXTickLabelAngleAtom = atom<number | null>(null)
  *  has rendered. */
 export const currentRenderedInsideAutoXAtom = atom<number | null>(null)
 
+/** Where a PRESET legend (Right / Left / Top / Bottom) sits, as the X / Y
+ *  that would put a floating legend's top-left corner on the same spot
+ *  (`legendPlacedCoords`). Published by ChartCanvas after each layout. The
+ *  Legend panel's X / Y inputs show it as their placeholders, and the first
+ *  X or Y typed starts from it, so the legend moves from where it is. Null
+ *  while the legend floats, is hidden, or no chart has been solved. */
+export const currentRenderedLegendPlacedAtom = atom<{ x: number; y: number } | null>(null)
+
 /** Last rendered caption box dimensions (in px) plus the canvas dims they
  *  were measured against. PlotCanvas writes this after each layout pass so the
  *  Caption panel's Width / Height inputs can step UP/DOWN from the current

@@ -68,7 +68,14 @@ import {
 	type SwatchShapeChannel,
 	type TooltipBoxKey,
 } from "./labelsConfig"
-import { legendHiddenPatch, swatchOutlineWidthPatch, swatchShapePatch, swatchSizePatch } from "./legendEdits"
+import {
+	legendCoordinatePatch,
+	legendHiddenPatch,
+	legendStartPatch,
+	swatchOutlineWidthPatch,
+	swatchShapePatch,
+	swatchSizePatch,
+} from "./legendEdits"
 import { partPaletteKind } from "./markParts"
 import { MODULATION_SLOT_REGISTRY, MODULATION_SLOTS_KEY } from "./modulationSlots"
 import { UNTITLED_VISUAL_NAME } from "./nameUniqueness"
@@ -795,6 +802,20 @@ export const applySettingEffects = (
 	const legendSent = sent(patch, "legendConfig")
 	if (isObj(legendSent) && v.legendConfig) {
 		let legend = v.legendConfig
+		// Position / X / Y, as the panel's rows: an X or a Y sent for a preset
+		// legend floats it from that preset (nothing is measured here, so the
+		// coordinate not sent is the floating default), and a Position sent
+		// alone puts the legend back on the preset, dropping any X / Y.
+		if (legend.position !== "inside") {
+			const x = legendSent.insideX
+			const y = legendSent.insideY
+			if (typeof x === "number" || typeof y === "number") {
+				if (typeof x === "number") legend = { ...legend, ...legendCoordinatePatch(legend, "x", x, null) }
+				if (typeof y === "number") legend = { ...legend, ...legendCoordinatePatch(legend, "y", y, null) }
+			} else if ("position" in legendSent) {
+				legend = { ...legend, ...legendStartPatch(legend.position) }
+			}
+		}
 		const hidden = sent(legendSent, "hidden")
 		if (isObj(hidden))
 			for (const ch of Object.keys(hidden) as LegendChannel[]) {

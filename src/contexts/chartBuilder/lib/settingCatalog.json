@@ -17013,8 +17013,36 @@
 				"number"
 			]
 		},
+		"legendConfig.insideFrom": {
+			"doc": "The preset a floating (`position: \"inside\"`) legend started from — what the Position picker shows for it. Absent on a preset legend and on an old \"Custom coordinates\" one (read through `legendStartingPosition`).",
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"bottom",
+				"left",
+				"right",
+				"top"
+			]
+		},
+		"legendConfig.insideSeed": {
+			"doc": "Where the legend sat at its preset when the first X or Y was typed, in the same plot-normalized coordinates. The X / Y reset links go back to these, and with both back the legend returns to the preset itself. Absent when nothing had been measured (a settings patch).",
+			"kinds": [
+				"object"
+			]
+		},
+		"legendConfig.insideSeed.x": {
+			"kinds": [
+				"number"
+			]
+		},
+		"legendConfig.insideSeed.y": {
+			"kinds": [
+				"number"
+			]
+		},
 		"legendConfig.insideX": {
-			"doc": "When `position === \"inside\"`, plot-area-normalized coordinates of the legend's top-left corner. (0, 0) is the bottom-left corner of the plot (where the two axis spines meet); (1, 1) is the top-right. Values may exceed [0, 1] to position the legend outside the plot rectangle.",
+			"doc": "When `position === \"inside\"` (a legend moved off its preset by typing an X or a Y), plot-area-normalized coordinates of the legend's top-left corner. (0, 0) is the bottom-left corner of the plot (where the two axis spines meet); (1, 1) is the top-right.",
 			"kinds": [
 				"null",
 				"number"

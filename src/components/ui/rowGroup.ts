@@ -7,7 +7,7 @@
  * that come and go with the settings leave one side with a single row, the
  * divider goes too and that row joins its neighbors:
  *
- *     <div className={rowGroup(position === "inside")}>
+ *     <div className={rowGroup(showBorder)}>
  *
  * A group with its own heading (`vc-group-header`) keeps its divider
  * however short it is: the heading is what makes it a group. Nothing puts

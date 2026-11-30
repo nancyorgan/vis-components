@@ -346,6 +346,14 @@ describe("applySettings: what the panels do beyond storing a value", () => {
 		).toEqual(fresh)
 	})
 
+	it("an X or a Y sent for a legend on a side floats it from that side; a Position puts it back", () => {
+		const floated = applySettings(base(), { legendConfig: { position: "top", insideX: 0.4 } })
+		expect(floated.visual.legendConfig).toMatchObject({ position: "inside", insideFrom: "top", insideX: 0.4 })
+		const back = applySettings(floated.visual, { legendConfig: { position: "left" } })
+		expect(back.visual.legendConfig).toMatchObject({ position: "left", insideX: null })
+		expect(back.visual.legendConfig!.insideFrom).toBeUndefined()
+	})
+
 	it("runs without deps as a plain merge", () => {
 		const r = applySettings(base(), { legendConfig: { position: "bottom" } })
 		expect(r.problems).toEqual([])

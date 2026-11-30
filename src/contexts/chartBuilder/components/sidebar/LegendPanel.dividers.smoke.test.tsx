@@ -67,14 +67,13 @@ const groups = (legend: Partial<LegendConfig> = {}): string[][] => {
 }
 
 describe("LegendPanel — Legend properties dividers", () => {
-	it("one divider, between the box rows and the entry rows, when the legend sits at a named position", () => {
+	it("Position with its X and Y is a group of its own, at every position", () => {
 		expect(groups({ position: "right" })).toEqual([
-			["Position", "Legend width", "Legend height"],
+			["Position", "X", "Y"],
+			["Legend width", "Legend height"],
 			["Orientation", "Legend columns"],
 		])
-	})
-
-	it("custom coordinates add X and Y to Position, which then makes a group of its own", () => {
+		cleanup()
 		expect(groups({ position: "inside" })).toEqual([
 			["Position", "X", "Y"],
 			["Legend width", "Legend height"],

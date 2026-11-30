@@ -3,7 +3,6 @@ import { CollapsibleSubsection } from "../../../../../components/ui/CollapsibleS
 import { LABEL_COL } from "../../../../../components/ui/LabeledField"
 import { NumberInput } from "../../../../../components/ui/NumberInput"
 import { ResetLink } from "../../../../../components/ui/ResetLink"
-import { rowGroup } from "../../../../../components/ui/rowGroup"
 import { Segmented } from "../../../../../components/ui/Segmented"
 import { Select } from "../../../../../components/ui/Select"
 import { SelectInput } from "../../../../../components/ui/SelectInput"
@@ -14,9 +13,21 @@ import {
 	pxToUnit,
 	type DisplayUnit,
 } from "../../../lib/displayUnits"
-import { DEFAULT_LEGEND_CONFIG, LEGEND_ORIENTATION_OPTIONS, LEGEND_POSITION_OPTIONS } from "../../../lib/labelsConfig"
+import {
+	DEFAULT_LEGEND_CONFIG,
+	LEGEND_ORIENTATION_OPTIONS,
+	LEGEND_POSITION_OPTIONS,
+	legendStartingPosition,
+} from "../../../lib/labelsConfig"
+import {
+	legendCoordinateChanged,
+	legendCoordinatePatch,
+	legendCoordinateResetPatch,
+	legendStartPatch,
+} from "../../../lib/legendEdits"
 import {
 	currentRenderedInsideAutoXAtom,
+	currentRenderedLegendPlacedAtom,
 	currentLegendMinHeightAtom,
 	currentLegendMinWidthAtom,
 	currentRenderedLegendHeightAtom,
@@ -95,88 +106,81 @@ export const LegendPropertiesSection = ({ m }: { m: LegendPanelModel }) => {
 		minLegendHeight != null ? toUnitCeil(minLegendHeight, heightUnit) : 0
 	const commitHeightUnit = (n: number) =>
 		update({ height: Math.max(0, n * PX_PER_UNIT[heightUnit]) })
-	// Effective top-left-anchored X of an AUTO inside legend (insideX null =
-	// hug the upper-right corner), published by ChartCanvas after each
-	// measure. Placeholder + step start for the inside "X" input, so the
-	// first interaction takes over from where the legend actually sits
-	// instead of jumping it back to the left edge. 3 decimals keeps the
+	// X / Y. A preset legend (Right / Left / Top / Bottom) shows where it
+	// sits as the placeholders — published by ChartCanvas after each layout —
+	// and the first X or Y typed (or stepped: NumberInput steps from a
+	// numeric placeholder) floats the legend from that spot. An old "Custom
+	// coordinates" legend with X on auto (null = hug the plot's upper-right
+	// corner) shows its own published X instead. 3 decimals keeps the
 	// takeover shift sub-pixel at typical plot widths.
+	const placed = useAtomValue(currentRenderedLegendPlacedAtom)
 	const autoInsideX = useAtomValue(currentRenderedInsideAutoXAtom)
-	const roundedAutoInsideX =
-		autoInsideX != null ? Math.round(autoInsideX * 1000) / 1000 : null
+	const floating = merged.position === "inside"
+	const autoX = floating
+		? autoInsideX != null
+			? Math.round(autoInsideX * 1000) / 1000
+			: null
+		: (placed?.x ?? null)
+	const autoY = floating ? null : (placed?.y ?? null)
+	const setCoordinate = (axis: "x" | "y") => (value: number) =>
+		update(legendCoordinatePatch(merged, axis, value, placed))
+	const resetCoordinate = (axis: "x" | "y") => () =>
+		update(legendCoordinateResetPatch(merged, axis))
 
 	return (
 		<CollapsibleSubsection
 				title="Legend properties"
 				changed={groupChanged("properties")}
 			>
-			{/* Three groups: where the legend sits (Position, and X / Y for
-			 *  custom coordinates), its box (width, height), and how its
-			 *  entries run (orientation, columns). A divider goes between
-			 *  groups, never around one row: with no X / Y, Position is a
-			 *  single row and joins the box rows (see `rowGroup`). */}
+			{/* Three groups: where the legend sits (Position, then X / Y to
+			 *  move it from there), its box (width, height), and how its
+			 *  entries run (orientation, columns). */}
 			<div className="flex flex-col gap-2">
 				<SelectInput
 					label="Position"
 					labelClassName={LABEL_COL}
-					value={merged.position}
+					value={legendStartingPosition(merged)}
 					options={LEGEND_POSITION_OPTIONS}
-					onChange={(position) => update({ position })}
+					onChange={(position) => update(legendStartPatch(position))}
 					selectClassName="flex-1"
 				/>
-				{merged.position === "inside" && (
-					<>
-						{/* X is nullable: blank/auto anchors the legend's RIGHT
-						 *  edge in the plot's upper-right corner — no top-left-
-						 *  anchored number can hug that corner without knowing
-						 *  the legend's width. The placeholder shows the
-						 *  equivalent top-left X published by the render; focus
-						 *  seeds it so every interaction steps from where the
-						 *  legend actually sits, and clearing reverts to auto
-						 *  (mirrors the Bar length input below). */}
-						<div className="flex items-center gap-2">
-							<NumberInput
-								label="X"
-								labelClassName={LABEL_COL}
-								value={merged.insideX ?? null}
-								step={0.02}
-								placeholder={
-									roundedAutoInsideX != null
-										? String(roundedAutoInsideX)
-										: "Auto"
-								}
-								onChange={(insideX) => update({ insideX })}
-								onClear={() => update({ insideX: null })}
-								inputClassName="w-16"
-							/>
-							{merged.insideX != null && (
-								<ResetLink onClick={() => update({ insideX: null })} />
-							)}
-						</div>
-						<div className="flex items-center gap-2">
-							<NumberInput
-								label="Y"
-								labelClassName={LABEL_COL}
-								value={merged.insideY}
-								onChange={(insideY) => update({ insideY })}
-								step={0.02}
-								inputClassName="w-16"
-							/>
-							{merged.insideY !== DEFAULT_LEGEND_CONFIG.insideY && (
-								<ResetLink
-									onClick={() => update({ insideY: DEFAULT_LEGEND_CONFIG.insideY })}
-								/>
-							)}
-						</div>
-					</>
-				)}
+				<div className="flex items-center gap-2">
+					<NumberInput
+						label="X"
+						labelClassName={LABEL_COL}
+						value={floating ? (merged.insideX ?? null) : null}
+						step={0.02}
+						placeholder={autoX != null ? String(autoX) : "Auto"}
+						onChange={setCoordinate("x")}
+						onClear={resetCoordinate("x")}
+						inputClassName="w-16"
+					/>
+					{legendCoordinateChanged(merged, "x") && (
+						<ResetLink onClick={resetCoordinate("x")} />
+					)}
+				</div>
+				<div className="flex items-center gap-2">
+					<NumberInput
+						label="Y"
+						labelClassName={LABEL_COL}
+						value={floating ? merged.insideY : null}
+						step={0.02}
+						placeholder={autoY != null ? String(autoY) : "Auto"}
+						onChange={setCoordinate("y")}
+						onClear={resetCoordinate("y")}
+						inputClassName="w-16"
+					/>
+					{legendCoordinateChanged(merged, "y") && (
+						<ResetLink onClick={resetCoordinate("y")} />
+					)}
+				</div>
 			</div>
 
 			{/* The box: a fixed width (px truth, shown in px / in / cm;
 			 *  blank = auto; labels that stop fitting wrap onto extra lines
 			 *  in the render) and a fixed height (the gap between stacked
 			 *  entries stretches or tightens to fill it). */}
-			<div className={rowGroup(merged.position === "inside")}>
+			<div className="vc-divider-group">
 				<div className="flex items-center gap-2">
 					<NumberInput
 						label="Legend width"

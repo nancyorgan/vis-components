@@ -1,11 +1,11 @@
-import { cleanup, fireEvent, render, within } from "@testing-library/react"
+import { act, cleanup, fireEvent, render, within } from "@testing-library/react"
 import { afterEach, describe, expect, it } from "vitest"
 import { TestProvider, type TestStore } from "../../../../../testSupport/TestProvider"
 import { installInMemoryLocalStorage } from "../../../../../testSupport/localStorageShim"
 import { buildDataset as buildDatasetFixture } from "../../../../../testSupport/fixtures"
 import { DEFAULT_LEGEND_CONFIG, type LegendConfig } from "../../../lib/labelsConfig"
 import { emptyEncodings, type Dataset, type Encodings } from "../../../lib/types"
-import { currentLegendConfigAtom } from "../../../store/atoms"
+import { currentLegendConfigAtom, currentRenderedLegendPlacedAtom } from "../../../store/atoms"
 
 import { LegendPanel } from "../LegendPanel"
 
@@ -68,15 +68,53 @@ const mount = (
 		}
 		throw new Error("no reset link beside the control")
 	}
-	return { ...utils, cfg, input, openSection, resetBeside }
+	const jotai = () => snap as unknown as TestStore
+	return { ...utils, cfg, input, openSection, resetBeside, jotai }
 }
 
 describe("LegendPanel — Legend properties", () => {
-	it("shows X / Y only for an inside legend; X stores and resets to auto", () => {
-		const outside = mount({ hue: { field: "Tier" } }, "Legend properties")
-		expect(outside.queryByLabelText("X")).toBeNull()
-		expect(outside.queryByLabelText("Y")).toBeNull()
-		cleanup()
+	it("Position offers the four sides and no custom option", () => {
+		const { getByLabelText } = mount({ hue: { field: "Tier" } }, "Legend properties")
+		const select = getByLabelText("Position") as HTMLSelectElement
+		expect([...select.options].map((o) => o.value)).toEqual(["right", "left", "top", "bottom"])
+	})
+
+	it("X / Y show under every Position, filled with where the legend sits; typing one moves it from there", () => {
+		const { input, cfg, resetBeside, queryByText, jotai } = mount(
+			{ hue: { field: "Tier" } },
+			"Legend properties",
+			{ position: "top" }
+		)
+		expect(input("X").value).toBe("")
+		expect(input("X").placeholder).toBe("Auto")
+		act(() => jotai().set(currentRenderedLegendPlacedAtom, { x: 0.6, y: 1.2 }))
+		expect(input("X").placeholder).toBe("0.6")
+		expect(input("Y").placeholder).toBe("1.2")
+		expect(queryByText("reset")).toBeNull()
+		fireEvent.change(input("X"), { target: { value: "0.4" } })
+		expect(cfg()).toMatchObject({ position: "inside", insideFrom: "top", insideX: 0.4, insideY: 1.2 })
+		// The picker still names the starting side, and Y shows the number it kept.
+		expect((input("Position") as unknown as HTMLSelectElement).value).toBe("top")
+		expect(input("Y").value).toBe("1.2")
+		fireEvent.click(resetBeside(input("X")))
+		expect(cfg()?.position).toBe("top")
+		expect(input("X").value).toBe("")
+	})
+
+	it("picking another Position drops the typed X / Y", () => {
+		const { input, cfg } = mount({ hue: { field: "Tier" } }, "Legend properties", {
+			position: "inside",
+			insideFrom: "right",
+			insideSeed: { x: 1.05, y: 1 },
+			insideX: 0.5,
+			insideY: 1,
+		})
+		fireEvent.change(input("Position"), { target: { value: "bottom" } })
+		expect(cfg()).toMatchObject({ position: "bottom", insideX: null })
+		expect(cfg()?.insideFrom).toBeUndefined()
+	})
+
+	it("an old custom-coordinates legend keeps its X / Y; X stores and resets to auto", () => {
 		const { input, cfg, resetBeside } = mount({ hue: { field: "Tier" } }, "Legend properties", {
 			position: "inside",
 		})
@@ -88,7 +126,7 @@ describe("LegendPanel — Legend properties", () => {
 		expect(cfg()?.insideX).toBeNull()
 	})
 
-	it("Y resets to the default", () => {
+	it("an old custom-coordinates legend's Y resets to the default", () => {
 		const { input, cfg, resetBeside } = mount({ hue: { field: "Tier" } }, "Legend properties", {
 			position: "inside",
 		})

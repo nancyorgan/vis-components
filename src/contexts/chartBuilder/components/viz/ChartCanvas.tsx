@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import useMeasure from "react-use-measure"
 import { useAtomValue, useSetAtom } from "jotai"
 import type { CanvasMargins } from "../../lib/channelConfig"
@@ -18,7 +18,8 @@ import {
 	resolveTitleFont,
 	type LegendConfig,
 } from "../../lib/labelsConfig"
-import { INSIDE_AUTO_X_INSET } from "../../lib/legendSections"
+import { legendPlacedCoords } from "../../lib/legendEdits"
+import { INSIDE_AUTO_X_INSET, legendEdgeBuffers } from "../../lib/legendSections"
 import {
 	BASE_MARGIN,
 	CHART_PAD,
@@ -39,6 +40,7 @@ import {
 	currentRenderedPlotInsetsAtom,
 	currentRenderedInsideAutoXAtom,
 	currentRenderedLayoutVersionAtom,
+	currentRenderedLegendPlacedAtom,
 } from "../../store/atoms"
 import {
 	renderChannelConfigsAtom,
@@ -337,6 +339,67 @@ const ChartCanvasBody = ({
 	// legend reports any room, and the inside layout never reads it.
 	const [rowRef, rowBounds] = useMeasure({ offsetSize: true })
 	const [chartRef, chartBounds] = useMeasure({ offsetSize: true })
+
+	// Where the preset has put the legend, as the X / Y a floating legend
+	// would need to sit on the same spot: the Legend panel shows them in its
+	// X / Y inputs, and the first one typed floats the legend from here
+	// (`legendCoordinatePatch`). Read off the DOM — the placement is the flex
+	// row's, the legend's own margins and the figure-slack pull together, so
+	// the painted box is the only exact answer. Both rects are the page's, so
+	// a display-only scale on the canvas (narrow screens) cancels out; the
+	// plot's insets are layout px and take that scale first.
+	const rowEl = useRef<HTMLDivElement | null>(null)
+	const setRowRef = useCallback(
+		(el: HTMLDivElement | null) => {
+			rowEl.current = el
+			rowRef(el)
+		},
+		[rowRef],
+	)
+	const plotInsets = useAtomValue(currentRenderedPlotInsetsAtom)
+	const layoutVersion = useAtomValue(currentRenderedLayoutVersionAtom)
+	const setPlaced = useSetAtom(currentRenderedLegendPlacedAtom)
+	const measurePlaced = useCallback(() => {
+		const row = rowEl.current
+		const box = row?.querySelector("[data-legend-root]")?.firstElementChild
+		const chart = row?.querySelector<HTMLElement>("[data-editor-chart-plot]")
+		let next: { x: number; y: number } | null = null
+		if (box && chart && plotInsets && chart.offsetWidth > 0 && chart.offsetHeight > 0) {
+			const boxRect = box.getBoundingClientRect()
+			const chartRect = chart.getBoundingClientRect()
+			const sx = chartRect.width / chart.offsetWidth
+			const sy = chartRect.height / chart.offsetHeight
+			next = legendPlacedCoords(boxRect, {
+				left: chartRect.left + sx * (CHART_PAD + plotInsets.left),
+				top: chartRect.top + sy * (CHART_PAD + plotInsets.top),
+				width: sx * (chart.offsetWidth - 2 * CHART_PAD - plotInsets.left - plotInsets.right),
+				height: sy * (chart.offsetHeight - 2 * CHART_PAD - plotInsets.top - plotInsets.bottom),
+			})
+		}
+		setPlaced((prev) =>
+			prev?.x === next?.x && prev?.y === next?.y ? prev : next,
+		)
+	}, [plotInsets, setPlaced])
+	// After every render of this layout, and whenever the legend box itself
+	// resizes (a longer label re-centers a bottom legend without resizing
+	// the row or the chart area).
+	useLayoutEffect(() => {
+		if (pos === "inside") {
+			setPlaced(null)
+			return
+		}
+		measurePlaced()
+		// The root too: a side legend's box moves without resizing when its
+		// own top padding changes (a wrapped title lifts it).
+		const root = rowEl.current?.querySelector("[data-legend-root]")
+		const box = root?.firstElementChild
+		if (!root || !box || typeof ResizeObserver === "undefined") return
+		const observer = new ResizeObserver(measurePlaced)
+		observer.observe(root)
+		observer.observe(box)
+		return () => observer.disconnect()
+	}, [pos, measurePlaced, setPlaced, layoutVersion, rowBounds, chartBounds, figureSlack])
+	useEffect(() => () => setPlaced(null), [setPlaced])
 	const legendColumn =
 		(pos === "left" || pos === "right") &&
 		rowBounds.width > 0 &&
@@ -425,7 +488,7 @@ const ChartCanvasBody = ({
 
 	return (
 		<div
-			ref={rowRef}
+			ref={setRowRef}
 			className={`flex h-full w-full ${flexDirection}`}
 			style={bgStyle}
 		>
@@ -440,6 +503,12 @@ const ChartCanvasBody = ({
  *  edge, and the legend's own position clamp (`legendSections`) uses the same
  *  inset, so a corner/edge legend never sits right against the boundary. */
 export const EDGE_BUFFER = INSIDE_LEGEND_EDGE_BUFFER
+const EVEN_EDGE_BUFFERS: InsideExtras = {
+	top: EDGE_BUFFER,
+	right: EDGE_BUFFER,
+	bottom: EDGE_BUFFER,
+	left: EDGE_BUFFER,
+}
 
 /** Inside-position layout: legend overlays the chart canvas at user-supplied
  *  plot-area-normalized coords. When the (top-left-anchored) legend's body
@@ -514,6 +583,7 @@ const InsideLegendLayout = ({
 		legendH: legendBounds.height,
 		titleReserves,
 		plotMargins,
+		edgeBuffers: legendEdgeBuffers(legendCfg),
 	})
 	// The legend's inside coords map over the plot area via insideExtras.
 	// The solved insets already include the centering slack; without them
@@ -635,6 +705,7 @@ export const computeInsideExtras = ({
 	legendH,
 	titleReserves,
 	plotMargins,
+	edgeBuffers = EVEN_EDGE_BUFFERS,
 }: {
 	/** `null` = auto: right-edge-anchored in the plot's upper-right corner,
 	 *  which by construction never extends past the plot horizontally — no
@@ -651,6 +722,9 @@ export const computeInsideExtras = ({
 	 *  aspect-ratio centering slack). Omitted / `null` before the first solve:
 	 *  the base margins plus the title bands stand in. */
 	plotMargins?: PlotInsets | null
+	/** How far short of each canvas edge the legend is to land
+	 *  (`legendEdgeBuffers`). */
+	edgeBuffers?: InsideExtras
 }): InsideExtras => {
 	if (canvasW <= 0 || canvasH <= 0) {
 		return { top: 0, right: 0, bottom: 0, left: 0 }
@@ -670,12 +744,12 @@ export const computeInsideExtras = ({
 		Math.min(available, Math.max(0, spill) * reserveGain(efficiency))
 
 	const boxTop = canvasH - CHART_PAD - margins.bottom - insideY * plotH
-	const bottom = reserve(boxTop + legendH - (canvasH - EDGE_BUFFER), 1 - insideY, plotH)
-	const top = reserve(EDGE_BUFFER - boxTop, insideY, plotH)
+	const bottom = reserve(boxTop + legendH - (canvasH - edgeBuffers.bottom), 1 - insideY, plotH)
+	const top = reserve(edgeBuffers.top - boxTop, insideY, plotH)
 	if (insideX == null) return { top, right: 0, bottom, left: 0 }
 
 	const boxLeft = CHART_PAD + margins.left + insideX * plotW
-	const right = reserve(boxLeft + legendW - (canvasW - EDGE_BUFFER), insideX, plotW)
-	const left = reserve(EDGE_BUFFER - boxLeft, 1 - insideX, plotW)
+	const right = reserve(boxLeft + legendW - (canvasW - edgeBuffers.right), insideX, plotW)
+	const left = reserve(edgeBuffers.left - boxLeft, 1 - insideX, plotW)
 	return { top, right, bottom, left }
 }

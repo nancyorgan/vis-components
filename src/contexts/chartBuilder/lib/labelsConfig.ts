@@ -446,11 +446,17 @@ export const DEFAULT_LEGEND_CHANNEL_CONFIG: LegendChannelConfig = {
 // Legend layout config (sidebar-driven)
 // ---------------------------------------------------------------------------
 
-/** Where the legend column/row sits relative to the chart. The chart and
- * legend share a flex container for the four "outside" presets; `inside`
- * absolutely-positions the legend over the plot area at user-supplied
- * pixel coordinates. */
-export type LegendPosition = "right" | "left" | "top" | "bottom" | "inside"
+/** The four places the Position picker offers. Each is where the legend
+ * STARTS: beside the chart, sharing a flex container with it. */
+export type LegendPreset = "right" | "left" | "top" | "bottom"
+
+/** How the legend is laid out. A preset shares a flex container with the
+ * chart. `inside` floats the legend over the canvas at `insideX` /
+ * `insideY` — what a preset becomes once the user types an X or a Y
+ * (`legendCoordinatePatch` in `legendEdits.ts`; `insideFrom` remembers the
+ * preset). The picker no longer offers `inside` by name; a visual saved
+ * with it and no `insideFrom` predates that and renders as it always has. */
+export type LegendPosition = LegendPreset | "inside"
 
 /** How swatches lay out *within* a legend section.
  * - `vertical` (default): each swatch + label on its own row, sections stack.
@@ -465,8 +471,7 @@ export const LEGEND_POSITION_OPTIONS = [
 	{ value: "left", label: "Left" },
 	{ value: "top", label: "Top" },
 	{ value: "bottom", label: "Bottom" },
-	{ value: "inside", label: "Custom coordinates" },
-] as const satisfies ReadonlyArray<{ value: LegendPosition; label: string }>
+] as const satisfies ReadonlyArray<{ value: LegendPreset; label: string }>
 
 export const LEGEND_ORIENTATION_OPTIONS = [
 	{ value: "vertical", label: "Stacked" },
@@ -480,8 +485,9 @@ export type LegendConfig = {
 	/** Layout direction within each section's swatch list — entries only.
 	 * How the SECTIONS themselves are arranged is `columns`. */
 	orientation: LegendOrientation
-	/** When `position === "inside"`, plot-area-normalized coordinates of the
-	 * legend's top-left corner. (0, 0) is the bottom-left corner of the plot
+	/** When `position === "inside"` (a legend moved off its preset by typing
+	 * an X or a Y), plot-area-normalized coordinates of the legend's
+	 * top-left corner. (0, 0) is the bottom-left corner of the plot
 	 * (where the two axis spines meet); (1, 1) is the top-right. Values may
 	 * exceed [0, 1] to position the legend outside the plot rectangle. For
 	 * polar charts (pies) the same rectangle is the pie's bounding box, so
@@ -495,6 +501,16 @@ export type LegendConfig = {
 	 * the top-left-anchored coord above. */
 	insideX: number | null
 	insideY: number
+	/** The preset a floating (`position: "inside"`) legend started from —
+	 * what the Position picker shows for it. Absent on a preset legend and
+	 * on an old "Custom coordinates" one (read through
+	 * `legendStartingPosition`). */
+	insideFrom?: LegendPreset
+	/** Where the legend sat at its preset when the first X or Y was typed,
+	 * in the same plot-normalized coordinates. The X / Y reset links go
+	 * back to these, and with both back the legend returns to the preset
+	 * itself. Absent when nothing had been measured (a settings patch). */
+	insideSeed?: { x: number; y: number }
 	/** Fixed width of the legend box in PIXELS (the px-truth behind the
 	 * sidebar's "Legend width" input, whatever unit it displays). `null` /
 	 * absent = auto: the legend sizes itself to its content as it always
@@ -786,6 +802,20 @@ export const LEGEND_AUTO_PADDING = { inside: 12, outside: 16 } as const
 export const legendAutoPadding = (position: LegendPosition): number =>
 	position === "inside" ? LEGEND_AUTO_PADDING.inside : LEGEND_AUTO_PADDING.outside
 
+/** The Position picker's value: the preset the legend sits at or floated
+ * from. An old "Custom coordinates" legend (no `insideFrom`) reads as
+ * Right, the side its automatic corner is on. */
+export const legendStartingPosition = (
+	cfg: Pick<LegendConfig, "position" | "insideFrom">,
+): LegendPreset => (cfg.position === "inside" ? (cfg.insideFrom ?? "right") : cfg.position)
+
+/** The position the box's automatic padding goes by. A legend floated from
+ * a preset keeps that preset's padding, so typing an X or a Y moves the
+ * box without resizing it. */
+export const legendPaddingPosition = (
+	cfg: Pick<LegendConfig, "position" | "insideFrom">,
+): LegendPosition => (cfg.position === "inside" && cfg.insideFrom ? cfg.insideFrom : cfg.position)
+
 const paddingSide = (v: number | undefined): number | null =>
 	v != null && Number.isFinite(v) ? Math.max(0, v) : null
 
@@ -803,12 +833,12 @@ export const inheritedLegendPadding = (
  * visual's value where set, else the theme's, else the position's
  * automatic amount. */
 export const resolveLegendPadding = (
-	cfg: Pick<LegendConfig, "position" | "padding">,
+	cfg: Pick<LegendConfig, "position" | "padding" | "insideFrom">,
 	themePadding?: LegendPadding,
 ): Record<LegendSide, number> => {
 	const side = (s: LegendSide) =>
 		paddingSide(cfg.padding?.[s]) ??
-		inheritedLegendPadding(cfg.position, themePadding, s)
+		inheritedLegendPadding(legendPaddingPosition(cfg), themePadding, s)
 	return { top: side("top"), right: side("right"), bottom: side("bottom"), left: side("left") }
 }
 

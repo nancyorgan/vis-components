@@ -213,8 +213,18 @@ const choose = async (page: Page, section: string, key: string, value: string): 
 	await settle(page, 1500)
 }
 
-const insideLegend = (page: Page): Promise<void> =>
-	choose(page, LEGEND, "Legend properties|Position|select#0", "inside")
+/** Float the legend: a typed X takes it off its Position (the picker no
+ *  longer has a custom-coordinates option of its own). */
+const insideLegend = async (page: Page): Promise<void> => {
+	await openAside(page, LEGEND)
+	const scan = await scanRoot(page, `#${LEGEND}`)
+	const control = findControl(scan, "Legend properties|X|number#0")
+	if (!control) throw new Error("control not found: Legend properties|X")
+	const input = controlAt(page, `#${LEGEND}`, control.idx)
+	await input.fill("0.5")
+	await input.blur()
+	await settle(page, 1500)
+}
 
 const showCaption = async (page: Page): Promise<void> => {
 	await openAside(page, CAPTION)
@@ -272,7 +282,7 @@ const KNOBS: readonly Knob[] = [
 	},
 ]
 
-const LEGEND_POSITIONS = ["right", "left", "top", "bottom", "inside"] as const
+const LEGEND_POSITIONS = ["right", "left", "top", "bottom"] as const
 
 const issue = (value: number | string, what: string, px: number): LayoutIssue => ({
 	value: String(value),

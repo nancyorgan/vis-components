@@ -29,6 +29,7 @@ import {
 	type LabelsConfig,
 	type LegendChannel,
 	type LegendConfig,
+	type LegendSide,
 	type LegendPadding,
 	type LegendSwatchShape,
 	type LegendSwatchThemeDefaults,
@@ -149,6 +150,24 @@ export const sampleRampCssStops = (
  * position: the legend's RIGHT edge sits this far in from the plot's right
  * edge, mirroring the 0.02 the old top-left default kept off the y-spine. */
 export const INSIDE_AUTO_X_INSET = 0.02
+
+/** The gap (px) a preset legend keeps from the edge of the page it sits
+ * against. */
+export const OUTER_LEGEND_GAP_PX = 30
+
+/** How close (px) a floating legend may come to each canvas edge: what the
+ * room reserved for it (`computeInsideExtras`) and its own position clamp
+ * both solve for. A legend floated from a preset keeps the preset's wider
+ * gap on the side it started against, so the first X or Y typed leaves the
+ * chart and the legend exactly where they were; every other side, and an
+ * old "Custom coordinates" legend, has the tighter floating one. */
+export const legendEdgeBuffers = (
+	cfg: Pick<LegendConfig, "insideFrom">,
+): Record<LegendSide, number> => {
+	const side = (s: LegendSide) =>
+		cfg.insideFrom === s ? OUTER_LEGEND_GAP_PX : INSIDE_LEGEND_EDGE_BUFFER
+	return { top: side("top"), right: side("right"), bottom: side("bottom"), left: side("left") }
+}
 
 // Channels eligible for grouping into a single combined legend section
 // when they share a field. Hue/sat/bri/pattern/opacity/shape compose
@@ -1284,6 +1303,12 @@ export const planLegendSections = ({
 	const isOutsideHorizontal =
 		legendCfg.position === "top" || legendCfg.position === "bottom"
 	const isInside = legendCfg.position === "inside"
+	// A legend floated from Right / Left keeps the side column's box: the
+	// same width (the estimate, not a hug of its text) and the same label
+	// truncation, so typing an X or a Y moves it without reshaping it.
+	const floatedSideColumn =
+		isInside && (legendCfg.insideFrom === "left" || legendCfg.insideFrom === "right")
+	const edgeBuffers = legendEdgeBuffers(legendCfg)
 
 	// --- Multi-column layout (user's "Legend columns" ticker) ---
 	// "Legend columns" is the ONLY control over how the legend SECTIONS are
@@ -1416,7 +1441,7 @@ export const planLegendSections = ({
 	const baseInnerClass =
 		fixedWidth != null
 			? "block vc-legend-fixed-width"
-			: isInside
+			: isInside && !floatedSideColumn
 				? "inline-block"
 				: wantsInnerXScroll
 					? "block overflow-x-auto"
@@ -1439,7 +1464,6 @@ export const planLegendSections = ({
 	// Breathing room from the viewport edges. Left/top would otherwise cling
 	// to the wrapper edge and read as cramped — these offsets give the legend
 	// a consistent gap before the chart starts.
-	const OUTER_LEGEND_GAP_PX = 30
 	// Upper bound for a content-sized multi-column legend, expressed against the
 	// chart+legend flex container (`100%`; the app chrome / sidebar sit outside
 	// it). Reserve room for the viewport gap AND a still-usable chart so a wide
@@ -1480,13 +1504,20 @@ export const planLegendSections = ({
 		// plot's top, a wide one near its left), the plot keeps its size and
 		// the legend slides to the edge instead. `clamp` returns its minimum
 		// when the box is larger than the canvas, so the top-left stays in view.
-		const keepInView = (value: string, size: number | undefined): string =>
+		const keepInView = (
+			value: string,
+			size: number | undefined,
+			near: number,
+			far: number,
+		): string =>
 			size !== undefined && size > 0
-				? `clamp(${INSIDE_LEGEND_EDGE_BUFFER}px, ${value}, calc(100% - ${size + INSIDE_LEGEND_EDGE_BUFFER}px))`
+				? `clamp(${near}px, ${value}, calc(100% - ${size + far}px))`
 				: value
 		const top = keepInView(
 			`calc((100% - ${plotBottomPx}px) - ${legendCfg.insideY} * (100% - ${verticalReserve}px))`,
-			insideSize?.height
+			insideSize?.height,
+			edgeBuffers.top,
+			edgeBuffers.bottom
 		)
 		// Auto X (null): hug the plot's upper-right corner by anchoring the
 		// legend's RIGHT edge a small inset in from the plot's right edge —
@@ -1501,7 +1532,9 @@ export const planLegendSections = ({
 		return {
 			left: keepInView(
 				`calc(${plotLeftPx}px + ${legendCfg.insideX} * (100% - ${horizontalReserve}px))`,
-				insideSize?.width
+				insideSize?.width,
+				edgeBuffers.left,
+				edgeBuffers.right
 			),
 			top,
 		}
@@ -1515,6 +1548,9 @@ export const planLegendSections = ({
 	const positionOuterStyle: CSSProperties | undefined = isInside
 		? {
 				...insideStyle(),
+				...(floatedSideColumn && !columnsApply
+					? { width: dynamicVerticalLegendWidth }
+					: {}),
 				...(columnMaxWidth ? { maxWidth: columnMaxWidth } : {}),
 				// An inside legend can be no taller than the canvas it sits on
 				// (less the edge buffer it keeps on each side). One that is —
@@ -1522,7 +1558,7 @@ export const planLegendSections = ({
 				// does: it scrolls inside itself. Without the cap the position
 				// clamp above could only keep its top in view, and the rest ran
 				// off the bottom of the page.
-				maxHeight: `calc(100% - ${2 * INSIDE_LEGEND_EDGE_BUFFER}px)`,
+				maxHeight: `calc(100% - ${edgeBuffers.top + edgeBuffers.bottom}px)`,
 				overflowY: "auto",
 			}
 		: legendCfg.position === "left"

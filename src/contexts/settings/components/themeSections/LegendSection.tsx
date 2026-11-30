@@ -6,6 +6,7 @@ import {
 	LEGEND_POSITION_OPTIONS,
 	LEGEND_SIDES,
 	legendAutoPadding,
+	legendStartingPosition,
 	resolveGradientBarStyle,
 	withLegendPadding,
 	type LegendOrientation,
@@ -60,7 +61,7 @@ export const LegendSection = ({ theme, set, isReadOnly }: ThemeSectionProps) => 
 				</p>
 				<SelectInput
 					label="Position"
-					value={seed.position}
+					value={legendStartingPosition(seed)}
 					options={[...LEGEND_POSITION_OPTIONS]}
 					onChange={(v) => set("legendPosition", v as LegendPosition)}
 				/>

@@ -3146,10 +3146,8 @@ row**: a plain divider has at least two rows of settings on each side.
   (Border, Confidence interval, Line per group, Show points (rug)) is one
   row while off and sits with the rows above; switched on, it and its
   rows are a group and take the divider (`rowGroup(on)` in
-  `components/ui/rowGroup.ts`). Legend properties is Position (with X
-  and Y for custom coordinates) / Legend width and height / Orientation
-  and columns: with no X and Y, Position is one row and joins the width
-  and height.
+  `components/ui/rowGroup.ts`). Legend properties is Position with its
+  X and Y / Legend width and height / Orientation and columns.
 - A group with its own heading (Margins, Tick marks, Adjust position,
   Placement) keeps its divider however short it is: the heading is what
   makes it a group.
@@ -4763,13 +4761,43 @@ follows later Color changes; a pick on the swatch overrides it.
 
 ## 8. Legend
 
-Position options: left, right, top, bottom, inside (labeled "Custom
-coordinates" in the picker; the outside options are bare "Left",
-"Right", "Top", "Bottom"). Inside placement
-uses two number inputs labeled "X" and "Y" (0–1, relative to plot
-rect corners).
+Position options: Right, Left, Top, Bottom. Each is where the legend
+**starts**; there is no separate "Custom coordinates" option. Under the
+picker, at every position, are two number inputs labeled "X" and "Y":
+the legend's top-left corner as a fraction of the plot ((0, 0) its
+bottom-left corner, (1, 1) its top-right; outside 0–1 is beside the
+plot).
 
-**An inside legend stays in view** (`computeInsideExtras` in
+- While neither is typed the legend sits at the picked side, laid out
+  beside the chart as before, and X / Y show where that is as their gray
+  placeholders (measured from the rendered legend,
+  `currentRenderedLegendPlacedAtom`).
+- Typing or stepping either one moves the legend from that spot: it now
+  floats at X / Y, and the other input fills with the number it had.
+  Stored as `position: "inside"` with `insideFrom` (the picked side, which
+  the picker keeps showing) and `insideSeed` (the starting X / Y).
+  Nothing else moves at that moment: the box keeps the picked side's
+  automatic margins and (from Right / Left) its column width, and the
+  floating layout keeps that side's 30 px gap from the canvas edge
+  (`legendEdgeBuffers`; the other sides, and old custom-coordinates
+  legends, keep 10 px). Typing the number an input already shows changes
+  nothing, and stepping back onto the starting spot returns the legend
+  to the picked side.
+- A changed X or Y has a reset link back to its starting number; with
+  both back, the legend returns to the picked side itself.
+- Picking a Position always puts the legend on that side and drops any
+  typed X / Y.
+- A chart saved with the old "Custom coordinates" option keeps its
+  placement. Its picker reads Right, and its X / Y reset to the old
+  defaults (X automatic in the plot's upper-right corner, Y 0.98).
+- The theme sheet's Legend → Layout offers the same four sides.
+
+The rules are `legendCoordinatePatch` / `legendCoordinateResetPatch` /
+`legendStartPatch` in `lib/legendEdits.ts`; a settings patch goes through
+the same ones (an `insideX` / `insideY` sent for a legend on a side floats
+it from that side).
+
+**A floating legend stays in view** (`computeInsideExtras` in
 ChartCanvas, and the position clamp in `legendSections`). X / Y place
 the legend's top-left corner as a fraction of the plot, and values
 outside 0–1 put it beside the plot. When the box would pass the canvas

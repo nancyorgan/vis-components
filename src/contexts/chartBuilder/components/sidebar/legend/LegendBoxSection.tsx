@@ -9,6 +9,7 @@ import { rowGroup } from "../../../../../components/ui/rowGroup"
 import {
 	LEGEND_SIDES,
 	inheritedLegendPadding,
+	legendPaddingPosition,
 	type LegendSide,
 	withLegendPadding,
 } from "../../../lib/labelsConfig"
@@ -157,7 +158,7 @@ export const LegendBoxSection = ({ m }: { m: LegendPanelModel }) => {
 								onClear={() => setPadding(side, null)}
 								placeholder={String(
 									inheritedLegendPadding(
-										merged.position,
+										legendPaddingPosition(merged),
 										theme.legendPadding,
 										side,
 									),

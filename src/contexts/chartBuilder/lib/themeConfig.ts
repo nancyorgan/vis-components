@@ -59,6 +59,7 @@ import {
 	DEFAULT_LEGEND_CONFIG,
 	DEFAULT_TOOLTIP_CONFIG,
 	inheritedLegendPadding,
+	legendPaddingPosition,
 	LEGEND_SIDES,
 	SWATCH_SHAPE_CHANNELS,
 	type LabelsConfig,
@@ -1396,9 +1397,9 @@ export const explainLegendCustomization = (
 	theme: Theme
 ): Set<LegendDotGroup> => {
 	const base = legendConfigFromTheme(theme)
-	// Inside-legend coords only count once the legend is actually positioned
-	// inside — a stale coord left over from a previous position isn't a visible
-	// deviation anywhere else.
+	// X / Y only count once the legend floats at them (an X or a Y typed on
+	// a preset turns it into `inside`, which the position row dots too) — a
+	// coord left over under a preset isn't a visible deviation.
 	const isInside = (cfg.position ?? base.position) === "inside"
 	const controls: Array<{ group: LegendDotGroup; changed: boolean }> = [
 		{ group: "shown", changed: differs(cfg.enabled, base.enabled) },
@@ -1428,7 +1429,10 @@ export const explainLegendCustomization = (
 					px != null &&
 					px !==
 						inheritedLegendPadding(
-							cfg.position ?? base.position,
+							legendPaddingPosition({
+								position: cfg.position ?? base.position,
+								insideFrom: cfg.insideFrom,
+							}),
 							theme.legendPadding,
 							side,
 						),
