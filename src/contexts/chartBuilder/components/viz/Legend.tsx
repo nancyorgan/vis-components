@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
+import { useEffect, useLayoutEffect, useMemo, useRef } from "react"
 import { useAtomValue, useSetAtom } from "jotai"
 import { DEFAULT_OPACITY, DEFAULT_SHAPE } from "../../lib/channelConfig"
 import { isFlowModeId } from "../../lib/packedMeasure"
@@ -61,7 +61,8 @@ import {
 	probeRowGapLine,
 	rowGapMinHeight,
 } from "./legend/sizeProbe"
-import { liftLegendBox, measureLegendTitleGrowth } from "./legend/titleGrowth"
+import { liftLegendBox } from "./legend/titleGrowth"
+import { useLegendTitleGrowth } from "./legend/useLegendTitleGrowth"
 import { measureMaxLabelWidth } from "./plotCanvas/measureText"
 import { useFontsVersion } from "./plotCanvas/useFontsVersion"
 
@@ -209,18 +210,10 @@ export const Legend = ({
 		applyLegendRowGap(el, fixedLegendHeight, line)
 	})
 	// Wrapped section titles grow UP: the box lifts by the titles' extra
-	// height (`measureLegendTitleGrowth`) so their bottom lines and the
-	// entries hold the positions a single-line title gives them. A layout
-	// effect, so the lift paints in the same frame as the wrap; no deps for
-	// the same reason as the width measure above — the titles' rendered
-	// height changes with text, fonts, fixed width and columns, so every
-	// commit re-measures.
-	const [titleGrowth, setTitleGrowth] = useState(0)
-	// eslint-disable-next-line react-hooks/exhaustive-deps -- measures the DOM after every commit; React skips the re-render when the measured value is unchanged, so the setter can't chain
-	useLayoutEffect(() => {
-		const el = innerRef.current
-		setTitleGrowth(el ? measureLegendTitleGrowth(el) : 0)
-	})
+	// height so their bottom lines and the entries hold the positions a
+	// single-line title gives them (`useLegendTitleGrowth`, which also keeps
+	// the measure from chasing its own lift).
+	const titleGrowth = useLegendTitleGrowth(innerRef)
 	// The width budget below measures label / title text with canvas
 	// `measureText`. Before a webfont arrives that measures the FALLBACK
 	// face, which is often narrower than the real one — the column then
