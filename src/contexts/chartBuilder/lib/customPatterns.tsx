@@ -1,5 +1,6 @@
 import { createContext, useContext } from "react"
 
+import { isInlineImage } from "../../../lib/storedUrls"
 import type { CustomPattern } from "./channelConfig"
 import { CUSTOM_PATTERN_BASE, isCustomPatternIdx } from "./customPatternSlots"
 
@@ -74,14 +75,24 @@ const COLOR_CHROMA = 60
 const MAX_COLORED_SHARE = 0.02
 
 /** The custom pattern at palette index `idx`, or null (a built-in index, a
- * tombstoned slot, or one out of range). */
+ * tombstoned slot, or one out of range).
+ *
+ * Also null when an uploaded pattern's picture is not held as data
+ * (`lib/storedUrls.ts`): this is the one place every drawer of a custom
+ * pattern reads the list, so a saved or imported record can't make a
+ * viewer's browser call an address someone else chose. The tile then
+ * falls back to the first built-in pattern, like a deleted slot. */
 export const resolveCustomPattern = (
 	idx: number,
 	customPatterns: ReadonlyArray<CustomPattern | null> | undefined
-): CustomPattern | null =>
-	isCustomPatternIdx(idx)
-		? (customPatterns?.[idx - CUSTOM_PATTERN_BASE] ?? null)
-		: null
+): CustomPattern | null => {
+	if (!isCustomPatternIdx(idx)) return null
+	const custom = customPatterns?.[idx - CUSTOM_PATTERN_BASE] ?? null
+	if (!custom) return null
+	if ("svg" in custom) return isInlineImage(custom.svg) ? custom : null
+	if ("mask" in custom) return isInlineImage(custom.mask) ? custom : null
+	return custom
+}
 
 /** The chart's custom pattern list, for `PatternTile`. Absent outside a
  * provider (the theme sampler, tests) — custom indices then fall back to

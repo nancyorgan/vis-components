@@ -110,6 +110,38 @@ describe("isCustomPattern", () => {
 	})
 })
 
+describe("resolveCustomPattern", () => {
+	it("hands back only a picture held as data", () => {
+		const at = (p: CustomPattern) => resolveCustomPattern(CUSTOM_PATTERN_BASE, [p])
+		const svg = { svg: "data:image/svg+xml;base64,PHN2Zy8+" }
+		const mask = { mask: "data:image/png;base64,AAAA" }
+		expect(at(svg)).toBe(svg)
+		expect(at(mask)).toBe(mask)
+		expect(at({ svg: "https://example.com/x.svg" })).toBeNull()
+		expect(at({ mask: "//example.com/x.png" })).toBeNull()
+	})
+
+	it("draws the first built-in pattern for an address that isn't one", () => {
+		const draw = (list: CustomPattern[]) =>
+			renderToStaticMarkup(
+				<svg>
+					<CustomPatternsContext.Provider value={list}>
+						<PatternTile
+							id="t"
+							paletteIdx={CUSTOM_PATTERN_BASE}
+							bgColor="#fff"
+							inkColor="#000"
+						/>
+					</CustomPatternsContext.Provider>
+				</svg>
+			)
+		const html = draw([{ mask: "https://example.com/x.png" }])
+		expect(html).not.toContain("example.com")
+		expect(html).not.toContain("<image")
+		expect(draw([{ mask: "data:image/png;base64,AAAA" }])).toContain("<image")
+	})
+})
+
 describe("insert / remove", () => {
 	const a: CustomPattern = { size: 2, bits: "1000" }
 	const b: CustomPattern = { size: 2, bits: "0100" }

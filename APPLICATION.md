@@ -6039,7 +6039,8 @@ stays crisp at any export size) and never rasterized. A fresh
 **Stored addresses are checked where they are used.** A picture is
 only ever held as data (`data:image/…`): an image annotation, a custom
 image glyph and a library thumbnail draw nothing when their stored
-value is anything else, and the server refuses a visual whose inline
+value is anything else, an uploaded fill pattern draws the first
+built-in pattern instead, and the server refuses a visual whose inline
 thumbnail is not one. A font face's file is fetched only from
 `https://fonts.gstatic.com/`. Every upload already stores these forms,
 so this changes nothing for a picture or font added through the app;
