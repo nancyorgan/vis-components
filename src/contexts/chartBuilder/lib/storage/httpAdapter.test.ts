@@ -126,6 +126,66 @@ describe("diffing saves", () => {
 })
 
 describe("datasets", () => {
+	it("runs two saves of one data set in order, never interleaved", async () => {
+		// The first save's body PUT is held open; the second save (one more
+		// version) is asked for while it hangs.
+		let release: () => void = () => undefined
+		const held = new Promise<void>((resolve) => {
+			release = resolve
+		})
+		let holdNext = true
+		const mock = stubFetch(async (path, init) => {
+			if (holdNext && init?.method === "PUT" && path === "/api/datasets/ds-1") {
+				holdNext = false
+				await held
+			}
+			return okEmpty()
+		})
+		const adapter = createHttpStorageAdapter()
+		const v1 = { id: "dv-1", filename: "a.csv", createdAt: 0, rows: [{ a: "1" }] }
+		const v2 = { id: "dv-2", filename: "Filtered data", createdAt: 1, rows: [] }
+		const first = adapter.saveDatasets({
+			"ds-1": { id: "ds-1", name: "One", versions: [v1] },
+		} as never)
+		const second = adapter.saveDatasets({
+			"ds-1": { id: "ds-1", name: "One", versions: [v1, v2] },
+		} as never)
+		await new Promise((resolve) => setTimeout(resolve, 0))
+		release()
+		await Promise.all([first, second])
+		// The second save's metadata (the one listing dv-2) is the last write.
+		expect(calls(mock).filter((c) => c.startsWith("PUT"))).toEqual([
+			"PUT /api/datasets/ds-1",
+			"PUT /api/datasets/ds-1/versions/dv-1",
+			"PUT /api/datasets/ds-1/meta",
+			"PUT /api/datasets/ds-1",
+			"PUT /api/datasets/ds-1/versions/dv-2",
+			"PUT /api/datasets/ds-1/meta",
+		])
+	})
+
+	it("still runs a queued save after the one before it failed", async () => {
+		let failFirst = true
+		const mock = stubFetch((_path, init) => {
+			if (init?.method === "PUT" && failFirst) {
+				failFirst = false
+				return failed()
+			}
+			return okEmpty()
+		})
+		const adapter = createHttpStorageAdapter()
+		const v1 = { id: "dv-1", filename: "a.csv", createdAt: 0, rows: [{ a: "1" }] }
+		const first = adapter.saveDatasets({
+			"ds-1": { id: "ds-1", name: "One", versions: [v1] },
+		} as never)
+		const second = adapter.saveDatasets({
+			"ds-1": { id: "ds-1", name: "Renamed", versions: [v1] },
+		} as never)
+		await expect(first).rejects.toThrow(/500/)
+		await second
+		expect(calls(mock).at(-1)).toBe("PUT /api/datasets/ds-1/meta")
+	})
+
 	it("diffs the record and sends uncompressed bodies", async () => {
 		const ds1 = { id: "ds-1", name: "One" }
 		const mock = stubFetch((path) =>

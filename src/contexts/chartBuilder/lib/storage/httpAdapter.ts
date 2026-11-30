@@ -348,6 +348,9 @@ export const createHttpStorageAdapter = (): StorageContentAdapter => {
 	 *  can't infer them, and leaving them meant the server kept serving
 	 *  deleted rows forever. */
 	const knownVersionIds = new Map<string, Set<string>>()
+	/** The end of each data set's queue of saves still in flight
+	 *  (`saveDatasets`); an entry is dropped once its queue drains. */
+	const datasetWriteTails = new Map<string, Promise<void>>()
 
 	/** Last-written ROWS array per `<datasetId>:<versionId>`, held weakly.
 	 *  The atoms treat datasets immutably, so an unchanged rows reference
@@ -998,15 +1001,38 @@ export const createHttpStorageAdapter = (): StorageContentAdapter => {
 			// An edited seed dataset stays in memory; an adopted one is the
 			// user's own and syncs like any other.
 			const own = stripSeedDatasets(datasets)
-			await syncCollection(
-				baselines.datasets,
-				recordToMap(own),
-				async (id, serialized) => {
-					const dataset = own[id]
-					if (!dataset) return
+			// One data set's saves run ONE AT A TIME, in the order they were
+			// asked for. A triplet is several requests, and two of them
+			// interleaved (a fork's first save still in flight when the next
+			// version is appended) could land the OLDER metadata last — which
+			// the server reads as "these are all the versions" and deletes the
+			// newer version's rows. The diff is taken when a save's turn comes,
+			// against what the save before it left on the server.
+			const ops: Promise<void>[] = []
+			for (const [id, serialized] of recordToMap(own)) {
+				const dataset = own[id]
+				if (!dataset) continue
+				const pending = datasetWriteTails.get(id)
+				if (!pending && baselines.datasets.get(id) === serialized) continue
+				const write = async (): Promise<void> => {
+					if (baselines.datasets.get(id) === serialized) return
 					await putDatasetTriplet(dataset, serialized)
+					baselines.datasets.set(id, serialized)
 				}
-			)
+				const run = (pending ?? Promise.resolve()).then(write)
+				const tail = run.then(
+					() => undefined,
+					() => undefined
+				)
+				datasetWriteTails.set(id, tail)
+				void tail.then(() => {
+					if (datasetWriteTails.get(id) === tail) datasetWriteTails.delete(id)
+				})
+				ops.push(run)
+			}
+			const results = await Promise.allSettled(ops)
+			const failure = results.find((r) => r.status === "rejected")
+			if (failure) throw (failure as PromiseRejectedResult).reason
 		},
 
 		deleteDatasets: async (ids) => {
