@@ -5768,7 +5768,8 @@ whichever of "all" / "off" it didn't visit last; a fresh page goes to
 - **Paced** (title "Info tips", plain icon) — the default: helper tips
   show on their own, as the catalog paces them.
 - **All** (title "All info tips", filled purple like the other on
-  toggles) — every tip for the current view at once, the board below.
+  toggles) — a "?" marker on every control in the current view that has
+  a tip, the board below. Clicking a marker shows that tip.
 - **Off** (title "Info tips off", the bubble inside a circle with a
   slash through it) — no helper bubbles at all, paced or board.
 
@@ -5778,7 +5779,7 @@ between the editor's Accessibility check and Settings; hidden on phones
 (below `sm`), where the header must stay one line. Unlike the other
 header toggles the setting is kept: device-local (localStorage
 `vis-components:infoTipsMode`), across sessions, in step across tabs, and
-across navigation, so on "all" the next view shows its tips too. The
+across navigation, so on "all" the next view shows its markers too. The
 `?tips=off` / `?tips=on` URL switches set it to off / paced (a browser that
 used the old `?tips=off` flag starts on "off").
 
@@ -5789,23 +5790,48 @@ used the old `?tips=off` flag starts on "off").
   sticky milestones ("has made a chart", visit count) treated as reached.
   Over a dialog only that dialog's tips show (Export, Edit data); an
   unnamed dialog shows none. Tips that share an anchor merge into one
-  bubble, one paragraph each, catalog order.
-- **Layout** (`layoutBoard`, `src/tips/bubbleLayout.ts`): no bubble
-  overlaps another or the header; then as little as possible of another
-  tip's control is covered, and no pointer tip ends under a bubble; then
-  each bubble sits as near its control as it can, on its preferred side.
-  When that's crowded a bubble moves further out on a longer pointer
-  that may lean toward the control; a pointer passing another bubble goes
-  under it, never across its words. The board follows scrolling and lays
-  itself out afresh once things stop moving, and picks up controls as
-  they come into view.
-- **Hiding:** a bubble's check hides it until the board is next turned
-  on. Hovering a bubble brings it to the front. The wheel over a bubble
-  scrolls the panel beneath it. An open menu clears the board until it
-  closes.
+  marker and one bubble, one paragraph each, catalog order.
+- **Markers** (`layoutMarkers`, `src/tips/bubbleLayout.ts`): each tip
+  shows as a small filled-purple circle with a "?" (hover label "Info
+  tip"), on its control's top-right corner like a badge (mostly above
+  the control, so a short control's text stays readable), kept inside
+  the window and below the header. If another marker is already
+  on that spot it takes the top-left, bottom-right or bottom-left corner
+  instead. Markers follow scrolling and appear as controls come into
+  view.
+- **What a tip points at** (`targetRect`, `src/tips/tipDom.ts`; the
+  pink ring and the marker, paced tips included): what the person sees
+  of the control, not its whole HTML box. An element that paints no box
+  of its own (no fill, border or shadow) is drawn in to its visible
+  content plus 4px, on each axis where that frees 40px or more: a
+  full-width section heading rings just its chevron and words, while a
+  button's ordinary padding stays inside the ring. Whatever a scrolling
+  ancestor hides is cut off (the Edit dialog's grid rings only the rows
+  in view). Whether an element paints a box is judged once, so a hover
+  fill never makes the ring jump.
+- **Hand placement:** `src/tips/markerOffsets.json` lists, per tip
+  anchor, how far (px) its marker sits from the default spot (or, with
+  `"from": "left"`, from the same spot on the control's top-left corner;
+  a drag records whichever side the marker ends nearer, so a marker near
+  the left end of a wide control stays there at any window width); a listed
+  marker sits exactly there (still kept inside the window), an unlisted
+  one gets the default. To change them, run the dev server (`pnpm dev`;
+  a deployed build ignores the switch) and open any page with
+  `?tips=arrange`: Info tips turns to "all", every marker can be dragged
+  (a plain click still opens its tip), and a bar at the bottom offers
+  **Copy positions** (the file's new contents, to paste over it),
+  **Undo my moves** and **Done**. Drags are a draft kept in that browser
+  only; they reach everyone once pasted into the file.
+- **Opening a tip:** clicking a marker shows that tip's bubble, pointing
+  at the control (which gets the pink ring), exactly as a paced tip
+  looks. One bubble at a time: clicking another marker swaps to it.
+  Clicking the same marker again, the bubble's check, or Escape closes
+  it; the marker stays, so the tip can be read again. The page stays
+  usable underneath, and clicking elsewhere doesn't close the bubble. An
+  open menu clears the markers (and the bubble) until it closes.
 - While the setting is on "all" or "off" the paced tips wait; one that
-  was up comes back on "paced". Showing a tip on the board doesn't mark
-  it seen.
+  was up comes back on "paced". Opening a tip from its marker doesn't
+  mark it seen.
   The board works under automation (the paced tips don't).
 
 ---

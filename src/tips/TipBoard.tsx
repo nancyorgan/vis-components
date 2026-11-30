@@ -2,20 +2,38 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { createPortal } from "react-dom"
 
 import { INFO_TIPS_TOGGLE_ATTR } from "./infoTips"
-import { layoutBoard, type BubbleLayout, type Rect } from "./bubbleLayout"
-import { AnchorRing, BubbleOutline, CheckButton, rectOf } from "./TipBubble"
-import { findAnchor, menuOpen, openDialog } from "./tipDom"
+import { Button } from "../components/ui/Button"
+import { MARKER_SIZE, layoutMarkers, markerOffsetFor, type Rect } from "./bubbleLayout"
+import {
+	SAVED_MARKER_OFFSETS,
+	isArranging,
+	markerOffsetsFile,
+	readMarkerDraft,
+	setArranging,
+	writeMarkerDraft,
+	type MarkerOffset,
+} from "./markerArrange"
+import { TipBubble, rectOf } from "./TipBubble"
+import { findAnchor, menuOpen, openDialog, targetRect } from "./tipDom"
 import { tipsForView, type BoardTip } from "./tipEngine"
 import { TIP_MOMENTS, type TipPage } from "./tips"
 
 /** How often to look for anchors that came into view or went away. */
 const POLL_MS = 200
-/** How long anchors must stay put before the bubbles are laid out again. */
-const SETTLE_MS = 150
+/** Arranging: a press that moves this far is a drag, not a click. */
+const DRAG_PX = 3
+
+type Drag = {
+	anchor: string
+	x: number
+	y: number
+	/** Where the marker and its control were when the drag began. */
+	spot: { top: number; left: number }
+	rect: Rect
+	moved: boolean
+}
 
 type Found = { tip: BoardTip; el: Element }
-
-type Placed = { rect: Rect; layout: BubbleLayout; w: number; h: number }
 
 const sameFound = (a: readonly Found[], b: readonly Found[]) =>
 	a.length === b.length &&
@@ -33,30 +51,16 @@ const sameFound = (a: readonly Found[], b: readonly Found[]) =>
 const rectKey = (r: Rect) =>
 	`${Math.round(r.top)},${Math.round(r.left)},${Math.round(r.width)},${Math.round(r.height)}`
 
-/** A wheel over a bubble scrolls the panel underneath it (the sidebar,
- *  say), as it would with the board off. The window itself scrolls on
- *  its own: a fixed element's wheel already reaches it. */
-const scrollUnderneath = (e: React.WheelEvent) => {
-	const under = document
-		.elementsFromPoint(e.clientX, e.clientY)
-		.find((el) => !el.closest("[data-tip-bubble]"))
-	for (let n = under ?? null; n && n !== document.body; n = n.parentElement) {
-		const { overflowX, overflowY } = window.getComputedStyle(n)
-		const canY = /auto|scroll/.test(overflowY) && n.scrollHeight > n.clientHeight
-		const canX = /auto|scroll/.test(overflowX) && n.scrollWidth > n.clientWidth
-		if (canY || canX) {
-			n.scrollBy({ top: e.deltaY, left: e.deltaX })
-			return
-		}
-	}
-}
-
 /**
- * The Info tips board (header toggle): every helper bubble that belongs
- * to the current view, all at once, each pointing at its control. Only
- * anchors already on screen get one; the board follows scrolling and
- * picks up controls as they come into view. Each bubble's check hides it
- * until the board is next turned on. Steps aside while a menu is open.
+ * Info tips on "all" (header toggle): a small "?" marker on every control
+ * in the current view that has a helper tip. Clicking a marker opens that
+ * tip's bubble, one at a time; clicking it again, the bubble's check or
+ * Escape closes it. Only anchors already on screen get a marker; the
+ * markers follow scrolling and pick up controls as they come into view.
+ * Steps aside while a menu is open.
+ *
+ * On the dev server, with `?tips=arrange` the markers can also be dragged to a better spot
+ * and the new placements copied out (markerArrange.ts).
  */
 export const TipBoard = ({
 	page,
@@ -71,10 +75,29 @@ export const TipBoard = ({
 }) => {
 	const [found, setFound] = useState<Found[]>([])
 	const [paused, setPaused] = useState(false)
-	const [dismissed, setDismissed] = useState<ReadonlySet<string>>(() => new Set())
-	const [front, setFront] = useState<string | null>(null)
-	const [placed, setPlaced] = useState<ReadonlyMap<string, Placed>>(() => new Map())
-	const bubbles = useRef(new Map<string, HTMLDivElement>())
+	/** The anchor whose tip is open. */
+	const [open, setOpen] = useState<string | null>(null)
+	const [spots, setSpots] = useState<ReadonlyMap<string, { top: number; left: number }>>(
+		() => new Map()
+	)
+
+	// Arranging (`?tips=arrange`): this browser's dragged placements, over
+	// the shipped ones.
+	const [arrangeOn, setArrangingState] = useState(isArranging)
+	// Dev server only; the constant lets a deployed build drop the code.
+	const arranging = import.meta.env.DEV && arrangeOn
+	const [draft, setDraft] = useState<Record<string, MarkerOffset>>(() =>
+		isArranging() ? readMarkerDraft() : {}
+	)
+	const [copied, setCopied] = useState<"yes" | "failed" | null>(null)
+	const drag = useRef<Drag | null>(null)
+	const justDragged = useRef(false)
+	const offsets = arranging ? { ...SAVED_MARKER_OFFSETS, ...draft } : SAVED_MARKER_OFFSETS
+	const offsetsKey = arranging ? markerOffsetsFile(SAVED_MARKER_OFFSETS, draft) : ""
+	const offsetsRef = useRef(offsets)
+	useLayoutEffect(() => {
+		offsetsRef.current = offsets
+	})
 
 	// Which tips have their anchor on screen right now.
 	useEffect(() => {
@@ -88,182 +111,214 @@ export const TipBoard = ({
 				hasChart,
 			})
 			const next = tips.flatMap((tip) => {
-				if (dismissed.has(tip.anchor)) return []
 				const el = findAnchor(tip.anchor, true)
 				return el ? [{ tip, el }] : []
 			})
 			setFound((prev) => (sameFound(prev, next) ? prev : next))
+			// A tip whose control went away closes.
+			setOpen((o) => (o !== null && next.some((f) => f.tip.anchor === o) ? o : null))
 		}
 		check()
 		const id = window.setInterval(check, POLL_MS)
 		return () => window.clearInterval(id)
-	}, [page, pathname, hasData, hasChart, dismissed])
+	}, [page, pathname, hasData, hasChart])
 
-	// Lay the bubbles out whenever a bubble's size, the header or the
-	// window changes. While anchors move (a scroll, a tray resizing) the
-	// bubbles ride along with them, and get laid out afresh once they've
-	// stayed put a moment, so nothing hops about mid-scroll.
+	// The markers ride along with their anchors (a scroll, a tray resizing).
 	useLayoutEffect(() => {
 		if (paused || found.length === 0) return
 		const toggle = document.querySelector(`[${INFO_TIPS_TOGGLE_ATTR}]`)
-		// The header stays usable: no bubble covers it.
-		const header = toggle?.closest("header") ?? toggle
+		const header = toggle?.closest("header") ?? null
 		let frame = 0
-		let solvedShape = ""
-		let lastWhere = ""
-		let movedAt: number | null = null
-		let solved: ReadonlyMap<string, Placed> = new Map()
+		let last = ""
 		const tick = () => {
 			frame = window.requestAnimationFrame(tick)
-			const rects = found.map((f) => rectOf(f.el))
-			const sizes = found.map((f) => {
-				const b = bubbles.current.get(f.tip.anchor)
-				return b ? { w: b.offsetWidth, h: b.offsetHeight } : null
-			})
-			const keepClear = header ? [rectOf(header)] : []
+			// A control scrolled partly under the header keeps its marker
+			// below it (a dialog sits over the header, so not there).
+			const floor = header && openDialog() === null ? rectOf(header).top + rectOf(header).height : 0
+			const items = found.map((f) => ({
+				anchor: targetRect(f.el),
+				minTop: header?.contains(f.el) ? 0 : floor,
+				offset: offsetsRef.current[f.tip.anchor],
+			}))
 			const vw = window.innerWidth
 			const vh = window.innerHeight
-			const shape = [
-				vw,
-				vh,
-				...keepClear.map(rectKey),
-				...sizes.map((sz) => (sz ? `${sz.w}x${sz.h}` : "-")),
-			].join(";")
-			const where = rects.map(rectKey).join(";")
-			const now = window.performance.now()
-			const settled = movedAt !== null && now - movedAt >= SETTLE_MS
-			if (shape !== solvedShape || settled) {
-				solvedShape = shape
-				lastWhere = where
-				movedAt = null
-				const items = found.flatMap((f, i) => {
-					const size = sizes[i]
-					const rect = rects[i]
-					return size && rect
-						? [{ anchor: f.tip.anchor, rect, size, preferred: f.tip.placement }]
-						: []
-				})
-				const layouts = layoutBoard(
-					items.map((it) => ({
-						anchor: it.rect,
-						w: it.size.w,
-						h: it.size.h,
-						preferred: it.preferred,
-					})),
-					keepClear,
-					vw,
-					vh
-				)
-				solved = new Map(
-					items.flatMap((it, i) => {
-						const layout = layouts[i]
-						return layout
-							? [[it.anchor, { rect: it.rect, layout, w: it.size.w, h: it.size.h }] as const]
-							: []
-					})
-				)
-				setPlaced(solved)
-				return
-			}
-			if (where === lastWhere) return
-			lastWhere = where
-			movedAt = now
-			setPlaced(
+			const key = [vw, vh, ...items.map((it) => `${rectKey(it.anchor)}/${it.minTop}`)].join(";")
+			if (key === last) return
+			last = key
+			const placed = layoutMarkers(items, vw, vh)
+			setSpots(
 				new Map(
 					found.flatMap((f, i) => {
-						const p = solved.get(f.tip.anchor)
-						const r = rects[i]
-						if (!p || !r) return []
-						const layout = {
-							...p.layout,
-							top: p.layout.top + r.top - p.rect.top,
-							left: p.layout.left + r.left - p.rect.left,
-						}
-						return [[f.tip.anchor, { ...p, rect: r, layout }] as const]
+						const spot = placed[i]
+						return spot ? [[f.tip.anchor, spot] as const] : []
 					})
 				)
 			)
 		}
 		tick()
 		return () => window.cancelAnimationFrame(frame)
-	}, [found, paused])
+	}, [found, paused, offsetsKey])
 
-	if (paused || found.length === 0) return null
-	// Three layers: the rings, then every outline (pointer included), then
-	// every bubble's body and text. A pointer that has to pass another
-	// bubble goes under it rather than cutting across its words.
+	// Escape closes the open tip (a dialog's own Escape comes first).
+	useEffect(() => {
+		if (open === null) return
+		const onKey = (e: KeyboardEvent) => {
+			if (e.key !== "Escape" || document.querySelector('[aria-modal="true"]')) return
+			setOpen(null)
+		}
+		window.addEventListener("keydown", onKey)
+		return () => window.removeEventListener("keydown", onKey)
+	}, [open])
+
+	const dragHandlers = (anchor: string) => ({
+		onPointerDown: (e: React.PointerEvent<HTMLButtonElement>) => {
+			const el = found.find((f) => f.tip.anchor === anchor)?.el
+			const spot = spots.get(anchor)
+			if (e.button !== 0 || !el || !spot) return
+			justDragged.current = false
+			drag.current = {
+				anchor,
+				x: e.clientX,
+				y: e.clientY,
+				spot,
+				rect: targetRect(el),
+				moved: false,
+			}
+			e.currentTarget.setPointerCapture(e.pointerId)
+		},
+		onPointerMove: (e: React.PointerEvent<HTMLButtonElement>) => {
+			const d = drag.current
+			if (!d || d.anchor !== anchor) return
+			const dx = e.clientX - d.x
+			const dy = e.clientY - d.y
+			if (!d.moved && Math.hypot(dx, dy) < DRAG_PX) return
+			d.moved = true
+			setCopied(null)
+			setDraft((prev) => {
+				const next = {
+					...prev,
+					[anchor]: markerOffsetFor(d.rect, {
+						top: d.spot.top + dy,
+						left: d.spot.left + dx,
+					}),
+				}
+				writeMarkerDraft(next)
+				return next
+			})
+		},
+		onPointerUp: () => {
+			justDragged.current = drag.current?.moved ?? false
+			drag.current = null
+		},
+		onPointerCancel: () => {
+			drag.current = null
+		},
+	})
+
+	const arrangeBar = import.meta.env.DEV && arranging
+		? createPortal(
+				<div
+					role="region"
+					aria-label="Arrange info tips"
+					data-testid="info-tip-arrange"
+					className="fixed bottom-3 left-1/2 z-[70] flex -translate-x-1/2 items-center gap-3 rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm shadow-lg vc-text dark:border-stone-600 dark:bg-stone-800"
+				>
+					<span>
+						Drag any ? to move it.
+						{copied === "yes" && " Copied."}
+						{copied === "failed" && " Couldn't copy."}
+					</span>
+					<Button
+						compact
+						onClick={() => {
+							const text = markerOffsetsFile(SAVED_MARKER_OFFSETS, draft)
+							window.navigator.clipboard.writeText(text).then(
+								() => setCopied("yes"),
+								() => setCopied("failed")
+							)
+						}}
+					>
+						Copy positions
+					</Button>
+					<Button
+						compact
+						onClick={() => {
+							setCopied(null)
+							setDraft({})
+							writeMarkerDraft({})
+						}}
+					>
+						Undo my moves
+					</Button>
+					<Button
+						compact
+						onClick={() => {
+							setArranging(false)
+							setArrangingState(false)
+						}}
+					>
+						Done
+					</Button>
+				</div>,
+				document.body
+			)
+		: null
+
+	if (paused || found.length === 0) return arrangeBar
+	const opened = found.find((f) => f.tip.anchor === open)
 	return createPortal(
 		<div role="region" aria-label="Info tips">
-			{found.map((f) => {
-				const p = placed.get(f.tip.anchor)
-				return p ? <AnchorRing key={f.tip.anchor} rect={p.rect} /> : null
-			})}
-			{found.map((f) => {
-				const p = placed.get(f.tip.anchor)
-				return p ? (
-					<div
-						key={f.tip.anchor}
-						aria-hidden="true"
-						className="pointer-events-none fixed z-[60]"
-						style={{
-							// Whole pixels, so the outline's half-pixel line stays crisp.
-							top: Math.round(p.layout.top),
-							left: Math.round(p.layout.left),
-							width: p.w,
-							height: p.h,
-						}}
-					>
-						<BubbleOutline w={p.w} h={p.h} layout={p.layout} />
-					</div>
-				) : null
-			})}
 			{found.map(({ tip }) => {
-				const p = placed.get(tip.anchor)
-				const raise = () => setFront(tip.anchor)
+				const spot = spots.get(tip.anchor)
+				if (!spot) return null
+				const isOpen = tip.anchor === open
 				return (
-					<div
+					<button
 						key={tip.anchor}
-						ref={(el) => {
-							if (el) bubbles.current.set(tip.anchor, el)
-							else bubbles.current.delete(tip.anchor)
-						}}
-						role="note"
+						type="button"
+						// Counts as part of the tips, not as something covering
+						// the control (tipDom `inView`).
 						data-tip-bubble
-						data-testid="info-tip"
-						onPointerEnter={raise}
-						onFocus={raise}
-						onWheel={scrollUnderneath}
-						className={`fixed w-[330px] max-w-[calc(100vw-16px)] px-4 py-3.5 ${
-							front === tip.anchor ? "z-[62]" : "z-[61]"
+						data-testid="info-tip-marker"
+						data-anchor={tip.anchor}
+						title="Info tip"
+						aria-label="Info tip"
+						aria-expanded={isOpen}
+						onClick={() => {
+							// The click that ends a drag isn't a click.
+							if (justDragged.current) {
+								justDragged.current = false
+								return
+							}
+							setOpen(isOpen ? null : tip.anchor)
+						}}
+						{...(import.meta.env.DEV && arranging ? dragHandlers(tip.anchor) : {})}
+						className={`vc-toggle-on fixed z-[60] flex items-center justify-center rounded-full border text-xs leading-none font-bold shadow-md ring-2 ring-white dark:ring-stone-900 ${
+							arranging ? "cursor-grab touch-none active:cursor-grabbing" : ""
 						}`}
 						style={{
-							top: p ? Math.round(p.layout.top) : 0,
-							left: p ? Math.round(p.layout.left) : 0,
-							// Invisible until it's been measured and placed.
-							visibility: p ? "visible" : "hidden",
+							top: Math.round(spot.top),
+							left: Math.round(spot.left),
+							width: MARKER_SIZE,
+							height: MARKER_SIZE,
 						}}
 					>
-						{/* The body's fill, inside the outline's 1px line. */}
-						<div
-							aria-hidden="true"
-							className="absolute inset-px rounded-[19px] bg-white dark:bg-stone-800"
-						/>
-						<div className="relative flex items-center gap-3">
-							<div className="flex min-w-0 flex-1 flex-col gap-2 text-sm vc-text">
-								{tip.bodies.map((body) => (
-									<p key={body}>{body}</p>
-								))}
-							</div>
-							<CheckButton
-								label="Hide tip"
-								onClick={() =>
-									setDismissed((d) => new Set(d).add(tip.anchor))
-								}
-							/>
-						</div>
-					</div>
+						?
+					</button>
 				)
 			})}
+			{opened && (
+				<TipBubble
+					key={opened.tip.anchor}
+					bodies={opened.tip.bodies}
+					placement={opened.tip.placement}
+					anchor={opened.el}
+					onNext={() => setOpen(null)}
+					label="Info tip"
+					testId="info-tip"
+				/>
+			)}
+			{arrangeBar}
 		</div>,
 		document.body
 	)

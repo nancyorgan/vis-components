@@ -64,11 +64,11 @@ const OffIcon = () => {
 }
 
 /** Header toggle (speech bubble with three dots), three settings in turn:
- *  paced → all → paced → off → paced → …  "All" shows every helper bubble
- *  for the current view at once (TipBoard); "off" hides every helper
- *  bubble and draws the icon crossed out. The setting is kept across
- *  sessions. On every page; hidden on phones, where the header has to
- *  stay one line and a board of 330px bubbles has no room. */
+ *  paced → all → paced → off → paced → …  "All" puts a "?" marker on
+ *  every control in the current view that has a helper tip (TipBoard);
+ *  "off" hides every helper bubble and draws the icon crossed out. The
+ *  setting is kept across sessions. On every page; hidden on phones,
+ *  where the header has to stay one line. */
 export const InfoTipsToggle = () => {
 	const [mode, setMode] = useAtom(infoTipsModeAtom)
 	const [lastTrip, setLastTrip] = useAtom(infoTipsLastTripAtom)

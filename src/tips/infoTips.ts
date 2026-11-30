@@ -3,8 +3,8 @@ import { atom } from "jotai"
 /** The header's Info tips toggle has three settings:
  *  - "paced" — the default: helper tips show one moment at a time, as
  *    their time comes (tips.ts explains the pacing).
- *  - "all" — every helper bubble for the current view shows at once
- *    (TipBoard), and the paced tips wait.
+ *  - "all" — every control in the current view that has a helper tip
+ *    gets a "?" marker that opens it (TipBoard), and the paced tips wait.
  *  - "off" — no helper bubbles at all.
  *  Device-local and kept across sessions (`infoTipsModeAtom`). */
 export type InfoTipsMode = "paced" | "all" | "off"
@@ -27,5 +27,5 @@ export const nextInfoTipsMode = (
 	return lastTrip === "all" ? "off" : "all"
 }
 
-/** Marks the header toggle; the board keeps the header clear of bubbles. */
+/** Marks the header toggle, so TipBoard can find the header. */
 export const INFO_TIPS_TOGGLE_ATTR = "data-info-tips-toggle"

@@ -9,6 +9,7 @@ import {
 } from "../contexts/chartBuilder/store/atoms"
 import { stringifyJsonDangerous } from "../lib/json"
 import type { InfoTipsMode } from "./infoTips"
+import { CAN_ARRANGE, setArranging } from "./markerArrange"
 import { TipBoard } from "./TipBoard"
 import { TipBubble } from "./TipBubble"
 import { findAnchor, menuOpen, openDialog, pageFor } from "./tipDom"
@@ -93,6 +94,8 @@ const applyUrlSwitch = () => {
 		session.set(VISIT_KEY, "")
 	}
 	if (flag === "fast") session.set(FAST_KEY, "1")
+	// Drag the Info tips markers into place (markerArrange.ts; dev only).
+	if (flag === "arrange") setArranging(true)
 }
 
 /** The Info tips setting a page load asks for: `?tips=off` / `?tips=on`,
@@ -103,6 +106,7 @@ const startupMode = (): InfoTipsMode | null => {
 	const flag = new URLSearchParams(window.location.search).get("tips")
 	if (flag === "off") return "off"
 	if (flag === "on") return "paced"
+	if (flag === "arrange" && CAN_ARRANGE) return "all"
 	const s = readState()
 	if (!s.off) return null
 	writeState({ ...s, off: false })
@@ -142,8 +146,8 @@ type Active = {
  * unless the tab opted in with `?tips=fast`, `?tips=reset` or `?tips=on`.
  *
  * The header's Info tips setting (infoTips.ts) can pause them: on "all"
- * TipBoard shows every tip for the view at once (that works under
- * automation too); on "off" nothing shows. Either way a tip that was up
+ * TipBoard marks every tip in the view with a "?" that opens it (that
+ * works under automation too); on "off" nothing shows. Either way a tip that was up
  * comes back once the setting is back to "paced".
  */
 export const TipHost = () => {
@@ -328,7 +332,8 @@ export const TipHost = () => {
 	return (
 		<TipBubble
 			key={tip.id}
-			tip={tip}
+			bodies={[tip.body]}
+			placement={tip.placement}
 			anchor={active.anchor}
 			onNext={advance}
 		/>

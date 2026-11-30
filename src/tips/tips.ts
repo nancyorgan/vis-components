@@ -1,7 +1,8 @@
 /**
  * THE TIP CATALOG — every helper bubble the app can show, in one place.
- * The header's Info tips toggle can show every tip for the current view
- * at once, straight from this list (TipBoard), or turn them all off
+ * The header's Info tips toggle can mark every tip in the current view
+ * with a "?" that opens it, straight from this list (TipBoard), or turn
+ * them all off
  * (APPLICATION.md §10e).
  *
  * Edit freely: titles and bodies are plain strings, and the order of
@@ -56,7 +57,8 @@
  * ── Previewing ──────────────────────────────────────────────────────────
  * Add `?tips=reset` to any URL to forget which tips were seen, and
  * `?tips=fast` to drop the pacing waits for this tab (conditions still
- * apply) — handy for walking the whole sequence. `?tips=off` / `?tips=on`
+ * apply) — handy for walking the whole sequence. `?tips=arrange` makes
+ * the Info tips "?" markers draggable (markerArrange.ts; dev server only). `?tips=off` / `?tips=on`
  * set the header's Info tips setting to "off" / "paced" for this browser.
  */
 

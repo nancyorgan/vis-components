@@ -135,8 +135,9 @@ export const parseTipState = (raw: string | null): TipState => {
 	}
 }
 
-/** One bubble on the Info tips board: every catalog tip that points at
- *  the same anchor, merged so two tips never stack on one control. */
+/** One "?" marker on the Info tips board, and the bubble it opens: every
+ *  catalog tip that points at the same anchor, merged so two tips never
+ *  stack on one control. */
 export type BoardTip = {
 	anchor: string
 	/** The first tip's preferred side. */

@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest"
 
-import { layoutBoard, layoutBubble, type BoardItem, type Rect } from "./bubbleLayout"
+import { MARKER_SIZE, layoutMarkers, markerOffsetFor } from "./bubbleLayout"
+import { markerOffsetsFile, parseMarkerOffsets } from "./markerArrange"
 import { nextInfoTipsMode } from "./infoTips"
 import { tipsForView, type TipView } from "./tipEngine"
 import { TIP_MOMENTS, type TipMoment } from "./tips"
 
-/** The header's Info tips toggle: every tip for the view at once. */
+/** The header's Info tips toggle: a marker for every tip in the view. */
 
 const view = (over: Partial<TipView> = {}): TipView => ({
 	page: "library",
@@ -93,90 +94,99 @@ describe("tipsForView", () => {
 	})
 })
 
-const VW = 1400
-const VH = 900
+describe("layoutMarkers", () => {
+	const VW = 1400
+	const VH = 900
 
-const overlaps = (a: Rect, b: Rect) =>
-	a.left < b.left + b.width &&
-	b.left < a.left + a.width &&
-	a.top < b.top + b.height &&
-	b.top < a.top + a.height
-
-const boxes = (items: readonly BoardItem[], keepClear: Rect[] = []) =>
-	layoutBoard(items, keepClear, VW, VH).map((l, i) => ({
-		...l,
-		box: { top: l.top, left: l.left, width: items[i]!.w, height: items[i]!.h },
-	}))
-
-describe("layoutBoard", () => {
-	it("puts a lone bubble where the single-tip layout would", () => {
-		const anchor = { top: 200, left: 400, width: 80, height: 30 }
-		const [only] = boxes([{ anchor, w: 330, h: 80, preferred: "bottom" }])
-		expect(only).toMatchObject(layoutBubble(anchor, 330, 80, "bottom", VW, VH))
-	})
-
-	it("stacks bubbles for a column of sidebar headings without overlap", () => {
-		// Five section headings 60px apart; their bubbles are taller than
-		// that, so they must spread out (or change side).
-		const items: BoardItem[] = [0, 1, 2, 3, 4].map((i) => ({
-			anchor: { top: 120 + i * 60, left: 0, width: 360, height: 32 },
-			w: 330,
-			h: 84,
-			preferred: "right",
-		}))
-		const placed = boxes(items)
-		for (let i = 0; i < placed.length; i++)
-			for (let j = i + 1; j < placed.length; j++)
-				expect(overlaps(placed[i]!.box, placed[j]!.box)).toBe(false)
-	})
-
-	it("lands every pointer on its anchor, however far out the bubble sits", () => {
-		const items: BoardItem[] = [0, 1, 2, 3, 4, 5].map((i) => ({
-			anchor: { top: 300 + i * 50, left: 0, width: 360, height: 32 },
-			w: 330,
-			h: 84,
-			preferred: "right",
-		}))
-		for (const [i, l] of boxes(items).entries()) {
-			const a = items[i]!.anchor
-			const v = l.placement === "top" || l.placement === "bottom"
-			// The tip, in window space, along the edge's axis…
-			const tip = (v ? l.left : l.top) + l.tip
-			expect(tip).toBeGreaterThanOrEqual(v ? a.left : a.top)
-			expect(tip).toBeLessThanOrEqual(v ? a.left + a.width : a.top + a.height)
-			// …and out from the edge, stopping just short of the anchor.
-			const gap =
-				l.placement === "right"
-					? l.left - (a.left + a.width)
-					: l.placement === "left"
-						? a.left - (l.left + 330)
-						: l.placement === "bottom"
-							? l.top - (a.top + a.height)
-							: a.top - (l.top + 84)
-			expect(gap - l.reach).toBe(8)
-		}
-	})
-
-	it("keeps bubbles off the keep-clear rects", () => {
-		const header: Rect = { top: 0, left: 0, width: VW, height: 56 }
-		const placed = boxes(
-			[
-				// Right beside the header: centered, the bubble would ride up
-				// over it.
-				{ anchor: { top: 60, left: 0, width: 360, height: 32 }, w: 330, h: 120, preferred: "right" },
-			],
-			[header]
+	it("puts the marker on the anchor's top-right corner", () => {
+		const [m] = layoutMarkers(
+			[{ anchor: { top: 200, left: 400, width: 80, height: 30 }, minTop: 0 }],
+			VW,
+			VH
 		)
-		expect(overlaps(placed[0]!.box, header)).toBe(false)
+		expect(m).toEqual({ top: 186, left: 470 })
 	})
 
-	it("avoids covering another tip's anchor when there's room elsewhere", () => {
-		const items: BoardItem[] = [
-			{ anchor: { top: 100, left: 500, width: 100, height: 30 }, w: 330, h: 80, preferred: "bottom" },
-			// Sits right where the first bubble would go below its anchor.
-			{ anchor: { top: 170, left: 520, width: 60, height: 30 }, w: 330, h: 80, preferred: "right" },
-		]
-		const placed = boxes(items)
-		expect(overlaps(placed[0]!.box, items[1]!.anchor)).toBe(false)
+	it("keeps the marker inside the window and below the floor", () => {
+		const [edge, floored] = layoutMarkers(
+			[
+				{ anchor: { top: 0, left: 1300, width: 100, height: 30 }, minTop: 0 },
+				{ anchor: { top: 40, left: 0, width: 360, height: 300 }, minTop: 56 },
+			],
+			VW,
+			VH
+		)
+		expect(edge).toEqual({ top: 2, left: VW - MARKER_SIZE - 2 })
+		expect(floored?.top).toBe(56)
+	})
+
+	it("puts a hand-placed marker at its offset from the default spot", () => {
+		const anchor = { top: 200, left: 400, width: 80, height: 30 }
+		const [m, other] = layoutMarkers(
+			[
+				{ anchor, minTop: 0, offset: { dx: -30, dy: 12 } },
+				// Same control, default spot: unaffected by the moved one.
+				{ anchor, minTop: 0 },
+			],
+			VW,
+			VH
+		)
+		expect(m).toEqual({ top: 198, left: 440 })
+		expect(other).toEqual({ top: 186, left: 470 })
+	})
+
+	it("measures a hand placement from the side of the control it's nearer", () => {
+		const anchor = { top: 200, left: 100, width: 900, height: 30 }
+		// Near the left end: measured from the left corner, so it holds
+		// when the control gets wider.
+		const nearLeft = markerOffsetFor(anchor, { top: 205, left: 150 })
+		expect(nearLeft).toEqual({ dx: 60, dy: 19, from: "left" })
+		const wider = { ...anchor, width: 1400 }
+		expect(layoutMarkers([{ anchor: wider, minTop: 0, offset: nearLeft }], 2000, VH)).toEqual([
+			{ top: 205, left: 150 },
+		])
+		// Near the right end: from the right corner, as the default is.
+		const nearRight = markerOffsetFor(anchor, { top: 186, left: 980 })
+		expect(nearRight).toEqual({ dx: -10, dy: 0 })
+		expect(layoutMarkers([{ anchor, minTop: 0, offset: nearRight }], VW, VH)).toEqual([
+			{ top: 186, left: 980 },
+		])
+	})
+
+	it("moves to another corner when a marker is already there", () => {
+		// A panel and the control in its top-right corner.
+		const [panel, control] = layoutMarkers(
+			[
+				{ anchor: { top: 100, left: 0, width: 360, height: 200 }, minTop: 0 },
+				{ anchor: { top: 104, left: 300, width: 56, height: 24 }, minTop: 0 },
+			],
+			VW,
+			VH
+		)
+		expect(panel).toEqual({ top: 86, left: 350 })
+		expect(control).toEqual({ top: 90, left: 290 })
+	})
+})
+
+describe("marker placements file", () => {
+	it("merges the draft over the shipped placements, sorted, zeros dropped", () => {
+		expect(
+			markerOffsetsFile(
+				{ save: { dx: 1, dy: 2 }, publish: { dx: 3, dy: 4 } },
+				{ publish: { dx: 0, dy: 0 }, "data-section": { dx: -5, dy: 9, from: "left" } }
+			)
+		).toBe(
+			'{\n\t"data-section": { "dx": -5, "dy": 9, "from": "left" },\n\t"save": { "dx": 1, "dy": 2 }\n}\n'
+		)
+		expect(markerOffsetsFile({}, {})).toBe("{}\n")
+	})
+
+	it("reads back what it writes, and ignores malformed entries", () => {
+		const placed = { a: { dx: 4, dy: -7 }, b: { dx: 0, dy: 0, from: "left" as const } }
+		expect(parseMarkerOffsets(markerOffsetsFile({}, placed))).toEqual(placed)
+		expect(parseMarkerOffsets('{"a":{"dx":"4"},"b":3,"c":{"dx":1.4,"dy":2}}')).toEqual({
+			c: { dx: 1, dy: 2 },
+		})
+		expect(parseMarkerOffsets("not json")).toEqual({})
 	})
 })

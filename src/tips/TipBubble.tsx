@@ -9,7 +9,8 @@ import {
 	type BubbleLayout,
 	type Rect,
 } from "./bubbleLayout"
-import type { Tip } from "./tips"
+import { targetRect } from "./tipDom"
+import type { TipPlacement } from "./tips"
 
 export const rectOf = (el: Element): Rect => {
 	const r = el.getBoundingClientRect()
@@ -24,8 +25,7 @@ export const sameRect = (a: Rect | null, b: Rect) =>
 	a.height === b.height
 
 /** The bubble's outline as ONE path: a rounded rectangle with the
- *  pointer grown out of the edge facing the anchor (straight out, or
- *  leaning toward its tip on the Info tips board). Drawn on half-pixel
+ *  pointer grown out of the edge facing the anchor. Drawn on half-pixel
  *  coordinates so the 1px line lands on whole device pixels (crisp, no
  *  aliasing), and as a single stroke so there's no seam where the pointer
  *  meets the edge; a miter join keeps the tip sharp. */
@@ -130,30 +130,38 @@ export const CheckButton = ({
 )
 
 /**
- * One tip, pointing at `anchor`. Follows the anchor every frame (sidebars
+ * One tip bubble, pointing at `anchor`: a paragraph per body. Follows the anchor every frame (sidebars
  * scroll, trays resize), rings it so the eye lands on it, and never takes
  * focus: the person may be mid-task, and the bubble isn't modal — the page
  * stays fully usable underneath.
  */
 export const TipBubble = ({
-	tip,
+	bodies,
+	placement = "bottom",
 	anchor,
 	onNext,
+	label = "Tip",
+	testId,
 }: {
-	tip: Tip
+	bodies: readonly string[]
+	placement?: TipPlacement
 	anchor: Element
 	onNext: () => void
+	/** The bubble's accessible name. */
+	label?: string
+	testId?: string
 }) => {
 	const bodyId = useId()
 	const bubbleRef = useRef<HTMLDivElement>(null)
-	const [anchorRect, setAnchorRect] = useState<Rect>(() => rectOf(anchor))
+	const [anchorRect, setAnchorRect] = useState<Rect>(() => targetRect(anchor))
 	const [size, setSize] = useState<{ w: number; h: number } | null>(null)
 
 	useLayoutEffect(() => {
 		let frame = 0
 		let last: Rect | null = null
 		const tick = () => {
-			const next = rectOf(anchor)
+			// What's visible of the anchor, not its whole box.
+			const next = targetRect(anchor)
 			if (!sameRect(last, next)) {
 				last = next
 				setAnchorRect(next)
@@ -174,7 +182,7 @@ export const TipBubble = ({
 		anchorRect,
 		size?.w ?? 330,
 		size?.h ?? 90,
-		tip.placement ?? "bottom",
+		placement,
 		window.innerWidth,
 		window.innerHeight
 	)
@@ -186,7 +194,8 @@ export const TipBubble = ({
 				ref={bubbleRef}
 				role="dialog"
 				aria-modal="false"
-				aria-label="Tip"
+				aria-label={label}
+				data-testid={testId}
 				aria-describedby={bodyId}
 				aria-live="polite"
 				data-tip-bubble
@@ -201,9 +210,14 @@ export const TipBubble = ({
 			>
 				{size && <BubbleOutline w={size.w} h={size.h} layout={layout} />}
 				<div className="relative flex items-center gap-3">
-					<p id={bodyId} className="min-w-0 flex-1 text-sm vc-text">
-						{tip.body}
-					</p>
+					<div
+						id={bodyId}
+						className="flex min-w-0 flex-1 flex-col gap-2 text-sm vc-text"
+					>
+						{bodies.map((body) => (
+							<p key={body}>{body}</p>
+						))}
+					</div>
 					<CheckButton onClick={onNext} label="OK" />
 				</div>
 			</div>
