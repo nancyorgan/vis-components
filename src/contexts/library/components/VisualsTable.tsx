@@ -233,7 +233,7 @@ export const VisualsTable = ({
 							dir={sortDir}
 							onClick={() => onSort("updatedAt")}
 						>
-							Last edited
+							Edited
 						</SortHeader>
 						<SortHeader
 							field="folderName"

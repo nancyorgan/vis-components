@@ -892,7 +892,7 @@ finding a visual that happens to use it.
 
 - **The list.** A table only, one line per data set: Name (with "Made
   from …" under a data set made from another), Created, Last edited (its
-  newest version), Folder, Rows × columns and Size, each of the latest
+  newest version), Folder, Dimension and Size, each of the latest
   version. Every column sorts (`?sort=`, last edited first by default) and
   the search box filters by name. Size is the rows as CSV, approximately
   (`approxCsvBytes`, `lib/datasetMeta.ts`): derived with the rest of the

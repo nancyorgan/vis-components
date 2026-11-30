@@ -454,7 +454,7 @@ export const DataLibrary = () => {
 										{header("createdAt", "Created")}
 										{header("updatedAt", "Last edited")}
 										{header("folder", "Folder")}
-										{header("dimensions", "Rows × columns", true)}
+										{header("dimensions", "Dimension", true)}
 										{header("size", "Size", true)}
 									</tr>
 								</thead>
