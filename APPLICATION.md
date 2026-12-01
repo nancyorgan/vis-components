@@ -2946,6 +2946,16 @@ hue, which is the point: modulation used to ASSIGN the level onto the
 HSL component, so it overwrote each palette color's own saturation /
 lightness. Since every swatch has a different one, no level reproduced
 the palette, and swatches outside the configured range were unreachable
+**A Shape variable's glyphs cycle.** With a variable on Shape, its
+levels take the six built-in symbols in turn by the order their values
+first appear (circle, square, triangle, diamond, plus, star), starting
+over past the sixth: the seventh level is a circle again, the eighth a
+square. Custom glyphs never join the cycle. A level picked in the Shape
+panel keeps its pick. The marks, the legend and the panel's per-level
+rows all read this one rule (`shapeIndexForLevel` in lib/scales), so the
+glyph a row shows selected is the glyph drawn for that level, whatever
+the variable's type or the order its rows are listed in.
+
 at any level. Theme ranges default symmetric about the anchor
 (0.15–0.85), so the middle of an even category spread draws the real
 color with the outer categories bracketing it.

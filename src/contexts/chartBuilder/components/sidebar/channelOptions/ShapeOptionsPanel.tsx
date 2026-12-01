@@ -7,7 +7,7 @@ import {
 	type ShapeConfig,
 } from "../../../lib/channelConfig"
 import { CUSTOM_GLYPH_BASE } from "../../../lib/customGlyphs"
-import { SHAPE_PALETTE } from "../../../lib/scales"
+import { SHAPE_PALETTE, shapeIndexForLevel } from "../../../lib/scales"
 import {
 	resetShapeCategoryOverrides,
 	shapeCategoryHasOverride,
@@ -248,8 +248,9 @@ export const ShapeOptionsPanel = () => {
 						fieldValues.type,
 						fieldValues.order
 					).map(({ value: v, index: i }) => {
-						const activeIdx =
-							cfg.overrides[v] ?? i % SHAPE_PALETTE.length
+						// The scale's own rule, so the glyph shown selected is the
+						// one the marks and the legend draw.
+						const activeIdx = shapeIndexForLevel(v, i, cfg.overrides)
 						return (
 							<div key={v} className="flex flex-col gap-1">
 								<CategoryRow

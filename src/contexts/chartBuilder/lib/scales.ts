@@ -868,31 +868,47 @@ const SYMBOL_EXTENT_FACTORS: readonly number[] = SHAPE_PALETTE.map((type) => {
 export const symbolExtent = (shapeIdx: number, radius: number): number =>
 	radius * (SYMBOL_EXTENT_FACTORS[shapeIdx % SHAPE_PALETTE.length] ?? 1)
 
+/** The shape a mapped Shape variable's level takes when the user hasn't
+ * picked one: the built-in symbols in turn by the level's discovery-order
+ * index, cycling past the last (the seventh level is a circle again).
+ * Custom glyphs never join the cycle; they are picks only. The ONE rule
+ * behind both the drawn glyph (`makeShapeIndexer`: every mark and legend
+ * swatch) and the glyph the Shape panel's per-level picker shows selected. */
+export const defaultShapeIndex = (levelIndex: number): number =>
+	Math.max(0, levelIndex) % SHAPE_PALETTE.length
+
+/** A level's shape index: the user's per-level pick (`ShapeConfig.overrides`,
+ * a built-in or a custom glyph's index), else `defaultShapeIndex`. */
+export const shapeIndexForLevel = (
+	value: string,
+	levelIndex: number,
+	overrides: Readonly<Record<string, number>> | undefined
+): number => {
+	const pick = overrides?.[value]
+	return typeof pick === "number" ? pick : defaultShapeIndex(levelIndex)
+}
+
 // For a shape encoding: given all raw values + their type, return a lookup from
-// raw value → shape palette index. Config lets the user pin specific values to
-// specific palette indices; unmapped values fall back to the default ordering.
+// raw value → shape palette index (`shapeIndexForLevel` over the values'
+// discovery order). A blank cell, or an unpicked value outside the domain,
+// draws the circle.
 export const makeShapeIndexer = (
 	rawValues: unknown[],
 	type: FieldType,
 	config?: ShapeConfig
 ): ((raw: unknown) => number) => {
-	const domain = [
-		...new Set(
-			rawValues
-				.map((v) => parseValue(v, type))
-				.filter((v) => v !== null)
-				.map(String)
-		),
-	]
+	const levelIndex = new Map<string, number>()
+	for (const raw of rawValues) {
+		const v = parseValue(raw, type)
+		if (v === null) continue
+		const str = String(v)
+		if (!levelIndex.has(str)) levelIndex.set(str, levelIndex.size)
+	}
 	return (raw) => {
 		const v = parseValue(raw, type)
 		if (v === null) return 0
 		const str = String(v)
-		if (config?.overrides && config.overrides[str] !== undefined) {
-			return config.overrides[str]
-		}
-		const idx = domain.indexOf(str)
-		return Math.max(idx, 0)
+		return shapeIndexForLevel(str, levelIndex.get(str) ?? 0, config?.overrides)
 	}
 }
 
