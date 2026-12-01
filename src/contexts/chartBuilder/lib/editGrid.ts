@@ -36,6 +36,7 @@ import {
 	type FieldFilter,
 } from "./columnFilter"
 import { compareByType } from "./drawOrder"
+import { reorderFieldsByNames } from "./reorderFields"
 import type { DatasetView, FieldType } from "./types"
 
 export type GridColumn = {
@@ -82,16 +83,25 @@ export type Rect = { top: number; bottom: number; left: number; right: number }
 
 export type SortState = { col: number; dir: "asc" | "desc" } | null
 
-export const gridFromView = (view: DatasetView): Grid => {
-	const columns = view.fields.map((f, i) => ({
-		key: i,
+/** The grid over `view`. `shownOrder` (the visual's column order, by name)
+ *  only changes where the columns SIT: keys stay the data set's own column
+ *  positions, and {@link gridToCsv} writes by key, so the saved data keeps
+ *  the data set's column order however the visual arranges them. */
+export const gridFromView = (
+	view: DatasetView,
+	shownOrder: readonly string[] = []
+): Grid => {
+	const keyOf = new Map(view.fields.map((f, i) => [f.name, i]))
+	const fields = reorderFieldsByNames(view.fields, shownOrder)
+	const columns = fields.map((f) => ({
+		key: keyOf.get(f.name) ?? 0,
 		name: f.name,
 		type: f.inferredType,
 		format: detectColumnFormat(view.rows.map((row) => row[f.name] ?? "")),
 	}))
 	const rows = view.rows.map((row, i) => ({
 		key: i,
-		cells: view.fields.map((f) => row[f.name] ?? ""),
+		cells: fields.map((f) => row[f.name] ?? ""),
 	}))
 	const order = rows.map((_, i) => i)
 	return {
@@ -106,18 +116,25 @@ export const gridFromView = (view: DatasetView): Grid => {
 }
 
 /** Serialize for the save path (the same CSV text the text box held), in
- *  ROW order, dropping rows every cell of which is blank — an empty row is
- *  not data, and the parser would otherwise keep it. */
-export const gridToCsv = (grid: Grid): string =>
-	papaUnparse(
+ *  ROW order and the data set's COLUMN order, dropping rows every cell of which is blank — an empty row is
+ *  not data, and the parser would otherwise keep it. No formula escaping
+ *  (`csvDownload.ts`): the app parses this text straight back into the
+ *  saved version, so a quote prefix would end up in the data. */
+export const gridToCsv = (grid: Grid): string => {
+	// By key: the data set's columns in its own order, added ones after.
+	const cols = grid.columns
+		.map((c, i) => ({ c, i }))
+		.sort((a, b) => a.c.key - b.c.key)
+	return papaUnparse(
 		{
-			fields: grid.columns.map((c) => c.name),
+			fields: cols.map(({ c }) => c.name),
 			data: grid.rows
 				.filter((r) => !r.cells.every((c) => c === ""))
-				.map((r) => r.cells),
+				.map((r) => cols.map(({ i }) => r.cells[i] ?? "")),
 		},
 		{ newline: "\n" }
 	)
+}
 
 /** Why the grid can't be saved as it stands, or null. */
 export const gridIssue = (grid: Grid): string | null => {

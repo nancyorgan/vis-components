@@ -171,9 +171,12 @@ from a spreadsheet pastes straight in (a block pastes from the
 selection's top-left corner and grows the table with new rows as
 needed; a single value pastes into every selected cell); ⌘Z / ⇧⌘Z
 undo and redo every change made in the dialog. A "+" past the last
-column name adds a column (named "Column N" and selected; column
-names are NOT edited in the dialog — a variable is renamed in the
-Fields panel, §2.2), and the blank line under the data adds a row:
+column name adds a column (named "Column N" and selected, its name
+box open to be typed over). A double-click on a column name opens it
+for renaming in a bordered box like the Fields panel's: Enter, Tab or a
+click elsewhere commits, Escape cancels, a blank name keeps the old
+one; the save carries the rename to the variable, as a rename in the
+Fields panel (§2.2) would. The blank line under the data adds a row:
 its "+" in the row-number gutter lands on the first cell, a click in
 one of its cells lands on that column. The right-click menu deletes
 what is highlighted, and what it offers follows where the click
@@ -682,8 +685,12 @@ included, reshape applied or not. A drop writes the whole order as
 shown; a column the list doesn't name (one added later) keeps its place
 after the ones it does, and a name no longer in the table is ignored.
 Renaming a column renames it in the list. Other visuals on the same data
-set keep their own order, the data set itself is not rewritten, and the
-Edit dialog's grid follows the data set's stored order, not a visual's.
+set keep their own order and the data set itself is not rewritten. The
+Edit dialog's grid shows its columns in the visual's order too, but saves
+them in the data set's stored order (`gridFromView` keeps each column's
+data set position as its key; `gridToCsv` writes by key), so an edit
+never carries one visual's arrangement into the shared data set. The
+library's Data tab, which has no visual, shows the stored order.
 The order is saved with the visual and covered by undo.
 
 ### 2.3 Visuals (save/load)

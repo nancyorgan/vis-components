@@ -31,6 +31,7 @@ import { nameCollides } from "../../lib/nameUniqueness"
 import type { DatasetView } from "../../lib/types"
 import {
 	currentDatasetIdAtom,
+	currentFieldOrderAtom,
 	datasetIndexAtom,
 	getDatasetBody,
 } from "../../store/atoms"
@@ -81,11 +82,23 @@ const EditDataForm = ({ onClose }: { onClose: () => void }) => {
 	// The grid seeds ONCE from the view as the dialog opened (the Modal
 	// remounts the form on every open), so a background refresh of the
 	// data set can't wipe the edits in progress.
-	const [seedGrid] = useState(() => (view ? gridFromView(view) : null))
+	// Columns sit where the visual has them (a drag under Fields or in the
+	// tray); the save still writes the data set's own column order.
+	const fieldOrder = useAtomValue(currentFieldOrderAtom)
+	const [seedGrid] = useState(() =>
+		view ? gridFromView(view, fieldOrder) : null
+	)
 	if (!view || !seedGrid) {
 		return <div className="text-sm vc-muted">No data set is loaded.</div>
 	}
-	return <EditDataBody view={view} seedGrid={seedGrid} onClose={onClose} />
+	return (
+		<EditDataBody
+			view={view}
+			seedGrid={seedGrid}
+			shownOrder={fieldOrder}
+			onClose={onClose}
+		/>
+	)
 }
 
 /** The grid, its change summary, the name box and the save. The editor's
@@ -98,7 +111,7 @@ const EditDataForm = ({ onClose }: { onClose: () => void }) => {
  *  FROM, with those filters set — so a filter can be loosened or taken off
  *  and the rows it removed come back. */
 export const EditDataBody = (props: BodyProps) => {
-	const source = useFilterSource(props.view)
+	const source = useFilterSource(props.view, props.shownOrder ?? NO_ORDER)
 	if (source.status === "loading")
 		return <div className="text-sm vc-muted">Loading the data…</div>
 	if (source.status === "ready")
@@ -117,6 +130,9 @@ export const EditDataBody = (props: BodyProps) => {
 type BodyProps = {
 	view: DatasetView
 	seedGrid: Grid
+	/** The visual's column order, for a grid this builds itself (a filtered
+	 *  version reopened over its source). */
+	shownOrder?: readonly string[]
 	onClose: () => void
 	detached?: boolean
 	intro?: ReactNode
@@ -124,6 +140,7 @@ type BodyProps = {
 }
 
 const NO_FILTERS: FieldFilter[] = []
+const NO_ORDER: readonly string[] = []
 
 type FilterSource =
 	| { status: "none" }
@@ -135,7 +152,10 @@ type FilterSource =
  *  those filters set. "none" for any other version, or when the source
  *  version no longer exists — the filtered rows are then edited as they
  *  are. Decided once, as the dialog opens. */
-const useFilterSource = (view: DatasetView): FilterSource => {
+const useFilterSource = (
+	view: DatasetView,
+	shownOrder: readonly string[]
+): FilterSource => {
 	const datasetIndex = useAtomValue(datasetIndexAtom)
 	const [plan] = useState(() => {
 		const version = datasetIndex[view.id]?.versions.find(
@@ -166,7 +186,10 @@ const useFilterSource = (view: DatasetView): FilterSource => {
 					? {
 							status: "ready",
 							view: source,
-							grid: withFieldFilters(gridFromView(source), plan.filters),
+							grid: withFieldFilters(
+								gridFromView(source, shownOrder),
+								plan.filters
+							),
 							filters: plan.filters,
 						}
 					: { status: "none" }
@@ -276,8 +299,8 @@ const EditDataInner = ({
 				<div className="text-sm vc-muted">
 					Editing data here creates a new data set version. Edited cells will
 					be highlighted in the table so that you can track what changed. Use
-					a column&rsquo;s filter icon to remove rows. Edit column names under
-					Fields in the main menu.
+					a column&rsquo;s filter icon to remove rows. Double-click a column
+					name to rename it.
 				</div>
 			)}
 			<EditDataGrid

@@ -53,6 +53,17 @@ const shown = (grid: Grid) =>
 	grid.order.map((i) => grid.rows[i]!.cells.join(","))
 
 describe("editGrid", () => {
+	it("shows the visual's column order but saves the data set's", () => {
+		let grid = gridFromView(view(), ["sales", "ghost"])
+		expect(grid.columns.map((c) => c.name)).toEqual(["sales", "city"])
+		expect(shown(grid)).toEqual(["10,Lima", "20,Quito", "5,Bogotá"])
+		expect(gridToCsv(grid)).toBe("city,sales\nLima,10\nQuito,20\nBogotá,5")
+		grid = setCell(addColumn(grid, "note"), 0, 2, "hi")
+		expect(gridToCsv(grid)).toBe(
+			"city,sales,note\nLima,10,hi\nQuito,20,\nBogotá,5,"
+		)
+	})
+
 	it("seeds from the view and round-trips to the same CSV the text box held", () => {
 		const grid = gridFromView(view())
 		expect(grid.columns.map((c) => c.name)).toEqual(["city", "sales"])

@@ -25,6 +25,7 @@ import {
 	parseClipboardBlock,
 	pasteBlock,
 	rectToTsv,
+	renameColumn,
 	setCell,
 	setColumnFilter,
 	type CellRange,
@@ -47,9 +48,8 @@ import { ColumnFilterPopover, FILTER_POPOVER_WIDTH } from "./ColumnFilterPopover
  *  turn, and leaves the view where it is. A column's filter icon opens its
  *  filter (`ColumnFilterPopover`) and is colored while the column has one;
  *  filtered-out rows leave the table but not the data being edited — the
- *  dialog saves the filters as a version of their own. Column names are not edited
- *  here — a variable is renamed in the Fields panel — so a new column
- *  keeps its "Column N" name until then. Rows render through a window
+ *  dialog saves the filters as a version of their own. A double-click on a column name
+ *  renames it (a new column comes in as "Column N" with its name box open). Rows render through a window
  *  (`ROW_HEIGHT` each) so a large data set opens instantly.
  *
  *  Keyboard events land on a visually hidden textarea (`proxy`) that holds
@@ -118,7 +118,9 @@ export const useGridHistory = (seed: Grid) => {
 	}
 }
 
-type Editing = { kind: "cell"; pos: number; col: number; value: string }
+type Editing =
+	| { kind: "cell"; pos: number; col: number; value: string }
+	| { kind: "header"; col: number; value: string }
 
 type DragMode = "cells" | "rows" | "cols"
 
@@ -332,14 +334,21 @@ export const EditDataGrid = ({
 		reveal.current = REVEAL_CELL
 		setEditing({ kind: "cell", pos, col, value })
 	}
-	/** Commit the cell being edited. Reads the ref so a blur and a keydown
-	 *  in the same tick can't both commit. */
+	/** Commit whatever is being edited (cell or column name). Reads the ref
+	 *  so a blur and a keydown in the same tick can't both commit. */
 	const commitEdit = () => {
 		const e = editingRef.current
 		if (!e) return
 		editingRef.current = null
 		setEditing(null)
-		commit((g) => setCell(g, e.pos, e.col, e.value))
+		if (e.kind === "cell") {
+			commit((g) => setCell(g, e.pos, e.col, e.value))
+			return
+		}
+		// A blank or unchanged name keeps the name the column had.
+		const name = e.value.trim()
+		if (name !== "" && name !== grid.columns[e.col]?.name)
+			commit((g) => renameColumn(g, e.col, name))
 	}
 	const cancelEdit = () => {
 		editingRef.current = null
@@ -491,6 +500,13 @@ export const EditDataGrid = ({
 			focusProxy()
 			return
 		}
+		if (ed.kind === "header") {
+			if (e.key !== "Enter" && e.key !== "Tab") return
+			e.preventDefault()
+			commitEdit()
+			focusProxy()
+			return
+		}
 		if (e.key === "Enter" || e.key === "Tab" || e.key === "ArrowUp" || e.key === "ArrowDown") {
 			e.preventDefault()
 			commitEdit()
@@ -513,14 +529,15 @@ export const EditDataGrid = ({
 	}
 	const onAddColumn = () => {
 		commitEdit()
-		commit((g) => addColumn(g, freshColumnName(grid)))
-		// The new column comes in selected; its name is changed in the Fields panel.
+		const name = freshColumnName(grid)
+		commit((g) => addColumn(g, name))
+		// The new column comes in selected, its name open to be typed over.
 		const col = colCount
 		setSelection(
 			{ anchor: { pos: rowCount - 1, col }, focus: { pos: 0, col } },
 			REVEAL_COLUMN
 		)
-		focusProxy()
+		setEditing({ kind: "header", col, value: name })
 	}
 	const onDeleteValues = () => {
 		setMenu(null)
@@ -748,6 +765,7 @@ export const EditDataGrid = ({
 									const filtered = columnFilter(grid, col) !== null
 									const filterOpen = filterMenu?.key === column.key
 									const whole = rect !== null && col >= rect.left && col <= rect.right
+									const isEditing = editing?.kind === "header" && editing.col === col
 									return (
 										<th
 											key={column.key}
@@ -758,7 +776,7 @@ export const EditDataGrid = ({
 											}
 											onContextMenu={onColContextMenu(col)}
 											onMouseDown={(e) => {
-												if (e.button !== 0) return
+												if (e.button !== 0 || isEditing) return
 												if ((e.target as HTMLElement).closest("button")) return
 												e.preventDefault()
 												commitEdit()
@@ -769,13 +787,35 @@ export const EditDataGrid = ({
 											onMouseEnter={() => {
 												if (drag.current === "cols") selectCol(col, true)
 											}}
+											onDoubleClick={(e) => {
+												if (isEditing) return
+												if ((e.target as HTMLElement).closest("button")) return
+												commitEdit()
+												setEditing({ kind: "header", col, value: column.name })
+											}}
 											className={c(
 												"sticky top-0 z-[2] border-r border-b border-stone-200 bg-stone-100 px-2 text-left font-medium whitespace-nowrap text-stone-600 dark:border-stone-700 dark:bg-stone-800 dark:text-stone-300",
 												whole && "bg-indigo-100 dark:bg-indigo-900/50"
 											)}
 										>
 											<div className="flex items-center gap-1">
-												<span className="min-w-0 flex-1 truncate">{column.name}</span>
+												{isEditing ? (
+													<input
+														aria-label="Column name"
+														value={editing.value}
+														onChange={(e) =>
+															setEditing({ kind: "header", col, value: e.target.value })
+														}
+														onKeyDown={onEditorKeyDown}
+														onBlur={commitEdit}
+														onFocus={(e) => e.target.select()}
+														className="vc-focus-ring min-w-0 flex-1 rounded border border-blue-400 bg-white px-1 py-0 font-medium select-text dark:bg-stone-900 vc-text"
+														// eslint-disable-next-line jsx-a11y/no-autofocus -- the box replaces the name the user just double-clicked
+														autoFocus
+													/>
+												) : (
+													<span className="min-w-0 flex-1 truncate">{column.name}</span>
+												)}
 												<button
 													type="button"
 													// The app's hover label, on its usual slow reveal.

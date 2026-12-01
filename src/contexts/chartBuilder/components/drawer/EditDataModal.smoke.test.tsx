@@ -27,8 +27,8 @@ import { DataDrawer } from "./DataDrawer"
 /** The tray's Edit dialog: the first edit of imported data forks a new data
  *  set (a copy of the shown version as v1, the edit as v2) that the editor
  *  moves onto, the table outlines the changed cells, and editing the copy
- *  again appends a version instead of forking once more. Column names are
- *  not editable here (that is the Fields panel's job). The data is edited in a grid of
+ *  again appends a version instead of forking once more. A column name
+ *  is renamed by a double-click on it. The data is edited in a grid of
  *  cells: see the "grid" block below for its selection, clipboard, sort and
  *  row / column manners. */
 
@@ -491,16 +491,52 @@ describe("Edit data in the tray", () => {
 			})
 		})
 
+		it("saves a column renamed by double-click as a rename of the variable", async () => {
+			const store = mount(imported())
+			const dialog = openDialog()
+			fireEvent.doubleClick(header("sales"))
+			const box = screen.getByLabelText("Column name") as HTMLInputElement
+			fireEvent.change(box, { target: { value: "revenue" } })
+			fireEvent.keyDown(box, { key: "Enter" })
+			await waitFor(() =>
+				expect(dialog.textContent).toContain("renamed: sales → revenue")
+			)
+			fireEvent.click(screen.getByText("Save as new data set"))
+			await waitFor(() => expect(store.get(currentDatasetIdAtom)).not.toBe(ID))
+			const forked =
+				store.get(loadedDatasetsAtom)[store.get(currentDatasetIdAtom)!]!
+			expect(forked.fields.map((f) => f.name)).toEqual(["city", "revenue"])
+		})
+
 		it("adds rows and columns from the + cells, deletes them from the right-click menu; typing edits the focus cell", () => {
 			mount(imported())
 			openDialog()
 			fireEvent.click(screen.getByLabelText("Add column"))
-			// The new column gets a fresh name (renamed in the Fields panel, not
-			// here: there is no name box) and comes in selected.
+			// The new column gets a fresh name and comes in selected, its
+			// name box open; Escape keeps the fresh name.
+			const fresh = screen.getByLabelText("Column name") as HTMLInputElement
+			expect(fresh.value).toBe("Column 3")
+			fireEvent.keyDown(fresh, { key: "Escape" })
 			expect(screen.queryByLabelText("Column name")).toBeNull()
 			expect(header("Column 3")).toBeTruthy()
 			expect(selectedCells()).toEqual(["", "", ""])
 			expect(gridRows()[0]).toEqual(["Lima", "10", ""])
+
+			// A double-click on a column name renames it; Escape cancels and
+			// a blank name keeps the old one.
+			const rename = (from: string, to: string, key: string) => {
+				fireEvent.doubleClick(header(from))
+				const box = screen.getByLabelText("Column name") as HTMLInputElement
+				expect(box.value).toBe(from)
+				fireEvent.change(box, { target: { value: to } })
+				fireEvent.keyDown(box, { key })
+				expect(screen.queryByLabelText("Column name")).toBeNull()
+			}
+			rename("Column 3", "nope", "Escape")
+			rename("Column 3", "  ", "Enter")
+			expect(header("Column 3")).toBeTruthy()
+			rename("Column 3", "region", "Enter")
+			expect(header("region")).toBeTruthy()
 
 			// Typing over a selected cell starts an edit with that character.
 			fireEvent.mouseDown(cell(0, 2))
