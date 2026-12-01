@@ -173,7 +173,7 @@ const FacetWrapPanel = () => {
 		const getType = (f: string) => effectiveType(dataset, f, overrides)
 		let field = encodings[channel as keyof typeof encodings]?.field ?? null
 		if (channel === "x" || channel === "y") {
-			if (axisRangeIsContinuous(mode, channel, encodings, getType))
+			if (axisRangeIsContinuous(mode, channel, encodings, getType, configs))
 				return "continuous"
 			const fields = axisFieldsFor(mode, encodings)
 			field = channel === "x" ? fields.xField : fields.yField
@@ -264,11 +264,11 @@ const FacetWrapPanel = () => {
 	const yRangeApplicable =
 		fieldName != null &&
 		values.length > 0 &&
-		axisRangeIsContinuous(mode, "y", encodings, getType)
+		axisRangeIsContinuous(mode, "y", encodings, getType, configs)
 	const xRangeApplicable =
 		fieldName != null &&
 		values.length > 0 &&
-		axisRangeIsContinuous(mode, "x", encodings, getType)
+		axisRangeIsContinuous(mode, "x", encodings, getType, configs)
 	// What range-editor kind to show on each axis based on share mode:
 	//   shareY = none      → per-panel ranges (one min/max per facet value)
 	//   shareY = perGroup  → per-row ranges (one per layout row)

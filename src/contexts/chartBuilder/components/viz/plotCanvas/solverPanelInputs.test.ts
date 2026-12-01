@@ -13,6 +13,7 @@ import {
 } from "../../../lib/labelsConfig"
 import { AreasXMode } from "../../../lib/chartModes/areasX"
 import { BarsXMode } from "../../../lib/chartModes/barsX"
+import { ScatterMode } from "../../../lib/chartModes/scatter"
 import { resolveFacetPanels } from "../../../lib/resolveFacetPanels"
 import {
 	emptyEncodings,
@@ -585,5 +586,91 @@ describe("buildSolverPanelInputs — large datasets", () => {
 		const labels = (rows: typeof big) =>
 			build({ rows, encodings: xyEncodings("val", "cat") })[0].xLabels
 		expect(labels(big)).toEqual(labels(ends))
+	})
+})
+
+describe("buildSolverPanelInputs — interval measure axis", () => {
+	// `lo` / `hi` aren't in the fixture's field list; the overrides type them.
+	const ivTypes = { lo: "quantitative", hi: "quantitative" } as const
+	const ivConfigs = {
+		interval: { pairs: [{ from: "lo", to: "hi" }] },
+	}
+	const rows = [
+		{ cat: "a", val: "13", g: "g1", lo: "10", hi: "16" },
+		{ cat: "b", val: "14", g: "g1", lo: "12", hi: "18" },
+	]
+	const onlyX = (): Encodings => {
+		const e = emptyEncodings()
+		e.x = { field: "cat" }
+		return e
+	}
+	const onlyY = (): Encodings => {
+		const e = emptyEncodings()
+		e.y = { field: "cat" }
+		return e
+	}
+
+	it("samples tick labels over the intervals on a measure axis with no field", () => {
+		const [input] = build({
+			rows,
+			encodings: onlyX(),
+			overrides: ivTypes,
+			channelConfigs: ivConfigs,
+			mode: ScatterMode,
+		})
+		expect(input?.xLabels).toEqual(["a", "b"])
+		// d3's nice ticks (Count 5) over the intervals' 10..18.
+		expect(input?.yLabels).toEqual(["10", "12", "14", "16", "18"])
+		// Without the intervals the axis would have nothing to sample.
+		const [plain] = build({ rows, encodings: onlyX(), overrides: ivTypes, mode: ScatterMode })
+		expect(plain?.yLabels).toEqual([])
+	})
+
+	it("widens a mapped measure axis to the intervals' reach", () => {
+		const [input] = build({
+			rows,
+			encodings: xyEncodings("cat", "val"),
+			overrides: ivTypes,
+			channelConfigs: ivConfigs,
+			mode: ScatterMode,
+		})
+		expect(input?.yLabels[0]).toBe("10")
+		expect(input?.yLabels.at(-1)).toBe("18")
+	})
+
+	it("reads a horizontal chart's measure axis (x, no field) as continuous", () => {
+		const [input] = build({
+			rows,
+			encodings: onlyY(),
+			overrides: ivTypes,
+			channelConfigs: ivConfigs,
+			mode: ScatterMode,
+		})
+		expect(input?.xAxisContinuous).toBe(true)
+		expect(input?.xLabels[0]).toBe("10")
+		expect(input?.yLabels).toEqual(["a", "b"])
+	})
+
+	it("weighs size-by-unit panels by the intervals' span", () => {
+		const [input] = build({
+			rows,
+			encodings: onlyX(),
+			overrides: ivTypes,
+			channelConfigs: ivConfigs,
+			mode: ScatterMode,
+			facetCfg: { ...DEFAULT_FACET_CONFIG, proportionalSizingY: "unit" },
+		})
+		expect(input?.yWeight).toBe(8)
+	})
+
+	it("ignores intervals outside a mode that draws them", () => {
+		const [input] = build({
+			rows,
+			encodings: onlyX(),
+			overrides: ivTypes,
+			channelConfigs: ivConfigs,
+			mode: BarsXMode,
+		})
+		expect(input?.yLabels).toEqual([])
 	})
 })

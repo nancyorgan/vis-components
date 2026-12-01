@@ -15,6 +15,7 @@ import { overlayMeasureExtent } from "../../../lib/comboOverlay"
 import { evenlySpacedTicks, evenlySpacedTimeTicks } from "../../../lib/evenTicks"
 import type { SolverPanelInput } from "../../../lib/facetLayoutSolver"
 import { effectiveType } from "../../../lib/fieldType"
+import { intervalExtent, resolveIntervalPlan } from "../../../lib/intervals"
 import { parseValue } from "../../../lib/scales"
 import { resolveTickFontSizePx } from "../../../lib/fontUnit"
 import { parseLocalDate } from "../../../lib/localDate"
@@ -104,6 +105,30 @@ export const buildSolverPanelInputs = ({
 	const yField = axisFields.yField
 	const xType = xField ? effectiveType(ds, xField, overrides) : null
 	const yType = yField ? effectiveType(ds, yField, overrides) : null
+	// The chart's intervals (`lib/intervals`): their measure axis samples its
+	// ticks over the intervals' reach as well as its field's, and with no
+	// field of its own it is still a quantitative axis — the renderer builds
+	// its scale from the intervals (ScatterPlot, `intervalMeasureRaw`).
+	const intervalPlan = mode
+		? resolveIntervalPlan(mode, encodings, channelConfigs, (n) =>
+				effectiveType(ds, n, overrides),
+			)
+		: null
+	const intervalAxis = intervalPlan?.axis ?? null
+	const withIntervals = (
+		axis: "x" | "y",
+		fieldExt: Extent | null,
+		panelRows: Array<Record<string, unknown>>,
+	): Extent | null => {
+		if (!intervalPlan || intervalAxis !== axis) return fieldExt
+		const iv = intervalExtent(panelRows, intervalPlan)
+		if (!iv) return fieldExt
+		if (!fieldExt) return iv
+		return {
+			min: Math.min(fieldExt.min, iv.min),
+			max: Math.max(fieldExt.max, iv.max),
+		}
+	}
 	// Measure-axis geometry the renderer applies on top of the raw column:
 	// stacked bars / areas tick up to the per-category STACK TOTAL (a 100%
 	// stack ticks "100%" when no single row exceeds 73), diverging bars
@@ -370,13 +395,16 @@ export const buildSolverPanelInputs = ({
 		}
 		// Continuous: sample the tick labels the axis will draw. The measure
 		// axis has its own extent rules (stacking, negative floor, counts) and
-		// may have no field of its own (histogram).
+		// may have no field of its own (histogram); an interval's measure axis
+		// reaches its intervals' ends, field or not.
 		const extent =
 			axis === measureAxis
 				? measureExtent(axis, panelRows)
-				: field
-					? fieldExtent(field, panelRows, type)
-					: null
+				: withIntervals(
+						axis,
+						field ? fieldExtent(field, panelRows, type) : null,
+						panelRows,
+					)
 		if (!extent) return []
 		// The measure axis of bars / areas is always numeric (sums, counts).
 		const axisType = axis === measureAxis ? null : type
@@ -418,19 +446,27 @@ export const buildSolverPanelInputs = ({
 	// The measure axis of bars / areas weighs by the extent its scale is
 	// built from (zero baseline, stack totals, histogram counts) — not the
 	// raw Length column, which a histogram doesn't even have.
+	// An interval's measure axis weighs by the span its scale covers: the
+	// field's extent joined with the intervals' (`withIntervals`).
 	const xQuantExtent = (
 		panelRows: Array<Record<string, unknown>>,
 	): { min: number; max: number } | null => {
 		if (measureAxis === "x") return measureExtent("x", panelRows)
-		if (!xField || !xType || !isQuant(xType)) return null
-		return extentOnAxis(panelRows, xField, xType)
+		const own =
+			xField && xType && isQuant(xType)
+				? extentOnAxis(panelRows, xField, xType)
+				: null
+		return withIntervals("x", own, panelRows)
 	}
 	const yQuantExtent = (
 		panelRows: Array<Record<string, unknown>>,
 	): { min: number; max: number } | null => {
 		if (measureAxis === "y") return measureExtent("y", panelRows)
-		if (!yField || !yType || !isQuant(yType)) return null
-		return extentOnAxis(panelRows, yField, yType)
+		const own =
+			yField && yType && isQuant(yType)
+				? extentOnAxis(panelRows, yField, yType)
+				: null
+		return withIntervals("y", own, panelRows)
 	}
 	// Estimate the per-band width each panel's x-axis would get under
 	// equal sizing: the container's width minus base side margins,
@@ -481,11 +517,18 @@ export const buildSolverPanelInputs = ({
 	// cheaper than recomputing per panel.
 	const { colRowsByColKey, rowRowsByRowKey } = groupRowsByShareGroup(panelData)
 	// Same continuity gate the render loop applies to the facet range
-	// overrides: the measure axis is always continuous, field or not.
+	// overrides: the measure axis is always continuous, field or not — as
+	// is an interval's measure axis.
 	const xIsContinuous =
-		xType === "quantitative" || xType === "temporal" || measureAxis === "x"
+		xType === "quantitative" ||
+		xType === "temporal" ||
+		measureAxis === "x" ||
+		intervalAxis === "x"
 	const yIsContinuous =
-		yType === "quantitative" || yType === "temporal" || measureAxis === "y"
+		yType === "quantitative" ||
+		yType === "temporal" ||
+		measureAxis === "y" ||
+		intervalAxis === "y"
 	return panelData.values.map((key, idx) => {
 		const rows = panelData.rowsByValue.get(key) ?? []
 		const row = Math.floor(idx / panelData.grid.cols)
@@ -824,7 +867,8 @@ export const buildSolverPanelInputs = ({
 			// centered edge tick label overhangs the plot rect — the
 			// solver reserves right-margin room for it. Categorical bands
 			// inset their edge ticks by half a step, so they don't.
-			xAxisContinuous: isQuant(xType),
+			// An interval's measure axis is continuous with or without a field.
+			xAxisContinuous: isQuant(xType) || intervalAxis === "x",
 		}
 	})
 }

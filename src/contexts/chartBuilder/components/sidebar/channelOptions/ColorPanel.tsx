@@ -26,10 +26,9 @@ import {
 } from "../../../store/atoms"
 import { linkedCategoryColors } from "../../../lib/linkedHueColors"
 import { useColorLink } from "../../../store/useColorLink"
-import { useChartModeDef } from "../../../store/useChartModeDef"
 import { useCurrentDatasetView } from "../../../store/useCurrentDatasetView"
 import { useCurrentTheme } from "../../../store/useCurrentTheme"
-import { usePureDensityCurve } from "../../../store/usePureDensityCurve"
+import { usePartsContext } from "../../../store/usePartsContext"
 
 import {
 	explainChannelCustomization,
@@ -71,14 +70,14 @@ import { ColorRulesEditor, markRuleHelp } from "../ColorRulesEditor"
 export const ColorPanel = () => {
 	const encodings = useAtomValue(currentEncodingsAtom)
 	const configs = useAtomValue(currentChannelConfigsAtom)
-	const modeDef = useChartModeDef()
 	// PURE density curve (standalone "Density" display, marks suppressed) → the
 	// mark Fill / Outline groups have nothing to style and are hidden; the
 	// Density Curve slots take over. Histogram + curve keeps them (bars render).
-	const pureDensityCurve = usePureDensityCurve()
+	// Intervals drawn as a Box suppress the marks too: the Violin / box fill
+	// and outline style the boxes.
 	// Which subsections this chart shows, their titles and their order are
 	// decided in one place for every menu (lib/markParts).
-	const sections = colorSections({ modeDef, encodings, configs, pureDensityCurve })
+	const sections = colorSections(usePartsContext())
 
 	// Subsection dots — reuse the SAME change data the top-level Color dot uses
 	// (so they can't disagree). The hue registry labels map to the subheaders.

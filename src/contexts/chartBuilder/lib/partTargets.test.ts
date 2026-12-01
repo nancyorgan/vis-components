@@ -10,7 +10,7 @@ import { MODE_REGISTRY } from "./chartModes"
 import { COLOR_SLOT_REGISTRY } from "./colorSlots"
 import { MODULATION_SLOT_REGISTRY } from "./modulationSlots"
 import { OPACITY_SLOT_REGISTRY } from "./opacitySlots"
-import { menuTargets, PART_TARGETS, type TargetMenu } from "./partTargets"
+import { intervalBoxOn, menuTargets, PART_TARGETS, type TargetMenu } from "./partTargets"
 import type { Encodings } from "./types"
 
 /** The per-part targets are ONE table; Color, Opacity and Saturation /
@@ -213,6 +213,25 @@ describe("PART_TARGETS — offered where the chart draws the part", () => {
 				line: [...AREAS, ...LINE_CHARTS].sort(),
 			})
 		)
+	})
+
+	it("an interval drawn as a Box brings the Violin / box targets, on the charts that draw intervals", () => {
+		const candle: { encodings: Encodings; configs: ChannelConfigs } = {
+			encodings: { x: { field: "day" } } as never,
+			configs: {
+				interval: { pairs: [{ from: "open", to: "close" }, { from: "low", to: "high" }], drawAs: "box" },
+			},
+		}
+		for (const menu of MENUS) {
+			const offered = offeredOn(menu, candle)
+			for (const key of ["violinFill", "violinStroke"])
+				if (key in offered) expect(offered[key], `${menu} ${key}`).toEqual(["scatter"])
+		}
+		const bars = { ...candle, configs: { interval: { ...candle.configs.interval, drawAs: "bars" as const } } }
+		expect(offeredOn("color", bars).violinFill).toEqual([])
+		const scatter = MODE_REGISTRY.find((m) => m.id === "scatter")!
+		expect(intervalBoxOn({ canvas: scatter.canvas, ...candle })).toBe(true)
+		expect(intervalBoxOn({ canvas: scatter.canvas, ...bars })).toBe(false)
 	})
 
 	it("with nothing switched on, only what a chart always draws is offered", () => {

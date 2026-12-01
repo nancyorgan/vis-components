@@ -4,6 +4,7 @@ import { useAtomValue } from "jotai"
 import { drawnParts, type DrawnParts, type PartsContext } from "../lib/markParts"
 import { currentChannelConfigsAtom, currentEncodingsAtom } from "./atoms"
 import { useChartModeDef } from "./useChartModeDef"
+import { useIntervalPlan } from "./useIntervalPlan"
 import { usePureDensityCurve } from "./usePureDensityCurve"
 
 /** The chart being edited, as the mark-parts rules see it (`lib/markParts`):
@@ -13,9 +14,10 @@ export const usePartsContext = (): PartsContext => {
 	const configs = useAtomValue(currentChannelConfigsAtom)
 	const modeDef = useChartModeDef()
 	const pureDensityCurve = usePureDensityCurve()
+	const interval = useIntervalPlan().plan
 	return useMemo(
-		() => ({ modeDef, encodings, configs, pureDensityCurve }),
-		[modeDef, encodings, configs, pureDensityCurve]
+		() => ({ modeDef, encodings, configs, pureDensityCurve, interval }),
+		[modeDef, encodings, configs, pureDensityCurve, interval]
 	)
 }
 

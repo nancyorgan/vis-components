@@ -50,6 +50,7 @@ export const DATA_TABLE_CHANNEL_ORDER: readonly EncodingChannel[] = [
 	"shape",
 	"pattern",
 	"connection",
+	"interval",
 	"text",
 	"facet",
 	"facetRow",
@@ -96,13 +97,17 @@ export type DataTableModel = {
  *  whose x is the measure still reads "Category, …, Value". `typeOf`
  *  resolves a field's effective type (overrides included); without it
  *  every field counts as a dimension. "encoded" with nothing mapped falls
- *  back to every column — an empty table describes nothing. */
+ *  back to every column — an empty table describes nothing.
+ *  `intervalFields` are the Interval row's variables
+ *  (`intervalFieldNames`), listed at its place in the encoding order: its
+ *  From / To pairs live in the channel configs, not in `encodings`. */
 export const dataTableColumnNames = (
 	view: Pick<DatasetView, "fields">,
 	encodings: Partial<Encodings>,
 	mode: DataTableColumns,
 	typeOf: (field: string) => FieldType = () => "categorical",
-	selected: readonly string[] = []
+	selected: readonly string[] = [],
+	intervalFields: readonly string[] = []
 ): string[] => {
 	const all = view.fields.map((f) => f.name)
 	if (mode === "all") return all
@@ -113,9 +118,12 @@ export const dataTableColumnNames = (
 	}
 	const present = new Set(all)
 	const out: string[] = []
-	for (const ch of DATA_TABLE_CHANNEL_ORDER) {
-		const field = encodings[ch]?.field
+	const add = (field: string | null | undefined) => {
 		if (field && present.has(field) && !out.includes(field)) out.push(field)
+	}
+	for (const ch of DATA_TABLE_CHANNEL_ORDER) {
+		add(encodings[ch]?.field)
+		if (ch === "interval") intervalFields.forEach(add)
 	}
 	if (out.length === 0) return all
 	const isMeasure = (f: string) => typeOf(f) === "quantitative"
@@ -183,6 +191,9 @@ type ColumnArgs = {
 	/** Aggregated tables only: computed columns left out, by header. */
 	hiddenPlottedColumns?: readonly string[]
 	overrides: Record<string, FieldType>
+	/** The Interval row's variables (`intervalFieldNames`): "encoded"
+	 *  lists them as columns. */
+	intervalFields?: readonly string[]
 	/** `plottedRows(...)` for the current chart. Aggregated → the table is
 	 *  its columns + rows, less `hiddenPlottedColumns` (the "Columns" option
 	 *  doesn't apply: an aggregate has no other variables to add). Absent / not aggregated → view rows. */
@@ -204,7 +215,8 @@ export const dataTableColumns = (args: ColumnArgs): DataTableColumn[] => {
 		encodings,
 		args.columns,
 		(name) => effectiveType(view, name, overrides),
-		args.selectedColumns
+		args.selectedColumns,
+		args.intervalFields
 	).map((name) => {
 		const type = effectiveType(view, name, overrides)
 		return { name, type, numeric: type === "quantitative" }

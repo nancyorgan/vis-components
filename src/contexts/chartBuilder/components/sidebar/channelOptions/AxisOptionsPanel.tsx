@@ -22,6 +22,7 @@ import { distributionTypeOf, distributionTypePatch, type DistributionType } from
 import { naturalWrapAlignFor } from "../../../lib/tickLabelWrap"
 import {
 	angleConfigFromTheme,
+	axisConfigForDot,
 	axisConfigFromTheme,
 	spineThemeFor,
 	valueChanged,
@@ -42,6 +43,7 @@ import {
 import { useChartModeDef } from "../../../store/useChartModeDef"
 import { useCurrentTheme } from "../../../store/useCurrentTheme"
 import { useCurrentDatasetView } from "../../../store/useCurrentDatasetView"
+import { useIntervalPlan } from "../../../store/useIntervalPlan"
 
 import { CollapsibleSubsection } from "../../../../../components/ui/CollapsibleSubsection"
 import {
@@ -107,6 +109,13 @@ export const AxisOptionsPanel = ({ channel }: Props) => {
 	// "changed" dots, compared with `valueChanged` exactly as the top-level dot
 	// does (so the dots down the tree always agree).
 	const themeAxis = axisConfigFromTheme(theme, channel)
+	// The chart's intervals: an axis they run along with no variable still
+	// draws (see `isIntervalMeasureAxis` below), and its box width scale is
+	// their Width while no box of its own shows — the Interval row's to dot,
+	// not this panel's (`axisConfigForDot`).
+	const { plan: intervalPlan } = useIntervalPlan()
+	const dotConfig =
+		channel === "r" ? configs.r : axisConfigForDot(channel, configs, theme, intervalPlan)
 	const ch = {
 		tickCount: valueChanged(configs[channel]?.tickCount, themeAxis.tickCount),
 		format: valueChanged(configs[channel]?.customFormat, themeAxis.customFormat),
@@ -142,7 +151,7 @@ export const AxisOptionsPanel = ({ channel }: Props) => {
 		gridlines: valueChanged(configs[channel]?.gridlines, themeAxis.gridlines),
 		histogram: valueChanged(configs[channel]?.histogram, undefined),
 		distributionOverlay: valueChanged(
-			configs[channel]?.distributionOverlay,
+			dotConfig?.distributionOverlay,
 			themeAxis.distributionOverlay
 		),
 		regression: valueChanged(configs[channel]?.regression, themeAxis.regression),
@@ -222,12 +231,19 @@ export const AxisOptionsPanel = ({ channel }: Props) => {
 		measurePartner !== null &&
 		!!encodings[measurePartner]?.field &&
 		configs[measurePartner]?.histogram?.enabled === true
+	// Interval measure axis: no variable mapped, but the chart's intervals
+	// run along it (`x + interval` draws a y axis from the intervals' own
+	// values) — quantitative, so Count, Label format, Min / Max and Custom
+	// breaks apply. It has no variable of its own to summarize, so the
+	// distribution and regression options stay off.
+	const isIntervalMeasureAxis =
+		channel !== "r" && !directFieldName && intervalPlan?.axis === channel
 	const fieldName =
 		directFieldName ?? (isImpliedMeasureAxis ? lengthFieldName : null)
 	const field = fieldName
 		? dataset?.fields.find((f) => f.name === fieldName)
 		: undefined
-	const effectiveType: FieldType = isHistogramMeasureAxis
+	const effectiveType: FieldType = isHistogramMeasureAxis || isIntervalMeasureAxis
 		? "quantitative"
 		: fieldName
 			? (overrides[fieldName] ?? field?.inferredType ?? "categorical")
@@ -313,6 +329,7 @@ export const AxisOptionsPanel = ({ channel }: Props) => {
 	const isViolinCandidate =
 		channel !== "r" &&
 		!isImpliedMeasureAxis &&
+		!isIntervalMeasureAxis &&
 		effectiveType === "quantitative" &&
 		!otherIsQuantitative
 
@@ -322,6 +339,7 @@ export const AxisOptionsPanel = ({ channel }: Props) => {
 	// the Facet encoding instead.
 	const isHistogramCandidate =
 		channel !== "r" &&
+		!isIntervalMeasureAxis &&
 		effectiveType === "quantitative" &&
 		!otherFieldName &&
 		!lengthFieldName
@@ -338,6 +356,7 @@ export const AxisOptionsPanel = ({ channel }: Props) => {
 	const isRegressionCandidate =
 		channel === "x" &&
 		!isImpliedMeasureAxis &&
+		!isIntervalMeasureAxis &&
 		effectiveType === "quantitative" &&
 		otherIsQuantitative
 	const regression: RegressionConfig = {

@@ -20,6 +20,8 @@
 		"src/contexts/chartBuilder/lib/datasetMeta.ts",
 		"src/contexts/chartBuilder/lib/didYouMean.ts",
 		"src/contexts/chartBuilder/lib/foldFlowNodeTitles.ts",
+		"src/contexts/chartBuilder/lib/intervalEncoding.ts",
+		"src/contexts/chartBuilder/lib/intervals.ts",
 		"src/contexts/chartBuilder/lib/parseCsv.ts",
 		"src/contexts/chartBuilder/lib/savedKeyStructure.ts",
 		"src/contexts/chartBuilder/lib/settingEffects.ts",

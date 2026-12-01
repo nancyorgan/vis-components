@@ -124,6 +124,19 @@ export const CHANNELS: Record<EncodingChannel, ChannelDef> = {
 		legendCandidate: false,
 		shelfOrder: 5,
 	},
+	// One "Interval" row over two stored shapes: a single ± variable maps
+	// `interval` (the measure position ± its value), "Two variables…"
+	// stores ordered From / To pairs in `channelConfigs.interval.pairs`.
+	// The row keeps the two exclusive (`lib/intervalEncoding.ts`), so no
+	// `conflictsWith` is declared. Quantitative only: an interval is a span
+	// on the measure axis.
+	interval: {
+		id: "interval",
+		label: "Interval",
+		accepts: ["quantitative"],
+		legendCandidate: false,
+		shelfOrder: 5.5,
+	},
 	opacity: {
 		id: "opacity",
 		label: "Opacity",

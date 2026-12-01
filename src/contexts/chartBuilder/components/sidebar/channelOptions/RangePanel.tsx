@@ -47,7 +47,6 @@ import {
 	type ModulationSlotDef,
 } from "../../../lib/modulationSlots"
 import { useDrawnParts, usePartsContext } from "../../../store/usePartsContext"
-import { usePureDensityCurve } from "../../../store/usePureDensityCurve"
 import { useVaryByFieldFilter } from "../../../store/useVaryByFieldFilter"
 import { SizeThicknessSections } from "./SizeThicknessSections"
 import { StackModeRow } from "./StackModeRow"
@@ -357,12 +356,11 @@ const ModulationPartsPanel = ({
 	const encodings = useAtomValue(currentEncodingsAtom)
 	const configs = useAtomValue(currentChannelConfigsAtom)
 	const theme = useCurrentTheme()
-	const modeDef = useChartModeDef()
-	// Pure density curve: the points (and so their outlines) aren't drawn.
-	const pureDensityCurve = usePureDensityCurve()
+	// Pure density curve, or intervals drawn as a Box: the points (and so
+	// their outlines) aren't drawn.
 	// Which subsections this chart shows, their titles and their order are
 	// decided in one place for every menu (lib/markParts).
-	const sections = modulationSections({ modeDef, encodings, configs, pureDensityCurve })
+	const sections = modulationSections(usePartsContext())
 
 	// Fill dot — the SAME change data the encoding-row dot uses (so the two
 	// can't disagree), minus the part slots, which dot their own subsections.

@@ -78,4 +78,15 @@ describe("settingCatalog.json", () => {
 		expect(paths["channelConfigs.defaultFill"]?.color).toBe(true)
 		expect(paths["channelConfigs.defaultSaturation"]?.kinds).toEqual(["null", "number"])
 	})
+
+	it("describes the Interval pairs as a list of From / To objects and the Draw-as pick", () => {
+		expect(paths["channelConfigs.interval.pairs"]?.kinds).toEqual(["list"])
+		expect(paths["channelConfigs.interval.pairs[].from"]?.kinds).toEqual(["null", "string"])
+		expect(paths["channelConfigs.interval.pairs[].to"]?.kinds).toEqual(["null", "string"])
+		expect(paths["channelConfigs.interval.pairs[].axis"]).toMatchObject({ values: ["x", "y"] })
+		// "band" comes from Connection; it is never stored.
+		expect(paths["channelConfigs.interval.drawAs"]).toMatchObject({
+			values: ["bars", "box", "errorBars", "segment", "ticks"],
+		})
+	})
 })

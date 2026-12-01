@@ -118,6 +118,9 @@ export const CHANNEL_CONFIG_SECTIONS: Required<
 	length: "length",
 	angle: "angle",
 	connection: "connection",
+	// The pairs are variable picks on the Interval shelf row, so they diff
+	// (and template-rebind) with the encodings, like the single ± variable.
+	interval: "encodings",
 	facet: "facets",
 	text: "encodings",
 	hexbin: "color",

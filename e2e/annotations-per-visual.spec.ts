@@ -51,7 +51,7 @@ const seedTwoVisuals = () => {
 		area: { field: null }, text: { field: null },
 		facet: { field: null }, facetRow: { field: null },
 		facetCol: { field: null }, size: { field: null },
-		connection: { field: null },
+		connection: { field: null }, interval: { field: null },
 	}
 	const labelsConfig = {
 		title: "", subtitle: "", xAxisTitle: "", yAxisTitle: "",

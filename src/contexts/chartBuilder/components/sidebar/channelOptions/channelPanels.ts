@@ -7,6 +7,7 @@ import {
 import { AxisOptionsPanel } from "./AxisOptionsPanel"
 import { ConnectionOptionsPanel } from "./ConnectionOptionsPanel"
 import { FacetOptionsPanel } from "./FacetOptionsPanel"
+import { IntervalOptionsPanel } from "./IntervalOptionsPanel"
 import {
 	PatternOptionsPanel,
 	ShapeOptionsPanel,
@@ -50,6 +51,7 @@ export const CHANNEL_PANELS: Record<EncodingChannel, ComponentType> = {
 	outlineHue: OutlineColorOptionsPanel,
 	length: LengthOptionsPanel,
 	connection: ConnectionOptionsPanel,
+	interval: IntervalOptionsPanel,
 	opacity: OpacityOptionsPanel,
 	area: AreaOptionsPanel,
 	shape: ShapeOptionsPanel,

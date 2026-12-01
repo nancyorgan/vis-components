@@ -26,7 +26,8 @@ import { clientToSvgLocal } from "../svgLocalPoint"
 import type { HoverState, Mark } from "./types"
 
 /** Group marks by connection-field value and draw one polyline per group.
- * Min 2-point groups only; points sorted by cx; stroke resolves through the
+ * Min 2-point groups only; points sorted by cx (by cy where the caller
+ * orders the line along Y — see `along`); stroke resolves through the
  * shared `resolveConnectionStroke` chain (per-value override → line palette
  * → global stroke override → theme connection color, with the Line color
  * slot owning the color when configured).
@@ -150,7 +151,13 @@ export const renderConnectionLines = (
 	 *  unmapped). The dash-gap ink pairs on it, so gaps match the pattern
 	 *  inks bars/areas draw for the same category — the line's own stroke
 	 *  may come from the line palette / Line color slot instead. */
-	hueColorFor: (row: Record<string, unknown>) => string | null = () => null
+	hueColorFor: (row: Record<string, unknown>) => string | null = () => null,
+	/** The axis each line runs along, with its scale and type: the points
+	 *  join in order of their position on it, and "Apply pattern to range"
+	 *  windows along it. Omitted = X (`xScale` / `xType`), left to right. Y
+	 *  only where an interval band orders the line down a Y category axis
+	 *  (`lineOrderAxis`), so the line and its band agree. */
+	along?: { axis: "x" | "y"; scale: PositionScale; type: FieldType }
 ) => {
 	const connectionField = encodings.connection?.field ?? null
 	if (!connectionField) return null
@@ -158,13 +165,17 @@ export const renderConnectionLines = (
 		...DEFAULT_CONNECTION_CONFIG,
 		...channelConfigs.connection,
 	}
+	const orderAxis = along?.axis ?? "x"
+	const positionOf = (m: Mark): number => (orderAxis === "x" ? m.cx : m.cy)
 	// "Apply pattern to range": resolve From/To to pixel boundaries once —
 	// raw axis values parsed like value-mode annotation coordinates. A value
 	// that doesn't parse = unbounded on that side; neither parsing = the
 	// range is inert (dash the whole line, same as off).
 	const dashRange = cfg.dashRange
+	const rangeScale = along?.scale ?? xScale
+	const rangeType = along?.type ?? xType
 	const rangeBoundaryPx = (v: number | string | null): number | null =>
-		v === null || v === "" ? null : applyPositionScale(xScale, v, xType)
+		v === null || v === "" ? null : applyPositionScale(rangeScale, v, rangeType)
 	const rangeMinPx = dashRange?.enabled ? rangeBoundaryPx(dashRange.min) : null
 	const rangeMaxPx = dashRange?.enabled ? rangeBoundaryPx(dashRange.max) : null
 	const rangeActive =
@@ -271,7 +282,7 @@ export const renderConnectionLines = (
 	const lines = orderedEntries
 		.filter(([, groupMarks]) => groupMarks.length >= 2)
 		.flatMap(([groupValue, groupMarks]) => {
-			const sorted = [...groupMarks].sort((a, b) => a.cx - b.cx)
+			const sorted = [...groupMarks].sort((a, b) => positionOf(a) - positionOf(b))
 			const ptObjs = sorted.map((m) => ({ x: m.cx, y: m.cy }))
 			const lineThickness = resolveConnectionThickness({
 				groupKey: groupValue,
@@ -563,7 +574,7 @@ export const renderConnectionLines = (
 					sorted.map((m) => ({ x: m.cx, y: m.cy })),
 					rangeMinPx,
 					rangeMaxPx,
-					"x"
+					orderAxis
 				)
 				return withTicks([
 					...renderSegment(`conn-${groupValue}-pre`, segs.before, null),

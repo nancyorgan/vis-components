@@ -142,6 +142,7 @@ const buildVisualScript = (fixture: SeedFixture): string => `
 		facetRow: { field: null },
 		facetCol: { field: null },
 		size: { field: null }, connection: { field: null },
+		interval: { field: null },
 	};
 	const encodings = { ...emptyEnc, ...fixture.encodings };
 	const facetShareX = fixture.facet ? fixture.facet.shareX : undefined;

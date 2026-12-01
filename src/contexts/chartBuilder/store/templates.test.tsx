@@ -8,6 +8,7 @@ import { TestProvider, type TestStore } from "../../../testSupport/TestProvider"
 import type { Dataset, Visual } from "../lib/types"
 
 import {
+	currentChannelConfigsAtom,
 	currentDatasetIdAtom,
 	currentEncodingsAtom,
 	currentFieldOverridesAtom,
@@ -293,9 +294,17 @@ describe("applyTemplateToDraft + bindDatasetToDraft", () => {
 		const m = mount()
 		await seedVisual(m)
 		act(() => m.store.set(currentFieldOverridesAtom, { Sales: "categorical" }))
+		act(() =>
+			m.store.set(currentChannelConfigsAtom, (c) => ({
+				...c,
+				interval: { pairs: [{ from: "Sales", to: "Cost" }], drawAs: "box" },
+			}))
+		)
 		act(() => bindDatasetToDraft(m.store.get, m.store.set, FRESH.id, FRESH))
 		expect(m.store.get(currentEncodingsAtom).x.field).toBeNull()
 		expect(m.store.get(currentFieldOverridesAtom)).toEqual({})
+		// The Interval pairs name the old data set's variables too.
+		expect(m.store.get(currentChannelConfigsAtom).interval).toBeUndefined()
 		expect(m.store.get(currentDatasetIdAtom)).toBe(FRESH.id)
 		expect(m.store.get(templateRebindNoticeAtom)).toBeNull()
 	})

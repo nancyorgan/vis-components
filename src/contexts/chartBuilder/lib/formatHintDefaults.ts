@@ -10,6 +10,7 @@ import {
 	type LegendConfig,
 } from "./labelsConfig"
 import { composeFormatSpec, parseFormatSpec } from "./formatTick"
+import { intervalFieldNames } from "./intervals"
 import type { DatasetView, Encodings, Field } from "./types"
 
 /** The default d3-format spec applied wherever a dollar-hinted field's
@@ -69,13 +70,17 @@ export const applyFormatHintsToChannelConfigs = (
 ): ChannelConfigs => {
 	if (hinted.size === 0) return configs
 	let out = configs
+	// The Interval row's first variable: the values of a measure axis that
+	// has no field when only the intervals give it values (x + interval).
+	const intervalField = intervalFieldNames(encodings, configs)[0]
 	for (const ch of ["x", "y", "r"] as const) {
 		// A positional axis without its own field can still be the MEASURE
 		// axis: bar-family charts encode the value on `length`, and the
 		// unmapped perpendicular axis renders it (vertical bars → y,
-		// horizontal → x, radar spokes → r). Axes that don't render at all
-		// ignore their config, so the fallback never mislabels anything.
-		const field = encodings[ch]?.field ?? encodings.length?.field
+		// horizontal → x, radar spokes → r); so can a scatter's, from its
+		// intervals. Axes that don't render at all ignore their config, so
+		// the fallback never mislabels anything.
+		const field = encodings[ch]?.field ?? encodings.length?.field ?? intervalField
 		const spec = field ? hinted.get(field) : undefined
 		if (!spec) continue
 		const existing = configs[ch]

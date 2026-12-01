@@ -32,6 +32,7 @@ const ALL_CHANNEL_IDS: readonly EncodingChannel[] = [
 	"shape",
 	"pattern",
 	"connection",
+	"interval",
 	"facet",
 	"facetRow",
 	"facetCol",
@@ -101,6 +102,21 @@ describe("CHANNELS registry", () => {
 		expect(CHANNELS.facetCol).toBeDefined()
 		expect(CHANNELS.facetCol.label).toBe("Facet columns")
 		expect(CHANNELS.facetCol.legendCandidate).toBe(false)
+	})
+
+	it("registers interval as one 'Interval' row right after Connection, quantitative only, no legend, no conflicts", () => {
+		expect(CHANNELS.interval).toMatchObject({
+			id: "interval",
+			label: "Interval",
+			accepts: ["quantitative"],
+			legendCandidate: false,
+		})
+		// The row keeps the ± variable and its pairs exclusive itself
+		// (lib/intervalEncoding), as Facet does.
+		expect(CHANNELS.interval.conflictsWith ?? []).toEqual([])
+		const order = ALL_ENCODING_CHANNELS
+		expect(order.indexOf("interval")).toBe(order.indexOf("connection") + 1)
+		expect(emptyEncodings().interval).toEqual({ field: null })
 	})
 })
 

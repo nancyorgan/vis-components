@@ -255,6 +255,11 @@ export type ChartModeCanvasTraits = {
 	 * controls (overlay outline width, regression dash) apply. Scatter only:
 	 * the overlays sit on scatter's continuous position scales. */
 	statOverlays: boolean
+	/** True when the renderer draws the Interval channel (error bars, a
+	 * box, bars, segments, ticks, or a band along a Connection line) on the
+	 * measure axis — `lib/intervals.ts`. Scatter only; absent = false, and
+	 * a mapped interval is inert (the Interval panel says why). */
+	intervals?: boolean
 	/** True when the mode's bars can be the BINS of a histogram (the axis's
 	 * "Histogram" toggle): the renderer then draws what goes with one — the
 	 * density-curve overlay and the rug — so their styling targets apply.

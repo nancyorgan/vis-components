@@ -8,6 +8,7 @@ import {
 } from "./channelConfig"
 import type { ChartModeDef } from "./chartModes/types"
 import { COLOR_SLOT_DEFS, densityCurveFillOn, legacySlotColor } from "./colorSlots"
+import { resolveIntervalDrawAs } from "./intervals"
 import { CATEGORICAL_HUE_PALETTE } from "./scales"
 import { seedColorSlot } from "./seedColorSlot"
 import { areaFillPalette, resolveCategoricalPalette } from "./themeConfig"
@@ -55,24 +56,34 @@ const overlayCategoryFields = (
 
 const norm = (c: string): string => c.trim().toLowerCase()
 
-/** The fill palette's entry ANALOGOUS to the marks' single color: with no
- * Color variable the marks draw `defaultFill`, and when that color is an
- * entry of the categorical palette (the visual's, else the theme default),
- * a body fills with the theme fill palette's entry at the same position — a
- * pale version of its marks. `null` when the theme sets no fill palette or
- * the color isn't a palette entry. */
-const analogousFillColor = (configs: ChannelConfigs, theme: Theme): string | null => {
+/** The theme fill palette's twin of a mark color: when `color` is an entry
+ * of the categorical palette (the visual's, else the theme default), the
+ * fill palette's entry at the same position — a pale version of it. `null`
+ * when the theme sets no fill palette or the color isn't a palette entry.
+ * What a body under a mark of that color fills with (an interval band
+ * under its line's color, per row). */
+export const fillPaletteTwin = (
+	color: string,
+	configs: ChannelConfigs,
+	theme: Theme
+): string | null => {
 	const fillPal = theme.defaultFillPaletteId
 		? theme.categoricalPalettes.find((p) => p.id === theme.defaultFillPaletteId)
 		: undefined
 	if (!fillPal || fillPal.colors.length === 0) return null
-	const markColor = norm(configs.defaultFill ?? theme.defaultFill)
+	const markColor = norm(color)
 	for (const pal of [configs.categoricalPalette, resolveCategoricalPalette(theme).colors]) {
 		const pos = pal?.findIndex((c) => norm(c) === markColor) ?? -1
 		if (pos >= 0) return fillPal.colors[pos % fillPal.colors.length] ?? null
 	}
 	return null
 }
+
+/** The fill palette's entry ANALOGOUS to the marks' single color: with no
+ * Color variable the marks draw `defaultFill`, and a body fills with its
+ * fill-palette twin (`fillPaletteTwin`). */
+const analogousFillColor = (configs: ChannelConfigs, theme: Theme): string | null =>
+	fillPaletteTwin(configs.defaultFill ?? theme.defaultFill, configs, theme)
 
 /** The fill an area chart's body takes on Auto when nothing is on Color:
  * the theme fill palette's twin of the series' color — the pale body under
@@ -174,6 +185,10 @@ const bodyFollowingFillPalette = (
 	}
 }
 
+/** The encodings the color-slot defaults read: Color, the positions (the
+ * overlay's category axis) and the Interval row (an interval Box). */
+type SlotDefaultEncodings = Pick<Encodings, "hue" | "x" | "y" | "connection" | "interval">
+
 /** What an UNCONFIGURED color-following slot draws: "Vary by" the Color
  * variable, with the palette its kind seeds; with NO Color variable, a fill
  * slot's single color analogous to the marks' (`analogousFillColor`); else
@@ -183,12 +198,14 @@ const bodyFollowingFillPalette = (
  *
  * Follows Color only when Color maps a DISCRETE variable the body can key by:
  *  - violin / box: the overlay's category variable (a body is one category;
- *    any other variable can vary inside it, so it falls back to one color).
+ *    any other variable can vary inside it, so it falls back to one color);
+ *    any discrete Color variable while the intervals draw as a Box, whose
+ *    every body is one row (a candlestick colored by direction).
  *  - density-curve fill: any discrete Color variable, which splits the curve
  *    into one filled KDE per value — only while "Fill under curve" is on. */
 export const defaultColorSlot = (
 	key: ColorSlotKey,
-	encodings: Pick<Encodings, "hue" | "x" | "y">,
+	encodings: SlotDefaultEncodings,
 	configs: ChannelConfigs,
 	hueType: FieldType | null,
 	theme: Theme
@@ -206,7 +223,8 @@ export const defaultColorSlot = (
 	if (hueType !== "categorical" && hueType !== "ordinal") return undefined
 	if (
 		key !== "densityCurveFill" &&
-		!overlayCategoryFields(encodings, configs).includes(hueField)
+		!overlayCategoryFields(encodings, configs).includes(hueField) &&
+		resolveIntervalDrawAs(encodings, configs) !== "box"
 	) {
 		return undefined
 	}
@@ -263,7 +281,7 @@ export const isDefaultColorSlot = (
 export const colorSlotOnAuto = (
 	key: ColorSlotKey,
 	renderConfigs: ChannelConfigs,
-	encodings: Pick<Encodings, "hue" | "x" | "y">,
+	encodings: SlotDefaultEncodings,
 	hueType: FieldType | null,
 	theme: Theme
 ): boolean => {
@@ -281,7 +299,7 @@ export const colorSlotOnAuto = (
  * fill palette. A stored slot (any explicit pick) always wins. */
 export const withColorSlotDefaults = (
 	configs: ChannelConfigs,
-	encodings: Pick<Encodings, "hue" | "x" | "y">,
+	encodings: SlotDefaultEncodings,
 	hueType: FieldType | null,
 	theme: Theme
 ): ChannelConfigs => {

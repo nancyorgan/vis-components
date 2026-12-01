@@ -28,6 +28,7 @@ import {
 import { effectiveType } from "../../lib/fieldType"
 import { dataTableConfigFromTheme } from "../../lib/themeConfig"
 import { dataTableColumns } from "../../lib/dataTable"
+import { intervalFieldNames } from "../../lib/intervals"
 import { plotsAggregates, plottedRows } from "../../lib/plottedData"
 import {
 	currentDataTableConfigAtom,
@@ -267,9 +268,12 @@ export const DataTablePanel = () => {
 			selectedColumns: cfg.selectedColumns,
 			hiddenPlottedColumns: cfg.plottedColumns === "select" ? cfg.hiddenPlottedColumns : [],
 			overrides,
+			// The Interval row's From / To pairs live in the configs, not in
+			// `encodings`: "encoded" lists them too.
+			intervalFields: intervalFieldNames(encodings, channelConfigs),
 			plotted,
 		})
-	}, [view, cfg.enabled, cfg.columns, cfg.selectedColumns, cfg.plottedColumns, cfg.hiddenPlottedColumns, encodings, overrides, plotted])
+	}, [view, cfg.enabled, cfg.columns, cfg.selectedColumns, cfg.plottedColumns, cfg.hiddenPlottedColumns, encodings, channelConfigs, overrides, plotted])
 
 	const update = (next: Partial<DataTableConfig>) => setCfg({ ...cfg, ...next })
 	/** "Select variables": what the table shows right now (the checked

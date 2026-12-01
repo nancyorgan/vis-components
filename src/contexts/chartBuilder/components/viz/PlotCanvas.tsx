@@ -14,6 +14,7 @@ import { getChartModeDef, type ChartMode } from "../../lib/chartMode"
 import { MODE_RENDERERS } from "./rendererRegistry"
 import { effectiveType } from "../../lib/fieldType"
 import { histogramMeasureColorDomain } from "../../lib/histogramMeasureColor"
+import { resolveIntervalPlan } from "../../lib/intervals"
 import {
 	solveFacetLayout,
 	type FacetLayoutSpec,
@@ -367,6 +368,14 @@ export const PlotCanvas = ({
 	// conversion below consults these to look up the right scale; the
 	// shared axis-title fallback below uses them to populate the title with
 	// the bound field name when the user hasn't typed one.
+	// The chart's intervals (`lib/intervals`), when they draw — ScatterPlot
+	// resolves the same plan to draw them.
+	const intervalPlan = useMemo(
+		() => resolveIntervalPlan(mode, encodings, channelConfigs, getType),
+		// eslint-disable-next-line react-hooks/exhaustive-deps -- getType is rebuilt every render from dataset + overrides (listed); the plan reads only the interval slice of the configs
+		[mode, encodings, channelConfigs.interval, dataset, overrides]
+	)
+	const intervalAxis = intervalPlan?.axis ?? null
 	const axisFields: {
 		xField: string | null
 		yField: string | null
@@ -374,13 +383,18 @@ export const PlotCanvas = ({
 		yType: FieldType | null
 	} = useMemo(() => {
 		const { xField, yField } = axisFieldsFor(mode, encodings)
-		const xType: FieldType | null =
-			xField && dataset ? effectiveType(dataset, xField, overrides) : null
-		const yType: FieldType | null =
-			yField && dataset ? effectiveType(dataset, yField, overrides) : null
-		return { xField, yField, xType, yType }
+		// An interval's measure axis with no field is still quantitative: the
+		// intervals give it its values, so its Scale range, breaks and facet
+		// ranges apply (`resolvePanelRenderInputs` gates them on the type).
+		const typeOf = (field: string | null, axis: "x" | "y"): FieldType | null =>
+			field && dataset
+				? effectiveType(dataset, field, overrides)
+				: !field && intervalAxis === axis
+					? "quantitative"
+					: null
+		return { xField, yField, xType: typeOf(xField, "x"), yType: typeOf(yField, "y") }
 		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [modeId, encodings.x?.field, encodings.y?.field, encodings.length?.field, dataset, overrides])
+	}, [modeId, encodings.x?.field, encodings.y?.field, encodings.length?.field, dataset, overrides, intervalAxis])
 
 	// ─── Resolve shared axis-title text (mode-dependent fallback) ─────────
 	//
@@ -397,6 +411,7 @@ export const PlotCanvas = ({
 	// what the figure draws; `""` = user cleared it → draw no title (so the
 	// `!== undefined` check, not a truthiness check, gates the custom/blank
 	// branch).
+	// An interval's measure axis with no field is titled by its variables.
 	const axisTitleDefaults = defaultAxisTitles(
 		mode,
 		encodings,
@@ -406,7 +421,8 @@ export const PlotCanvas = ({
 					(n) => effectiveType(dataset, n, overrides),
 					channelConfigs
 				)
-			: null
+			: null,
+		intervalPlan
 	)
 	const sharedXAxisTitle = (() => {
 		if (!hasXAxis(mode)) return ""
@@ -459,6 +475,8 @@ export const PlotCanvas = ({
 		// keeps the compiler's memoization intact.
 		channelConfigs.x,
 		channelConfigs.y,
+		// The intervals widen the measure axis the labels are sampled over.
+		channelConfigs.interval,
 		tickFont.size,
 		tickFont.family,
 		tickFont.weight,

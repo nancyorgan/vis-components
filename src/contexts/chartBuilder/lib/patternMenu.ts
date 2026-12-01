@@ -10,11 +10,12 @@ import {
 	inPartOrder,
 	isLayered,
 	ownParts,
+	targetContext,
 	type PartId,
 	type PartsContext,
 } from "./markParts"
 import { LINE_TITLE, markPartTitles, partTitle } from "./markPartTitles"
-import { overlayOn, regressionOn } from "./partTargets"
+import { intervalBoxOn, overlayOn, regressionOn } from "./partTargets"
 import { resolveSegmentPatternContext, type SegmentPatternContext } from "./segmentPattern"
 
 /** How the Pattern menu reads the chart — what a "pattern" IS there:
@@ -96,16 +97,22 @@ export const patternMenu = (ctx: PartsContext, patternMapped: boolean): PatternM
 		!!encodings.connection?.field &&
 		!(canvas.coordFamily === "geo" || canvas.connectionRole === "key")
 	const pointsHidden = (configs.connection?.pointSampling ?? "all") === "none"
+	// Intervals drawn as a Box hide the marks — points or segments — and
+	// draw a box per row in their place (each box's median line stands in
+	// for them): the marks' own fill or dash picks have nothing to pattern,
+	// and the boxes take Violin / box fill's.
+	const marksHiddenByBox = ctx.interval?.hidesPoints === true
 	// With a line drawn the line owns the dash; segments are asked about
-	// only without one.
-	const segments = lineDrawn
-		? null
-		: resolveSegmentPatternContext({
-				lengthRole: canvas.lengthRole,
-				encodings,
-				channelConfigs: configs,
-				patternMapped,
-			})
+	// only without one (and only while they draw).
+	const segments =
+		lineDrawn || marksHiddenByBox
+			? null
+			: resolveSegmentPatternContext({
+					lengthRole: canvas.lengthRole,
+					encodings,
+					channelConfigs: configs,
+					patternMapped,
+				})
 	const mode: PatternMode =
 		segments?.mode === "dash"
 			? "segmentDash"
@@ -126,7 +133,10 @@ export const patternMenu = (ctx: PartsContext, patternMapped: boolean): PatternM
 	// The violin / box body: listed exactly when the chart draws one — the
 	// overlay is switched on, on a chart that draws overlays. (A switch left
 	// on from when the chart was a scatter draws nothing on a bar chart.)
-	const violin = canvas.statOverlays && overlayOn(configs)
+	// An interval drawn as a Box is one too (its bodies take the same
+	// pattern).
+	const violin =
+		canvas.statOverlays && (overlayOn(configs) || intervalBoxOn(targetContext(ctx)))
 	const baseFillTitle = layered ? partTitle("area", "fill") : titles.fill
 
 	const out: PatternSection[] = []
@@ -166,7 +176,7 @@ export const patternMenu = (ctx: PartsContext, patternMapped: boolean): PatternM
 		case "fill":
 			// Beside the Violin / box fill the marks' own picks get a header
 			// too, so the two read as peers; alone they are listed bare.
-			add(own.fill, "fill", titles.fill, violin)
+			if (!marksHiddenByBox) add(own.fill, "fill", titles.fill, violin)
 			addViolin()
 			break
 	}

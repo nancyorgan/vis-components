@@ -280,6 +280,27 @@ describe("renameFieldInConfigs — standard (view-field) rewrite", () => {
 		)
 	})
 
+	it("follows the field into the Interval pairs, keeping their order and identity otherwise", () => {
+		const state = baseState()
+		const untouched = { from: "low", to: "high" }
+		state.channelConfigs = {
+			interval: {
+				pairs: [{ from: "sales", to: "region" }, untouched, { from: null, to: "sales" }],
+				drawAs: "ticks",
+			},
+		}
+		const next = renameFieldInConfigs(state, fields, "sales", "revenue")
+		expect(next.channelConfigs.interval).toEqual({
+			pairs: [{ from: "revenue", to: "region" }, untouched, { from: null, to: "revenue" }],
+			drawAs: "ticks",
+		})
+		expect(next.channelConfigs.interval?.pairs?.[1]).toBe(untouched)
+		expect(renameFieldInConfigs(state, fields, "profit", "margin")).toBe(state)
+		// A swap through the remap keeps each pair's ends apart.
+		const swapped = remapFieldsInConfigs(state, fields, { sales: "region", region: "sales" })
+		expect(swapped.channelConfigs.interval?.pairs?.[0]).toEqual({ from: "region", to: "sales" })
+	})
+
 	it("keeps composed labels' identity when none mentions the field", () => {
 		const state = baseState()
 		state.dataLabelsConfig = {

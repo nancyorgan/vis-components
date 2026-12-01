@@ -1,6 +1,7 @@
 import { axisFieldsFor } from "./axisFields"
 import type { ChartModeDef } from "./chartModes/types"
 import type { HistogramMeasure } from "./histogramMeasure"
+import { intervalAxisTitle, type IntervalPlan } from "./intervals"
 import type { Encodings } from "./types"
 
 /** The text each axis title falls back to when the user hasn't typed one —
@@ -12,12 +13,16 @@ import type { Encodings } from "./types"
  *    - a histogram's measure axis has no field — BarPlot titles it
  *      "Count" / "Density" after the histogram mode;
  *    - the radar's R axis reads `xAxisTitle` (RadarPlot's `rLabel`), so x
- *      falls back to the R field there; y has nothing to title.
+ *      falls back to the R field there; y has nothing to title;
+ *    - an interval's measure axis with no field (`interval`, the chart's
+ *      `resolveIntervalPlan`) is titled by the intervals' variables
+ *      (`intervalAxisTitle`).
  *  An axis the mode doesn't draw, or one with nothing mapped, is `""`. */
 export const defaultAxisTitles = (
 	mode: Pick<ChartModeDef, "id" | "canvas">,
 	encodings: Encodings,
-	histMeasure: HistogramMeasure | null
+	histMeasure: HistogramMeasure | null,
+	interval?: IntervalPlan | null
 ): { x: string; y: string } => {
 	if (mode.id === "radar") {
 		return { x: encodings.r?.field ?? "", y: "" }
@@ -28,5 +33,7 @@ export const defaultAxisTitles = (
 		titles[mode.canvas.measureAxis] =
 			histMeasure.mode === "density" ? "Density" : "Count"
 	}
+	if (interval && mode.canvas.cartesianAxes[interval.axis] && titles[interval.axis] === "")
+		titles[interval.axis] = intervalAxisTitle(interval)
 	return titles
 }

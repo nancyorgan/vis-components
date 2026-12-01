@@ -25,6 +25,7 @@ import type { ChannelConfigs } from "./channelConfig"
 import { getChartModeDef } from "./chartMode"
 import type { ChartModeDef, FieldTypeLookup } from "./chartModes/types"
 import { colorSlotsFor, type ColorSlotDef } from "./colorSlots"
+import { resolveIntervalPlan, type IntervalPlan } from "./intervals"
 import { markNoun, markPartTitles, partTitle } from "./markPartTitles"
 import { modulationSlotsFor, type ModulationSlotDef } from "./modulationSlots"
 import { opacitySlotsFor, type OpacitySlotDef } from "./opacitySlots"
@@ -43,6 +44,12 @@ export type PartsContext = {
 	 *  themselves are not (`store/usePureDensityCurve`), so the marks' own
 	 *  fill and outline have nothing to style. */
 	pureDensityCurve: boolean
+	/** The chart's intervals as they draw, resolved with the field types
+	 *  (`resolveIntervalPlan`; null = none draw). Intervals drawn as a Box
+	 *  hide the points (`hidesPoints`): each box's median line stands in for
+	 *  them, so — as on the pure density curve — the marks' own parts have
+	 *  nothing to style and the Violin / box targets take over. */
+	interval: IntervalPlan | null
 }
 
 /** True when the chart is a PURE density curve — the standalone "Density"
@@ -96,6 +103,7 @@ export const partsContext = ({
 		encodings,
 		configs,
 		pureDensityCurve: isPureDensityCurve(modeDef, encodings, configs, getType),
+		interval: resolveIntervalPlan(modeDef, encodings, configs, getType),
 	}
 }
 
@@ -108,8 +116,10 @@ export const partsContext = ({
  *  mark's part is answered here, from the mode's declared traits and the
  *  settings that switch a part on — never from a list of chart types. */
 export type DrawnParts = {
-	/** The chart's own marks are drawn at all. False only for the pure
-	 *  density curve, which draws the curve in their place. */
+	/** The chart's own marks are drawn at all. False for the pure density
+	 *  curve, which draws the curve in their place, and while intervals draw
+	 *  as a Box, which draws a box per row in their place (the measure
+	 *  position becomes its median line). */
 	marks: boolean
 	/** Point markers, sized by the Size row: a scatter's points, the markers
 	 *  along a line, an area's edge or a radar polygon, a combo's points, a
@@ -130,10 +140,16 @@ export type DrawnParts = {
 	stems: boolean
 	/** The rug along a histogram's or a density curve's axis. */
 	rug: boolean
+	/** Interval strokes — error bars, segments or ticks (`lib/intervals`) —
+	 *  whose thickness is the segment thickness (`length.segmentThickness`). */
+	intervalStrokes: boolean
 }
 
+/** The interval Draw-as choices that draw strokes rather than bodies. */
+const INTERVAL_STROKES: ReadonlySet<string | null> = new Set(["errorBars", "segment", "ticks"])
+
 export const drawnParts = (ctx: PartsContext): DrawnParts => {
-	const { modeDef, encodings, configs, pureDensityCurve } = ctx
+	const { modeDef, encodings, configs, pureDensityCurve, interval } = ctx
 	const { canvas } = modeDef
 	const connected = !!encodings.connection?.field
 	// A line chart and a radar draw their line once Connection is mapped; an
@@ -142,7 +158,9 @@ export const drawnParts = (ctx: PartsContext): DrawnParts => {
 		canvas.connectionRole === "layer" ||
 		((canvas.connectionRole === "line" || canvas.connectionRole === "polygon") &&
 			connected)
-	const marks = !pureDensityCurve
+	// The pure density curve draws in the marks' place, and so do intervals
+	// drawn as a Box (the boxes are styled by the Violin / box targets).
+	const marks = !pureDensityCurve && interval?.hidesPoints !== true
 	const segments = marks && segmentsDrawn(canvas.lengthRole, encodings, configs)
 	// The Size row sizes point markers wherever the mode reads it as a mark
 	// trait. Segments have a length, not a size; an area chart's markers
@@ -166,6 +184,7 @@ export const drawnParts = (ctx: PartsContext): DrawnParts => {
 			canvas.connectionRole === "line" &&
 			(configs.connection?.axisStem ?? "none") !== "none",
 		rug: rugOn(configs),
+		intervalStrokes: marks && INTERVAL_STROKES.has(interval?.drawAs ?? null),
 	}
 }
 
@@ -250,17 +269,25 @@ const partOf = (part: TargetPart, own: { outline: PartId }): PartId =>
 
 /** The table answers "does the chart draw this target's part?" from the
  *  mode and the setting that switches the part on. Whether the MARKS are
- *  drawn at all — they are not on a pure density curve — is known only
+ *  drawn at all — they are not on a pure density curve, nor under
+ *  intervals drawn as a Box — is known only
  *  here, and stems run from the marks: no marks, no stems to style. So
  *  the Stem is listed exactly where the Size menu lists its thickness. */
 const targetDrawn = (def: { part: TargetPart }, parts: DrawnParts): boolean =>
 	def.part !== "stem" || parts.stems
 
-/** The chart, as the target table asks about it. */
-const targetContext = ({ modeDef, encodings, configs }: PartsContext): TargetContext => ({
+/** The chart, as the target table asks about it — with how its intervals
+ *  draw, field types included. */
+export const targetContext = ({
+	modeDef,
+	encodings,
+	configs,
+	interval,
+}: PartsContext): TargetContext => ({
 	canvas: modeDef.canvas,
 	encodings,
 	configs,
+	intervalDrawAs: interval?.drawAs ?? null,
 })
 
 /** The title of the ring around the point markers of a chart whose marks
@@ -465,6 +492,10 @@ export const sizedMarkTitle = (modeDef: Pick<ChartModeDef, "canvas">): string =>
 /** The title of a chart's stems, wherever a menu lists them. */
 export const STEM_TITLE = "Stem"
 
+/** The Size menu's section for interval strokes (error bars, segments,
+ *  ticks) when no line segments draw. */
+export const INTERVAL_SEGMENT_TITLE = "Segment"
+
 /** The Size menu's thickness subsections, in `PART_ORDER`. Every stroke
  *  the chart draws has one; a stroke it does not draw has none. The overlay
  *  strokes are listed exactly when Color lists them, under the same title. */
@@ -489,6 +520,10 @@ export const sizeSections = (ctx: PartsContext): SizeSection[] => {
 	// Segments are one stroke: the mark itself.
 	if (parts.segments)
 		out.push({ part: own.fill, kind: "segment", title: titles.fill, varyBy: true })
+	// Interval strokes take the segment thickness (one section, so line
+	// segments drawn beside them share it).
+	else if (parts.intervalStrokes)
+		out.push({ part: own.fill, kind: "segment", title: INTERVAL_SEGMENT_TITLE, varyBy: true })
 	if (parts.line) {
 		const role = modeDef.canvas.connectionRole
 		out.push({

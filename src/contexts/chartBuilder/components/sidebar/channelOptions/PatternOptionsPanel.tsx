@@ -77,7 +77,10 @@ export const PatternOptionsPanel = () => {
 						)}
 					</>
 				) : (
+					// (No fill at all while intervals drawn as a Box hide the
+					// marks: the menu lists only the Violin / box fill then.)
 					patternMode === "fill" &&
+					p.offers("fill") &&
 					!p.ownFillTitled && (
 						<>
 							<div className="px-2">

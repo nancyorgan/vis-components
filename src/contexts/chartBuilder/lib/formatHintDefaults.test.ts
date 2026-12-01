@@ -83,6 +83,19 @@ describe("applyFormatHintsToChannelConfigs", () => {
 		expect(out.x?.tickCount).toBe(DEFAULT_AXIS_CONFIG.tickCount)
 	})
 
+	it("an unmapped measure axis takes the first Interval variable's hint (x + interval)", () => {
+		const e = emptyEncodings()
+		e.x = { field: "Region" }
+		const out = applyFormatHintsToChannelConfigs(
+			{ interval: { pairs: [{ from: "Share", to: "Revenue" }] } },
+			e,
+			both
+		)
+		expect(out.y?.customFormat).toBe(PERCENT_FORMAT_SPEC)
+		// The mapped axis keeps its own (unhinted) field's Auto.
+		expect(out.x).toBeUndefined()
+	})
+
 	it("falls back to the length field for an unmapped measure axis (bar charts)", () => {
 		// Vertical bars: x = category, measure on `length`, y unmapped — the
 		// rendered y axis shows the length values, so it takes the default.

@@ -301,10 +301,80 @@ describe("editVisual", () => {
 	})
 })
 
+describe("intervals", () => {
+	const DOTS = { encodings: { x: "region", y: "sales" } } as const
+	it("maps one ± variable on the interval channel, quantitative only", () => {
+		const v = ok({ encodings: { ...DOTS.encodings, interval: "profit" } })
+		expect(v.encodings.interval).toEqual({ field: "profit" })
+		const { problems } = composeVisual(spec({ encodings: { ...DOTS.encodings, interval: "segment" } }), deps)
+		expect(problems.map((p) => p.path)).toEqual(["encodings.interval"])
+	})
+
+	it("takes From / To pairs through the settings", () => {
+		const v = ok({
+			encodings: { x: "region" },
+			settings: { channelConfigs: { interval: { pairs: [{ from: "profit", to: "sales" }], drawAs: "segment" } } },
+		})
+		expect(v.channelConfigs.interval).toEqual({ pairs: [{ from: "profit", to: "sales" }], drawAs: "segment" })
+	})
+
+	it("refuses one ± variable and pairs in one spec", () => {
+		const { problems } = composeVisual(
+			spec({
+				encodings: { ...DOTS.encodings, interval: "profit" },
+				settings: { channelConfigs: { interval: { pairs: [{ from: "profit", to: "sales" }] } } },
+			}),
+			deps
+		)
+		expect(problems.map((p) => p.path)).toContain("encodings.interval")
+	})
+
+	it("notes an interval that draws nothing yet, saying why", () => {
+		const { problems, warnings } = composeVisual(spec({ encodings: { x: "region", interval: "profit" } }), deps)
+		expect(problems).toEqual([])
+		expect(warnings).toEqual([expect.stringMatching(/^the interval draws nothing yet: One variable draws the measure position/)])
+		expect(composeVisual(spec({ encodings: { ...DOTS.encodings, interval: "profit" } }), deps).warnings).toEqual([])
+	})
+
+	it("an edit mapping the ± variable replaces the pairs", () => {
+		const paired = ok({
+			encodings: DOTS.encodings,
+			settings: { channelConfigs: { interval: { pairs: [{ from: "profit", to: "sales" }], drawAs: "box" } } },
+		})
+		const { visual, problems } = editVisual(paired, { encodings: { interval: "profit" } }, deps)
+		expect(problems).toEqual([])
+		expect(visual.encodings.interval).toEqual({ field: "profit" })
+		expect(visual.channelConfigs.interval).toEqual({ drawAs: "box" })
+	})
+
+	it("an edit sending pairs unmaps the ± variable", () => {
+		const single = ok({ encodings: { ...DOTS.encodings, interval: "profit" } })
+		const { visual, problems } = editVisual(
+			single,
+			{ settings: { channelConfigs: { interval: { pairs: [{ from: "profit", to: "sales" }] } } } },
+			deps
+		)
+		expect(problems).toEqual([])
+		expect(visual.encodings.interval).toEqual({ field: null })
+		expect(visual.channelConfigs.interval?.pairs).toEqual([{ from: "profit", to: "sales" }])
+	})
+
+	it("a re-shape by variation keeps the pairs", () => {
+		const paired = ok({
+			encodings: { x: "region", y: "sales" },
+			settings: { channelConfigs: { interval: { pairs: [{ from: "profit", to: "sales" }] } } },
+		})
+		const { visual, problems } = editVisual(paired, { variation: "Scatter" }, deps)
+		expect(problems).toEqual([])
+		expect(visual.channelConfigs.interval?.pairs).toEqual([{ from: "profit", to: "sales" }])
+	})
+})
+
 describe("chartSpecVocabulary", () => {
 	it("lists channels without text, every family, and the keys", () => {
 		const vocab = chartSpecVocabulary()
 		expect(vocab.channels.map((c) => c.name)).not.toContain("text")
+		expect(vocab.channels.find((c) => c.name === "interval")).toEqual({ name: "interval", accepts: ["quantitative"] })
 		expect(vocab.families.map((f) => f.name)).toContain("bar")
 		expect(vocab.families.map((f) => f.name)).toEqual(expect.arrayContaining(["map", "sankey", "chord"]))
 		expect(Object.keys(vocab.specKeys)).toContain("encodings")

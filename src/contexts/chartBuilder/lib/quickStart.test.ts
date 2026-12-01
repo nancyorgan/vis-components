@@ -487,6 +487,18 @@ describe("scaffoldVariation", () => {
 			scaffoldVariation(variation, assignments, {}, LIGHT_THEME_BASE)
 		).toEqual(applyVariation(variation, assignments, {}))
 	})
+
+	it("drops the previous chart's Interval pairs, as the encodings are replaced", () => {
+		const { configs, encodings } = scaffoldVariation(
+			variation,
+			[{ channel: "x", field: field("region", "categorical") }],
+			{ interval: { pairs: [{ from: "lo", to: "hi" }], drawAs: "box" }, defaultFill: "#123456" },
+			LIGHT_THEME_BASE
+		)
+		expect(configs.interval).toBeUndefined()
+		expect(configs.defaultFill).toBe("#123456")
+		expect(encodings.interval).toEqual({ field: null })
+	})
 })
 
 describe("applyVariation", () => {

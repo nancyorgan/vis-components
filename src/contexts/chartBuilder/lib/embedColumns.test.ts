@@ -55,6 +55,20 @@ describe("embedColumns", () => {
 		})
 	})
 
+	it("keeps the From / To columns of the Interval pairs", () => {
+		const ranged = {
+			encodings: { ...emptyEncodings(), x: { field: "Class" } },
+			channelConfigs: { interval: { pairs: [{ from: "Score", to: "Salary" }] } },
+			tooltipConfig: { ...DEFAULT_TOOLTIP_CONFIG, visibleFields: ["Class"] },
+		}
+		expect(kept(ranged)).toEqual(["Class", "Score", "Salary"])
+		const single = {
+			encodings: { ...emptyEncodings(), x: { field: "Class" }, y: { field: "Average" }, interval: { field: "Score" } },
+			tooltipConfig: { ...DEFAULT_TOOLTIP_CONFIG, visibleFields: ["Class"] },
+		}
+		expect(kept(single)).toEqual(["Class", "Average", "Score"])
+	})
+
 	it("keeps every column while the tooltip lists the whole row", () => {
 		expect(embedColumns(visual({ tooltipConfig: DEFAULT_TOOLTIP_CONFIG }), DATA)).toEqual({
 			kept: FIELDS.map((f) => f.name),

@@ -292,6 +292,44 @@ describe("applySettings: what the panels do beyond storing a value", () => {
 		expect(apply({ channelConfigs: { y: { max: 10 } } }, mirrored).problems[0].message).toMatch(/mirrored/)
 	})
 
+	it("Interval pairs clear the single ± variable and take quantitative variables only", () => {
+		const single = base({
+			encodings: { ...base().encodings, x: { field: "region" }, y: { field: "sales" }, interval: { field: "year" } },
+		})
+		const v = ok({ channelConfigs: { interval: { pairs: [{ from: "year", to: "sales" }] } } }, single)
+		expect(v.encodings.interval.field).toBeNull()
+		expect(v.channelConfigs.interval?.pairs).toEqual([{ from: "year", to: "sales" }])
+		expect(
+			paths({ channelConfigs: { interval: { pairs: [{ from: "region", to: "sales" }, { from: "nope", to: null }] } } })
+		).toEqual(["channelConfigs.interval.pairs[0].from", "channelConfigs.interval.pairs[1].from"])
+		const four = [1, 2, 3, 4].map(() => ({ from: "year", to: "sales" }))
+		expect(paths({ channelConfigs: { interval: { pairs: four } } })).toContain("channelConfigs.interval.pairs")
+	})
+
+	it("refuses an Interval Draw as that doesn't fit the intervals", () => {
+		const single = base({
+			encodings: { ...base().encodings, x: { field: "region" }, y: { field: "sales" }, interval: { field: "year" } },
+		})
+		expect(ok({ channelConfigs: { interval: { drawAs: "box" } } }, single).channelConfigs.interval?.drawAs).toBe("box")
+		expect(paths({ channelConfigs: { interval: { drawAs: "segment" } } }, single)).toEqual([
+			"channelConfigs.interval.drawAs",
+		])
+	})
+
+	it("takes a range on an interval's measure axis that has no field", () => {
+		const ranges = base({
+			encodings: { ...base().encodings, x: { field: "region" } },
+			channelConfigs: { ...base().channelConfigs, interval: { pairs: [{ from: "year", to: "sales" }] } },
+		})
+		expect(ok({ channelConfigs: { y: { min: 0, max: 10 } } }, ranges).channelConfigs.y).toMatchObject({ min: 0, max: 10 })
+		// The pairs and the range in one patch.
+		const fresh = base({ encodings: { ...base().encodings, x: { field: "region" } } })
+		expect(paths({ channelConfigs: { y: { min: 0 } } }, fresh)).toEqual(["channelConfigs.y.min"])
+		expect(
+			ok({ channelConfigs: { y: { min: 0 }, interval: { pairs: [{ from: "year", to: "sales" }] } } }, fresh).channelConfigs.y?.min
+		).toBe(0)
+	})
+
 	it("clamps numbers as the inputs do", () => {
 		const v = ok({ legendConfig: { columns: 9, columnGap: -100 }, tooltipConfig: { hoverFadeAmount: 2 }, dataTableConfig: { maxRows: 0.2 } })
 		expect(v.legendConfig).toMatchObject({ columns: 6, columnGap: -48 })

@@ -6787,6 +6787,60 @@
 				"stack"
 			]
 		},
+		"channelConfigs.interval": {
+			"doc": "The Interval row's From / To pairs (\"Two variables…\") and its Draw-as pick. The single ± variable is the `interval` encoding, not stored here. Absent = no pairs, Draw as on auto.",
+			"kinds": [
+				"object"
+			]
+		},
+		"channelConfigs.interval.drawAs": {
+			"doc": "How the intervals draw when no Connection is mapped: \"errorBars\", \"box\", \"bars\", \"segment\" or \"ticks\". Absent = auto (error bars when both positions are mapped, else bars).",
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"bars",
+				"box",
+				"errorBars",
+				"segment",
+				"ticks"
+			]
+		},
+		"channelConfigs.interval.pairs": {
+			"doc": "Ordered From / To pairs, at most 3 (`MAX_INTERVALS`). The first is the box, the inner band, the thick error bar or the open–close ticks. Empty or absent = no pairs. The single ± variable is `encodings.interval`.",
+			"items": {
+				"kinds": [
+					"object"
+				]
+			},
+			"kinds": [
+				"list"
+			]
+		},
+		"channelConfigs.interval.pairs[].axis": {
+			"doc": "Reserved for per-axis intervals. Absent = the chart's measure axis. Nothing writes it yet, and an entry naming the other axis draws nothing.",
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"x",
+				"y"
+			]
+		},
+		"channelConfigs.interval.pairs[].from": {
+			"doc": "Variable whose value the interval starts at. null = not picked yet.",
+			"kinds": [
+				"null",
+				"string"
+			]
+		},
+		"channelConfigs.interval.pairs[].to": {
+			"doc": "Variable whose value the interval ends at. null = not picked yet.",
+			"kinds": [
+				"null",
+				"string"
+			]
+		},
 		"channelConfigs.length": {
 			"kinds": [
 				"object"

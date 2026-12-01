@@ -623,6 +623,13 @@ export const scaffoldVariation = (
 					hueAssign ? hueAssign.field.inferredType : null
 				)
 			: withoutAreaPaletteDefaults(scaffold.configs, theme)
+	// The Interval row's From / To pairs name the previous chart's
+	// variables, and the scaffold maps fresh ones: they go with the
+	// encodings (as the single ± variable does), Draw as included.
+	if (scaffold.configs.interval) {
+		const { interval: _stale, ...rest } = scaffold.configs
+		scaffold.configs = rest
+	}
 	return scaffold
 }
 

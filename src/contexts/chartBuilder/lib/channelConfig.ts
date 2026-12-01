@@ -1922,6 +1922,53 @@ export const colSizingMeaningful = (
 	shareX: "none" | "perGroup" | "all",
 ): boolean => rowSizingMeaningful(cols, rows, shareX)
 
+/** What an interval draws. "band" only ever comes from Connection being
+ * mapped (a band along each line); it is never stored. */
+export type IntervalDrawAs =
+	| "band"
+	| "errorBars"
+	| "box"
+	| "bars"
+	| "segment"
+	| "ticks"
+/** The Draw-as picks a visual can store (`IntervalConfig.drawAs`). */
+export type StoredIntervalDrawAs = Exclude<IntervalDrawAs, "band">
+
+/** One "Two variables…" interval: a span from one variable's value to
+ * another's, on the measure axis. Stored in the order given, never sorted
+ * (Segment and Ticks read From → To). A side not picked yet is null; the
+ * pair draws nothing until both are set. */
+export type IntervalPair = {
+	/** Variable whose value the interval starts at. null = not picked yet. */
+	from: string | null
+	/** Variable whose value the interval ends at. null = not picked yet. */
+	to: string | null
+	/** Reserved for per-axis intervals. Absent = the chart's measure axis.
+	 * Nothing writes it yet, and an entry naming the other axis draws
+	 * nothing. */
+	axis?: "x" | "y"
+}
+
+/** The Interval row's "Two variables…" intervals and its Draw-as pick. The
+ * row's single ± variable (Y ± V) is the `interval` encoding instead; the
+ * two are exclusive, so `pairs` is empty while that variable is mapped. */
+export type IntervalConfig = {
+	/** Ordered From / To pairs, at most 3 (`MAX_INTERVALS`). The first is the
+	 * box, the inner band, the thick error bar or the open–close ticks.
+	 * Empty or absent = no pairs. The single ± variable is
+	 * `encodings.interval`. */
+	pairs?: IntervalPair[]
+	/** How the intervals draw when no Connection is mapped: "errorBars",
+	 * "box", "bars", "segment" or "ticks". Absent = auto (error bars when
+	 * both positions are mapped, else bars). Ignored with Connection
+	 * mapped (always a band) and while the pick doesn't fit the intervals
+	 * (Segment needs a pair, Ticks two), which then draw as on auto. */
+	drawAs?: StoredIntervalDrawAs
+}
+
+/** Most intervals one chart draws ("+ Add interval" stops here). */
+export const MAX_INTERVALS = 3
+
 // Defaults for when no field is mapped to an encoding.
 // These replace hardcoded constants in ScatterPlot.tsx so users can customize
 // the base aesthetics of all marks (e.g. "all points are pink stars at radius 8").
@@ -1995,6 +2042,10 @@ export type ChannelConfigs = Partial<{
 	length: LengthConfig
 	angle: AngleConfig
 	connection: ConnectionConfig
+	/** The Interval row's From / To pairs ("Two variables…") and its
+	 * Draw-as pick. The single ± variable is the `interval` encoding, not
+	 * stored here. Absent = no pairs, Draw as on auto. */
+	interval: IntervalConfig
 	facet: FacetConfig
 	text: TextConfig
 	/** Hexbin binning (not a channel — chart-level, but configured from the

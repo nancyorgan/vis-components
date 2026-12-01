@@ -50,6 +50,8 @@ import { facetAxisMapping } from "./facetAxisMapping"
 import { facetGridPatch, facetSizingPatch, type FacetSizing } from "./facetEdits"
 import { levelDefaultViewport, focusRegionPatch } from "./geo/focusRegion"
 import { buildQuantHueConfigFromTheme } from "./hueDefaults"
+import { intervalSettingsEffects } from "./intervalEncoding"
+import { resolveIntervalPlan } from "./intervals"
 import {
 	LEGEND_CHANNELS,
 	legendTitleChannels,
@@ -468,6 +470,14 @@ export const applySettingEffects = (
 				connection: { ...c, thicknessByValue: field ? thicknessByLevel(levelsOf(field), c.thickness) : {} },
 			})
 		}
+	}
+	// Interval: sent pairs clear the single ± variable (the shelf row's
+	// exclusivity), each side a quantitative variable; a Draw-as pick fits.
+	if (has(patch, "channelConfigs", "interval")) {
+		const interval = intervalSettingsEffects(prev, v, typeOf)
+		v.encodings = interval.visual.encodings
+		setConfigs(interval.visual.channelConfigs)
+		for (const p of interval.problems) problems.push(p)
 	}
 	if (
 		has(patch, "channelConfigs", "length", "segmentThicknessField") &&
@@ -916,7 +926,10 @@ const axisRangeBlocker = (
 	const impliedMeasure = !direct && !!lengthField && !!other
 	const partner = axis === "x" ? "y" : "x"
 	const histogramMeasure = !direct && !!enc[partner]?.field && configs[partner]?.histogram?.enabled === true
-	const type: FieldType | undefined = histogramMeasure
+	// An interval's measure axis with no field takes its values from the
+	// intervals: quantitative.
+	const intervalMeasure = !direct && resolveIntervalPlan(mode, enc, configs, typeOf)?.axis === axis
+	const type: FieldType | undefined = histogramMeasure || intervalMeasure
 		? "quantitative"
 		: direct
 			? typeOf(direct)

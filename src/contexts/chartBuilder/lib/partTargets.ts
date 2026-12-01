@@ -31,6 +31,7 @@ import type {
 	OpacitySlotKey,
 } from "./channelConfig"
 import type { ChartModeCanvasTraits } from "./chartModes/types"
+import { intervalDrawn, type IntervalDrawAs } from "./intervals"
 import type { Encodings, Theme } from "./types"
 
 // ---------------------------------------------------------------------------
@@ -97,6 +98,16 @@ export const overlayOn = (configs: ChannelConfigs): boolean => {
 		(c.distributionOverlay.showDensityViolin || c.distributionOverlay.showBoxPlot)
 	return ov(configs.x) || ov(configs.y)
 }
+
+/** True when the chart's intervals draw as a Box (`lib/intervals`): one
+ * body per row, styled by the same Violin / box fill and outline targets
+ * as the computed box overlay. Read off the context's `intervalDrawAs`
+ * where the field types resolved it, else asked of storage alone
+ * (`intervalDrawn`). */
+export const intervalBoxOn = (ctx: TargetContext): boolean =>
+	(ctx.intervalDrawAs !== undefined
+		? ctx.intervalDrawAs
+		: intervalDrawn(ctx.canvas, ctx.encodings, ctx.configs)) === "box"
 
 /** True when a density curve is active on either position axis — the standalone
  * single-variable curve (a Distribution display) OR the histogram overlay.
@@ -187,6 +198,10 @@ export type TargetContext = {
 	canvas: Canvas
 	encodings: Encodings
 	configs: ChannelConfigs
+	/** How the chart's intervals draw, resolved with the field types
+	 *  (`resolveIntervalPlan`; null = none draw). Omitted where the types
+	 *  aren't known: `intervalBoxOn` then asks storage alone. */
+	intervalDrawAs?: IntervalDrawAs | null
 }
 
 type Gate = (ctx: TargetContext) => boolean
@@ -560,7 +575,8 @@ export const PART_TARGETS: readonly PartTarget[] = [
 		key: "violinFill",
 		label: "Violin / box fill",
 		part: "violinFill",
-		drawn: ({ canvas, configs }) => canvas.statOverlays && overlayOn(configs),
+		drawn: (ctx) =>
+			ctx.canvas.statOverlays && (overlayOn(ctx.configs) || intervalBoxOn(ctx)),
 		color: {
 			themeColor: (t) => t.distributionOverlayFill,
 			acceptsFieldMapping: true,
@@ -575,7 +591,8 @@ export const PART_TARGETS: readonly PartTarget[] = [
 		key: "violinStroke",
 		label: "Violin / box outline",
 		part: "violinOutline",
-		drawn: ({ canvas, configs }) => canvas.statOverlays && overlayOn(configs),
+		drawn: (ctx) =>
+			ctx.canvas.statOverlays && (overlayOn(ctx.configs) || intervalBoxOn(ctx)),
 		color: {
 			themeColor: (t) => t.distributionOverlayStroke,
 			acceptsFieldMapping: true,

@@ -53,6 +53,7 @@ import {
 } from "../../../store/atoms"
 import { useCurrentTheme } from "../../../store/useCurrentTheme"
 import { useDrawnParts } from "../../../store/usePartsContext"
+import { useIntervalPlan } from "../../../store/useIntervalPlan"
 import { effectiveType } from "../../../lib/fieldType"
 import type { FieldType } from "../../../lib/types"
 import { CollapsibleSubsection } from "../../../../../components/ui/CollapsibleSubsection"
@@ -167,6 +168,9 @@ export const ConnectionOptionsPanel = () => {
 	// Connection is mapped, so each line control below shows only when the
 	// part it styles is drawn.
 	const parts = useDrawnParts()
+	// Intervals drawn as a Box hide the points; mapping Connection brings
+	// them back (the intervals become bands along the line).
+	const boxHidesPoints = useIntervalPlan().plan?.hidesPoints === true
 	// What "Auto" currently resolves to, for the option label. Mirrors the
 	// renderer's resolution exactly (full dataset rows; parent + area
 	// columns excluded as candidates).
@@ -854,7 +858,7 @@ export const ConnectionOptionsPanel = () => {
 					here.
 				</p>
 			)}
-			{isLineMode && !parts.line && parts.marks && (
+			{isLineMode && !parts.line && (parts.marks || boxHidesPoints) && (
 				<p className="vc-help">
 					Map a variable to Connection to join the points that share a value
 					into a line. The line&apos;s options appear here once it is drawn.

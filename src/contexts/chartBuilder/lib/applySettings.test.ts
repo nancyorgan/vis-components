@@ -89,6 +89,20 @@ describe("applySettings", () => {
 		expect(apply({ fieldOrder: ["c"] }, v).visual.fieldOrder).toEqual(["c"])
 	})
 
+	it("takes Interval pairs as a structured list: From / To objects, null for a side not picked", () => {
+		const v = { ...base(), channelConfigs: { ...base().channelConfigs, interval: { pairs: [{ from: null, to: null }] } } }
+		const { visual, problems } = apply({ channelConfigs: { interval: { pairs: [{ from: null, to: null }, { from: null, to: null }], drawAs: "bars" } } }, v)
+		expect(problems).toEqual([])
+		expect(visual.channelConfigs.interval).toEqual({ pairs: [{ from: null, to: null }, { from: null, to: null }], drawAs: "bars" })
+		expect(paths({ channelConfigs: { interval: { pairs: [{ start: "a" }] } } })).toEqual([
+			"channelConfigs.interval.pairs[0].start",
+		])
+		expect(paths({ channelConfigs: { interval: { pairs: [{ from: null, to: null, axis: "r" }] } } })).toEqual([
+			"channelConfigs.interval.pairs[0].axis",
+		])
+		expect(paths({ channelConfigs: { interval: { drawAs: "band" } } })).toEqual(["channelConfigs.interval.drawAs"])
+	})
+
 	it("keeps a sent id and mints one for an entry without", () => {
 		const text = { name: "", x: 0.5, y: 0.5, zOrder: "front", coordSystem: "percent", text: "Hi" }
 		const v = base({

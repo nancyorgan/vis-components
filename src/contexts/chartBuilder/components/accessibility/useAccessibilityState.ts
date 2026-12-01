@@ -40,6 +40,7 @@ import {
 } from "../../store/renderConfigs"
 import { useChartModeDef } from "../../store/useChartModeDef"
 import { useCurrentDatasetView } from "../../store/useCurrentDatasetView"
+import { useIntervalPlan } from "../../store/useIntervalPlan"
 
 /** The editor-state half of the accessibility check's input — everything
  *  the rules need that the rendered DOM can't say reliably (which field the
@@ -86,7 +87,8 @@ const axisTitleState = (
 	const stored = labels[key]
 	if (stored !== undefined) return stored.trim() === "" ? "empty" : "shown"
 	// Undefined falls back to the field name; a measure axis with no field
-	// (a histogram's count) is titled by the renderer.
+	// (a histogram's count, an interval's measure axis) is titled by the
+	// renderer.
 	return field || isMeasureAxis ? "shown" : "empty"
 }
 
@@ -105,6 +107,9 @@ export const useAccessibilityState = (): AccessibilityState | null => {
 	const mode = useChartModeDef()
 	const accessibility = useAtomValue(currentAccessibilityConfigAtom)
 	const visualName = useAtomValue(currentVisualNameAtom)
+	// An interval's measure axis (`x + interval`) has no field, but the
+	// renderer titles it by the intervals' variables (`intervalAxisTitle`).
+	const intervalAxis = useIntervalPlan().plan?.axis ?? null
 
 	return useMemo((): AccessibilityState | null => {
 		if (!dataset) return null
@@ -258,10 +263,10 @@ export const useAccessibilityState = (): AccessibilityState | null => {
 			},
 			axes: {
 				x: cartesianAxes.x
-					? axisTitleState(labels, "x", axisField("x"), measureAxis === "x")
+					? axisTitleState(labels, "x", axisField("x"), measureAxis === "x" || intervalAxis === "x")
 					: null,
 				y: cartesianAxes.y
-					? axisTitleState(labels, "y", axisField("y"), measureAxis === "y")
+					? axisTitleState(labels, "y", axisField("y"), measureAxis === "y" || intervalAxis === "y")
 					: null,
 			},
 			legends,
@@ -289,5 +294,6 @@ export const useAccessibilityState = (): AccessibilityState | null => {
 		mode,
 		accessibility,
 		visualName,
+		intervalAxis,
 	])
 }

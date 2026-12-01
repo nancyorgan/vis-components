@@ -254,6 +254,9 @@ export const emptyEncodings = (): Encodings => ({
 	shape: { field: null },
 	pattern: { field: null },
 	connection: { field: null },
+	// The Interval row's single ± variable (Y ± V). Its "Two variables…"
+	// pairs live in `channelConfigs.interval.pairs` (`lib/intervalEncoding.ts`).
+	interval: { field: null },
 	facet: { field: null },
 	facetRow: { field: null },
 	facetCol: { field: null },

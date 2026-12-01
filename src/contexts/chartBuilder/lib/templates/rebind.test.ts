@@ -281,6 +281,21 @@ describe("rebindTemplate — unmatched cleanup and overrides", () => {
 		expect(r.configs.dataLabelsConfig?.fieldFormats).toEqual({ Gone: ".1f" })
 	})
 
+	it("Interval pair sides take quantitative fields, keep their order, and empty when unmatched", () => {
+		const c = configs(
+			{ x: "Day" },
+			{ channelConfigs: { interval: { pairs: [{ from: "Open", to: "Close" }], drawAs: "box" } } },
+		)
+		const r = run(
+			c,
+			[src("Day", "temporal"), src("Open", "quantitative"), src("Close", "quantitative")],
+			[fld("Date", "temporal"), fld("Ticker", "categorical"), fld("Start", "quantitative")],
+		)
+		expect(r.mapping).toEqual({ Day: "Date", Open: "Start", Close: null })
+		expect(r.unmatched).toEqual([{ field: "Close", channels: ["interval"] }])
+		expect(r.configs.channelConfigs.interval).toEqual({ pairs: [{ from: "Start", to: null }], drawAs: "box" })
+	})
+
 	it("an unmatched field only in a data-label slot reports no channels", () => {
 		const dle = emptyDataLabelsEncodings()
 		dle.value = { field: "Gone" }

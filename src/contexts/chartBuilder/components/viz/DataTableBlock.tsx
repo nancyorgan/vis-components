@@ -24,6 +24,7 @@ import {
 import { sanitizeVisualFilename } from "../../lib/downloadVisuals"
 import { effectiveType } from "../../lib/fieldType"
 import { ptToPx } from "../../lib/fontUnit"
+import { intervalFieldNames } from "../../lib/intervals"
 import { plottedRows } from "../../lib/plottedData"
 import {
 	currentDataTableConfigAtom,
@@ -148,6 +149,9 @@ const DataTable = ({
 			columns: cfg.columns,
 			selectedColumns: cfg.selectedColumns,
 			hiddenPlottedColumns: cfg.plottedColumns === "select" ? cfg.hiddenPlottedColumns : [],
+			// The Interval row's variables — its From / To pairs live in the
+			// channel configs, not in `encodings`.
+			intervalFields: intervalFieldNames(encodings, channelConfigs),
 			overrides,
 			fieldLevelOrders,
 			formats,

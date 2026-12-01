@@ -9,9 +9,12 @@ import { explicitFlowTargetField, resolveFlowTargetField } from "./buildFlowGrap
 import { withSpecPickEffects } from "./chartSpecPicks"
 import type { AxisConfig, ChannelConfigs, StackMode } from "./channelConfig"
 import { ALL_ENCODING_CHANNELS, CHANNELS, channelsConflictIn } from "./channels"
+import { getChartModeDef } from "./chartMode"
 import { didYouMean } from "./didYouMean"
 import { foldFlowNodeTitles } from "./foldFlowNodeTitles"
 import { formatSpecProblem } from "./formatTick"
+import { withSingleInterval } from "./intervalEncoding"
+import { INTERVAL_INERT_HELP, intervalInertReason } from "./intervals"
 import { detectGeoFields, type GeoFieldDetection } from "./geo/detectGeoFields"
 import { parseLocalDate } from "./localDate"
 import { UNTITLED_VISUAL_NAME } from "./nameUniqueness"
@@ -716,6 +719,9 @@ const reshape = (
 			before.hue.kind === "categorical" && configs.hue.kind === "categorical"
 				? { ...before.hue, stackMode: configs.hue.stackMode }
 				: before.hue
+	// The Interval row's pairs are variable picks like the encodings the
+	// re-shape keeps (the quick-start scaffold drops them).
+	if (before.interval) configs.interval = before.interval
 	const line = configs.connection
 	if (before.connection && line && line !== before.connection)
 		configs.connection = {
@@ -771,10 +777,49 @@ const intake = (v: Visual): Visual => {
 	)
 }
 
+/** The From / To pairs a spec's settings send, if any. */
+const sentIntervalPairs = (settings: unknown): boolean => {
+	const cfg = isObj(settings) && isObj(settings.channelConfigs) ? settings.channelConfigs.interval : undefined
+	return isObj(cfg) && Array.isArray(cfg.pairs) && cfg.pairs.length > 0
+}
+
+/** The Interval row takes ONE variable (± around the measure) or From / To
+ * pairs, never both: a spec naming both is refused. Mutates `out`. */
+const checkIntervalShapes = (
+	encodings: unknown,
+	settings: unknown,
+	out: { problems: SpecProblem[] }
+): void => {
+	if (isObj(encodings) && typeof encodings.interval === "string" && sentIntervalPairs(settings))
+		out.problems.push({
+			path: "encodings.interval",
+			message:
+				'"interval" maps one variable drawn ± around the measure; settings.channelConfigs.interval.pairs maps From / To pairs. Send one or the other',
+		})
+}
+
+/** A note when the spec touches the interval and it draws nothing yet
+ * (`intervalInertReason`), saying why. Mutates `out`. */
+const noteInertInterval = (
+	visual: Visual,
+	spec: { encodings?: unknown; settings?: unknown },
+	typeOf: (f: string) => FieldType | undefined,
+	out: { warnings: string[] }
+): void => {
+	const named =
+		(isObj(spec.encodings) && "interval" in spec.encodings) ||
+		(isObj(spec.settings) && isObj(spec.settings.channelConfigs) && "interval" in spec.settings.channelConfigs)
+	if (!named) return
+	const mode = getChartModeDef(visual.encodings, typeOf, visual.channelConfigs, visual.mapConfig)
+	const reason = intervalInertReason(mode, visual.encodings, visual.channelConfigs, typeOf)
+	if (reason) out.warnings.push(`the interval draws nothing yet: ${INTERVAL_INERT_HELP[reason]}`)
+}
+
 /** A new chart from a spec. Any problem is a refusal; the visual is still
  * the best effort, for a caller that wants to show it. */
 export const composeVisual = (spec: ChartSpec, deps: ComposeDeps): ComposeResult => {
 	const out = { problems: shapeProblems(spec, false), warnings: [] as string[] }
+	checkIntervalShapes(spec.encodings, spec.settings, out)
 	if (spec.folderId && deps.folderIds && !deps.folderIds.has(spec.folderId))
 		out.problems.push({ path: "folderId", message: `no folder with id "${spec.folderId}"` })
 	const theme = deps.theme
@@ -844,6 +889,7 @@ export const composeVisual = (spec: ChartSpec, deps: ComposeDeps): ComposeResult
 		out.warnings
 	)
 	checkFlowTarget(picked, pick, deps, out)
+	noteInertInterval(picked, spec, typeOf, out)
 	return { visual: intake(picked), ...out }
 }
 
@@ -854,6 +900,7 @@ export const editVisual = (
 	deps: ComposeDeps
 ): ComposeResult => {
 	const out = { problems: shapeProblems(patch, true), warnings: [] as string[] }
+	checkIntervalShapes(patch.encodings, patch.settings, out)
 	if (isTemplate(base))
 		out.problems.push({ path: "", message: "this is a template; edit it in the editor" })
 	if (isTrashed(base))
@@ -887,6 +934,8 @@ export const editVisual = (
 		const fresh = field !== null && field !== encodings[ch]?.field
 		encodings[ch] = { field }
 		if (ch === "length" && field === null) configs = { ...configs, defaultLength: null }
+		// One ± variable replaces the Interval row's From / To pairs.
+		if (ch === "interval" && field !== null) configs = withSingleInterval({ encodings, configs }, field).configs
 		const type = fresh && field ? typeOf(field) : undefined
 		if (type && ch === "hue") configs = seedHueChannel(configs, type, deps.theme)
 		if (type && ch === "outlineHue") configs = seedOutlineHueChannel(configs, type, deps.theme)
@@ -940,5 +989,6 @@ export const editVisual = (
 		out.warnings
 	)
 	checkFlowTarget(picked, pick, deps, out)
+	noteInertInterval(picked, patch, typeOf, out)
 	return { visual: intake(picked), ...out }
 }

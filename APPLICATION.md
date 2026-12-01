@@ -1146,7 +1146,7 @@ template and loses pre-snap tweaks — the draft is unsaved by design.
 ## 3. Encoding shelves & channels
 
 ### 3.1 The shelves
-The Encodings section lists 18 channels, each accepting a field via
+The Encodings section lists 19 channels, each accepting a field via
 dropdown. The shelves are ordered intuitively for constructing a
 visualization, with position encodings first (including faceting,
 which is a type of position encoding), color (hue), etc. Settings
@@ -1184,6 +1184,36 @@ example, a quantitative variable cannot be assigned to pattern.
   or the length of a segment (vector field chart)
 - **connection** — joins points sharing a value into a polyline or
   area
+- **interval** — a span on the MEASURE axis at each mark, from values
+  the data already has (a confidence interval, a range, quartiles,
+  open / close): nothing is computed, one row is one mark. The row,
+  right after Connection, is ONE dropdown over two stored shapes:
+  - a single quantitative variable (`encodings.interval`) means "that
+    amount either side of the measure value" — the interval runs from
+    the measure position minus its value to plus it (a negative cell
+    counts as its size). So the variables are listed only while a
+    quantitative measure position is mapped, and never the measure
+    itself (`intervalSingleOptions`); one picked earlier stays listed
+    after its measure is unmapped, so it shows and can be cleared.
+  - **Two variables…** stores ordered **From / To** pairs
+    (`channelConfigs.interval.pairs`, at most 3) and opens the row's
+    options panel (§4.4b) on one empty pair. Each pair runs from one
+    variable's value to the other's, in the order given — never
+    sorted, because Segment and Ticks read From → To. Pairs need no
+    measure position: `x + interval` alone draws floating ranges.
+  The row reads "Two variables…" while any pair is stored. The two
+  shapes are exclusive (`lib/intervalEncoding.ts`): picking a
+  variable clears the pairs, Two variables… clears the variable, and
+  removing the last pair returns the row to "— none —". Quantitative
+  variables only.
+  The **measure axis** is the one the intervals run along: with both
+  positions mapped, Y when Y is quantitative (both quantitative
+  included), else X when X is, else none; with one position mapped,
+  the OTHER axis — it has no variable, and the intervals give it its
+  values (§5.2); the mapped position is then the category axis.
+  Intervals draw on point and line charts (scatter mode, the
+  `canvas.intervals` trait); elsewhere they are inert and the panel
+  says why.
 - **opacity** — transparency
 - **area** — bubble size or other shape size (UI label: "Size"; the
   stored channel id stays `area`)
@@ -1213,6 +1243,9 @@ The chart mode is computed from which channels are mapped:
 | `x + y + connection` | Line chart (toggle to area swaps y → length) |
 | `x + y + length` | Line-segment scatterplot (default) — or, with Length → **Draw as: Bars**, a bar + marks **combo** (see below) |
 | `x + y + length + angle` | Vector field |
+| categorical `x + y + interval` | Points with error bars (Interval → **Draw as**: Box, Bars, Segment, Ticks — see "Intervals" below) |
+| `x + y + connection + interval` | Line with a shaded band; two or three pairs nest into a fan chart |
+| `x + interval` (pairs, no y) | Floating range bars — or a dumbbell (Segment), a candlestick (Box, with a direction on Color) or OHLC (Ticks) |
 | `x + y + area` | Bubble chart |
 | categorical/ordinal `x + y + hue` (no glyph channels; Opacity, Saturation, Brightness and Pattern are not glyph channels — the cells take them) | Tile heatmap |
 | `x + length` (hue optional) | Bars-x (stacked when hue added) |
@@ -1271,6 +1304,55 @@ the bars) and stored in `DataLabelsConfig.fieldLayers` (§9). The
 option appears only for that signature — plain bars and lone segments
 never show it.
 When no MapConfig is active the geo modes never fire.
+
+**Intervals.** The Interval channel (§3.2) adds no chart mode:
+`x + interval`, `x + y + interval` and `x + y + connection + interval`
+all stay in scatter mode (the one mode declaring `canvas.intervals`),
+and the intervals are a layer of its marks. In any other mode
+(bars, areas, a combo, pies, …) they are inert. What they draw is the
+Interval panel's **Draw as** (§4.4b), and the ORDER of the intervals
+gives each one its role (`intervalRoles`):
+
+| Draw as | 1st interval | 2nd | 3rd |
+|---|---|---|---|
+| Band (Connection mapped) | the band (two or more: the inner band) | an outer band | an outer band |
+| Error bars | one: a bar with caps; two or more: a thick bar, no caps | a thin bar with caps | a thin bar with caps |
+| Box | the box | the whiskers | not drawn |
+| Bars | a bar from From to To | a bar | a bar |
+| Segment | a segment, hollow point at From, filled point at To (a dumbbell) | the same | the same |
+| Ticks | From ticks left, To ticks right (open / close) | the line between (high / low) | not drawn |
+
+With Connection mapped every interval is a band: one shape per
+Connection series, ordered along the category axis, the outer bands
+drawn first so nested ones read darker in the middle (a fan chart).
+The line follows its band's order: where the categories run down Y (a
+horizontal chart) it joins its points down the categories rather than
+left to right by their measure, so it never zigzags across the band —
+its "Show points" first / last and "Apply pattern to range" go along Y
+too (`lineOrderAxis`). Every other line, interval or not, runs left to
+right.
+Without it the choices are Error bars, Box and Bars, plus Segment once a
+From / To pair is complete and Ticks once two are (a single ± variable
+has no From and To, so it never offers them). Untouched, intervals draw
+as error bars with both positions mapped, else as bars; a stored pick
+that stops fitting draws as that default again, and a stored pick is
+ignored under Connection. A thick error bar is 2.5 × the segment
+thickness. Under Box the measure position draws as each box's median
+line and the points are not drawn, nor offered in the menus that
+style points ("Options belong to the part", below); every other Draw
+as keeps the points. Interval marks sit at the category's centre — jitter never
+moves them — and several rows on one category overlap, as points do.
+Only complete intervals draw (a pair missing a side, or a row with a
+blank or non-numeric end, draws nothing for that interval; a blank is
+never 0), at most three. A side that is no longer a quantitative
+variable — its type was changed after it was picked, or its field is
+gone — counts as missing: the pair draws nothing while the stored pair
+is kept as it is, so changing the type back draws it again. Recipes: categorical `x + y` + a ± variable is
+points with error bars; `x + y` + quartile pairs drawn as Box is a box
+plot from precomputed statistics; `x` + open / close and low / high
+pairs drawn as Box, with a direction variable on Color, is a
+candlestick, and Ticks makes it OHLC; `x` + one pair drawn as Segment
+is a dumbbell from two columns.
 
 Geography levels: US States, US Counties, US ZIP/ZCTA, and World
 Countries are all implemented. The level's `"auto"` setting detects
@@ -1806,6 +1888,16 @@ rules hold in all of them (`lib/markParts.ts`):
      and Rotate only once that category has a pattern. With a solid line
      there are no gaps to fill and nothing for a range to window. The
      regression line's own range row follows the same rule.
+   - **Intervals drawn as a Box** (§4.4b) hide the points — each box's
+     median line stands in for them — so, as on the pure density curve,
+     the marks are not drawn: Color, Opacity, Saturation, Brightness,
+     Size and Pattern drop the points' parts (Point fill, Point outline,
+     the point size, the points' own pattern picks) and Shape and Angle
+     have no glyph to set; the Violin / box fill and outline that style
+     the boxes stay. Every other Draw as keeps the points. This is asked
+     of the intervals as they draw, field types included
+     (`resolveIntervalPlan`), so a Box that draws nothing keeps the
+     points' parts and lists no box ones.
    Where a row has nothing to offer, its panel says so in one line ("This
    chart draws no points, so there is no point size to set.") rather than
    showing a control that does nothing. The rows themselves always stay:
@@ -1928,7 +2020,7 @@ stroke's **Thickness** (`sizeSections`, lib/markParts;
 | Line | the connecting line: a line chart's, an area's edge, a radar polygon's outline | `connection.thickness` |
 | Stem | the stems from each mark to an axis; untouched, the line's thickness | `connection.stemThickness` |
 | Density curve outline | the density curve's line (2 px until set) | `shape.densityCurveOutlineWidth` |
-| Segment | line segments (Length on a scatter) | `length.segmentThickness` |
+| Segment | line segments (Length on a scatter), and interval strokes — error bars (the thick bar 2.5 × it), Segment and Ticks (§4.4b); one section covers both | `length.segmentThickness` |
 | Violin / box outline | the violin outline and every box stroke | `shape.distributionOutlineWidth` |
 | Regression line | the fitted line | `x.regression.strokeWidth` |
 | Region outline (dot map) | the geography behind the points; untouched, the points' thickness | `shape.regionOutlineWidth` |
@@ -2133,7 +2225,10 @@ default applies only when Color maps a discrete variable the body can
 key by:
 - violin / box: the overlay's category variable (a body is one
   category; any other variable could vary inside it). Otherwise it
-  draws its single color.
+  draws its single color. While intervals draw as a **Box** (§4.4b),
+  any discrete Color variable: each interval box is ONE row, so nothing
+  can vary inside it — the candlestick's up / down colors (this holds
+  even if the axis's computed box overlay is on at the same time).
 - density-curve fill: any discrete Color variable, while "Fill under
   curve" is on. Varying by it splits the curve into one filled KDE per
   value, with its own Density curve legend.
@@ -2327,7 +2422,8 @@ way, by `patternMenu` (`lib/patternMenu.ts`), in the same order as the
 other menus — the regression line's dash sits before the violin / box,
 with its own reset after its swatches — and by the same "is it
 drawn?" answers: **Violin / box fill** is listed exactly when the chart
-draws a violin or a box, with or without a Pattern variable. The
+draws a violin or a box — the computed overlay's, or intervals drawn as
+Box (§4.4b) — with or without a Pattern variable. The
 function says how the menu reads Pattern
 for the chart (a fill, a dash, or both) and its sections in order. The
 matrix test checks, for one chart of every type, that the headers the
@@ -2558,7 +2654,9 @@ Behavior depends on chart context:
   each body's category reads off the same representative row its color
   slots resolve against (the first row of its category). Hidden while
   no overlay is on. The legend does not mirror the overlay's pattern
-  (it doesn't mirror the overlay's fill color either).
+  (it doesn't mirror the overlay's fill color either). Intervals drawn
+  as **Box** (§4.4b) are bodies too and take this same subsection;
+  each interval box is one row and reads its own.
 - **Geo and STRUCTURE modes** (choropleth / bubble map, hierarchy
   trees, chord / sankey): always the FILL form, even though
   `connection` is mapped — there it's a KEY (region join / parent
@@ -2602,7 +2700,8 @@ row (the dash picker chooses WHICH pattern; these rows choose WHERE
 it applies) sits an "Apply pattern to range" checkbox plus **From** /
 **To** text inputs. When on, ALL line dashes — built-in swatch or
 custom dasharray — draw only within [From, To] along the axis the
-line runs along; outside the window the line renders solid in the
+line runs along (X; Y for a line over an interval band whose
+categories run down Y, §3.3); outside the window the line renders solid in the
 same stroke — the known-vs-forecast look (solid actuals, patterned
 forecast: pick a dash, set From to the forecast start, leave To
 blank). While the range is on with no dash picked (and no parseable
@@ -2903,6 +3002,86 @@ everywhere. Without a mapped connection the field controls give way to
 a hint to map one (the Layout radio stays — it applies to the flat
 signature too).
 
+### 4.4b Interval panel
+The Interval row's options panel (`IntervalOptionsPanel`). Unmapped, it
+carries one line on what the row does. Mapped, top to bottom:
+
+- **Draw as** — a dropdown of the choices that fit the intervals
+  (`plan.options`, labels from `INTERVAL_DRAW_AS_LABELS`; §3.3 has what
+  each draws and which fit). Shown only when more than one fits, so
+  never with Connection mapped (always a band). Stored as
+  `channelConfigs.interval.drawAs` — absent = auto (error bars with
+  both positions mapped, else bars), and never "band".
+- **Width** (**Height** when the measure axis is X: the fat side runs
+  across it) — a 0.25–3 × slider, shown for the kinds that have a width:
+  the error bars' caps, a box, a bar, the ticks (`intervalHasWidth`);
+  a band and a segment have none. It IS the measure axis's box width
+  scale (`<axis>.distributionOverlay.boxWidthScale`, written by
+  `withIntervalWidth`, which seeds an untouched axis config from the
+  theme as the axis panel's own edits do) — the number that axis's
+  Distribution → Box width sets for its computed box — so nothing new
+  is stored. A reset link sits beside it while it isn't 1 ×. Its
+  changed dot is the Interval row's: while the axis's own Distribution
+  is not a box (so its panel shows no Box width), the measure axis's row
+  and its Distribution section leave the scale out of their dots
+  (`axisConfigForDot`); with the computed box on, it counts there too.
+- With **Two variables…**: one group per stored pair, in stored order,
+  headed **Interval N** and the role its position gives it in what the
+  chart draws ("Interval 1 · Box", "Interval 2 · Whiskers"; a third
+  under Box or Ticks reads "Not drawn"). A pair still missing a side,
+  or any pair while nothing draws, shows no role. Each group has a ×
+  remove button and **From** / **To** dropdowns over the quantitative
+  variables; neither side offers the other side's variable, and a
+  picked variable whose type was changed stays listed so it shows.
+  Removing an interval moves the ones after it up a role; removing the
+  last returns the row to "— none —". Each group has a divider above
+  its heading, except the first when nothing sits above it.
+- **+ Add interval** — the right-aligned link, adding an empty pair;
+  hidden at three (`MAX_INTERVALS`) and never offered with a single
+  variable (the two shapes are exclusive).
+- **Help** — what the intervals span: "Runs from rate minus margin to
+  rate plus margin." for a single variable, "Each interval runs from
+  its From variable to its To variable along the Y axis." for pairs.
+  Then where the Draw as is STYLED, as jump links: the panel has no
+  color, opacity, pattern or thickness of its own — each kind is
+  styled in the menus of the mark it resembles:
+  - Band: its points' color under Color (the theme's paler fill-palette
+    twin of it, where the theme has one), at a fraction (0.3 ×) of
+    their opacity under Opacity, and their pattern under Pattern.
+  - Error bars, Ticks: the points' color under Color and Opacity, the
+    thickness under **Size → Segment**.
+  - Segment: the same, and its ends are points — glyph and size under
+    Shape and Size, hollow at From, filled at To.
+  - Bars: the points' fill and outline under Color, Opacity and
+    Pattern, the outline's thickness under Size → Point outline.
+  - Box: **Color → Violin / box fill** and **Violin / box outline**,
+    **Size → Violin / box outline**, Pattern → Violin / box fill (§4.2);
+    the measure position draws as each box's median line.
+
+While the intervals draw nothing (`intervalInertReason`), Draw as and
+Width are hidden — not shown disabled — and the help says why instead
+(`INTERVAL_INERT_HELP`): the chart type draws no intervals; no X or Y
+position is mapped; both are mapped and neither is quantitative; a
+single variable has no measure position to sit around; or no pair has
+both sides picked yet (what the panel shows right after Two
+variables…) — a side whose variable is no longer quantitative counts
+as not picked, so the help adds "Both must be quantitative." The From
+/ To pickers and "+ Add interval" stay: they are the encoding itself.
+
+Every edit goes through `lib/intervalEncoding.ts` (`withSingleInterval`,
+`withIntervalPairsEntered`, `withIntervalPairSide`,
+`withIntervalPairAdded`, `withIntervalPairRemoved`,
+`withIntervalDrawAs`, `withIntervalWidth`), the same functions a chart
+spec's settings patch runs through (`intervalSettingsEffects`: sent
+pairs clear the single variable; a side that isn't a quantitative
+variable, more than three pairs, the same variable at both ends, or a
+Draw as that doesn't fit are reported as problems). The row and the
+pairs are the encoding: picking them clears the quick start's
+"untouched scaffold" flag, like any shelf pick, and never lights the
+row's changed dot (as with Facet). Draw as and Width do (§4.6). The
+measure axis's own row gets an options panel even with no variable
+mapped (§5.1).
+
 ### 4.5 Facet panel
 The Facet row's one options panel. Unmapped, it carries only the
 map-a-variable hint. With a single variable (`facet`) it shows the
@@ -3094,7 +3273,15 @@ dot. The same comparison decides what a theme switch restyles (§12): a
 theme-driven control with no dot follows the new theme; one with a dot
 is the user's pick and keeps its value. Mapping a field to a channel is
 NOT a change (no dot) — only customizing a setting is. Chart-type
-toggles (line ↔ area) DO count.
+toggles (line ↔ area) DO count. So the Facet row never dots, and the
+Interval row dots only for its **Draw as** — a pick that draws and
+differs from the auto choice (`intervalDrawAsEdited`) — and its
+**Width** while the panel shows it and it isn't 1 ×, never for its
+variable or its From / To pairs. Width is stored on the measure axis's
+config, but that axis's row does not dot for it: nothing in the axis's
+panel shows it — unless the axis's own computed box is on, whose Box
+width is the same number, and then the axis row dots for it as well
+(`axisConfigForDot`).
 
 A row's dot counts only what the current chart shows. A setting that
 styles a part the chart does not draw — a line thickness or cap with no
@@ -3174,7 +3361,15 @@ and fails if one is on a line of its own.
 ## 5. Axes, scales, gridlines
 
 ### 5.1 Per-axis panel
-The X-axis and Y-axis panels (under Encodings) configure:
+The X-axis and Y-axis panels (under Encodings) configure the settings
+below. An axis with no variable gets its panel where it still draws
+from data: a bar chart's measure axis (the Length variable's), a
+histogram's count axis, and an **interval's measure axis** (§3.2 —
+`x + interval` draws a Y axis from the intervals' own values). The
+interval's reads as quantitative — Count, Label format, Min / Max,
+Custom breaks — but offers no Distribution or Regression (it has no
+variable of its own to summarize or fit), and it gets its panel only
+while the intervals draw (not while a pair is still missing a side).
 
 - **Side** (Spine section, first row; shown only when the chart mode
   draws that cartesian axis) — which plot edge the WHOLE axis sits on:
@@ -3569,6 +3764,20 @@ early on the left while its last point touched the right edge. Across facets, pa
 are aligned by their **axis spines** (the inner plot edges), so axis
 labels and gridlines line up regardless of panel pixel width.
 
+**Intervals widen the measure axis.** The measure axis's domain covers
+every interval's ends as well as the measure values
+(`intervalExtent`, a plain loop over the rows), so no error bar or band
+is clipped; shared facet axes pool them the same way, and the layout
+solver sizes the tick labels from the same extent. An interval measure
+axis with NO variable (`x + interval`) is a linear scale over the
+intervals' extent alone, read as quantitative everywhere an axis's
+type matters — so Min / Max, Custom breaks and the facet range editors
+apply to it (`axisRangeIsContinuous` with the channel configs), and its
+title, untyped, is the pairs' variables, comma-joined ("rate_low,
+rate_high"; `intervalAxisTitle` — display only, never stored). Its
+$ / % cell hint comes from the first interval variable. Value-mode
+annotations and data labels on such an axis are not supported in v1.
+
 ---
 
 ## 6. Layout & rendering
@@ -3649,6 +3858,37 @@ padding so the inner rects stay aligned.
   overlays (line chart). The Connection panel's "Show points" control
   is the place where point sampling lives — it's a Connection
   feature, not a scatter-wide one.
+  **Interval layer** (§3.3, §4.4b): drawn from the one resolved plan
+  (`useIntervalPlan` → `resolveIntervalPlan`, the same the panel and
+  menus read) after the distribution overlays and before the stems,
+  lines and points. Each interval sits at its row's category position,
+  never jittered; a body's width is the category step × 0.36 × the
+  measure axis's box width scale (the step is the point scale's, or on
+  a continuous category axis the smallest gap between two marks,
+  `intervalSlotStep`, measured over the axis's own rows — pooled under
+  a shared facet axis — so every panel draws the same width), and a
+  horizontal chart swaps the coordinates. On a continuous (number or
+  date) category axis, the kinds with a width (error bars' caps, box,
+  bars, ticks) pull the axis's range in by half a mark at each end
+  (`insetIntervalCategoryScale`), so the first and last marks stay on
+  the plot instead of covering the other axis's tick labels or
+  crossing into the next facet panel; a band has no width and spans
+  the full range.
+  Bands are one polygon per Connection series in category order, filled
+  with the fill-palette twin of the series' mark color (else that
+  color) at the mark opacity × 0.3, patterned as a line chart's points
+  are; the Connection line over them is sorted the same way — by y,
+  not x, where the categories run down Y (`lineOrderAxis`, passed to
+  `renderConnectionLines` and the "Show points" sampling); error bars,
+  segments and ticks are
+  segment strokes in the mark's color at the Size → Segment thickness
+  (thick error bars × 2.5); bars take the point's fill or pattern and
+  its outline; boxes take the Violin / box fill and outline per row,
+  with the measure value as the median line. With the measure axis
+  empty (`x + interval`) the axis is built from the intervals'
+  extent, and points — which need both positions — draw none, so the
+  intervals are the whole chart. Every interval mark is a hover target
+  showing its row (§10), and a box hides the points.
 - **AreaPlot** — stacked or overlaid filled regions. Line vs area
   fill toggle controls outline-only vs filled rendering, and exposes
   independent line and area colors. The Color menu's Line subheader
@@ -5265,6 +5505,15 @@ variable's format and appear while ITS "Fields shown" checkbox is on;
 N follows the same checkbox but prints as a plain count. A custom HTML
 template reaches them by name (`{{Median}}`).
 
+**A ± interval shows its ends.** With a single Interval variable
+(§3.2) a point's or a line's hover adds two rows after the row's own
+fields: **Low** and **High**, the measure minus and plus the variable
+(`intervalTooltipFields`). They print in the MEASURE's format and appear
+while the Interval variable's "Fields shown" checkbox is on, as the box
+statistics follow theirs; a row with a blank end shows neither. From /
+To pairs add nothing: their variables are the row's own columns and
+show like any other field. Hovering an interval mark shows its row.
+
 **Line charts snap to the nearest point.** On a connection (line)
 chart the user doesn't have to land on a marker: pointing anywhere
 along a line shows the full-row tooltip for the point of THAT line
@@ -5352,8 +5601,10 @@ properties** (open by default — the list below up to Download link),
   horizontal chart whose x is the value still reads "Category, …,
   Value". Within each group columns follow encoding order: x, y, r,
   length, angle, area, then the color / mark channels (hue, outline,
-  saturation, brightness, opacity, shape, pattern, connection, legacy
-  text), facets last. A field mapped twice is listed once. With nothing
+  saturation, brightness, opacity, shape, pattern, connection, the
+  Interval row's variables — its single variable, or each pair's From
+  and To in stored order — legacy text), facets last. A field mapped
+  twice is listed once. With nothing
   mapped the table lists every column.
 - **Max rows** — 10 by default; cleared = all rows. (Visuals saved
   before the default changed stored an empty box as the old default, so
@@ -6470,6 +6721,25 @@ migration list so future schema changes don't break old saves.
 Templates (§2.5) are visual rows with two OPTIONAL fields, `template`
 and `templateId`; they ride the visuals migrations and needed no
 version bump.
+
+The Interval channel (§3.2) needed none either. Its single variable is
+one more encoding key, `encodings.interval`, which a visual saved
+before it lacks and loading fills from `emptyEncodings()`
+(`hydrateVisual`); its pairs and Draw as are an optional
+`channelConfigs.interval` (`{ pairs?: { from, to }[], drawAs? }` —
+structured pairs, never joined strings; an emptied config is removed
+rather than stored empty), and the Width is the measure axis's existing
+`distributionOverlay.boxWidthScale`. Both slices were already in the
+draft the undo history snapshots and the save / load pair carries, so
+a row pick that changes both (Two variables… clearing the single
+variable) undoes as one step. The pairs
+are field references: a variable rename rewrites them, a template
+rebind matches each side against quantitative variables (emptying an
+unmatched side), a published embed keeps their columns, a quick start
+drops them, and switching the data set clears them. A chart spec
+reaches the single variable as `encodings.interval` and the pairs and
+Draw as through `settings.channelConfigs.interval`; sending both
+shapes is refused.
 
 Datasets (parsed CSV rows) are the exception — they persist to
 **IndexedDB** (DB `vis-components`, store `kv`), not localStorage.

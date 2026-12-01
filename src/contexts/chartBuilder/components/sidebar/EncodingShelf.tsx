@@ -27,8 +27,16 @@ import {
 	withFacetPairEntered,
 	withSingleFacet,
 } from "../../lib/facetEncoding"
+import {
+	INTERVAL_PAIR_OPTION_VALUE,
+	intervalPairsMapped,
+	withIntervalPairsEntered,
+	withSingleInterval,
+} from "../../lib/intervalEncoding"
+import { intervalSingleOptions } from "../../lib/intervals"
 import { offeredTargets } from "../../lib/markParts"
 import { useChartModeDef } from "../../store/useChartModeDef"
+import { useIntervalPlan } from "../../store/useIntervalPlan"
 import { usePureDensityCurve } from "../../store/usePureDensityCurve"
 import {
 	channelHasCustomization,
@@ -112,6 +120,16 @@ export const EncodingShelf = ({ channel }: Props) => {
 	const facetPair =
 		channel === "facet" &&
 		(facetPairMapped(encodings) || (facetPairOpen && !value))
+	// The Interval row is ONE encoding over two stored shapes: a variable
+	// maps the single ± variable (`interval`), "Two variables…" stores
+	// ordered From / To pairs in `channelConfigs.interval` and opens the
+	// row's panel to pick them (lib/intervalEncoding). Storage can say "pair
+	// chosen, nothing picked" (one empty pair), so no transient atom is
+	// needed; the row reads "Two variables…" while any pair is stored.
+	const intervalPairs = channel === "interval" && intervalPairsMapped(configs)
+	// The chart's intervals: an X / Y row with no variable that is their
+	// measure axis still draws (ticks, format, range), so it gets a panel.
+	const { plan: intervalPlan } = useIntervalPlan()
 	// Packed-circles derived variables ("Top-level group" / "Nesting depth")
 	// appear right in this dropdown alongside dataset fields. They live in
 	// `measureSource` (mutually exclusive with `field` — assigning a field
@@ -145,6 +163,24 @@ export const EncodingShelf = ({ channel }: Props) => {
 	const constrainedEligible = (dataset?.fields ?? []).filter((f) =>
 		channelAccepts(channel, overrides[f.name] ?? f.inferredType)
 	)
+	// The Interval row's one exception, by what a single variable MEANS
+	// rather than by chart type: it is "that amount either side of the
+	// measure value", so the quantitative variables are listed only while
+	// a quantitative measure position is mapped, and never the measure
+	// itself (`intervalSingleOptions`). "Two variables…" is always offered.
+	const eligibleNames =
+		channel === "interval"
+			? dataset
+				? intervalSingleOptions(
+						dataset.fields.map((f) => ({
+							name: f.name,
+							type: overrides[f.name] ?? f.inferredType,
+						})),
+						encodings,
+						(n) => effectiveType(dataset, n, overrides)
+					)
+				: []
+			: constrainedEligible.map((f) => f.name)
 
 	// Generic conflict detection. For any pair declared via `conflictsWith` in
 	// CHANNELS, list the OTHER channels currently conflicting with THIS one
@@ -242,6 +278,20 @@ export const EncodingShelf = ({ channel }: Props) => {
 				setEncodings((prev) => withSingleFacet(prev, newField))
 				setFacetPairOpen(false)
 			}
+			clearScaffoldFlag()
+			return
+		}
+		if (channel === "interval") {
+			// Both slices change together (the ± variable and the pairs are
+			// exclusive), from this render's snapshot, in one undo step.
+			const draft = { encodings, configs }
+			const pair = fieldName === INTERVAL_PAIR_OPTION_VALUE
+			const next = pair ? withIntervalPairsEntered(draft) : withSingleInterval(draft, newField)
+			setEncodings(next.encodings)
+			setConfigs(next.configs)
+			// The From / To pickers live in the options panel — open it so the
+			// next step is in view (same path a sidebar jump link takes).
+			if (pair) setJumpTarget({ section: "Encodings", channel: "interval" })
 			clearScaffoldFlag()
 			return
 		}
@@ -364,6 +414,11 @@ export const EncodingShelf = ({ channel }: Props) => {
 		!value &&
 		!!encodings[otherPos]?.field &&
 		configs[otherPos]?.histogram?.enabled === true
+	// Interval measure axis: `x + interval` draws a y axis no variable is
+	// mapped to — the intervals give it its values — so it has ticks, a
+	// format and a range to set too.
+	const isIntervalMeasureAxis =
+		otherPos !== null && !value && intervalPlan?.axis === channel
 	// The options toggle, clicked by `ChannelJumpOpener` when a sidebar jump
 	// link targets this row (headless Disclosure has no controlled `open`).
 	const toggleRef = useRef<HTMLButtonElement>(null)
@@ -371,7 +426,8 @@ export const EncodingShelf = ({ channel }: Props) => {
 		!FIELD_REQUIRED_CHANNELS.has(channel) ||
 		Boolean(value) ||
 		isImpliedMeasureAxis ||
-		isHistogramMeasureAxis
+		isHistogramMeasureAxis ||
+		isIntervalMeasureAxis
 
 	// Compare the channel's slice of `configs` against a freshly-built
 	// theme baseline so we can mark the disclosure with a "changed" badge
@@ -381,9 +437,15 @@ export const EncodingShelf = ({ channel }: Props) => {
 	// control, so it must not light the dot (lib/markParts).
 	const pureDensityCurve = usePureDensityCurve()
 	const offered = useMemo(
-		() => offeredTargets({ modeDef, encodings, configs, pureDensityCurve }),
-		[modeDef, encodings, configs, pureDensityCurve]
+		() =>
+			offeredTargets({ modeDef, encodings, configs, pureDensityCurve, interval: intervalPlan }),
+		[modeDef, encodings, configs, pureDensityCurve, intervalPlan]
 	)
+	// The Interval row's Draw as and Width count only while they apply to
+	// what the chart draws; the X / Y row the intervals run along leaves
+	// their Width (its box width scale) to the Interval row.
+	const dotInterval =
+		channel === "interval" || channel === "x" || channel === "y" ? intervalPlan : undefined
 	const hasCustomization = useMemo(
 		() =>
 			channelHasCustomization(
@@ -392,9 +454,10 @@ export const EncodingShelf = ({ channel }: Props) => {
 				theme,
 				!!value,
 				encodings.hue?.field ?? null,
-				offered
+				offered,
+				dotInterval
 			),
-		[channel, configs, theme, value, encodings.hue?.field, offered]
+		[channel, configs, theme, value, encodings.hue?.field, offered, dotInterval]
 	)
 
 	// DEV-only diagnostic: when a "changed" dot is lit, log exactly which config
@@ -411,7 +474,8 @@ export const EncodingShelf = ({ channel }: Props) => {
 				theme,
 				!!value,
 				encodings.hue?.field ?? null,
-				offered
+				offered,
+				dotInterval
 			)
 			// eslint-disable-next-line no-console
 			console.log(
@@ -419,23 +483,32 @@ export const EncodingShelf = ({ channel }: Props) => {
 				why.length ? why : "(special-cased, see helper)"
 			)
 		}
-	}, [hasCustomization, channel, configs, theme, value, encodings.hue?.field, offered])
+	}, [hasCustomization, channel, configs, theme, value, encodings.hue?.field, offered, dotInterval])
 
 	// Once a field is selected, render the variable name in the section
 	// accent color (matching `AsideSection` titles) and bold so the user
 	// can scan a long encoding list and immediately see which channels
 	// are in use without expanding each disclosure.
 	const selectClass = `min-w-0 flex-1 ${
-		value || derivedSource || hexbinSource || facetPair
+		value || derivedSource || hexbinSource || facetPair || intervalPairs
 			? "text-vc-section-header font-semibold"
 			: "vc-text"
 	}`
 
 	const fieldOptions = [
 		{ value: "", label: "— none —" },
-		...constrainedEligible.map((f) => ({ value: f.name, label: f.name })),
+		...eligibleNames.map((name) => ({ value: name, label: name })),
+		// An Interval variable can outlive its gating (the measure position
+		// was unmapped). Keep it listed so the select displays it and the
+		// user can clear it, as with the derived variables below.
+		...(channel === "interval" && !intervalPairs && value && !eligibleNames.includes(value)
+			? [{ value, label: value }]
+			: []),
 		...(channel === "facet"
 			? [{ value: FACET_PAIR_OPTION_VALUE, label: "Two variables…" }]
+			: []),
+		...(channel === "interval"
+			? [{ value: INTERVAL_PAIR_OPTION_VALUE, label: "Two variables…" }]
 			: []),
 		...derivedOptions.map(({ value: v, label }) => ({ value: v, label })),
 		// A derived selection can outlive its gating (e.g. connection was
@@ -492,11 +565,13 @@ export const EncodingShelf = ({ channel }: Props) => {
 				value={
 					facetPair
 						? FACET_PAIR_OPTION_VALUE
-						: derivedSource
-							? PACKED_MEASURE_OPTION_VALUE[derivedSource]
-							: hexbinSource
-								? HEXBIN_MEASURE_OPTION_VALUE
-								: (value ?? "")
+						: intervalPairs
+							? INTERVAL_PAIR_OPTION_VALUE
+							: derivedSource
+								? PACKED_MEASURE_OPTION_VALUE[derivedSource]
+								: hexbinSource
+									? HEXBIN_MEASURE_OPTION_VALUE
+									: (value ?? "")
 				}
 				options={fieldOptions}
 				onChange={(next) => onChange(next)}

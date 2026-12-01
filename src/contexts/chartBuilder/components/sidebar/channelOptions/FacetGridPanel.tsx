@@ -6,6 +6,7 @@ import {
 	migrateProportionalSizing,
 	migrateShareValue,
 	rowSizingMeaningful,
+	type ChannelConfigs,
 	type FacetConfig,
 	type PanelAxisOverride,
 } from "../../../lib/channelConfig"
@@ -172,6 +173,7 @@ const FacetAxisSubsection = ({
 	cfg,
 	updateCfg,
 	encodings,
+	channelConfigs,
 	overrides,
 	dataset,
 	mode,
@@ -183,6 +185,9 @@ const FacetAxisSubsection = ({
 	cfg: FacetConfig
 	updateCfg: (next: Partial<FacetConfig>) => void
 	encodings: Encodings
+	/** The chart's channel configs: an interval measure axis with no field
+	 *  is continuous (`axisRangeIsContinuous` reads its intervals). */
+	channelConfigs: ChannelConfigs
 	overrides: Record<string, FieldType>
 	dataset: DatasetView | undefined
 	mode: ChartModeDef
@@ -240,6 +245,7 @@ const FacetAxisSubsection = ({
 		axisChannel === "x" ? "x" : "y",
 		encodings,
 		dataset ? (f: string) => effectiveType(dataset, f, overrides) : null,
+		channelConfigs,
 	)
 	const drawnAxisField =
 		axisChannel === "x" || axisChannel === "y"
@@ -564,6 +570,7 @@ export const FacetGridPanel = () => {
 		cfg,
 		updateCfg,
 		encodings,
+		channelConfigs: configs,
 		overrides,
 		dataset,
 		mode,

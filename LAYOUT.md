@@ -321,6 +321,8 @@ leaning up-left away from the edge), and `w·|cos|` for positive-angle
 xAxisContinuous`) so band axes — whose edge ticks inset by half a step —
 opt out and don't over-reserve.
 
+**Interval measure axis.** An interval's measure axis (`lib/intervals`) samples its labels, and weighs "size by unit", over its field's extent joined with `intervalExtent`; with no field of its own (`x + interval`) it is still a continuous quantitative axis (`xAxisContinuous`, the facet range gates) — [solverPanelInputs.ts](src/contexts/chartBuilder/components/viz/plotCanvas/solverPanelInputs.ts), matching the renderer's `intervalMeasureRaw`. On a continuous category axis, interval kinds with a width (box, bars, ticks, error-bar caps) pull the renderer's range in by half a mark at each end (`insetIntervalCategoryScale`) so the end marks stay on the plot; the solver still reserves for the un-inset edge ticks, which only over-reserves by that half-mark.
+
 ---
 
 ## 6. Proportional sizing

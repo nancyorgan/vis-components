@@ -14,6 +14,7 @@ import { sampleMarkersByConnection } from "../../lib/connectionSampling"
 import { densityCurveGroupField } from "../../lib/colorSlots"
 import { sortByDrawOrder } from "../../lib/drawOrder"
 import { effectiveType } from "../../lib/fieldType"
+import { intervalAxisTitle, intervalTooltipFields, lineOrderAxis } from "../../lib/intervals"
 import { resolveTextFont, resolveTitleFont } from "../../lib/labelsConfig"
 import {
 	resolveSlotColor,
@@ -26,6 +27,7 @@ import {
 	makePositionScale,
 	maxMeaningfulTicks,
 	overrideLinearDomain,
+	type PositionScale,
 } from "../../lib/scales"
 import type { Encodings, FieldType } from "../../lib/types"
 import {
@@ -43,13 +45,14 @@ import {
 import { useAestheticScales } from "../../store/useAestheticScales"
 import { useCurrentDatasetView } from "../../store/useCurrentDatasetView"
 import { useCurrentTheme } from "../../store/useCurrentTheme"
+import { useIntervalPlan } from "../../store/useIntervalPlan"
 import {
 	useLegendHighlight,
 	useMarkHoverHighlight,
 } from "../../store/useLegendHighlight"
 
 import { DataLabelsLayer } from "./DataLabelsLayer"
-import { HoverTooltip } from "./HoverTooltip"
+import { HoverTooltip, type TooltipField } from "./HoverTooltip"
 import { Plot, type CoordFactory, type PlotContext } from "./Plot"
 import { renderAxisStems, renderConnectionLines } from "./scatter/connections"
 import {
@@ -73,6 +76,12 @@ import {
 	type StripAxes,
 } from "./scatter/strip"
 import { buildMeanMarks, meanMarked } from "./scatter/meanMarks"
+import { intervalMeasureRaw } from "./scatter/intervalGeometry"
+import {
+	buildIntervalPatternDefs,
+	insetIntervalCategoryScale,
+	renderIntervalMarks,
+} from "./scatter/intervals"
 import type { HoverState, Mark } from "./scatter/types"
 
 // ScatterPlot.tsx stays the import entry point for the scatter renderer: the
@@ -111,6 +120,9 @@ export const ScatterPlot = (props: ScatterPlotProps = {}) => {
 	const liveTheme = useCurrentTheme()
 	const connectionColor = liveTheme.connectionColor
 	const [hovered, setHovered] = useState<HoverState | null>(null)
+	// The chart's intervals (`lib/intervals`), when they draw: a layer of
+	// their own, and the measure axis's domain widened to cover them.
+	const intervalPlan = useIntervalPlan().plan
 
 	const showX = props.showXAxis !== false
 	const showY = props.showYAxis !== false
@@ -137,12 +149,39 @@ export const ScatterPlot = (props: ScatterPlotProps = {}) => {
 	// by any upfront work that shouldn't wait for measurement.
 	const xField = encodings.x?.field ?? null
 	const yField = encodings.y?.field ?? null
+	// The intervals' measure axis is quantitative even with no field of its
+	// own (`x + interval`): the intervals give it its values. Its domain
+	// covers them either way (the pooled rows under a shared axis).
+	const xMeasuresIntervals = intervalPlan?.axis === "x"
+	const yMeasuresIntervals = intervalPlan?.axis === "y"
 	const xType =
-		xField && dataset ? effectiveType(dataset, xField, overrides) : null
+		xField && dataset
+			? effectiveType(dataset, xField, overrides)
+			: xMeasuresIntervals && dataset
+				? "quantitative"
+				: null
 	const yType =
-		yField && dataset ? effectiveType(dataset, yField, overrides) : null
-	const xRaw = xField ? rowsForXScale.map((r) => r[xField]) : null
-	const yRaw = yField ? rowsForYScale.map((r) => r[yField]) : null
+		yField && dataset
+			? effectiveType(dataset, yField, overrides)
+			: yMeasuresIntervals && dataset
+				? "quantitative"
+				: null
+	const xFieldRaw = xField ? rowsForXScale.map((r) => r[xField]) : null
+	const yFieldRaw = yField ? rowsForYScale.map((r) => r[yField]) : null
+	const xRaw =
+		intervalPlan && xMeasuresIntervals
+			? intervalMeasureRaw(xFieldRaw, rowsForXScale, intervalPlan)
+			: xFieldRaw
+	const yRaw =
+		intervalPlan && yMeasuresIntervals
+			? intervalMeasureRaw(yFieldRaw, rowsForYScale, intervalPlan)
+			: yFieldRaw
+	// A measure axis with no field is titled by its intervals' variables
+	// when no title is typed (display only).
+	const xTitleFallback =
+		xField ?? (intervalPlan && xMeasuresIntervals ? intervalAxisTitle(intervalPlan) : "")
+	const yTitleFallback =
+		yField ?? (intervalPlan && yMeasuresIntervals ? intervalAxisTitle(intervalPlan) : "")
 
 	// Single-variable distribution: exactly ONE position axis mapped (quant),
 	// the other empty, with a violin/box enabled on it. ScatterPlot otherwise
@@ -150,8 +189,11 @@ export const ScatterPlot = (props: ScatterPlotProps = {}) => {
 	// empty axis (see the dedicated branch in marksBody).
 	const overlayOn = (d: DistributionOverlayConfig | undefined): boolean =>
 		!!d && (d.showDensityViolin || d.showBoxPlot || d.showDensityCurve === true)
-	const singleVarDist: { valueAxis: "x" | "y" } | null =
-		xField && !yField && xType === "quantitative" && overlayOn(channelConfigs.x?.distributionOverlay)
+	// Intervals fill the empty axis instead (it becomes their measure axis),
+	// so they take the chart over from a lone shape.
+	const singleVarDist: { valueAxis: "x" | "y" } | null = intervalPlan
+		? null
+		: xField && !yField && xType === "quantitative" && overlayOn(channelConfigs.x?.distributionOverlay)
 			? { valueAxis: "x" }
 			: yField && !xField && yType === "quantitative" && overlayOn(channelConfigs.y?.distributionOverlay)
 				? { valueAxis: "y" }
@@ -207,36 +249,60 @@ export const ScatterPlot = (props: ScatterPlotProps = {}) => {
 	const xMaxTicks = xRaw && xType ? maxMeaningfulTicks(xRaw, xType) : undefined
 	const yMaxTicks = yRaw && yType ? maxMeaningfulTicks(yRaw, yType) : undefined
 
+	// The intervals' category axis rows: its slot width is measured over
+	// them, pooled across facet panels when the axis is shared.
+	const intervalCategoryRows =
+		intervalPlan?.categoryAxis === "y" ? rowsForYScale : rowsForXScale
+
 	// Coord factory — defers xScale/yScale construction to post-measurement.
 	const coord: CoordFactory = (inner) => {
-		const xScale =
-			xField && xRaw && xType
+		// A scale needs raw values: the field's, or the intervals' on a
+		// measure axis with no field. On a continuous category axis, intervals
+		// with a width pull it in at each end so the first and last marks stay
+		// on the plot (`insetIntervalCategoryScale`).
+		const intervalInset = <S extends PositionScale>(
+			scale: S,
+			axis: "x" | "y",
+			type: FieldType
+		): S =>
+			insetIntervalCategoryScale({
+				plan: intervalPlan,
+				axis,
+				scale,
+				type,
+				rows: intervalCategoryRows,
+				channelConfigs,
+			})
+		const xBase =
+			xRaw && xType
 				? overrideLinearDomain(
 						makePositionScale(
 							xRaw,
 							xType,
 							[inner.x0, inner.x1],
-							levelOrders[xField]
+							xField ? levelOrders[xField] : undefined
 						),
 						xType,
 						props.xMinOverride,
 						props.xMaxOverride
 					)
 				: null
-		const yScale =
-			yField && yRaw && yType
+		const yBase =
+			yRaw && yType
 				? overrideLinearDomain(
 						makePositionScale(
 							yRaw,
 							yType,
 							[inner.y1, inner.y0],
-							levelOrders[yField]
+							yField ? levelOrders[yField] : undefined
 						),
 						yType,
 						props.yMinOverride,
 						props.yMaxOverride
 					)
 				: null
+		const xScale = xBase && xType ? intervalInset(xBase, "x", xType) : xBase
+		const yScale = yBase && yType ? intervalInset(yBase, "y", yType) : yBase
 		return cartesian({
 			xScale,
 			yScale,
@@ -244,8 +310,8 @@ export const ScatterPlot = (props: ScatterPlotProps = {}) => {
 			xReplaceTicks: props.xTicksOverride,
 			yReplaceTicks: props.yTicksOverride,
 			yAxisConfig: channelConfigs.y,
-			xLabel: labels.xAxisTitle ?? xField ?? "",
-			yLabel: labels.yAxisTitle ?? yField ?? "",
+			xLabel: labels.xAxisTitle ?? xTitleFallback,
+			yLabel: labels.yAxisTitle ?? yTitleFallback,
 			xFieldType: xType,
 			yFieldType: yType,
 			xMaxTicks,
@@ -283,14 +349,33 @@ export const ScatterPlot = (props: ScatterPlotProps = {}) => {
 	// defs' svgIds always match the marks'.
 	// The violin / box bodies' defs join the points' (their own "Violin / box
 	// fill" pick, see `buildOverlayPatternDefs`); the union dedups by svgId.
+	// The interval bands, bars and boxes join them the same way: each resolves
+	// its pattern through the styling it draws with (`buildIntervalPatternDefs`).
 	const patternDefs = useMemo(() => {
 		const patternField = aestheticScales.pattern?.field.name ?? null
-		const overlayDefs = buildOverlayPatternDefs({
+		const bodyDefs = buildOverlayPatternDefs({
 			rowsForChart,
 			encodings,
 			channelConfigs,
 			aestheticScales,
 		})
+		const overlayDefs = intervalPlan
+			? [
+					...new Map(
+						bodyDefs
+							.concat(
+								buildIntervalPatternDefs({
+									plan: intervalPlan,
+									rowsForChart,
+									channelConfigs,
+									aestheticScales,
+									theme: liveTheme,
+								})
+							)
+							.map((d) => [d.svgId, d] as const)
+					).values(),
+				]
+			: bodyDefs
 		if (!patternField && channelConfigs.defaultPattern == null) return overlayDefs
 		const pointDefs = buildPatternDefsFromItems(
 			rowsForChart.map((row) => {
@@ -315,7 +400,7 @@ export const ScatterPlot = (props: ScatterPlotProps = {}) => {
 		const defs = new Map(pointDefs.map((d) => [d.svgId, d] as const))
 		for (const d of overlayDefs) if (!defs.has(d.svgId)) defs.set(d.svgId, d)
 		return [...defs.values()]
-	}, [rowsForChart, aestheticScales, channelConfigs, encodings])
+	}, [rowsForChart, aestheticScales, channelConfigs, encodings, intervalPlan, liveTheme])
 
 	const missing = !encodings.x?.field && !encodings.y?.field
 
@@ -345,13 +430,19 @@ export const ScatterPlot = (props: ScatterPlotProps = {}) => {
 					clientY: hovered.clientY,
 					// Line hovers supply their own fields (connection value +
 					// series-constant fields), violin / box hovers their
-					// summary statistics; point hovers show the full row.
+					// summary statistics; point hovers show the full row —
+					// and, with a ± interval, its computed Low / High (a
+					// pair's From / To are columns of the row already).
 					fields:
 						hovered.fields ??
-						dataset.fields.map((f) => ({
-							name: f.name,
-							value: hovered.row[f.name],
-						})),
+						dataset.fields
+							.map((f): TooltipField => ({
+								name: f.name,
+								value: hovered.row[f.name],
+							}))
+							.concat(
+								intervalPlan ? intervalTooltipFields(hovered.row, intervalPlan) : []
+							),
 					seriesOnly: hovered.seriesOnly,
 				}}
 			/>
@@ -754,18 +845,24 @@ export const ScatterPlot = (props: ScatterPlotProps = {}) => {
 			)
 		}
 
+		// Both scales exist once both axes have values — a measure axis with no
+		// field takes the intervals' (`x + interval`). The points still need a
+		// field on each axis; the interval layer needs only the category's.
 		if (!xScale || !yScale || !xType || !yType) return null
 
-		const marks = buildMarks({
-			rowsForChart,
-			encodings,
-			channelConfigs,
-			aestheticScales,
-			xScale,
-			yScale,
-			xType,
-			yType,
-		})
+		const marks =
+			xField && yField
+				? buildMarks({
+						rowsForChart,
+						encodings,
+						channelConfigs,
+						aestheticScales,
+						xScale,
+						yScale,
+						xType,
+						yType,
+					})
+				: []
 
 		// Distribution overlays (violin / box) and jitter both need to
 		// know which axis is categorical (band/point scale) and which is
@@ -801,7 +898,14 @@ export const ScatterPlot = (props: ScatterPlotProps = {}) => {
 		const overlayActive =
 			stripAxes !== null &&
 			(stripAxes.overlay.showDensityViolin || stripAxes.overlay.showBoxPlot)
-		const showPoints = overlayActive ? stripAxes.overlay.showPoints : true
+		// An interval Box hides them too: the measure position draws as each
+		// box's median line instead.
+		const showPoints =
+			intervalPlan?.hidesPoints === true
+				? false
+				: overlayActive
+					? stripAxes.overlay.showPoints
+					: true
 		const jitteredMarks = showPoints ? applyJitter(marks, stripAxes) : []
 		// "Mark mean": one point per box at its category's mean, built through
 		// `buildMarks` so it styles like the (hidden) data points. Never
@@ -850,18 +954,53 @@ export const ScatterPlot = (props: ScatterPlotProps = {}) => {
 		const regressionInFront =
 			(regressionCfg?.drawPosition ?? "front") === "front"
 
+		// The axis each Connection line runs along: X, except under an
+		// interval band whose categories run down Y — there the line follows
+		// the band's order instead of zigzagging across it.
+		const lineAxis = lineOrderAxis(intervalPlan)
 		// When a connection field is mapped AND the user picked a
 		// non-default `pointSampling`, filter which marks render
 		// MARKERS (the polyline itself stays intact). The set tracks
 		// marks by their stable `i` key so the JSX map below can
-		// short-circuit anything that's not in the sampled set.
+		// short-circuit anything that's not in the sampled set. Sampled in
+		// the line's own order, so "first" / "last" are its ends.
 		const markedIndices = encodings.connection?.field
 			? sampleMarkersByConnection(
 					jitteredMarks,
 					encodings.connection.field,
 					channelConfigs,
-					(m) => m.cx
+					(m) => (lineAxis === "x" ? m.cx : m.cy)
 				)
+			: null
+		// The intervals: over the violin / box overlays, under the stems,
+		// lines and points (a band shades under its line; an error bar sits
+		// behind its point). Each sits at its category's center, never
+		// jittered.
+		const intervalNode = intervalPlan
+			? renderIntervalMarks({
+					plan: intervalPlan,
+					rowsForChart,
+					xScale,
+					yScale,
+					xType,
+					yType,
+					channelConfigs,
+					aestheticScales,
+					theme: liveTheme,
+					hoveredIdx,
+					setHovered,
+					highlight: legendHighlight,
+					publishHover,
+					sortByDrawOrder: (items, rowOf) =>
+						sortByDrawOrder(
+							items,
+							rowOf,
+							channelConfigs.drawOrder,
+							dataset,
+							drawOrderLevels
+						),
+					categoryRows: intervalCategoryRows,
+				})
 			: null
 		return (
 			<g
@@ -877,6 +1016,7 @@ export const ScatterPlot = (props: ScatterPlotProps = {}) => {
 					stripAxes?.categoryField ?? "",
 					stripAxes?.valueField ?? ""
 				)}
+				{intervalNode}
 				{renderAxisStems(
 					jitteredMarks,
 					channelConfigs,
@@ -910,7 +1050,8 @@ export const ScatterPlot = (props: ScatterPlotProps = {}) => {
 					slotModulationResolver("line", channelConfigs, aestheticScales),
 					(row) =>
 						resolveMarkAesthetics(row, aestheticScales, channelConfigs)
-							.preModulationHue
+							.preModulationHue,
+					lineAxis === "y" ? { axis: "y", scale: yScale, type: yType } : undefined
 				)}
 				{renderMarkPaths({
 					marks: sortByDrawOrder(

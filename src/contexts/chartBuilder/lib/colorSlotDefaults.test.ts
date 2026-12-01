@@ -7,6 +7,7 @@ import { ScatterMode } from "./chartModes/scatter"
 import {
 	areaBodyAutoFill,
 	defaultColorSlot,
+	fillPaletteTwin,
 	isDefaultColorSlot,
 	withAreaBodyDefault,
 	withColorSlotDefaults,
@@ -88,6 +89,48 @@ describe("defaultColorSlot", () => {
 		expect(
 			defaultColorSlot("densityCurveStroke", byCategory, densityFillOn, "categorical", theme(null))
 		).toBeUndefined()
+	})
+})
+
+describe("an interval drawn as a Box", () => {
+	// A candlestick: x + two pairs, Color on a direction that is NOT the
+	// category axis. Each body is one row, so it can take any discrete
+	// Color variable.
+	const candle = enc({ x: { field: "day" }, hue: { field: "direction" } })
+	const boxCfg = {
+		interval: { pairs: [{ from: "open", to: "close" }, { from: "low", to: "high" }], drawAs: "box" },
+		categoricalPalette: ["#aa0000", "#00aa00"],
+		categoricalPaletteId: "visual-pick",
+	} as ChannelConfigs
+
+	it("violin / box fill and outline follow any discrete Color variable", () => {
+		const t = theme("tints")
+		expect(defaultColorSlot("violinFill", candle, boxCfg, "categorical", t)).toMatchObject({
+			field: "direction",
+			paletteId: "tints",
+		})
+		expect(defaultColorSlot("violinStroke", candle, boxCfg, "ordinal", t)?.field).toBe("direction")
+		expect(defaultColorSlot("violinFill", candle, boxCfg, "quantitative", t)).toBeUndefined()
+	})
+
+	it("not while the intervals draw otherwise", () => {
+		const bars = { ...boxCfg, interval: { ...boxCfg.interval, drawAs: "bars" } } as ChannelConfigs
+		expect(defaultColorSlot("violinFill", candle, bars, "categorical", theme("tints"))).toBeUndefined()
+		const lined = enc({ x: { field: "day" }, y: { field: "close" }, hue: { field: "direction" }, connection: { field: "direction" } })
+		expect(defaultColorSlot("violinFill", lined, boxCfg, "categorical", theme("tints"))).toBeUndefined()
+	})
+})
+
+describe("fillPaletteTwin", () => {
+	it("the fill palette's entry at the color's position in Color's palette", () => {
+		const cfg = { categoricalPalette: ["#aa0000", "#00aa00"] } as ChannelConfigs
+		expect(fillPaletteTwin("#00AA00", cfg, theme("tints"))).toBe("#ffd8b1")
+		// Not in the visual's palette: the theme's default categorical one.
+		expect(fillPaletteTwin("#1f77b4", cfg, theme("tints"))).toBe("#c6dbef")
+	})
+	it("null without a fill palette, or for a color in no palette", () => {
+		expect(fillPaletteTwin("#1f77b4", {}, theme(null))).toBeNull()
+		expect(fillPaletteTwin("#123456", {}, theme("tints"))).toBeNull()
 	})
 })
 

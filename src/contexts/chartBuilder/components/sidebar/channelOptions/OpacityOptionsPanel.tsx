@@ -38,7 +38,7 @@ import {
 import { useCurrentTheme } from "../../../store/useCurrentTheme"
 import { useChartModeDef } from "../../../store/useChartModeDef"
 import { useCurrentDatasetView } from "../../../store/useCurrentDatasetView"
-import { usePureDensityCurve } from "../../../store/usePureDensityCurve"
+import { usePartsContext } from "../../../store/usePartsContext"
 import { useVaryByFieldFilter } from "../../../store/useVaryByFieldFilter"
 
 import { CollapsibleSubsection } from "../../../../../components/ui/CollapsibleSubsection"
@@ -56,18 +56,18 @@ import { StackModeRow } from "./StackModeRow"
 export const OpacityOptionsPanel = () => {
 	const encodings = useAtomValue(currentEncodingsAtom)
 	const configs = useAtomValue(currentChannelConfigsAtom)
-	const modeDef = useChartModeDef()
-	// PURE density curve (standalone "Density" display): the renderer suppresses
-	// the scatter marks, so the overall Fill opacity and the mark Outline
-	// (border) slot have nothing to act on — hidden, mirroring the Color menu.
-	// Histogram + curve keeps them (the bars still render).
-	const pureDensityCurve = usePureDensityCurve()
+	// PURE density curve (standalone "Density" display) or intervals drawn as
+	// a Box: the renderer suppresses the scatter marks, so the overall Fill
+	// opacity and the mark Outline (border) slot have nothing to act on —
+	// hidden, mirroring the Color menu. Histogram + curve keeps them (the bars
+	// still render).
 	// Which subsections this chart shows, their titles and their order are
 	// decided in one place for every menu (lib/markParts) — including where
 	// the in-panel "Vary by" is dropped (the area modes link fill and outline
 	// to the series) and where the Fill is (flow diagrams draw nothing from
 	// the overall opacity).
-	const sections = opacitySections({ modeDef, encodings, configs, pureDensityCurve })
+	const partsCtx = usePartsContext()
+	const sections = opacitySections(partsCtx)
 
 	const theme = useCurrentTheme()
 	// Fill subsection changed = no-field default opacity moved, or the mapped

@@ -20,6 +20,7 @@ export type EncodingChannel =
 	| "shape"
 	| "pattern"
 	| "connection"
+	| "interval"
 	| "facet"
 	| "facetRow"
 	| "facetCol"

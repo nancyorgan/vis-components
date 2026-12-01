@@ -53,7 +53,9 @@ import {
 	DEFAULT_DATA_TABLE_CONFIG,
 	type DataTableConfig,
 } from "./dataTableConfig"
+import { distributionTypeOf } from "./distributionType"
 import { DEFAULT_HEXBIN_BIN_COUNT } from "./hexbins"
+import { intervalDrawAsEdited, intervalHasWidth, type IntervalPlan } from "./intervals"
 import {
 	DEFAULT_LABELS_CONFIG,
 	DEFAULT_LEGEND_CONFIG,
@@ -757,6 +759,13 @@ type DotCtx = {
 	 *  clear it — so it must not light a dot. Omitted = every stored target
 	 *  counts (callers that do not know the chart). */
 	offered?: OfferedTargets
+	/** The chart's intervals as they draw (`resolveIntervalPlan`; null =
+	 *  none draw). The Interval panel shows Draw as and Width only while
+	 *  they apply, so only then do they count; and the X / Y row the
+	 *  intervals run along leaves their Width to the Interval row
+	 *  (`axisConfigForDot`). Omitted = a stored Draw-as pick counts, and an
+	 *  axis counts all of its config (callers that do not know the chart). */
+	interval?: IntervalPlan | null
 }
 
 type SizeSectionKind = SizeSection["kind"]
@@ -859,14 +868,44 @@ const areaOutlineColorEdited = (
 	)
 }
 
+/** An X / Y axis config as its row's "changed" dot reads it (and the axis
+ *  panel's Distribution dot, so the two agree). While the chart's intervals
+ *  run along this axis and its own Distribution is not a box, the box width
+ *  scale is the Interval panel's Width (`withIntervalWidth`): nothing in the
+ *  axis panel shows it, and the Interval row dots for it — so here it reads
+ *  as the theme's. With the axis's computed box on, its Box width shows and
+ *  counts as before. `interval` undefined = the chart isn't known: the
+ *  stored config as is. */
+export const axisConfigForDot = (
+	axis: "x" | "y",
+	configs: ChannelConfigs,
+	theme: Theme,
+	interval: IntervalPlan | null | undefined
+): AxisConfig | undefined => {
+	const cfg = configs[axis]
+	if (!cfg || !interval || interval.axis !== axis) return cfg
+	const overlay = cfg.distributionOverlay
+	if (!overlay || distributionTypeOf(cfg.histogram ?? { enabled: false }, overlay) === "box") return cfg
+	const themeScale = axisConfigFromTheme(theme, axis).distributionOverlay.boxWidthScale
+	return { ...cfg, distributionOverlay: { ...overlay, boxWidthScale: themeScale } }
+}
+
 /** The controls each menu owns, with each control's default folded into
  *  `changed`. THE source of truth for the dot — see the header comment. */
 const CHANNEL_DOT_CONTROLS: Record<string, (ctx: DotCtx) => DotControl[]> = {
-	x: ({ configs, theme }) => [
-		{ label: "axis", changed: differs(configs.x, axisConfigFromTheme(theme, "x")) },
+	// An X / Y row: its axis config, less an interval's Width
+	// (`axisConfigForDot`), which the Interval row dots.
+	x: ({ configs, theme, interval }) => [
+		{
+			label: "axis",
+			changed: differs(axisConfigForDot("x", configs, theme, interval), axisConfigFromTheme(theme, "x")),
+		},
 	],
-	y: ({ configs, theme }) => [
-		{ label: "axis", changed: differs(configs.y, axisConfigFromTheme(theme, "y")) },
+	y: ({ configs, theme, interval }) => [
+		{
+			label: "axis",
+			changed: differs(axisConfigForDot("y", configs, theme, interval), axisConfigFromTheme(theme, "y")),
+		},
 	],
 	r: ({ configs, theme }) => [
 		{ label: "axis", changed: differs(configs.r, axisConfigFromTheme(theme, "r")) },
@@ -1327,6 +1366,26 @@ const CHANNEL_DOT_CONTROLS: Record<string, (ctx: DotCtx) => DotControl[]> = {
 	text: ({ configs, theme }) => [
 		{ label: "text config", changed: differs(configs.text, textConfigFromTheme(theme)) },
 	],
+	// Interval: the variables and the From / To pairs are the ENCODING (as
+	// with Facet) and never dot. Draw as dots like Length's: a pick off the
+	// auto value, while the control shows. Width is the measure axis's box
+	// width scale, edited here too, so it dots while this panel shows it.
+	interval: ({ configs, interval }) => [
+		{
+			label: "draw as",
+			changed:
+				interval === undefined
+					? configs.interval?.drawAs !== undefined
+					: intervalDrawAsEdited(interval, configs),
+		},
+		{
+			label: "width",
+			changed:
+				!!interval &&
+				intervalHasWidth(interval.drawAs) &&
+				(configs[interval.axis]?.distributionOverlay?.boxWidthScale ?? 1) !== 1,
+		},
+	],
 	// facet / facetRow / facetCol: faceting is an ENCODING, not a styling menu —
 	// intentionally no entry, so those rows never dot.
 }
@@ -1339,11 +1398,12 @@ export const channelHasCustomization = (
 	theme: Theme,
 	fieldMapped = false,
 	hueField: string | null = null,
-	offered?: OfferedTargets
+	offered?: OfferedTargets,
+	interval?: IntervalPlan | null
 ): boolean => {
 	const spec = CHANNEL_DOT_CONTROLS[channel]
 	return spec
-		? spec({ configs, theme, fieldMapped, hueField, offered }).some((c) => c.changed)
+		? spec({ configs, theme, fieldMapped, hueField, offered, interval }).some((c) => c.changed)
 		: false
 }
 
@@ -1355,11 +1415,12 @@ export const explainChannelCustomization = (
 	theme: Theme,
 	fieldMapped = false,
 	hueField: string | null = null,
-	offered?: OfferedTargets
+	offered?: OfferedTargets,
+	interval?: IntervalPlan | null
 ): string[] => {
 	const spec = CHANNEL_DOT_CONTROLS[channel]
 	if (!spec) return []
-	return spec({ configs, theme, fieldMapped, hueField, offered })
+	return spec({ configs, theme, fieldMapped, hueField, offered, interval })
 		.filter((c) => c.changed)
 		.map((c) => c.label)
 }

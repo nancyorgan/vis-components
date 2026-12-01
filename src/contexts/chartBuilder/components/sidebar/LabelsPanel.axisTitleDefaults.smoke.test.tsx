@@ -3,7 +3,11 @@ import { useAtomValue } from "jotai"
 import { TestProvider, type TestStore } from "../../../../testSupport/TestProvider"
 import { installInMemoryLocalStorage } from "../../../../testSupport/localStorageShim"
 import { afterEach, describe, expect, it } from "vitest"
-import { currentEncodingsAtom, currentLabelsAtom } from "../../store/atoms"
+import {
+	currentChannelConfigsAtom,
+	currentEncodingsAtom,
+	currentLabelsAtom,
+} from "../../store/atoms"
 import { emptyEncodings } from "../../lib/types"
 
 import { LabelsPanel } from "./LabelsPanel"
@@ -91,5 +95,27 @@ describe("LabelsPanel — axis-title boxes show the variable name as their value
 		expect(probe.dataset.xState).toBe('""')
 		expect(rowBox(el, "X-axis title").value).toBe("")
 		expect(resetLink(el, "X-axis title")).not.toBeNull()
+	})
+
+	it("an interval measure axis with no variable shows the pair variables", () => {
+		installInMemoryLocalStorage()
+		const { container } = render(
+			<TestProvider
+				initializeState={(snap) => {
+					const enc = emptyEncodings()
+					enc.x = { field: "payer" }
+					snap.set(currentEncodingsAtom, enc)
+					snap.set(currentChannelConfigsAtom, {
+						interval: { pairs: [{ from: "rate_low", to: "rate_high" }] },
+					})
+				}}
+			>
+				<LabelsPanel />
+			</TestProvider>
+		)
+		const el = container as HTMLElement
+		fireEvent.click(button(el, "Axis titles")!)
+		expect(rowBox(el, "X-axis title").value).toBe("payer")
+		expect(rowBox(el, "Y-axis title").value).toBe("rate_low, rate_high")
 	})
 })

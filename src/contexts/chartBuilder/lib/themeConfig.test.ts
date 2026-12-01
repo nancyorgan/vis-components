@@ -19,6 +19,7 @@ import {
 } from "./annotationsConfig"
 import {
 	angleConfigFromTheme,
+	axisConfigForDot,
 	axisConfigFromTheme,
 	boxAnnotationStyleFromTheme,
 	lineAnnotationStyleFromTheme,
@@ -41,8 +42,9 @@ import {
 	textConfigFromTheme,
 } from "./themeConfig"
 import { DEFAULT_CAPTION_CONFIG } from "./captionConfig"
+import { resolveIntervalPlan } from "./intervals"
 import { DEFAULT_LABELS_CONFIG, type LegendConfig } from "./labelsConfig"
-import type { Theme } from "./types"
+import { emptyEncodings, type FieldType, type Theme } from "./types"
 
 const STUB_THEME: Theme = {
 	defaultFill: "#ddd",
@@ -166,6 +168,7 @@ const ALL_CHANNELS = [
 	"length",
 	"angle",
 	"connection",
+	"interval",
 	"facet",
 	"facetRow",
 	"facetCol",
@@ -468,6 +471,93 @@ describe("facet channels never dot", () => {
 		expect(dot("facet", c)).toBe(false)
 		expect(dot("facetRow", c)).toBe(false)
 		expect(dot("facetCol", c)).toBe(false)
+	})
+})
+
+// ── The Interval row: pairs are an encoding; Draw as and Width dot ──────────
+describe("interval dot", () => {
+	const fresh = configsFromTheme(STUB_THEME)
+	const scatter = { canvas: { intervals: true } } as Parameters<typeof resolveIntervalPlan>[0]
+	const typeOf = (f: string): FieldType => (f === "cat" ? "categorical" : "quantitative")
+	const enc = (x: string | null, y: string | null, connection: string | null = null) => ({
+		...emptyEncodings(),
+		x: { field: x },
+		y: { field: y },
+		connection: { field: connection },
+	})
+	const withInterval = (
+		cfg: ChannelConfigs["interval"],
+		extra: Partial<ChannelConfigs> = {}
+	): ChannelConfigs => ({ ...fresh, ...extra, interval: cfg })
+	const planFor = (e: ReturnType<typeof enc>, c: ChannelConfigs) =>
+		resolveIntervalPlan(scatter, e, c, typeOf)
+	const intervalDot = (c: ChannelConfigs, plan: ReturnType<typeof planFor> | undefined) =>
+		channelHasCustomization("interval", c, STUB_THEME, false, null, undefined, plan)
+
+	it("picking pairs is an encoding, never a dot", () => {
+		const c = withInterval({ pairs: [{ from: "lo", to: "hi" }, { from: null, to: null }] })
+		expect(intervalDot(c, planFor(enc("cat", "v"), c))).toBe(false)
+	})
+	it("a Draw-as pick off auto dots while the control shows", () => {
+		const c = withInterval({ pairs: [{ from: "lo", to: "hi" }], drawAs: "box" })
+		expect(intervalDot(c, planFor(enc("cat", "v"), c))).toBe(true)
+		expect(
+			explainChannelCustomization("interval", c, STUB_THEME, false, null, undefined, planFor(enc("cat", "v"), c))
+		).toEqual(["draw as"])
+		// Connection makes it a band: the control is hidden, no dot.
+		expect(intervalDot(c, planFor(enc("cat", "v", "g"), c))).toBe(false)
+		// Nothing draws: no dot.
+		expect(intervalDot(c, null)).toBe(false)
+		// A caller that doesn't know the chart counts the stored pick.
+		expect(intervalDot(c, undefined)).toBe(true)
+	})
+	it("Width (the measure axis's box width scale) dots while it applies", () => {
+		const wide = (drawAs: "bars" | "segment") =>
+			withInterval(
+				{ pairs: [{ from: "lo", to: "hi" }], drawAs },
+				{ y: { ...fresh.y!, distributionOverlay: { ...fresh.y!.distributionOverlay!, boxWidthScale: 2 } } }
+			)
+		const bars = wide("bars")
+		expect(
+			explainChannelCustomization("interval", bars, STUB_THEME, false, null, undefined, planFor(enc("cat", null), bars))
+		).toEqual(["width"])
+		// A segment has no width: the panel hides the control.
+		const seg = wide("segment")
+		expect(
+			explainChannelCustomization("interval", seg, STUB_THEME, false, null, undefined, planFor(enc("cat", null), seg))
+		).toEqual(["draw as"])
+	})
+	it("Width is the Interval row's: the measure axis's row doesn't dot for it — unless its own box shows", () => {
+		const overlay = (more: Record<string, unknown>) => ({
+			y: { ...fresh.y!, distributionOverlay: { ...fresh.y!.distributionOverlay!, ...more } },
+		})
+		const axisDot = (c: ChannelConfigs, plan: ReturnType<typeof planFor> | undefined) =>
+			channelHasCustomization("y", c, STUB_THEME, false, null, undefined, plan)
+		const wide = withInterval({ pairs: [{ from: "lo", to: "hi" }], drawAs: "bars" }, overlay({ boxWidthScale: 2 }))
+		// With no variable on y (x + interval) and with one (the measure).
+		for (const e of [enc("cat", null), enc("cat", "v")]) expect(axisDot(wide, planFor(e, wide))).toBe(false)
+		// Anything else in the axis config still dots.
+		const ticked = { ...wide, y: { ...wide.y!, tickCount: 9 } }
+		expect(axisDot(ticked, planFor(enc("cat", null), ticked))).toBe(true)
+		// The axis's own computed box shows its Box width: it counts there.
+		const boxed = withInterval(
+			{ pairs: [{ from: "lo", to: "hi" }], drawAs: "bars" },
+			overlay({ boxWidthScale: 2, showBoxPlot: true })
+		)
+		expect(axisDot(boxed, planFor(enc("cat", "v"), boxed))).toBe(true)
+		expect(
+			axisConfigForDot("y", boxed, STUB_THEME, planFor(enc("cat", "v"), boxed))?.distributionOverlay.boxWidthScale
+		).toBe(2)
+		expect(
+			axisConfigForDot("y", wide, STUB_THEME, planFor(enc("cat", "v"), wide))?.distributionOverlay.boxWidthScale
+		).toBe(1)
+		// No interval on this axis, or a caller that doesn't know the chart:
+		// the whole axis config counts, as before.
+		const noPlan = { ...wide, interval: undefined }
+		expect(axisDot(noPlan, planFor(enc("cat", "v"), noPlan))).toBe(true)
+		expect(axisDot(wide, undefined)).toBe(true)
+		const xAxis = { ...wide, x: { ...fresh.x!, distributionOverlay: { ...fresh.x!.distributionOverlay!, boxWidthScale: 2 } } }
+		expect(channelHasCustomization("x", xAxis, STUB_THEME, false, null, undefined, planFor(enc("cat", "v"), xAxis))).toBe(true)
 	})
 })
 

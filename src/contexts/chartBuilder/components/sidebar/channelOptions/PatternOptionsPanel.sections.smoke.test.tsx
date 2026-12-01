@@ -164,6 +164,23 @@ describe("Pattern options — Violin / box fill shows exactly when one is drawn"
 		expect(titles).not.toContain("Bar fill")
 	})
 
+	it("intervals drawn as a Box list it alone: the hidden points' own picks go", () => {
+		const box: Partial<ChannelConfigs> = {
+			interval: { pairs: [{ from: "weight", to: "span" }], drawAs: "box" },
+		}
+		const { container } = mount(SCATTER, box)
+		expect(sections(container)).toEqual(["Violin / box fill"])
+		// No bare "Default pattern" row for the points either.
+		expect(container.textContent).not.toContain("Default pattern")
+		// With a Pattern variable: still only the boxes'.
+		expect(sections(mount({ ...SCATTER, pattern: { field: "group" } }, box).container)).toEqual([
+			"Violin / box fill",
+		])
+		// Bars keep the points' picks (they wear them).
+		const bars = mount(SCATTER, { interval: { pairs: [{ from: "weight", to: "span" }], drawAs: "bars" } })
+		expect(bars.container.textContent).toContain("Default pattern")
+	})
+
 	it("a scatter drawn as line segments lists it with no Pattern variable too", () => {
 		const { container } = mount(SEGMENTS, {
 			y: BOX_ON_Y,

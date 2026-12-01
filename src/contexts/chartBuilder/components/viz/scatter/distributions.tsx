@@ -69,44 +69,23 @@ const overlayCategories = (rows: ReadonlyArray<Row>, categoryField: string) => {
 	return [...seen]
 }
 
-/** Per-category stroke / fill / opacity resolution for the violin and box
- * shapes — ONE implementation shared by the renderer and the upfront
- * `<pattern>` defs pass (`buildOverlayPatternDefs`), so a patterned body's
- * tile color is exactly the fill it would otherwise draw. */
-export const overlayStyler = (args: {
-	rowsForChart: ReadonlyArray<Row>
-	categoryField: string
+/** One violin / box body's stroke / fill / opacity, resolved against `slotRow`
+ * — the row its color, opacity and shading slots read. `category` keys the
+ * legacy per-category overrides (visuals saved before the color slots).
+ * Shared by the computed shapes (`overlayStyler`, a category's first row)
+ * and the interval Box (`scatter/intervals.tsx`, each body its own row), so
+ * both read the Violin / box fill and outline the same way. */
+export const overlayRowStyler = (args: {
 	overlay: DistributionOverlayConfig
 	channelConfigs: ChannelConfigs
 	aestheticScales: AestheticScales
-}): ((category: string) => OverlayStyle) => {
-	const { rowsForChart, categoryField, overlay, channelConfigs } = args
+}): ((slotRow: Row, category?: string) => OverlayStyle) => {
+	const { overlay, channelConfigs } = args
 	const { colorSlots, opacitySlots } = args.aestheticScales
 	// Following the Color variable is NOT done here: an untouched Violin /
 	// box fill or outline slot arrives already varying by it (the render-side
 	// `withColorSlotDefaults`, fill in the theme's fill palette), so the slot
 	// branch below draws it like any explicit "Vary by".
-	// A violin/box is an aggregate, but color/opacity slots resolve per-row —
-	// so resolve each shape against a representative row: the first data row
-	// of its category. This lets a slot vary by any field that's constant
-	// within a category (e.g. a facet field, constant across the whole panel),
-	// not just the category-axis field. A field that varies within a category
-	// resolves from that first row (ambiguous for a single shape by
-	// construction). The single-variable path has no category field, so its
-	// lone group takes the panel's first row.
-	const firstRowByCategory = new Map<string, Row>()
-	if (categoryField) {
-		for (const r of rowsForChart) {
-			const cat = coerceCategory(r[categoryField])
-			if (cat !== null && !firstRowByCategory.has(cat)) {
-				firstRowByCategory.set(cat, r)
-			}
-		}
-	}
-	const slotRowFor = (category: string): Row =>
-		categoryField
-			? (firstRowByCategory.get(category) ?? { [categoryField]: category })
-			: (rowsForChart[0] ?? {})
 	// The Saturation / Brightness menus' Violin / box slots — absolute per
 	// part, like the points' Outline slot (identity when untouched).
 	const modulateStroke = slotModulationResolver(
@@ -119,7 +98,7 @@ export const overlayStyler = (args: {
 		channelConfigs,
 		args.aestheticScales
 	)
-	return (category) => {
+	return (slotRow, category = "") => {
 		// Legacy resolution (visuals saved before the color slots): the
 		// per-category override, else the single color / fillColor.
 		const legacyStroke = overlay.colorOverrides[category] ?? overlay.color
@@ -127,7 +106,6 @@ export const overlayStyler = (args: {
 		// The violinStroke / violinFill color slots, when configured, own
 		// the color (independent field mapping or single color). Absent
 		// slots fall through to the legacy resolution above (back-compat).
-		const slotRow = slotRowFor(category)
 		const stroke = channelConfigs.colorSlots?.violinStroke
 			? resolveSlotColor(
 					colorSlots.violinStroke,
@@ -175,6 +153,43 @@ export const overlayStyler = (args: {
 			slotRow,
 		}
 	}
+}
+
+/** Per-category stroke / fill / opacity resolution for the violin and box
+ * shapes — ONE implementation shared by the renderer and the upfront
+ * `<pattern>` defs pass (`buildOverlayPatternDefs`), so a patterned body's
+ * tile color is exactly the fill it would otherwise draw. */
+export const overlayStyler = (args: {
+	rowsForChart: ReadonlyArray<Row>
+	categoryField: string
+	overlay: DistributionOverlayConfig
+	channelConfigs: ChannelConfigs
+	aestheticScales: AestheticScales
+}): ((category: string) => OverlayStyle) => {
+	const { rowsForChart, categoryField } = args
+	// A violin/box is an aggregate, but color/opacity slots resolve per-row —
+	// so resolve each shape against a representative row: the first data row
+	// of its category. This lets a slot vary by any field that's constant
+	// within a category (e.g. a facet field, constant across the whole panel),
+	// not just the category-axis field. A field that varies within a category
+	// resolves from that first row (ambiguous for a single shape by
+	// construction). The single-variable path has no category field, so its
+	// lone group takes the panel's first row.
+	const firstRowByCategory = new Map<string, Row>()
+	if (categoryField) {
+		for (const r of rowsForChart) {
+			const cat = coerceCategory(r[categoryField])
+			if (cat !== null && !firstRowByCategory.has(cat)) {
+				firstRowByCategory.set(cat, r)
+			}
+		}
+	}
+	const slotRowFor = (category: string): Row =>
+		categoryField
+			? (firstRowByCategory.get(category) ?? { [categoryField]: category })
+			: (rowsForChart[0] ?? {})
+	const styleOf = overlayRowStyler(args)
+	return (category) => styleOf(slotRowFor(category), category)
 }
 
 /** The `<pattern>` def a violin / box body references, or null for a plain
@@ -262,6 +277,36 @@ export const buildOverlayPatternDefs = (args: {
 			const d = overlayPatternDef(styleFor(category), aestheticScales, channelConfigs)
 			if (d && !defs.has(d.svgId)) defs.set(d.svgId, d)
 		}
+	}
+	return [...defs.values()]
+}
+
+/** Every `<pattern>` def an interval Box's bodies will reference — one
+ * body per row, styled by `overlayRowStyler` exactly as the interval layer
+ * draws it (`scatter/intervals.tsx`), so a body never references a def that
+ * wasn't emitted. Empty unless a pattern variable or a default violin
+ * pattern is set. */
+export const buildIntervalBoxPatternDefs = (args: {
+	rows: ReadonlyArray<Row>
+	categoryField: string
+	overlay: DistributionOverlayConfig
+	channelConfigs: ChannelConfigs
+	aestheticScales: AestheticScales
+}): PatternDefSpec[] => {
+	const { rows, categoryField, overlay, channelConfigs, aestheticScales } = args
+	const bodyMapped =
+		bodyPatternScales(aestheticScales, channelConfigs).pattern !== null
+	if (!bodyMapped && (channelConfigs.pattern?.defaultViolinPattern ?? null) === null)
+		return []
+	const styleOf = overlayRowStyler({ overlay, channelConfigs, aestheticScales })
+	const defs = new Map<string, PatternDefSpec>()
+	for (const row of rows) {
+		const d = overlayPatternDef(
+			styleOf(row, coerceCategory(row[categoryField]) ?? ""),
+			aestheticScales,
+			channelConfigs
+		)
+		if (d && !defs.has(d.svgId)) defs.set(d.svgId, d)
 	}
 	return [...defs.values()]
 }
@@ -680,7 +725,12 @@ export const DensityCurveShape = ({
 	)
 }
 
-const BoxShape = ({
+/** A box: the body from `q1` to `q3`, a median line across it, and whiskers
+ * out to `lowerWhisker` / `upperWhisker` with a cap at each end. The
+ * computed box overlay passes every part; an interval Box (one row's own
+ * values, `scatter/intervals.tsx`) may have no median (no measure position)
+ * or no whiskers (one interval) — a part left null is not drawn. */
+export const BoxShape = ({
 	box,
 	center,
 	halfWidth,
@@ -696,9 +746,9 @@ const BoxShape = ({
 	box: {
 		q1: number
 		q3: number
-		median: number
-		lowerWhisker: number
-		upperWhisker: number
+		median?: number | null
+		lowerWhisker?: number | null
+		upperWhisker?: number | null
 	}
 	center: number
 	halfWidth: number
@@ -711,21 +761,24 @@ const BoxShape = ({
 	strokeOpacity: number
 	strokeWidth: number
 }) => {
-	const v = (n: number) => applyPositionScale(valueScale, n, valueType)
+	const v = (n: number | null | undefined) =>
+		n === null || n === undefined ? null : applyPositionScale(valueScale, n, valueType)
 	const q1Px = v(box.q1)
 	const q3Px = v(box.q3)
+	if (q1Px === null || q3Px === null) return null
 	const medianPx = v(box.median)
 	const loPx = v(box.lowerWhisker)
 	const hiPx = v(box.upperWhisker)
+	// A part asked for that falls off the scale draws nothing at all, as
+	// before; a part not asked for is simply left out.
 	if (
-		q1Px === null ||
-		q3Px === null ||
-		medianPx === null ||
-		loPx === null ||
-		hiPx === null
+		(box.median != null && medianPx === null) ||
+		(box.lowerWhisker != null && loPx === null) ||
+		(box.upperWhisker != null && hiPx === null)
 	) {
 		return null
 	}
+	const whiskers = loPx !== null && hiPx !== null
 
 	const lo = center - halfWidth
 	const hi = center + halfWidth
@@ -741,34 +794,38 @@ const BoxShape = ({
 				{/* The whisker stems stop at the box edges rather than running
 				    through the box: a translucent or empty fill would otherwise
 				    show the stem bisecting the body. */}
-				<line
-					x1={center}
-					y1={Math.min(loPx, hiPx)}
-					x2={center}
-					y2={yTop}
-					stroke={color}
-				/>
-				<line
-					x1={center}
-					y1={yBot}
-					x2={center}
-					y2={Math.max(loPx, hiPx)}
-					stroke={color}
-				/>
-				<line
-					x1={lo + halfWidth * 0.4}
-					y1={loPx}
-					x2={hi - halfWidth * 0.4}
-					y2={loPx}
-					stroke={color}
-				/>
-				<line
-					x1={lo + halfWidth * 0.4}
-					y1={hiPx}
-					x2={hi - halfWidth * 0.4}
-					y2={hiPx}
-					stroke={color}
-				/>
+				{whiskers && (
+					<>
+						<line
+							x1={center}
+							y1={Math.min(loPx, hiPx)}
+							x2={center}
+							y2={yTop}
+							stroke={color}
+						/>
+						<line
+							x1={center}
+							y1={yBot}
+							x2={center}
+							y2={Math.max(loPx, hiPx)}
+							stroke={color}
+						/>
+						<line
+							x1={lo + halfWidth * 0.4}
+							y1={loPx}
+							x2={hi - halfWidth * 0.4}
+							y2={loPx}
+							stroke={color}
+						/>
+						<line
+							x1={lo + halfWidth * 0.4}
+							y1={hiPx}
+							x2={hi - halfWidth * 0.4}
+							y2={hiPx}
+							stroke={color}
+						/>
+					</>
+				)}
 				<rect
 					x={lo}
 					y={yTop}
@@ -778,14 +835,16 @@ const BoxShape = ({
 					fillOpacity={fillOpacity}
 					stroke={color}
 				/>
-				<line
-					x1={lo}
-					y1={medianPx}
-					x2={hi}
-					y2={medianPx}
-					stroke={color}
-					strokeWidth={strokeWidth * 1.5}
-				/>
+				{medianPx !== null && (
+					<line
+						x1={lo}
+						y1={medianPx}
+						x2={hi}
+						y2={medianPx}
+						stroke={color}
+						strokeWidth={strokeWidth * 1.5}
+					/>
+				)}
 			</g>
 		)
 	}
@@ -797,34 +856,38 @@ const BoxShape = ({
 		// child below; the median line overrides width for emphasis.
 		<g strokeOpacity={strokeOpacity} strokeWidth={strokeWidth}>
 			{/* Stems stop at the box edges — see the vertical branch. */}
-			<line
-				x1={Math.min(loPx, hiPx)}
-				y1={center}
-				x2={xLeft}
-				y2={center}
-				stroke={color}
-			/>
-			<line
-				x1={xRight}
-				y1={center}
-				x2={Math.max(loPx, hiPx)}
-				y2={center}
-				stroke={color}
-			/>
-			<line
-				x1={loPx}
-				y1={lo + halfWidth * 0.4}
-				x2={loPx}
-				y2={hi - halfWidth * 0.4}
-				stroke={color}
-			/>
-			<line
-				x1={hiPx}
-				y1={lo + halfWidth * 0.4}
-				x2={hiPx}
-				y2={hi - halfWidth * 0.4}
-				stroke={color}
-			/>
+			{whiskers && (
+				<>
+					<line
+						x1={Math.min(loPx, hiPx)}
+						y1={center}
+						x2={xLeft}
+						y2={center}
+						stroke={color}
+					/>
+					<line
+						x1={xRight}
+						y1={center}
+						x2={Math.max(loPx, hiPx)}
+						y2={center}
+						stroke={color}
+					/>
+					<line
+						x1={loPx}
+						y1={lo + halfWidth * 0.4}
+						x2={loPx}
+						y2={hi - halfWidth * 0.4}
+						stroke={color}
+					/>
+					<line
+						x1={hiPx}
+						y1={lo + halfWidth * 0.4}
+						x2={hiPx}
+						y2={hi - halfWidth * 0.4}
+						stroke={color}
+					/>
+				</>
+			)}
 			<rect
 				x={xLeft}
 				y={lo}
@@ -834,14 +897,16 @@ const BoxShape = ({
 				fillOpacity={fillOpacity}
 				stroke={color}
 			/>
-			<line
-				x1={medianPx}
-				y1={lo}
-				x2={medianPx}
-				y2={hi}
-				stroke={color}
-				strokeWidth={strokeWidth * 1.5}
-			/>
+			{medianPx !== null && (
+				<line
+					x1={medianPx}
+					y1={lo}
+					x2={medianPx}
+					y2={hi}
+					stroke={color}
+					strokeWidth={strokeWidth * 1.5}
+				/>
+			)}
 		</g>
 	)
 }

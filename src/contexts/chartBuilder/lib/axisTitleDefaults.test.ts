@@ -8,7 +8,8 @@ import { PiesMode } from "./chartModes/pies"
 import { PiesXMode } from "./chartModes/piesX"
 import { RadarMode } from "./chartModes/radar"
 import { ScatterMode } from "./chartModes/scatter"
-import { emptyEncodings } from "./types"
+import { resolveIntervalPlan } from "./intervals"
+import { emptyEncodings, type FieldType } from "./types"
 
 const enc = (overrides: Record<string, string>) => {
 	const e = emptyEncodings()
@@ -50,6 +51,22 @@ describe("defaultAxisTitles", () => {
 		expect(
 			defaultAxisTitles(RadarMode, enc({ angle: "metric", r: "score" }), null)
 		).toEqual({ x: "score", y: "" })
+	})
+
+	it("an interval's measure axis with no field: the pairs' variables; a mapped axis keeps its field", () => {
+		const types: Record<string, FieldType> = { day: "temporal", open: "quantitative", close: "quantitative", sales: "quantitative", se: "quantitative" }
+		const e = enc({ x: "day" })
+		const plan = resolveIntervalPlan(
+			ScatterMode,
+			e,
+			{ interval: { pairs: [{ from: "open", to: "close" }] } },
+			(f) => types[f]
+		)
+		expect(defaultAxisTitles(ScatterMode, e, null, plan)).toEqual({ x: "day", y: "open, close" })
+		const single = enc({ x: "day", y: "sales", interval: "se" })
+		const pm = resolveIntervalPlan(ScatterMode, single, {}, (f) => types[f])
+		expect(defaultAxisTitles(ScatterMode, single, null, pm)).toEqual({ x: "day", y: "sales" })
+		expect(defaultAxisTitles(ScatterMode, e, null, null)).toEqual({ x: "day", y: "" })
 	})
 
 	it("pies: the band axis reads its category field; a lone pie has none", () => {

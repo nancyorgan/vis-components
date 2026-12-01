@@ -1,4 +1,6 @@
+import type { ChannelConfigs } from "./channelConfig"
 import type { ChartModeDef } from "./chartModes/types"
+import { resolveIntervalPlan } from "./intervals"
 import type { Encodings, FieldType } from "./types"
 
 /** The slice of a mode def the axis helpers read — pass the whole def or
@@ -58,11 +60,16 @@ export const axisRangeIsContinuous = (
 	axis: "x" | "y",
 	encodings: Encodings,
 	getType: ((field: string) => FieldType) | null,
+	configs?: ChannelConfigs,
 ): boolean => {
 	if (!mode.canvas.cartesianAxes[axis]) return false
 	if (mode.canvas.measureAxis === axis) return true
 	const fields = axisFieldsFor(mode, encodings)
 	const field = axis === "x" ? fields.xField : fields.yField
+	// An interval's measure axis with no field takes its values from the
+	// intervals: continuous (pass `configs` to see them).
+	if (!field && configs && getType)
+		return resolveIntervalPlan(mode, encodings, configs, getType)?.axis === axis
 	const type = field && getType ? getType(field) : null
 	return type === "quantitative" || type === "temporal"
 }

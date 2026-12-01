@@ -102,6 +102,22 @@ describe("dataTableColumnNames", () => {
 		])
 	})
 
+	it("lists the Interval row's variables at its place, after Connection", () => {
+		const e = enc({ x: "region", connection: "note", facet: "size" })
+		expect(dataTableColumnNames(view(), e, "encoded", undefined, [], ["share", "sales", "gone"])).toEqual([
+			"region",
+			"note",
+			"share",
+			"sales",
+			"size",
+		])
+		// Through the table builder too.
+		expect(build(enc({ x: "region" }), { intervalFields: ["sales"] }).columns.map((c) => c.name)).toEqual([
+			"region",
+			"sales",
+		])
+	})
+
 	it("lists a field mapped twice once", () => {
 		const e = enc({ x: "region", hue: "region", length: "sales" })
 		expect(dataTableColumnNames(view(), e, "encoded")).toEqual(["region", "sales"])

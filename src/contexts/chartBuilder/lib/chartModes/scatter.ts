@@ -35,6 +35,7 @@ export const ScatterMode: ChartModeDef = {
 		areaRole: "mark",
 		mark: "point",
 		statOverlays: true,
+		intervals: true,
 		measureAxis: null,
 	},
 }

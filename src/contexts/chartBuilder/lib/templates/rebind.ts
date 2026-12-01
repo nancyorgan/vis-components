@@ -1,4 +1,5 @@
 import { min } from "d3-array"
+import type { ChannelConfigs } from "../channelConfig"
 import { CHANNELS, channelAccepts } from "../channels"
 import { typeCompatible } from "../datasetCompat"
 import {
@@ -43,14 +44,21 @@ const PROBE_NAME = "__rebind_probe__"
 const DISCRETE: readonly FieldType[] = ["categorical", "ordinal"]
 const isDiscrete = (t: FieldType): boolean => DISCRETE.includes(t)
 
-/** The encoding channels bound to `name`. */
+/** The encoding channels bound to `name`. A side of an Interval From / To
+ * pair counts as the `interval` channel: it takes a quantitative variable
+ * like the single ± one. */
 const encodingChannelsOf = (
 	encodings: Encodings,
 	name: string,
-): EncodingChannel[] =>
-	(Object.entries(encodings) as Array<[EncodingChannel, { field: string | null }]>)
+	configs?: Pick<ChannelConfigs, "interval">,
+): EncodingChannel[] => {
+	const out = (Object.entries(encodings) as Array<[EncodingChannel, { field: string | null }]>)
 		.filter(([, e]) => e.field === name)
 		.map(([ch]) => ch)
+	const onPair = configs?.interval?.pairs?.some((p) => p.from === name || p.to === name)
+	if (onPair && !out.includes("interval")) out.push("interval")
+	return out
+}
 
 /** Restrictiveness of a field's occupancy: the narrowest occupied channel's
  * accepted-type count; Infinity when it sits on no encoding channel. */
@@ -189,7 +197,7 @@ export const rebindTemplate = <T extends RebindConfigs>(
 		.map((field, index) => ({
 			field,
 			index,
-			channels: encodingChannelsOf(configs.encodings, field.name),
+			channels: encodingChannelsOf(configs.encodings, field.name, configs.channelConfigs),
 		}))
 		.filter(
 			(s) =>
@@ -274,9 +282,9 @@ const sameRecord = (
 	return ak.length === Object.keys(b).length && ak.every((k) => b[k] === a[k])
 }
 
-/** Empty every encoding and data-label slot still bound to an unmatched
- * template field (a multi-field label entry is removed). Other references
- * dangle harmlessly. Identity-preserving. */
+/** Empty every encoding, Interval pair side and data-label slot still bound
+ * to an unmatched template field (a multi-field label entry is removed).
+ * Other references dangle harmlessly. Identity-preserving. */
 const clearUnmatchedSlots = <T extends RebindConfigs>(
 	configs: T,
 	names: ReadonlySet<string>,
@@ -323,7 +331,27 @@ const clearUnmatchedSlots = <T extends RebindConfigs>(
 		if (changed) dataLabelsEncodings = next
 	}
 
-	return encodings === configs.encodings && dataLabelsEncodings === dle
+	// An Interval pair side bound to one is emptied too: its picker shows
+	// what to fill.
+	const interval = configs.channelConfigs.interval
+	const pairs = interval?.pairs
+	let channelConfigs = configs.channelConfigs
+	if (interval && pairs?.some((p) => hits(p.from) || hits(p.to)))
+		channelConfigs = {
+			...channelConfigs,
+			interval: {
+				...interval,
+				pairs: pairs.map((p) =>
+					hits(p.from) || hits(p.to)
+						? { ...p, from: hits(p.from) ? null : p.from, to: hits(p.to) ? null : p.to }
+						: p,
+				),
+			},
+		}
+
+	return encodings === configs.encodings &&
+		dataLabelsEncodings === dle &&
+		channelConfigs === configs.channelConfigs
 		? configs
-		: { ...configs, encodings, dataLabelsEncodings }
+		: { ...configs, encodings, dataLabelsEncodings, channelConfigs }
 }

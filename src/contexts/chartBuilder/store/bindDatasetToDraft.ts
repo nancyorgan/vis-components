@@ -8,6 +8,7 @@ import { emptyEncodings, type Dataset, type Field } from "../lib/types"
 import { isTemplate } from "../lib/visualTrash"
 
 import {
+	currentChannelConfigsAtom,
 	currentDatasetIdAtom,
 	currentDerivedVariablesAtom,
 	currentEncodingsAtom,
@@ -67,6 +68,13 @@ export const bindDatasetToDraft = (
 		})
 	} else {
 		set(currentEncodingsAtom, emptyEncodings())
+		// The Interval row's From / To pairs name the old data set's
+		// variables, like the encodings just emptied.
+		set(currentChannelConfigsAtom, (configs) => {
+			if (!configs.interval) return configs
+			const { interval: _old, ...rest } = configs
+			return rest
+		})
 		set(currentFieldOverridesAtom, {})
 		set(currentReshapeConfigAtom, DEFAULT_RESHAPE_CONFIG)
 		set(currentDerivedVariablesAtom, DEFAULT_DERIVED_VARIABLES_CONFIG)

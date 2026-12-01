@@ -56,6 +56,7 @@ import {
 import { useCurrentDatasetView } from "../../store/useCurrentDatasetView"
 import { useCurrentTheme } from "../../store/useCurrentTheme"
 import { useFacetTitleLinkedColors } from "../../store/useFacetTitleLinkedColors"
+import { useIntervalPlan } from "../../store/useIntervalPlan"
 import {
 	useFamilyDisplayName,
 	useFontFamilyOptions,
@@ -216,6 +217,9 @@ export const LabelsPanel = () => {
 	const modeDef = useChartModeDef()
 	const fieldOverrides = useAtomValue(currentFieldOverridesAtom)
 	const dataset = useCurrentDatasetView()
+	// An interval's measure axis with no variable is titled by the
+	// intervals' variables (`defaultAxisTitles`, below).
+	const { plan: intervalPlan } = useIntervalPlan()
 	// Legends with no backing FIELD: a tree mode's Fill color varied by the
 	// derived Top-level group / Nesting depth (sunburst / treemap / packed
 	// circles), and a histogram's Fill color / opacity varied by the bins'
@@ -290,7 +294,8 @@ export const LabelsPanel = () => {
 	// The text the chart draws as each axis title while the user hasn't
 	// typed one (`defaultAxisTitles` mirrors every renderer's inline
 	// `labels.<axis>Title ?? field` — the Length field on a bar's measure
-	// axis, "Count" / "Density" on a histogram's, the R field on a radar).
+	// axis, "Count" / "Density" on a histogram's, the R field on a radar,
+	// an interval measure axis's pair variables).
 	// The box SHOWS that text as its real value, not a placeholder, so the
 	// title the user reads in the sidebar is the one on the figure. Three
 	// stored states:
@@ -300,7 +305,7 @@ export const LabelsPanel = () => {
 	//   custom string         → that text.
 	// "Reset to variable name" (shown while a value is stored) returns to
 	// `undefined`; hiding the title outright is the "Titles shown" box's job.
-	const axisTitleDefaults = defaultAxisTitles(modeDef, encodings, histMeasure)
+	const axisTitleDefaults = defaultAxisTitles(modeDef, encodings, histMeasure, intervalPlan)
 	const xTitleFallback = axisTitleDefaults.x
 	const yTitleFallback = axisTitleDefaults.y
 	const resetAxisTitle = (key: "xAxisTitle" | "yAxisTitle") =>

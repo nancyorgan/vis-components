@@ -610,6 +610,13 @@ describe("sidebar traits (connection / shape / area / overlays / labels)", () =>
 		}
 	})
 
+	it("only scatter draws intervals, on both position scales", () => {
+		const drawing = MODE_REGISTRY.filter((m) => m.canvas.intervals === true).map((m) => m.id)
+		expect(drawing).toEqual(["scatter"])
+		for (const mode of MODE_REGISTRY)
+			if (mode.canvas.intervals) expect(mode.canvas.cartesianAxes, mode.id).toEqual({ x: true, y: true })
+	})
+
 	it("statistical overlays only exist where both position scales are drawn", () => {
 		for (const mode of MODE_REGISTRY) {
 			if (mode.canvas.statOverlays)

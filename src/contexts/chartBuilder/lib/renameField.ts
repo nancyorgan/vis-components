@@ -517,6 +517,23 @@ const renameViewFieldRefs = <T extends FieldNameConfigs>(
 							: cc.connection.thicknessField,
 				})
 			: cc.connection,
+		// The Interval row's "Two variables…" From / To picks. Renaming
+		// here also keeps the columns in a published embed and rebinds them
+		// in a template (both read this rewrite).
+		interval: cc.interval?.pairs?.some((p) => p.from === oldName || p.to === oldName)
+			? {
+					...cc.interval,
+					pairs: cc.interval.pairs.map((p) =>
+						p.from === oldName || p.to === oldName
+							? {
+									...p,
+									from: p.from === oldName ? newName : p.from,
+									to: p.to === oldName ? newName : p.to,
+								}
+							: p
+					),
+				}
+			: cc.interval,
 		// Segment "Vary by" field. Its `segmentThicknessByValue` map (like
 		// `connection.thicknessByValue`) is keyed by the field's VALUES, which
 		// a column rename doesn't touch.
