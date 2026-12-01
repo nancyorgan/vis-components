@@ -126,7 +126,8 @@ const serveStatic = () =>
 			res.end(readFileSync(path))
 		})
 		server.on("error", fail)
-		server.listen(staticPort, () => done(server))
+		// This machine only: a dev server has no business answering the network.
+		server.listen(staticPort, "127.0.0.1", () => done(server))
 	})
 
 console.log("[embed-dev] building the self-host server (tsc -p server)…")
@@ -154,6 +155,8 @@ run("server", process.execPath, [join(root, "server", "dist", "main.js")], {
 	VIS_DB_DIR: dirs.db,
 	VIS_DATA_DIR: dirs.data,
 	VIS_PORT: String(apiPort),
+	// This machine only: the scratch server takes writes with no sign-in.
+	VIS_HOST: "127.0.0.1",
 	VIS_PUBLISH_DIR: dirs.publish,
 	VIS_PUBLISH_BASE_URL: `http://localhost:${staticPort}`,
 })

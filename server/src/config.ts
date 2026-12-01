@@ -4,9 +4,9 @@
  *  misconfigured deployment must die at startup with a clear reason, never
  *  limp along writing data to a default path nobody chose. Publishing is
  *  normal behavior, not a feature flag, so the publish pair is as mandatory
- *  as the rest. The one optional variable, VIS_AUTH_MODE, defaults to
+ *  as the rest. Two variables are optional: VIS_AUTH_MODE defaults to
  *  today's anonymous behavior and fails startup on any value it doesn't
- *  know. */
+ *  know, and VIS_HOST narrows the interface the server listens on. */
 
 /** How the server learns who a request is from.
  *  - `none` (default): nobody is identified; identity headers are ignored
@@ -27,6 +27,10 @@ export type ServerConfig = {
 	dataDir: string
 	/** TCP port to listen on. Plain HTTP; TLS is the infrastructure's job. */
 	port: number
+	/** Interface to listen on (VIS_HOST), e.g. `127.0.0.1` for a server only
+	 *  this machine should reach. Absent: every interface, which is what a
+	 *  container behind a proxy needs. */
+	host?: string
 	/** Directory published embeds are written into; a separate dumb static
 	 *  file server serves it publicly. Everything in it is fully public. */
 	publishDir: string
@@ -106,8 +110,11 @@ export const loadConfig = (
 		problems.push(`VIS_AUTH_MODE must be "none" or "header", got "${rawAuthMode}"`)
 	}
 
+	const host = env.VIS_HOST?.trim() ?? ""
+
 	if (problems.length > 0) throw new Error(problems.join("\n"))
 	return {
+		...(host ? { host } : {}),
 		baseUrl,
 		dbDir: (env.VIS_DB_DIR ?? "").trim(),
 		dataDir: (env.VIS_DATA_DIR ?? "").trim(),

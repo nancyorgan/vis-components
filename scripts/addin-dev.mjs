@@ -162,7 +162,8 @@ server.on("error", (error) => {
 	process.exit(1)
 })
 
-server.listen(port, () => {
+// This machine only: a dev server has no business answering the network.
+server.listen(port, "127.0.0.1", () => {
 	console.log(`
 [addin-dev] Add-in pages:     https://localhost:${port}/addin/taskpane.html
 [addin-dev] Manifest:         ${join(addinDir, "manifest-taskpane.xml")}

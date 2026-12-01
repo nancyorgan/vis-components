@@ -24,6 +24,12 @@ describe("loadConfig", () => {
 		})
 	})
 
+	it("VIS_HOST: unset or blank listens everywhere, a value is the one interface", () => {
+		expect(loadConfig(VALID).host).toBeUndefined()
+		expect(loadConfig({ ...VALID, VIS_HOST: "  " }).host).toBeUndefined()
+		expect(loadConfig({ ...VALID, VIS_HOST: " 127.0.0.1 " }).host).toBe("127.0.0.1")
+	})
+
 	it("VIS_AUTH_MODE: unset or blank is none, header is header, anything else fails", () => {
 		expect(loadConfig(VALID).authMode).toBe("none")
 		expect(loadConfig({ ...VALID, VIS_AUTH_MODE: "  " }).authMode).toBe("none")

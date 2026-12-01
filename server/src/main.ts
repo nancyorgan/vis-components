@@ -184,9 +184,11 @@ const main = (): void => {
 		void handler(req, res)
 	})
 
-	server.listen(config.port, () => {
+	// No host means every interface (a container behind a proxy); VIS_HOST
+	// narrows it, e.g. to 127.0.0.1 for the local dev loop.
+	server.listen(config.port, config.host, () => {
 		logInfo(
-			`listening on port ${config.port} (base URL ${config.baseUrl}, auth mode ${config.authMode})`
+			`listening on ${config.host ?? "all interfaces"}, port ${config.port} (base URL ${config.baseUrl}, auth mode ${config.authMode})`
 		)
 	})
 

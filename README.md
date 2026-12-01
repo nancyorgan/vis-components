@@ -63,8 +63,8 @@ node server/dist/main.js
 ```
 
 All six environment variables are required; the server refuses to start with
-a one-line reason per missing/invalid value. `VIS_AUTH_MODE` is the one
-optional variable.
+a one-line reason per missing/invalid value. `VIS_AUTH_MODE` and `VIS_HOST`
+are the two optional variables.
 
 | Variable | Meaning |
 |---|---|
@@ -75,6 +75,7 @@ optional variable.
 | `VIS_PUBLISH_DIR` | Directory published embeds are written into. Serve it publicly with a separate dumb static file server (e.g. `python3 -m http.server`); everything in it is fully public, and published embeds keep working with the app server off. The server also keeps the embeds' shared charting app here, under `runtime/`, as files named by a hash of their contents (`embed-<hash>.js`/`.css`, each with a pre-compressed `.gz`); it never changes or deletes one, so the static server can cache those names for a long time (`Cache-Control: public, max-age=31536000, immutable`) while everything else is served fresh. |
 | `VIS_PUBLISH_BASE_URL` | Public base URL that static server serves `VIS_PUBLISH_DIR` at — a file at `$VIS_PUBLISH_DIR/<path>` must be reachable at `$VIS_PUBLISH_BASE_URL/<path>`. |
 | `VIS_AUTH_MODE` | Optional. Unset, empty or `none`: nobody is identified and identity headers are ignored (today's behavior). `header`: a sign-in proxy in front of the server names the person on every request — `X-Forwarded-User` (stable account id, compared and never shown) and `X-Forwarded-Email` (display name; `X-Forwarded-Preferred-Username` when there is no email) — and presence, "Saved by" and `/api/config`'s `user` switch on. In `header` mode a request without `X-Forwarded-User` gets a plain 401, except `GET /alive`; the proxy must set these headers itself and replace any a client sent. Any other value fails startup. |
+| `VIS_HOST` | Optional. The interface to listen on, e.g. `127.0.0.1` for a server only this machine should reach (the `pnpm embed:dev` loop sets it). Unset or empty: every interface, which a container behind a proxy needs. |
 
 Each published embed's folder also holds `image.png`, a picture of the chart
 that is rewritten on every republish (so it can be linked into a slide deck
