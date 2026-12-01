@@ -4,6 +4,7 @@
 // re-executes the setup module against it), before the test file's own
 // module body.
 
+import { installLabelActivationFix } from "./labelActivation"
 import { installInMemoryLocalStorage } from "./localStorageShim"
 
 // Put every test file on an isolated in-memory localStorage from the start.
@@ -13,3 +14,7 @@ import { installInMemoryLocalStorage } from "./localStorageShim"
 // guaranteed-fresh store — or the backing Map, to seed keys — call
 // `installInMemoryLocalStorage()` themselves.
 if (typeof window !== "undefined") installInMemoryLocalStorage()
+
+// A click on a button inside a <label> must not toggle the label's control,
+// as in a browser (see the file).
+if (typeof window !== "undefined") installLabelActivationFix()

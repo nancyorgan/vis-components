@@ -19,7 +19,13 @@ describe("sanitizeTooltipHtml", () => {
 		expect(sanitizeTooltipHtml('<img src="x" onerror="alert(1)">')).toBe("")
 		expect(sanitizeTooltipHtml('<b onclick="alert(1)" onmouseover="x()">hi</b>')).toBe("<b>hi</b>")
 		expect(sanitizeTooltipHtml("a<script>alert(1)</script>b")).toBe("ab")
-		expect(sanitizeTooltipHtml('<svg onload="alert(1)"><script>1</script></svg>ok')).toBe("ok")
+		// An <svg> goes with everything in it, and the text around it stays.
+		// The text sits BEFORE the svg that holds a script: happy-dom (20 and
+		// later) mis-parses a <script> or <style> inside <svg>, pulling all the
+		// markup after it into that script, where a browser ends it at
+		// </script>.
+		expect(sanitizeTooltipHtml('<svg onload="alert(1)"></svg>ok')).toBe("ok")
+		expect(sanitizeTooltipHtml('ok<svg onload="alert(1)"><script>1</script></svg>')).toBe("ok")
 		expect(sanitizeTooltipHtml('<iframe src="javascript:alert(1)"></iframe>ok')).toBe("ok")
 		expect(sanitizeTooltipHtml('<math><mtext><script>1</script></mtext></math>ok')).toBe("ok")
 		expect(sanitizeTooltipHtml("<style>body{display:none}</style>ok")).toBe("ok")

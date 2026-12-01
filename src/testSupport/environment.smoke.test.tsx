@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react"
+import { fireEvent, render, screen } from "@testing-library/react"
 import { describe, expect, it } from "vitest"
 
 // Smoke test: proves happy-dom + @testing-library/react render pipeline is
@@ -10,5 +10,20 @@ describe("component-test environment", () => {
 		expect(screen.getByTestId("smoke").textContent).toBe(
 			"vis-components jsdom alive"
 		)
+	})
+
+	it("toggles a label's checkbox from its text but not from a button inside it (labelActivation.ts)", () => {
+		render(
+			<label>
+				<input type="checkbox" />
+				<button type="button">edit</button>
+				<span>name</span>
+			</label>
+		)
+		const box = screen.getByRole("checkbox") as HTMLInputElement
+		fireEvent.click(screen.getByText("edit"))
+		expect(box.checked).toBe(false)
+		fireEvent.click(screen.getByText("name"))
+		expect(box.checked).toBe(true)
 	})
 })

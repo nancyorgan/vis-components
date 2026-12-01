@@ -83,6 +83,34 @@ const COPIED = instance({ id: "ei-copied", versionId: "v2" })
 beforeEach(() => {
 	installInMemoryLocalStorage()
 	publishHtml.mockReset().mockResolvedValue(HTML_URLS)
+	// Each publish boots the embed in an off-screen iframe for its pictures,
+	// and the capture polls that iframe's document. A browser gives an
+	// appended iframe a document at once; happy-dom 21 gives it none unless
+	// iframe page loading is switched on (it is off by default), so the poll
+	// would sit out its full 15 s deadline on every picture. Every request is
+	// answered here with an empty page, so the frame gets its (blank)
+	// document without anything leaving the machine.
+	const { settings } = (
+		window as unknown as {
+			happyDOM: {
+				settings: {
+					enableIframePageLoading: boolean
+					fetch: {
+						interceptor: {
+							beforeAsyncRequest: (context: {
+								window: { Response: typeof Response }
+							}) => Promise<Response>
+						} | null
+					}
+				}
+			}
+		}
+	).happyDOM
+	settings.enableIframePageLoading = true
+	settings.fetch.interceptor = {
+		beforeAsyncRequest: async ({ window: frame }) =>
+			new frame.Response("", { headers: { "Content-Type": "text/html" } }),
+	}
 })
 
 const setup = (instances: EmbedInstance[] = [LATEST, PINNED, COPIED]) => {
