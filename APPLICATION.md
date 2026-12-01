@@ -3506,6 +3506,42 @@ be seen: on one chart of every type it changes every control in every
 options panel and sidebar section, measures where each reset link sits,
 and fails if one is on a line of its own.
 
+### 4.7 Sidebar sections: open / closed and section color
+
+The editor sidebar is a stack of named sections (Data, Fields,
+Encodings, … Accessibility; `components/ui/AsideSection.tsx`). A click
+on a section's name opens or closes it. Which sections are open is
+remembered on this browser, by section name, across reloads and
+visualizations (`sidebarCollapsedAtom`).
+
+**Section color.** A person can give any section a color of their own
+in place of the purple. Pressing and holding a section's name for about
+half a second (a thin bar under the name fills while the press is held)
+opens a small **Section color** popover under the name with seven round
+chips: Purple, Bright blue, Emerald, Orange, Hot pink, Maroon, Black,
+the current one ringed. Picking one recolors that section — its name,
+chevrons, option boxes and helper text — and closes the popover; Purple
+puts the section back to normal. Field-type badges in Fields keep their
+own colors whatever color Fields is given.
+
+- A quick click still only opens or closes the section, and a hold never
+  also opens or closes it on release. Moving the pointer more than about
+  10 px, leaving the name, or letting go early calls the hold off.
+- The section's context menu opens the same popover — right-click, the
+  Menu key or Shift+F10 — instead of the browser's menu. Opened from the
+  keyboard, focus lands on the current color's chip; the arrow keys, Home
+  / End and Tab move between chips, Enter or Space picks, and Escape
+  closes the popover and puts focus back on the section's name.
+- A press anywhere outside the popover, or Escape, closes it without a
+  change.
+- The choice belongs to the person, not the visualization: kept on this
+  browser across reloads, applied to every chart they open, in step
+  across tabs, in both browser-local and server mode. It is not saved with
+  a visualization, not part of undo, and never sent to the server
+  (`sectionTintsAtom`, localStorage `vis-components:sectionTints`, keyed
+  by section name; purple is stored as no entry, and a value it doesn't
+  recognize reads as purple — `lib/sectionTints.ts`).
+
 ---
 
 ## 5. Axes, scales, gridlines

@@ -49,7 +49,9 @@ const TYPE_BADGE_CLASSES: Record<FieldType, string> = {
 	temporal:
 		"bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300",
 	ordinal:
-		"bg-purple-100 text-brand-500 dark:bg-purple-900/30 dark:text-purple-300",
+		// Fixed indigo, not text-brand-500: the type colors are a code and must
+		// not follow a color the person picked for the Fields section.
+		"bg-purple-100 text-vc-electric-indigo-500 dark:bg-purple-900/30 dark:text-purple-300",
 }
 
 const TYPE_ABBR: Record<FieldType, string> = {

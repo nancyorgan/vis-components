@@ -110,6 +110,24 @@
 		}
 	}
 
+	/* Chip colors for the sidebar's section-color picker, one per
+	 * data-vc-tint id (purple = the default brand). Fixed on purpose: the
+	 * tint rules in the components layer never re-point them, so the
+	 * picker shows the same chips when it opens inside a tinted section. */
+	:root {
+		--vc-tint-swatch-purple: #4433ff;
+		--vc-tint-swatch-blue: #0a84ff;
+		--vc-tint-swatch-green: #00b877;
+		--vc-tint-swatch-orange: #ff7a00;
+		--vc-tint-swatch-pink: #ff1f9c;
+		--vc-tint-swatch-maroon: #8f1239;
+		--vc-tint-swatch-black: #292524;
+	}
+	.dark {
+		--vc-tint-swatch-maroon: #b3244f;
+		--vc-tint-swatch-black: #e7e5e4;
+	}
+
 	/* Headings render in the --font-heading face (currently Quicksand). Covers
 	 * the sidebar section headers too — AsideSection renders them as <h2>. Use
 	 * the `font-heading` utility for header-like elements that aren't <h1>–<h6>. */
@@ -237,6 +255,218 @@
 	.dark .vc-subsection-card {
 		background-color: var(--color-stone-900);
 		--vc-divider-color: var(--color-stone-700);
+	}
+
+	/* Sidebar section colors: the user's own pick per section.
+	 * AsideSection puts data-vc-tint="<id>" on its wrapper for any pick but
+	 * purple: blue, green, orange, pink, maroon, black. Purple (no
+	 * attribute, or "purple") is the default brand: no rule. Re-pointing the
+	 * brand tokens here recolors everything brand-purple in the section;
+	 * portaled popovers, modals and hover labels stay purple, and the
+	 * field-type badges (purple-*, vc-electric-indigo-*) are left alone.
+	 *
+	 * Nancy picked three colors per tint: the KEY (section header, chevron,
+	 * brand marks on the sidebar), the panel FILL, and the INK (text on a
+	 * panel, helper prose, tooltip chips). brand-50…1100 is the
+	 * electric-indigo scale hue-rotated in OKLCH with each step's WCAG
+	 * luminance matched (scripts/section-tints.mjs generates and measures
+	 * them), anchored with 500 (the fill under white text) on the ink — maroon and black on the
+	 * key, with their darker steps re-spaced below it — and 300 (dark-mode
+	 * text) on the dark key. Black is a neutral stone scale. In .dark,
+	 * maroon's and black's fills lift back to matched weights so buttons
+	 * still show on the dark sidebar, and black's text steps go near-white.
+	 *
+	 * Measured: ink >= 4.68:1 on its panel; white >= 5.43:1 on 500 and
+	 * >= 6.35:1 on 600; dark key >= 7.45:1 on stone-900 and >= 6.45:1 on its
+	 * dark panel. Deliberate exception (Nancy's choice): the key stays the
+	 * bright pick as text too, so blue / green / orange headers and brand
+	 * text on the sidebar are 3.2 / 3.0 / 3.1:1 (the 3:1 glyph bar, not AA). */
+	[data-vc-tint="blue"],
+	[data-vc-tint="green"],
+	[data-vc-tint="orange"],
+	[data-vc-tint="pink"],
+	[data-vc-tint="maroon"],
+	[data-vc-tint="black"] {
+		/* :root resolved these against the purple; re-derive them here. */
+		--color-vc-brand-text: var(--vc-tint-key);
+		--color-vc-section-header: var(--vc-tint-key);
+		--color-brand: var(--color-brand-500);
+		--color-indigo-50: var(--color-brand-50);
+		--color-indigo-100: var(--color-brand-100);
+		--color-indigo-200: var(--color-brand-200);
+		--color-indigo-300: var(--color-brand-300);
+		--color-indigo-400: var(--color-brand-400);
+		--color-indigo-500: var(--color-brand-500);
+		--color-indigo-600: var(--color-brand-600);
+		--color-indigo-700: var(--color-brand-700);
+		--color-indigo-800: var(--color-brand-800);
+		--color-indigo-900: var(--color-brand-900);
+		--color-indigo-950: var(--color-brand-950);
+	}
+	/* Text on a panel fill, and small print anywhere in the section, takes
+	 * the ink: the bright key is under AA there. */
+	[data-vc-tint="blue"] :is(.vc-option-panel, .vc-help, .vc-tooltip),
+	[data-vc-tint="green"] :is(.vc-option-panel, .vc-help, .vc-tooltip),
+	[data-vc-tint="orange"] :is(.vc-option-panel, .vc-help, .vc-tooltip),
+	[data-vc-tint="pink"] :is(.vc-option-panel, .vc-help, .vc-tooltip),
+	[data-vc-tint="maroon"] :is(.vc-option-panel, .vc-help, .vc-tooltip),
+	[data-vc-tint="black"] :is(.vc-option-panel, .vc-help, .vc-tooltip) {
+		--color-vc-brand-text: var(--vc-tint-ink);
+		--color-vc-section-header: var(--vc-tint-ink);
+	}
+	[data-vc-tint="blue"] {
+		--vc-tint-key: #038dff;
+		--vc-tint-ink: #0060e6;
+		--color-vc-option-panel: #e1eeff;
+		--color-brand-50: #edf5ff;
+		--color-brand-100: #ddecfd;
+		--color-brand-200: #c5dffe;
+		--color-brand-300: #74b0ff;
+		--color-brand-400: #3e98f8;
+		--color-brand-500: #0060e6;
+		--color-brand-600: #0057d2;
+		--color-brand-700: #004bb7;
+		--color-brand-800: #003e9a;
+		--color-brand-900: #00317e;
+		--color-brand-950: #001f55;
+		--color-brand-1000: #00153f;
+		--color-brand-1100: #000b29;
+	}
+	.dark [data-vc-tint="blue"] {
+		--vc-tint-key: #74b0ff;
+		--vc-tint-ink: #74b0ff;
+		--color-vc-option-panel-dark: #19283f;
+	}
+	[data-vc-tint="green"] {
+		--vc-tint-key: #00a66e;
+		--vc-tint-ink: #00784f;
+		--color-vc-option-panel: #daf5e8;
+		--color-brand-50: #ecf7f1;
+		--color-brand-100: #dcefe4;
+		--color-brand-200: #c2e4d1;
+		--color-brand-300: #4fd6a0;
+		--color-brand-400: #13ab73;
+		--color-brand-500: #00784f;
+		--color-brand-600: #006d48;
+		--color-brand-700: #005f3d;
+		--color-brand-800: #004e32;
+		--color-brand-900: #003f27;
+		--color-brand-950: #002918;
+		--color-brand-1000: #001c0f;
+		--color-brand-1100: #001007;
+	}
+	.dark [data-vc-tint="green"] {
+		--vc-tint-key: #4fd6a0;
+		--vc-tint-ink: #4fd6a0;
+		--color-vc-option-panel-dark: #15302a;
+	}
+	[data-vc-tint="orange"] {
+		--vc-tint-key: #e86a00;
+		--vc-tint-ink: #ad4e00;
+		--color-vc-option-panel: #ffeedd;
+		--color-brand-50: #fef2ec;
+		--color-brand-100: #fce6db;
+		--color-brand-200: #fbd4c1;
+		--color-brand-300: #ffa24d;
+		--color-brand-400: #ea752b;
+		--color-brand-500: #ad4e00;
+		--color-brand-600: #9c4600;
+		--color-brand-700: #883c00;
+		--color-brand-800: #723100;
+		--color-brand-900: #5c2600;
+		--color-brand-950: #3e1700;
+		--color-brand-1000: #2c0f00;
+		--color-brand-1100: #1c0700;
+	}
+	.dark [data-vc-tint="orange"] {
+		--vc-tint-key: #ffa24d;
+		--vc-tint-ink: #ffa24d;
+		--color-vc-option-panel-dark: #3a2614;
+	}
+	[data-vc-tint="pink"] {
+		--vc-tint-key: #e0007a;
+		--vc-tint-ink: #c9006e;
+		--color-vc-option-panel: #ffe4f2;
+		--color-brand-50: #fff1f5;
+		--color-brand-100: #fde4eb;
+		--color-brand-200: #fcd1de;
+		--color-brand-300: #ff7cc4;
+		--color-brand-400: #eb6b9b;
+		--color-brand-500: #c9006e;
+		--color-brand-600: #bb0066;
+		--color-brand-700: #a30058;
+		--color-brand-800: #880049;
+		--color-brand-900: #6f003a;
+		--color-brand-950: #4b0025;
+		--color-brand-1000: #37001a;
+		--color-brand-1100: #23000e;
+	}
+	.dark [data-vc-tint="pink"] {
+		--vc-tint-key: #ff7cc4;
+		--vc-tint-ink: #ff7cc4;
+		--color-vc-option-panel-dark: #3a1c2d;
+	}
+	[data-vc-tint="maroon"] {
+		--vc-tint-key: #9b1c3c;
+		--vc-tint-ink: #9b1c3c;
+		--color-vc-option-panel: #f7e3e7;
+		--color-brand-50: #fbf2f3;
+		--color-brand-100: #f7e6e7;
+		--color-brand-200: #f2d5d7;
+		--color-brand-300: #f08aa0;
+		--color-brand-400: #bc6a74;
+		--color-brand-500: #9b1c3c;
+		--color-brand-600: #8a002f;
+		--color-brand-700: #740026;
+		--color-brand-800: #61001f;
+		--color-brand-900: #520018;
+		--color-brand-950: #420414;
+		--color-brand-1000: #330610;
+		--color-brand-1100: #200308;
+	}
+	.dark [data-vc-tint="maroon"] {
+		--vc-tint-key: #f08aa0;
+		--vc-tint-ink: #f08aa0;
+		--color-vc-option-panel-dark: #3a1a22;
+		--color-brand-500: #be485c;
+		--color-brand-600: #af2d4a;
+		--color-brand-700: #9d1e3e;
+	}
+	[data-vc-tint="black"] {
+		--vc-tint-key: #292524;
+		--vc-tint-ink: #292524;
+		--color-vc-option-panel: #e9e7e5;
+		--color-brand-50: #f5f4f4;
+		--color-brand-100: #ebeae9;
+		--color-brand-200: #dedcdb;
+		--color-brand-300: #bdb9b8;
+		--color-brand-400: #4c4746;
+		--color-brand-500: #292524;
+		--color-brand-600: #221b1a;
+		--color-brand-700: #1b1412;
+		--color-brand-800: #140e0d;
+		--color-brand-900: #0e0908;
+		--color-brand-950: #090605;
+		--color-brand-1000: #050404;
+		--color-brand-1100: #000000;
+	}
+	.dark [data-vc-tint="black"] {
+		--vc-tint-key: #e7e5e4;
+		--vc-tint-ink: #e7e5e4;
+		--color-vc-option-panel-dark: #3d3835;
+		--color-brand-50: #ffffff;
+		--color-brand-100: #fafaf9;
+		--color-brand-200: #f5f5f4;
+		--color-brand-300: #e7e5e4;
+		--color-brand-400: #9b9593;
+		--color-brand-500: #776f6d;
+		--color-brand-600: #665d5b;
+		--color-brand-700: #58504e;
+		--color-brand-800: #494241;
+		--color-brand-900: #3b3534;
+		--color-brand-950: #252221;
+		--color-brand-1000: #1a1716;
+		--color-brand-1100: #0e0c0c;
 	}
 
 	/* Helper / explanatory prose inside sidebar panels. Indigo (not stone)

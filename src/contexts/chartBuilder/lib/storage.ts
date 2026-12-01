@@ -55,6 +55,7 @@ import {
 	EMPTY_CHANNEL_CONFIGS,
 } from "./channelConfig"
 import { DEFAULT_MAP_CONFIG, type MapConfig } from "./mapConfig"
+import { sanitizeSectionTints, type SectionTints } from "./sectionTints"
 import {
 	DEFAULT_DERIVED_VARIABLES_CONFIG,
 	type DerivedVariablesConfig,
@@ -208,6 +209,7 @@ const KEY_DATASET_SIZES = "vis-components:datasetSizes"
 const KEY_EDITOR_SIDEBAR_HIDDEN = "vis-components:editorSidebarHidden"
 const KEY_LIBRARY_SELECTED_FOLDER = "vis-components:librarySelectedFolderId"
 const KEY_SIDEBAR_COLLAPSED = "vis-components:sidebarCollapsed"
+const KEY_SECTION_TINTS = "vis-components:sectionTints"
 const KEY_EXPORT_SIZES = "vis-components:exportSizes"
 const KEY_EXPORT_UNIT = "vis-components:exportUnit"
 const KEY_THEME = "vis-components:theme"
@@ -1156,6 +1158,15 @@ export const loadSidebarCollapsed = (): Record<string, boolean> =>
 	safeGet<Record<string, boolean>>(KEY_SIDEBAR_COLLAPSED, {})
 export const saveSidebarCollapsed = (v: Record<string, boolean>): void =>
 	safeSet(KEY_SIDEBAR_COLLAPSED, v)
+
+/** The person's own color for each editor sidebar section, keyed by section
+ *  title (lib/sectionTints.ts). Device-local in both modes, like the
+ *  collapsed state above; an entry that isn't a known color reads as purple. */
+export const loadSectionTints = (): SectionTints =>
+	sanitizeSectionTints(safeGet<unknown>(KEY_SECTION_TINTS, {}))
+export const saveSectionTints = (v: SectionTints): void =>
+	safeSet(KEY_SECTION_TINTS, v)
+export const watchSectionTints = watchOtherTabs(KEY_SECTION_TINTS)
 
 /** Last dimensions the user actually exported a visual at — the Export
  * modal reopens at these instead of the defaults. Keyed by visual id. */

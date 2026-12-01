@@ -61,6 +61,7 @@ import {
 	loadLibraryRailCollapsed,
 	loadLibrarySidebarWidth,
 	loadPreviewVersionId,
+	loadSectionTints,
 	loadSidebarCollapsed,
 	loadSidebarWidth,
 	loadTheme,
@@ -104,13 +105,16 @@ import {
 	watchLibraryRailCollapsed,
 	saveLibrarySidebarWidth,
 	savePreviewVersionId,
+	saveSectionTints,
 	saveSidebarCollapsed,
 	saveSidebarWidth,
 	saveTheme,
+	watchSectionTints,
 	type ExportSize,
 	type ExportUnit,
 } from "../lib/storage"
 import type { InfoTipsMode } from "../../../tips/infoTips"
+import type { SectionTints } from "../lib/sectionTints"
 import { datasetIndexFrom } from "../lib/datasetMeta"
 import { resolveVersionIdFromMeta } from "../lib/resolveDatasetVersion"
 import { isTemplatePending } from "../lib/templates/pending"
@@ -1105,6 +1109,16 @@ export const libraryRailCollapsedAtom = persistedAtom<boolean>(
 export const sidebarCollapsedAtom = persistedAtom<Record<string, boolean>>(
 	loadSidebarCollapsed,
 	saveSidebarCollapsed
+)
+
+/** The person's own color for named sidebar sections, keyed by title like
+ * `sidebarCollapsedAtom`; missing key = purple (lib/sectionTints.ts).
+ * Device-local in both modes — not part of a visual, not in undo, never
+ * sent to the server — and in step across tabs. */
+export const sectionTintsAtom = persistedAtom<SectionTints>(
+	loadSectionTints,
+	saveSectionTints,
+	watchSectionTints
 )
 
 /** Transient "jump here" request for the sidebar: a link elsewhere in the
