@@ -5,15 +5,18 @@ import { buildDataset } from "../../../../testSupport/fixtures"
 import { installInMemoryLocalStorage } from "../../../../testSupport/localStorageShim"
 import {
 	DEFAULT_DATA_LABELS_CONFIG,
+	DEFAULT_RADIUS,
+	DEFAULT_SHAPE_CONFIG,
 	EMPTY_CHANNEL_CONFIGS,
 	type ChannelConfigs,
 	type DataLabelsConfig,
 	type IntervalPair,
 	type StoredIntervalDrawAs,
 } from "../../lib/channelConfig"
-import { labelHeight } from "../../lib/dataLabelsLayout"
+import { estimateLabelInk } from "../../lib/dataLabelsLayout"
 import { ptToPx } from "../../lib/fontUnit"
 import { INTERVAL_ENDS_KEY } from "../../lib/intervalEnds"
+import { intervalLineDefaultWidth } from "../../lib/intervals"
 import { DEFAULT_LABELS_CONFIG, DEFAULT_TOOLTIP_CONFIG } from "../../lib/labelsConfig"
 import {
 	emptyDataLabelsEncodings,
@@ -50,8 +53,16 @@ const DATASET_ID = "ds-interval-labels"
 const INNER = { x0: 100, y0: 50, x1: 500, y1: 350 }
 const PAD = 4
 const FONT_PX = ptToPx(DEFAULT_DATA_LABELS_CONFIG.fontSize)
-/** Half a one-line label block: what a label hung clear of an end moves. */
-const halfLine = (text: string) => labelHeight({ text, fontSize: FONT_PX }) / 2
+/** A label's INK top / bottom (the headless DOM has no canvas: the layer
+ *  hangs labels by the estimate, `estimateLabelInk`). */
+const inkTop = (l: { text: string; y: number }) => l.y - estimateLabelInk(l.text, FONT_PX).above
+const inkBottom = (l: { text: string; y: number }) =>
+	l.y + estimateLabelInk(l.text, FONT_PX).below
+/** How far each mark is DRAWN past its value: half the Interval line (a
+ *  cap, a bar's or box's edge), a dot's radius plus half its outline. */
+const CAP_REACH = intervalLineDefaultWidth("errorBars") / 2
+const BODY_REACH = intervalLineDefaultWidth("bars") / 2
+const DOT_REACH = DEFAULT_RADIUS + DEFAULT_SHAPE_CONFIG.outlineWidth / 2
 
 type Rows = Array<Record<string, string>>
 
@@ -214,7 +225,7 @@ describe("interval labels — at the value they show", () => {
 		expect(at.y).toBeCloseTo((num(line, "y1") + num(line, "y2")) / 2, 5)
 	})
 
-	it("Outside the end hangs each bound clear of its own end, per row", () => {
+	it("Outside the end hangs each bound clear of its own cap — the same gap below as above", () => {
 		const c = mount({
 			...CI,
 			labels: BOTH_BOUNDS.labels,
@@ -223,11 +234,17 @@ describe("interval labels — at the value they show", () => {
 				fieldBarPlacements: { lo: { position: "outside-end" }, hi: { position: "outside-end" } },
 			},
 		})
-		const line = errorBarLine(marksOf(c, "errorBars")[0])
-		// The low bound below its end, the block's top a pad under it; the
-		// high bound above, the block's bottom a pad over it.
-		expect(labelNamed(c, "40").y).toBeCloseTo(num(line, "y1") + PAD + halfLine("40"), 5)
-		expect(labelNamed(c, "60").y).toBeCloseTo(num(line, "y2") - PAD - halfLine("60"), 5)
+		const bars = marksOf(c, "errorBars")
+		CI.rows.forEach((row, i) => {
+			const line = errorBarLine(bars[i])
+			// The low bound below its cap: from the cap's drawn bottom (its
+			// stroke included) to the label's ink top. The high bound above:
+			// from its ink bottom to the cap's drawn top. Both exactly the pad.
+			const below = inkTop(labelNamed(c, row.lo)) - (num(line, "y1") + CAP_REACH)
+			const above = num(line, "y2") - CAP_REACH - inkBottom(labelNamed(c, row.hi))
+			expect(below).toBeCloseTo(PAD, 5)
+			expect(above).toBeCloseTo(PAD, 5)
+		})
 	})
 
 	it("Inside the end sits a pad inside, toward the other end", () => {
@@ -237,7 +254,7 @@ describe("interval labels — at the value they show", () => {
 			cfg: { barLabelPosition: "inside-end" },
 		})
 		const line = errorBarLine(marksOf(c, "errorBars")[0])
-		expect(labelNamed(c, "60").y).toBeCloseTo(num(line, "y2") + PAD, 5)
+		expect(labelNamed(c, "60").y).toBeCloseTo(num(line, "y2") + CAP_REACH + PAD, 5)
 	})
 
 	it("Adjust position adds to the placement; a matching position rule replaces the nudge, not the placement", () => {
@@ -257,10 +274,10 @@ describe("interval labels — at the value they show", () => {
 		const b = errorBarLine(bars[1])
 		const hiA = labelNamed(c, "60")
 		expect(hiA.x).toBeCloseTo(num(a, "x2") + 7, 5)
-		expect(hiA.y).toBeCloseTo(num(a, "y2") - PAD - halfLine("60") - 3, 5)
+		expect(inkBottom(hiA)).toBeCloseTo(num(a, "y2") - CAP_REACH - PAD - 3, 5)
 		const hiB = labelNamed(c, "90")
 		expect(hiB.x).toBeCloseTo(num(b, "x2"), 5)
-		expect(hiB.y).toBeCloseTo(num(b, "y2") - PAD - halfLine("90") - 20, 5)
+		expect(inkBottom(hiB)).toBeCloseTo(num(b, "y2") - CAP_REACH - PAD - 20, 5)
 	})
 
 	it("Which labels per label: the low bound on Last, the high bound on All", () => {
@@ -387,6 +404,26 @@ describe("interval labels — the ± variable's computed bounds", () => {
 		expect(labelNamed(c, "82.0").y).toBeCloseTo(num(a, "y2"), 5)
 		expect(labelNamed(c, "81.0").y).toBeCloseTo(num(errorBarLine(bars[1]), "y1"), 5)
 	})
+	it("outside the ends, both bounds clear their caps by the same pad", () => {
+		const c = mount({
+			...PM,
+			labels: {
+				x: { field: "clinic" },
+				y: { field: "score" },
+				value: { field: null, multiField: true, fields: ["score low", "score high"] },
+			},
+			cfg: {
+				composedLabels: [
+					{ id: "score low", template: "{score low}" },
+					{ id: "score high", template: "{score high}" },
+				],
+				barLabelPosition: "outside-end",
+			},
+		})
+		const line = errorBarLine(marksOf(c, "errorBars")[0])
+		expect(inkTop(labelNamed(c, "74")) - (num(line, "y1") + CAP_REACH)).toBeCloseTo(PAD, 5)
+		expect(num(line, "y2") - CAP_REACH - inkBottom(labelNamed(c, "82"))).toBeCloseTo(PAD, 5)
+	})
 	it("a single Value of 'score high' draws at the high end", () => {
 		const c = mount({
 			...PM,
@@ -444,11 +481,12 @@ describe("interval labels — nothing on the measure axis (x + interval)", () =>
 		cleanup()
 		c = range("outside-end")
 		rect = marksOf(c, "bars")[1]?.querySelector("rect")
-		expect(labelNamed(c, "8–31").y).toBeCloseTo(num(rect, "y") - PAD - halfLine("8–31"), 5)
+		// The bar's outline is drawn half a line past its top.
+		expect(inkBottom(labelNamed(c, "8–31"))).toBeCloseTo(num(rect, "y") - BODY_REACH - PAD, 5)
 		cleanup()
 		c = range("inside-end")
 		rect = marksOf(c, "bars")[1]?.querySelector("rect")
-		expect(labelNamed(c, "8–31").y).toBeCloseTo(num(rect, "y") + PAD, 5)
+		expect(labelNamed(c, "8–31").y).toBeCloseTo(num(rect, "y") + BODY_REACH + PAD, 5)
 	})
 	it("a label showing nothing plotted has no position there and draws nothing", () => {
 		const c = mount({
@@ -501,12 +539,18 @@ describe("interval labels — a dumbbell (Segment)", () => {
 		const segs = marksOf(c, "segment")
 		const dot = (i: number, side: "from" | "to") =>
 			translateOf(segs[i]?.querySelector(`[data-interval-end="${side}"] path`))
+		// Every gap runs from the dot's drawn edge (radius + half its
+		// outline) to the label's ink, and is exactly the pad, below or above.
+		const below = (text: string, at: { y: number } | null) =>
+			inkTop(labelNamed(c, text)) - ((at?.y ?? NaN) + DOT_REACH)
+		const above = (text: string, at: { y: number } | null) =>
+			(at?.y ?? NaN) - DOT_REACH - inkBottom(labelNamed(c, text))
 		// Up: 2019 (20) is the low end, below; 2024 (40) above.
-		expect(labelNamed(c, "20").y).toBeCloseTo((dot(0, "from")?.y ?? 0) + PAD + halfLine("20"), 5)
-		expect(labelNamed(c, "40").y).toBeCloseTo((dot(0, "to")?.y ?? 0) - PAD - halfLine("40"), 5)
+		expect(below("20", dot(0, "from"))).toBeCloseTo(PAD, 5)
+		expect(above("40", dot(0, "to"))).toBeCloseTo(PAD, 5)
 		// Down: 2019 (30) is now the high end, above; 2024 (10) below.
-		expect(labelNamed(c, "30").y).toBeCloseTo((dot(1, "from")?.y ?? 0) - PAD - halfLine("30"), 5)
-		expect(labelNamed(c, "10").y).toBeCloseTo((dot(1, "to")?.y ?? 0) + PAD + halfLine("10"), 5)
+		expect(above("30", dot(1, "from"))).toBeCloseTo(PAD, 5)
+		expect(below("10", dot(1, "to"))).toBeCloseTo(PAD, 5)
 	})
 	it("Right of the mark clears the dot by its own radius plus the pad, the text hanging right", () => {
 		const c = mount({
@@ -518,8 +562,9 @@ describe("interval labels — a dumbbell (Segment)", () => {
 		const at = translateOf(dotPath)
 		const lbl = labelNamed(c, "40")
 		expect(lbl.anchor).toBe("start")
-		// Past the dot's edge (its radius), plus the pad.
-		expect(lbl.x).toBeGreaterThan((at?.x ?? 0) + PAD)
+		// Past the dot's drawn edge (its radius and half its outline), plus
+		// the pad.
+		expect(lbl.x).toBeCloseTo((at?.x ?? 0) + DOT_REACH + PAD, 5)
 		expect(lbl.y).toBeCloseTo(at?.y ?? 0, 5)
 	})
 	it("First per label: one end labelled on the first category only", () => {
@@ -576,7 +621,8 @@ describe("interval labels — a box from summary columns", () => {
 		const drawn = labelsOf(c)
 		expect(drawn.map((l) => l.text).sort()).toEqual(["20", "40", "50", "62", "90"])
 		for (const l of drawn) {
-			expect(l.x).toBeCloseTo(edge + PAD, 5)
+			// The box's outline is drawn half a line past its edge.
+			expect(l.x).toBeCloseTo(edge + BODY_REACH + PAD, 5)
 			expect(l.anchor).toBe("start")
 		}
 		// Each at its own height; the median on the box's median line.
@@ -660,9 +706,10 @@ describe("interval labels — horizontal charts mirror", () => {
 		const line = errorBarLine(marksOf(c, "errorBars")[0])
 		const lo = labelNamed(c, "40")
 		const hi = labelNamed(c, "60")
-		expect(lo.x).toBeCloseTo(num(line, "x1") - PAD, 5)
+		// The same pad from each cap's drawn edge, left and right.
+		expect(num(line, "x1") - CAP_REACH - lo.x).toBeCloseTo(PAD, 5)
 		expect(lo.anchor).toBe("end")
-		expect(hi.x).toBeCloseTo(num(line, "x2") + PAD, 5)
+		expect(hi.x - (num(line, "x2") + CAP_REACH)).toBeCloseTo(PAD, 5)
 		expect(hi.anchor).toBe("start")
 		expect(lo.y).toBeCloseTo(num(line, "y1"), 5)
 	})

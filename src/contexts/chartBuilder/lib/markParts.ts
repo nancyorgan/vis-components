@@ -479,7 +479,8 @@ export type SizeSection = {
 	 *    "Vary by");
 	 *  - `intervalLine`: the intervals' strokes — error bars, a segment's
 	 *    line, ticks, a box's or a bar's outline (`shape.intervalLineWidth`;
-	 *    untouched, 3 px for the strokes and 1 px for an outline);
+	 *    untouched, 3 px for the strokes and 1 px for an outline; with its
+	 *    "Vary by", `intervalLineWidthField`);
 	 *  - `violinOutline`: the violin / box overlay's strokes
 	 *    (`shape.distributionOutlineWidth`);
 	 *  - `regressionLine`: the regression line
@@ -499,8 +500,9 @@ export type SizeSection = {
 	/** The stroke can differ from mark to mark on this chart, so the section
 	 *  offers "Vary by": the marks' own outline, lines grouped by the
 	 *  Connection variable (a line chart's, a radar's — an area chart's
-	 *  layers are grouped by Color and take one thickness) and line
-	 *  segments. The overlays' strokes take one thickness. */
+	 *  layers are grouped by Color and take one thickness), line segments
+	 *  and the Interval line (each interval mark is one row). The other
+	 *  overlays' strokes take one thickness. */
 	varyBy: boolean
 }
 
@@ -556,7 +558,9 @@ export const sizeSections = (ctx: PartsContext): SizeSection[] => {
 		["regressionLine", "regressionLine"],
 	] as const) {
 		const title = colorTitles.get(part)
-		if (title !== undefined) out.push({ part, kind, title, varyBy: false })
+		// The Interval line can differ from mark to mark: each interval mark
+		// is one row (`shape.intervalLineWidthField`).
+		if (title !== undefined) out.push({ part, kind, title, varyBy: kind === "intervalLine" })
 	}
 	// A dot map's regions: listed when Color lists their outline.
 	const regionOutline = colorSections(ctx).find(

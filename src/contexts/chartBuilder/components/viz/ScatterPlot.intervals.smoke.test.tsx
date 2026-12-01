@@ -1106,3 +1106,187 @@ describe("interval layer — a Segment's ends, by Interval ends", () => {
 		expect(to).toBeLessThan(0.5)
 	})
 })
+
+describe("interval layer — the Interval line's own Vary bys", () => {
+	/** Three rows on two levels of `tier`, each with two intervals. */
+	const TIERED = {
+		fields: {
+			g: "categorical",
+			tier: "categorical",
+			v: "quantitative",
+			lo: "quantitative",
+			hi: "quantitative",
+			lo2: "quantitative",
+			hi2: "quantitative",
+		} as Record<string, FieldType>,
+		rows: [
+			{ g: "a", tier: "gold", v: "5", lo: "4", hi: "6", lo2: "2", hi2: "8" },
+			{ g: "b", tier: "tin", v: "6", lo: "5", hi: "7", lo2: "3", hi2: "9" },
+			{ g: "c", tier: "gold", v: "4", lo: "3", hi: "5", lo2: "1", hi2: "7" },
+		],
+		encodings: { x: "g", y: "v" },
+	}
+	const BY_TIER = { intervalLineWidthField: "tier", intervalLineWidthByValue: { gold: 2, tin: 6 } }
+	const widthsOf = (c: HTMLElement, selector: string) =>
+		[...c.querySelectorAll(selector)].map((el) => num(el, "stroke-width"))
+
+	it("thickness: each error bar takes its row's level; the thick bar keeps its 2.5 × over the thin", () => {
+		const c = mount({
+			...TIERED,
+			pairs: [
+				["lo", "hi"],
+				["lo2", "hi2"],
+			],
+			configs: { shape: { ...EMPTY_SHAPE, ...BY_TIER } },
+		})
+		expect(widthsOf(c, '[data-interval-role="thin"]')).toEqual([2, 6, 2])
+		expect(widthsOf(c, '[data-interval-role="thick"]')).toEqual([
+			2 * INTERVAL_THICK_STROKE_FACTOR,
+			6 * INTERVAL_THICK_STROKE_FACTOR,
+			2 * INTERVAL_THICK_STROKE_FACTOR,
+		])
+	})
+
+	it("thickness: a level with no entry, or a blank value, takes the single thickness", () => {
+		const c = mount({
+			...TIERED,
+			rows: [...TIERED.rows, { g: "d", tier: "", v: "5", lo: "4", hi: "6", lo2: "", hi2: "" }],
+			pairs: [["lo", "hi"]],
+			configs: {
+				shape: { ...EMPTY_SHAPE, intervalLineWidth: 4, intervalLineWidthField: "tier", intervalLineWidthByValue: { tin: 1 } },
+			},
+		})
+		expect(widthsOf(c, "[data-interval-role]")).toEqual([4, 1, 4, 4])
+	})
+
+	it("thickness: a box's outline and whiskers follow its row, the median 1.5 × it", () => {
+		const c = mount({
+			...TIERED,
+			pairs: [
+				["lo", "hi"],
+				["lo2", "hi2"],
+			],
+			drawAs: "box",
+			configs: { shape: { ...EMPTY_SHAPE, ...BY_TIER } },
+		})
+		const boxes = marksOf(c, "box")
+		expect(boxes.map((g) => num(g.querySelector("g[stroke-width]"), "stroke-width"))).toEqual([2, 6, 2])
+		expect(boxes.map((g) => num(g.querySelector("line[stroke-width]"), "stroke-width"))).toEqual([3, 9, 3])
+	})
+
+	it("thickness: a bar's outline, a Segment's line and the Ticks follow their row", () => {
+		const shape = { shape: { ...EMPTY_SHAPE, ...BY_TIER } }
+		const bars = mount({ ...TIERED, pairs: [["lo", "hi"]], drawAs: "bars", configs: shape })
+		expect(widthsOf(bars, '[data-interval-mark="bars"] rect')).toEqual([2, 6, 2])
+		cleanup()
+		const seg = mount({ ...TIERED, pairs: [["lo", "hi"]], drawAs: "segment", configs: shape })
+		expect(widthsOf(seg, '[data-interval-mark="segment"] line')).toEqual([2, 6, 2])
+		cleanup()
+		const ticks = mount({
+			...TIERED,
+			pairs: [
+				["lo", "hi"],
+				["lo2", "hi2"],
+			],
+			drawAs: "ticks",
+			configs: shape,
+		})
+		expect(widthsOf(ticks, '[data-interval-role="line"]')).toEqual([2, 6, 2])
+	})
+
+	/** The dasharray each mark's lines draw with, per role. */
+	const dashOf = (el: Element | null | undefined) => el?.getAttribute("stroke-dasharray") ?? null
+
+	it("dash: each error bar takes its row's level's dash; the caps stay solid", () => {
+		const c = mount({
+			...TIERED,
+			pairs: [["lo", "hi"]],
+			configs: {
+				pattern: { ...DEFAULT_PATTERN_CONFIG, intervalLineField: "tier", intervalLineDashOverrides: { tin: 0 } },
+			},
+		})
+		const roles = [...c.querySelectorAll('[data-interval-role="single"]')]
+		// The main line first, then its two caps.
+		expect(roles.map((g) => dashOf(g.querySelector("line")))).toEqual([null, "8,7", null])
+		for (const g of roles)
+			for (const cap of [...g.querySelectorAll("line")].slice(1)) expect(dashOf(cap)).toBeNull()
+	})
+
+	it("dash: Auto follows the Pattern variable; the points keep their own pattern", () => {
+		const c = mount({
+			...TIERED,
+			encodings: { ...TIERED.encodings, pattern: "tier" },
+			pairs: [
+				["lo", "hi"],
+				["lo2", "hi2"],
+			],
+			configs: { pattern: { ...DEFAULT_PATTERN_CONFIG, intervalLineDashOverrides: { gold: 1 } } },
+		})
+		const thin = [...c.querySelectorAll('[data-interval-role="thin"]')].map((g) => dashOf(g.querySelector("line")))
+		expect(thin).toEqual(["2,6", null, "2,6"])
+		// The thick bar's dash stretches with it (2.5 ×), so it doesn't close up.
+		const thick = [...c.querySelectorAll('[data-interval-role="thick"]')].map((g) => dashOf(g.querySelector("line")))
+		expect(thick).toEqual(["5,15", null, "5,15"])
+		for (const p of points(c)) expect(p.getAttribute("stroke-dasharray")).toBeNull()
+	})
+
+	it("dash and thickness together: a level varied thicker stretches its dash by as much", () => {
+		const c = mount({
+			...TIERED,
+			pairs: [["lo", "hi"]],
+			configs: {
+				shape: { ...EMPTY_SHAPE, ...BY_TIER },
+				pattern: { ...DEFAULT_PATTERN_CONFIG, intervalLineField: null, intervalLineDash: "dashed" },
+			},
+		})
+		const lines = [...c.querySelectorAll('[data-interval-role="single"]')].map((g) => g.querySelector("line"))
+		// gold 2 px keeps the recipe; tin 6 px draws it twice as long.
+		expect(lines.map(dashOf)).toEqual(["8,7", "16,14", "8,7"])
+	})
+
+	it("dash: none is one dash for every mark — a box's outline, whiskers and median, its caps solid", () => {
+		const c = mount({
+			...TIERED,
+			pairs: [
+				["lo", "hi"],
+				["lo2", "hi2"],
+			],
+			drawAs: "box",
+			configs: { pattern: { ...DEFAULT_PATTERN_CONFIG, intervalLineField: null, intervalLineDash: "dashed" } },
+		})
+		for (const g of marksOf(c, "box")) {
+			const strokes = g.querySelector("g[stroke-width]")
+			expect(dashOf(strokes)).toBe("8,7")
+			// The whisker caps opt out; the stems, the box and the median inherit.
+			const caps = [...(strokes?.querySelectorAll('line[stroke-dasharray="none"]') ?? [])]
+			expect(caps).toHaveLength(2)
+		}
+	})
+
+	it("dash: a bar's outline, a Segment's line and the Ticks' line; the Interval fill's pattern is unchanged", () => {
+		const configs = {
+			pattern: { ...DEFAULT_PATTERN_CONFIG, intervalLineField: "tier", intervalLineCustomDashOverrides: { gold: "3,3" }, defaultIntervalPattern: 2 },
+		}
+		const bars = mount({ ...TIERED, pairs: [["lo", "hi"]], drawAs: "bars", configs })
+		const rects = [...bars.querySelectorAll('[data-interval-mark="bars"] rect')]
+		expect(rects.map(dashOf)).toEqual(["3,3", null, "3,3"])
+		// The bodies still wear the Interval fill's pattern.
+		for (const r of rects) expect(r.getAttribute("fill")).toMatch(/^url\(#/)
+		cleanup()
+		const seg = mount({ ...TIERED, pairs: [["lo", "hi"]], drawAs: "segment", configs })
+		expect([...seg.querySelectorAll('[data-interval-mark="segment"] line')].map(dashOf)).toEqual(["3,3", null, "3,3"])
+		cleanup()
+		const ticks = mount({
+			...TIERED,
+			pairs: [
+				["lo", "hi"],
+				["lo2", "hi2"],
+			],
+			drawAs: "ticks",
+			configs,
+		})
+		expect([...ticks.querySelectorAll('[data-interval-role="line"]')].map(dashOf)).toEqual(["3,3", null, "3,3"])
+		// The open / close ticks stay solid.
+		for (const t of ticks.querySelectorAll('[data-interval-role="openClose"]')) expect(dashOf(t)).toBeNull()
+	})
+})

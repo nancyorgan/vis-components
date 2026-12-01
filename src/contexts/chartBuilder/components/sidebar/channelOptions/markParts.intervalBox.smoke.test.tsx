@@ -105,8 +105,8 @@ describe("menus while intervals draw as a Box", () => {
 		expect(c.textContent).toContain("This chart draws no points")
 	})
 
-	it("Pattern lists only the Interval fill", () => {
-		expect(sections(mount("pattern", "box"))).toEqual(["Interval fill"])
+	it("Pattern lists only the Interval fill and the Interval line", () => {
+		expect(sections(mount("pattern", "box"))).toEqual(["Interval fill", "Interval line"])
 	})
 
 	it("Shape has no glyph to pick", () => {

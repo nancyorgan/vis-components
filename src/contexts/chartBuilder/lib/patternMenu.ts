@@ -6,7 +6,7 @@
  *  pattern on marks that are bodies, a dash on a line, both on a line with
  *  points. Pure: no store, no React. */
 
-import { intervalDrawsFill } from "./intervals"
+import { intervalDrawsFill, intervalDrawsLine } from "./intervals"
 import {
 	inPartOrder,
 	isLayered,
@@ -41,6 +41,8 @@ export type PatternSection = {
 	 *  - `polygonFill`, `areaPointFill`, `intervalFill`, `violinFill`: a
 	 *    second filled part with picks of its own (`pattern.polygon*` /
 	 *    `areaPoint*` / `interval*` / `violin*`);
+	 *  - `intervalLineDash`: the intervals' strokes' dash, with its own
+	 *    "Vary by" (`pattern.intervalLine*`);
 	 *  - `regressionDash`: the regression line's dash. */
 	kind:
 		| "fill"
@@ -50,6 +52,7 @@ export type PatternSection = {
 		| "polygonFill"
 		| "areaPointFill"
 		| "intervalFill"
+		| "intervalLineDash"
 		| "violinFill"
 		| "regressionDash"
 	title: string
@@ -75,6 +78,7 @@ const POINT_OUTLINE_TITLE = partTitle("point", "outline")
 const POLYGON_FILL_TITLE = "Polygon fill"
 const VIOLIN_FILL_TITLE = "Violin / box fill"
 const INTERVAL_FILL_TITLE = "Interval fill"
+const INTERVAL_LINE_TITLE = "Interval line"
 const REGRESSION_LINE_TITLE = "Regression line"
 
 /** The Pattern menu's sections. The panel renders what this returns; like
@@ -139,6 +143,9 @@ export const patternMenu = (ctx: PartsContext, patternMapped: boolean): PatternM
 	// The intervals' bodies — a band, bars, boxes — whatever they draw as,
 	// with picks of their own.
 	const intervalFill = intervalDrawsFill(ctx.interval?.drawAs)
+	// The intervals' strokes — every Draw as but a band — take a dash of
+	// their own.
+	const intervalLine = intervalDrawsLine(ctx.interval?.drawAs)
 	const baseFillTitle = layered ? partTitle("area", "fill") : titles.fill
 
 	const out: PatternSection[] = []
@@ -150,10 +157,12 @@ export const patternMenu = (ctx: PartsContext, patternMapped: boolean): PatternM
 	): void => {
 		out.push({ part, kind, title, titled })
 	}
-	/** The bodies with picks of their own beside the marks', in the menus'
-	 *  order (`inPartOrder` sorts them among the rest). */
+	/** The parts with picks of their own beside the marks' — the bodies and
+	 *  the intervals' strokes — in the menus' order (`inPartOrder` sorts them
+	 *  among the rest). */
 	const addBodies = (): void => {
 		if (intervalFill) add("intervalFill", "intervalFill", INTERVAL_FILL_TITLE)
+		if (intervalLine) add("intervalLine", "intervalLineDash", INTERVAL_LINE_TITLE)
 		if (violin) add("violinFill", "violinFill", VIOLIN_FILL_TITLE)
 	}
 	switch (mode) {
@@ -179,10 +188,11 @@ export const patternMenu = (ctx: PartsContext, patternMapped: boolean): PatternM
 			addBodies()
 			break
 		case "fill":
-			// Beside the Interval fill or the Violin / box fill the marks' own
-			// picks get a header too, so they read as peers; alone they are
-			// listed bare.
-			if (!marksHiddenByBox) add(own.fill, "fill", titles.fill, violin || intervalFill)
+			// Beside the Interval fill, the Interval line or the Violin / box
+			// fill the marks' own picks get a header too, so they read as
+			// peers; alone they are listed bare.
+			if (!marksHiddenByBox)
+				add(own.fill, "fill", titles.fill, violin || intervalFill || intervalLine)
 			addBodies()
 			break
 	}

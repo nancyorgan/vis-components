@@ -87,6 +87,25 @@ describe("embedColumns", () => {
 				},
 			})
 		).toEqual(["Class", "Pupil", "Score", "Salary"])
+		// The Interval line's thickness and its dash, each by its own Vary by.
+		expect(
+			kept({
+				...ranged,
+				channelConfigs: {
+					...pairs,
+					shape: { overrides: {}, outlineColor: "#ffffff", outlineWidth: 1, intervalLineWidthField: "Pupil" },
+				},
+			})
+		).toEqual(["Class", "Pupil", "Score", "Salary"])
+		expect(
+			kept({
+				...ranged,
+				channelConfigs: {
+					...pairs,
+					pattern: { overrides: {}, inkColors: {}, backgroundColor: null, stackMode: "stack", intervalLineField: "Pupil" },
+				},
+			})
+		).toEqual(["Class", "Pupil", "Score", "Salary"])
 	})
 
 	it("keeps every column while the tooltip lists the whole row", () => {

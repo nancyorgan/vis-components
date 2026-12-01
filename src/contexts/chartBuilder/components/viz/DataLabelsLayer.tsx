@@ -10,6 +10,7 @@ import {
 import { resolveOutwardAlignment } from "../../lib/polarLabelAlignment"
 import {
 	alignBoxToAnchorEdge,
+	estimateLabelInk,
 	labelBlockHeight,
 	labelHeight,
 	labelWidth,
@@ -18,6 +19,8 @@ import {
 	selectEndpointsPerSeries,
 	spreadOverlaps2D,
 	type LabelBox,
+	type LabelFrame,
+	type LabelInkMeasure,
 	type LabelVAlign,
 } from "../../lib/dataLabelsLayout"
 import {
@@ -107,6 +110,7 @@ import {
 import { rowHighlight, useLegendHighlight } from "../../store/useLegendHighlight"
 import { useCurrentDatasetView } from "../../store/useCurrentDatasetView"
 import { useFacetPanelKey } from "./plotCanvas/FacetPanelContext"
+import { measureLabelInk } from "./plotCanvas/measureText"
 
 /** A pre-computed label position. Renderers like BarPlot / AreaPlot
  * compute these from their aggregation slices so labels sit at slice
@@ -226,13 +230,15 @@ export type IntervalLabelContext = {
 	/** The ± bounds' names (`intervalBoundNames`); the rows carry their
 	 *  values (`withIntervalBounds`). Null for pairs. */
 	boundNames: IntervalBoundNames | null
-	/** How far a row's mark reaches across the category axis from its center
-	 *  (px) — what "beside the mark" clears: the interval drawn at `ends`, or
+	/** How far a row's mark is drawn around a label's value (px), strokes
+	 *  included: `across` the category axis from its center (what "beside
+	 *  the mark" clears) and `along` the measure axis past the value (what
+	 *  "inside / outside the end" clears) — the interval drawn at `ends`, or
 	 *  the point (`ends` null). */
-	halfExtent: (
+	markReach: (
 		row: Record<string, unknown>,
 		ends: readonly IntervalEnd[] | null
-	) => number
+	) => { across: number; along: number }
 }
 
 type Props = {
@@ -1222,6 +1228,9 @@ export const DataLabelsLayer = ({
 		/** See `DataLabelAnchor.hAlign`; re-applied after the series-end
 		 *  expansion so an endpoint's own alignment can't undo it. */
 		hAlign?: "left" | "right"
+		/** The label's text background, when it draws one: its edge, not
+		 *  the ink, meets the anchor of a hung label (`alignBoxToAnchorEdge`). */
+		frame?: LabelFrame
 		/** See `DataLabelAnchor.outwardAlign`: the side an "outward"
 		 *  alignment takes for this box. */
 		outwardAlign?: "left" | "center" | "right"
@@ -1260,6 +1269,21 @@ export const DataLabelsLayer = ({
 			fontSize: composed.fontSize,
 			segments: composed.segments,
 		})
+	}
+	// A hung label meets its anchor with its INK — the font's measured
+	// metrics, else the estimate — or with its text background's edge, the
+	// same on every side (`alignBoxToAnchorEdge`).
+	const inkFor = (own: string | null): LabelInkMeasure => {
+		const font = resolveFieldFont(cfg, own)
+		return (line, fontSize) =>
+			measureLabelInk(line, fontSize, font.fontFamily, font.fontWeight, font.italic) ??
+			estimateLabelInk(line, fontSize)
+	}
+	const frameFor = (own: string | null): LabelFrame | undefined => {
+		const bg = resolveFieldBackground(cfg, own, vizBackground)
+		return bg
+			? { x: bg.padX + bg.borderWidth / 2, y: bg.padY + bg.borderWidth / 2 }
+			: undefined
 	}
 	// Selection, then overlap. A multi-field box whose all-labels text is
 	// empty still enters the pass — its series-end populations may compose
@@ -1313,7 +1337,7 @@ export const DataLabelsLayer = ({
 				)
 			)
 			.filter((b) => b.label !== "")
-			.map(alignBoxToAnchorEdge)
+			.map((b) => alignBoxToAnchorEdge(b, inkFor(b.ownField ?? null)))
 			// A forced side alignment outranks the series-end override the
 			// expansion may have applied: beside a bar, every label hangs
 			// away from it.
@@ -1463,6 +1487,7 @@ export const DataLabelsLayer = ({
 					opacityMul: a.opacityMul,
 					vAlign: place.vAlign,
 					hAlign: place.hAlign,
+					frame: frameFor(own),
 					outwardAlign: place.outwardAlign ?? a.outwardAlign,
 					ownField: own ?? undefined,
 					alignment: place.hAlign ?? ownAlignment(own),
@@ -1570,7 +1595,7 @@ export const DataLabelsLayer = ({
 	// where a label has no position in a row (it draws nothing there).
 	const intervalPlacer = (() => {
 		if (!intervals) return null
-		const { plan, boundNames, halfExtent } = intervals
+		const { plan, boundNames, markReach } = intervals
 		const measureScale = plan.axis === "x" ? xScale : yScale
 		if (!measureScale) return null
 		const plotted = intervalPlottedEnds(plan, boundNames)
@@ -1635,25 +1660,33 @@ export const DataLabelsLayer = ({
 			const key = perKey.get(own)
 			if (!key) return null
 			const { anchor, position, side, endLevel } = key
-			let run: { startPx: number; endPx: number; direction: 1 | -1 }
+			// The mark's drawn reach matters only against it: beside it, or
+			// inside / past its end.
+			const reach =
+				side === "center" && position === "center"
+					? { across: 0, along: 0 }
+					: markReach(row, anchor.kind === "ends" ? anchor.ends : null)
+			let run: { startPx: number; endPx: number; direction: 1 | -1; reach: number }
 			if (anchor.kind === "ends") {
 				const r = intervalLabelRun(row, plan, anchor.ends)
 				const startPx = r ? toPx(r.start) : null
 				const endPx = r ? toPx(r.end) : null
 				if (!r || startPx === null || endPx === null) return null
-				run = { startPx, endPx, direction: r.outward === measureSign ? 1 : -1 }
+				run = {
+					startPx,
+					endPx,
+					direction: r.outward === measureSign ? 1 : -1,
+					reach: reach.along,
+				}
 			} else {
 				if (pointPx === null) return null
-				run = { startPx: pointPx, endPx: pointPx, direction: measureSign }
+				run = { startPx: pointPx, endPx: pointPx, direction: measureSign, reach: reach.along }
 			}
-			// The mark's reach matters only beside it.
-			const half =
-				side === "center" ? 0 : halfExtent(row, anchor.kind === "ends" ? anchor.ends : null)
 			return {
 				...placeLabel({
 					measureAxis: plan.axis,
 					run,
-					span: { startPx: catPx - half, endPx: catPx + half },
+					span: { startPx: catPx - reach.across, endPx: catPx + reach.across },
 					position,
 					side,
 					pad: BAR_LABEL_EDGE_PAD_PX,
@@ -1780,6 +1813,7 @@ export const DataLabelsLayer = ({
 				ownField: own ?? undefined,
 				vAlign: placed?.vAlign,
 				hAlign: placed?.hAlign,
+				frame: frameFor(own),
 				alignment: placed?.hAlign ?? ownAlignment(own),
 			},
 		]

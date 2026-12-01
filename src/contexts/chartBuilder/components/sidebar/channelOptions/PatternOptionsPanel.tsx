@@ -5,6 +5,7 @@ import { orderedLevels } from "../../../lib/smartSort"
 
 import { StackModeRow } from "./StackModeRow"
 import { RegressionDashSubsection } from "./dashControls"
+import { IntervalLineSection } from "./pattern/IntervalLineSection"
 import { SegmentsRow } from "./pattern/SegmentsRow"
 import { IntervalFillSection, ViolinFillSection } from "./pattern/ViolinFillSection"
 import { FillCategory } from "./pattern/categories"
@@ -34,8 +35,8 @@ export const PatternOptionsPanel = () => {
 	const { menu, patternMode, fieldValues } = p
 
 	/** The menu's titled sections as cards, in its order — the Line's dash,
-	 *  whatever there is to fill, the intervals' bodies, the regression line,
-	 *  the violin / box. Each
+	 *  whatever there is to fill, the intervals' bodies and their line's
+	 *  dash, the regression line, the violin / box. Each
 	 *  card shows the default picks or the per-category ones, by whether a
 	 *  Pattern variable is mapped. A section listed bare (untitled) is laid
 	 *  out by its own branch below. */
@@ -46,6 +47,7 @@ export const PatternOptionsPanel = () => {
 		polygonFill: <TargetFillSection p={p} target="polygon" />,
 		areaPointFill: <TargetFillSection p={p} target="areaPoint" />,
 		intervalFill: <IntervalFillSection p={p} />,
+		intervalLineDash: <IntervalLineSection p={p} />,
 		violinFill: <ViolinFillSection p={p} />,
 		regressionDash: <RegressionDashSubsection />,
 	}

@@ -85,9 +85,10 @@ const readSavedConfigs = (store: Map<string, string>): SavedConfigs => {
 	return parsed.data ?? (parsed as SavedConfigs)
 }
 
-// The body's Vary by is the LAST one: Point fill's (shelf-bound) comes first.
+// The body's Vary by is the last but one: Point fill's (shelf-bound) comes
+// first, the Interval line's (its dash) last.
 const varyBySelect = (q: ReturnType<typeof within>) =>
-	q.getAllByLabelText("Vary by").at(-1) as HTMLSelectElement
+	q.getAllByLabelText("Vary by").at(-2) as HTMLSelectElement
 
 describe("Pattern panel — 'Interval fill'", () => {
 	it("appears only while the intervals draw a body; never the Violin / box fill", async () => {

@@ -280,6 +280,38 @@ describe("renameFieldInConfigs — standard (view-field) rewrite", () => {
 		)
 	})
 
+	it("follows the field into the Interval line's thickness and dash Vary bys, leaving their value keys", () => {
+		const state = baseState()
+		state.channelConfigs = {
+			shape: {
+				...DEFAULT_SHAPE_CONFIG,
+				intervalLineWidthField: "region",
+				// Keyed by the field's VALUES — a column rename leaves them be.
+				intervalLineWidthByValue: { region: 2, east: 4 },
+				outlineWidthField: "region",
+			},
+			pattern: {
+				overrides: {},
+				inkColors: {},
+				backgroundColor: null,
+				stackMode: "stack",
+				intervalLineField: "region",
+				intervalLineDashOverrides: { east: 1 },
+			},
+		}
+		const next = renameFieldInConfigs(state, fields, "region", "area")
+		expect(next.channelConfigs.shape?.intervalLineWidthField).toBe("area")
+		expect(next.channelConfigs.shape?.outlineWidthField).toBe("area")
+		expect(next.channelConfigs.shape?.intervalLineWidthByValue).toBe(
+			state.channelConfigs.shape?.intervalLineWidthByValue
+		)
+		expect(next.channelConfigs.pattern?.intervalLineField).toBe("area")
+		expect(next.channelConfigs.pattern?.intervalLineDashOverrides).toBe(
+			state.channelConfigs.pattern?.intervalLineDashOverrides
+		)
+		expect(renameFieldInConfigs(state, fields, "sales", "revenue")).toBe(state)
+	})
+
 	it("follows the field into the Interval pairs, keeping their order and identity otherwise", () => {
 		const state = baseState()
 		const untouched = { from: "low", to: "high" }
@@ -696,6 +728,39 @@ describe("renameFieldInConfigs — melted (value-key) rewrite", () => {
 				scopeLevel: "jan",
 			},
 		})
+	})
+
+	it("renames a level in the Interval line's per-level thickness and dash, by whichever variable drives each", () => {
+		const pattern = { overrides: {}, inkColors: {}, backgroundColor: null, stackMode: "stack" } as const
+		const state = meltedState()
+		state.encodings = { ...state.encodings, pattern: { field: "category" } }
+		state.channelConfigs = {
+			shape: {
+				...DEFAULT_SHAPE_CONFIG,
+				intervalLineWidthField: "category",
+				intervalLineWidthByValue: { jan: 2, feb: 4 },
+			},
+			// Auto: the dash follows the Pattern variable.
+			pattern: {
+				...pattern,
+				intervalLineDashOverrides: { jan: 1 },
+				intervalLineCustomDashOverrides: { jan: "2,2" },
+			},
+		}
+		const next = renameFieldInConfigs(state, fields, "jan", "January")
+		expect(next.channelConfigs.shape?.intervalLineWidthByValue).toEqual({ January: 2, feb: 4 })
+		expect(next.channelConfigs.pattern?.intervalLineDashOverrides).toEqual({ January: 1 })
+		expect(next.channelConfigs.pattern?.intervalLineCustomDashOverrides).toEqual({ January: "2,2" })
+		// Varying by another variable: the keys are that variable's levels.
+		const other = meltedState()
+		other.encodings = { ...other.encodings, pattern: { field: "category" } }
+		other.channelConfigs = {
+			shape: { ...DEFAULT_SHAPE_CONFIG, intervalLineWidthField: "region", intervalLineWidthByValue: { jan: 2 } },
+			pattern: { ...pattern, intervalLineField: "region", intervalLineDashOverrides: { jan: 1 } },
+		}
+		const kept = renameFieldInConfigs(other, fields, "jan", "January")
+		expect(kept.channelConfigs.shape?.intervalLineWidthByValue).toEqual({ jan: 2 })
+		expect(kept.channelConfigs.pattern?.intervalLineDashOverrides).toEqual({ jan: 1 })
 	})
 
 	it("renames the value key in maps driven by the variable column", () => {

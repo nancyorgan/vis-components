@@ -204,8 +204,8 @@ const StyleHelp = ({ plan }: { plan: IntervalPlan }) => {
 	)
 	const lineItems = (
 		<>
-			{item("hue", "Color", "intervalLine")}, {item("opacity", "Opacity", "intervalLine")} and{" "}
-			{item("area", "Size", "intervalLine")}
+			{item("hue", "Color", "intervalLine")}, {item("opacity", "Opacity", "intervalLine")},{" "}
+			{item("pattern", "Pattern", "intervalLine")} and {item("area", "Size", "intervalLine")}
 		</>
 	)
 	const bodies =

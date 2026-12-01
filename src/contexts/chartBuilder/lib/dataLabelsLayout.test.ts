@@ -4,6 +4,8 @@ import {
 	CHAR_WIDTH_RATIO,
 	alignBoxToAnchorEdge,
 	estimateDataLabelMargins,
+	estimateLabelInk,
+	LABEL_INK_EM,
 	keepLastPerSeries,
 	labelBlockHeight,
 	labelHeight,
@@ -14,6 +16,7 @@ import {
 	selectEndpointsPerSeries,
 	spreadOverlaps2D,
 	type LabelBox,
+	type LabelInkMeasure,
 } from "./dataLabelsLayout"
 
 const lb = (
@@ -676,26 +679,69 @@ describe("selectEndpointsPerSeries — explicit rank", () => {
 	})
 })
 
-describe("alignBoxToAnchorEdge — which edge of the label block meets the anchor", () => {
-	const single = { cy: 100, text: "12", fontSize: 10 }
-	const wrapped = { cy: 100, text: "North\nAmerica\nTotal", fontSize: 10 }
+describe("alignBoxToAnchorEdge — which edge of the label meets the anchor", () => {
+	const single = { cx: 50, cy: 100, text: "12", fontSize: 10 }
+	const wrapped = { cx: 50, cy: 100, text: "North\nAmerica\nTotal", fontSize: 10 }
+	/** A font whose ink reaches 7 up and 4 down from the drawn point, with
+	 *  1px / 2px side bearings — far from symmetric, as real digits are. */
+	const ink: LabelInkMeasure = () => ({ above: 7, below: 4, startBearing: 1, endBearing: 2 })
 
 	it("single-line block height is the collision height; wrapped steps 1.2em per line", () => {
 		expect(labelBlockHeight(single)).toBeCloseTo(11, 5)
 		expect(labelBlockHeight(wrapped)).toBeCloseTo(36, 5)
 	})
 
-	it("no vAlign / 'middle' leaves the box untouched", () => {
-		expect(alignBoxToAnchorEdge(wrapped).cy).toBe(100)
+	it("no vAlign / hAlign / 'middle' leaves the box untouched", () => {
+		expect(alignBoxToAnchorEdge(wrapped)).toBe(wrapped)
 		expect(alignBoxToAnchorEdge({ ...wrapped, vAlign: "middle" as const }).cy).toBe(100)
 	})
 
-	it("'top' hangs the block below the anchor; 'bottom' stands it above", () => {
-		// Wrapped: 3 lines × 12px = 36px block, so half = 18.
-		expect(alignBoxToAnchorEdge({ ...wrapped, vAlign: "top" as const }).cy).toBeCloseTo(118, 5)
-		expect(alignBoxToAnchorEdge({ ...wrapped, vAlign: "bottom" as const }).cy).toBeCloseTo(82, 5)
-		// Single line shifts by half its one-line height, so the edge rule is
-		// the same whether or not the label wrapped.
-		expect(alignBoxToAnchorEdge({ ...single, vAlign: "top" as const }).cy).toBeCloseTo(105.5, 5)
+	it("hung below, the INK's top meets the anchor; stood above, the ink's bottom — the same gap both ways", () => {
+		const below = alignBoxToAnchorEdge({ ...single, vAlign: "top" as const }, ink)
+		const above = alignBoxToAnchorEdge({ ...single, vAlign: "bottom" as const }, ink)
+		expect(below.cy - ink("12", 10).above).toBeCloseTo(100, 5)
+		expect(above.cy + ink("12", 10).below).toBeCloseTo(100, 5)
+	})
+
+	it("a wrapped block hangs by its first line's ink top / stands on its last line's ink bottom", () => {
+		// Lines step 12px around cy: the first line is drawn 12px above it.
+		expect(alignBoxToAnchorEdge({ ...wrapped, vAlign: "top" as const }, ink).cy).toBeCloseTo(
+			100 + 12 + 7,
+			5
+		)
+		expect(alignBoxToAnchorEdge({ ...wrapped, vAlign: "bottom" as const }, ink).cy).toBeCloseTo(
+			100 - 12 - 4,
+			5
+		)
+	})
+
+	it("without a measured font, the estimate keeps digits' ink above the drawn point taller than below", () => {
+		const est = estimateLabelInk("12", 10)
+		expect(est.above).toBeGreaterThan(est.below)
+		expect(est.above + est.below).toBeCloseTo(LABEL_INK_EM.tall * 10, 5)
+		// A descender drops the bottom; letters without ascenders lower the top.
+		expect(estimateLabelInk("gap", 10).below).toBeGreaterThan(est.below)
+		expect(estimateLabelInk("ace", 10).above).toBeLessThan(est.above)
+		expect(alignBoxToAnchorEdge({ ...single, vAlign: "top" as const }).cy).toBeCloseTo(
+			100 + est.above,
+			5
+		)
+	})
+
+	it("a forced side alignment takes the ink's side bearing off, so the ink meets the anchor", () => {
+		expect(alignBoxToAnchorEdge({ ...single, hAlign: "left" as const }, ink).cx).toBeCloseTo(49, 5)
+		expect(alignBoxToAnchorEdge({ ...single, hAlign: "right" as const }, ink).cx).toBeCloseTo(52, 5)
+	})
+
+	it("a label with a text background meets the anchor with its frame's edge, on both axes", () => {
+		const frame = { x: 3, y: 2 }
+		expect(
+			alignBoxToAnchorEdge({ ...single, frame, vAlign: "top" as const }, ink).cy
+		).toBeCloseTo(100 + 5.5 + 2, 5)
+		expect(
+			alignBoxToAnchorEdge({ ...single, frame, vAlign: "bottom" as const }, ink).cy
+		).toBeCloseTo(100 - 5.5 - 2, 5)
+		expect(alignBoxToAnchorEdge({ ...single, frame, hAlign: "left" as const }, ink).cx).toBe(53)
+		expect(alignBoxToAnchorEdge({ ...single, frame, hAlign: "right" as const }, ink).cx).toBe(47)
 	})
 })

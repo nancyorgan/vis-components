@@ -1358,7 +1358,9 @@ a box) and the **Interval line** the strokes (error bars and their
 caps, a Segment's line, the Ticks, a box's outline, whiskers and
 median, a bar's outline), so switching Draw as keeps their colors; the
 points keep theirs. A thick error bar is 2.5 × the Interval line's
-thickness. Under Box the measure position draws as each box's median
+thickness (its dash stretched to match). The Interval line's thickness
+and its dash can each vary by a variable, read off each mark's own row
+(Size → Interval line, Pattern → Interval line). Under Box the measure position draws as each box's median
 line and the points are not drawn, nor offered in the menus that
 style points ("Options belong to the part", below); every other Draw
 as keeps the points. Interval marks sit at the category's centre — jitter never
@@ -1965,8 +1967,8 @@ rules hold in all of them (`lib/markParts.ts`):
      drawn: the **Interval fill** while they draw a body (a band, bars,
      a box) — Color, Opacity, Saturation, Brightness and Pattern — and
      the **Interval line** while they draw a stroke (every Draw as but
-     the band) — Color, Opacity, Saturation, Brightness and its
-     thickness under Size. Intervals drawn as a **Box** also hide the
+     the band) — Color, Opacity, Saturation, Brightness, its dash under
+     Pattern and its thickness under Size. Intervals drawn as a **Box** also hide the
      points — each box's median line stands in for them — so, as on the
      pure density curve, the marks are not drawn: Color, Opacity,
      Saturation, Brightness, Size and Pattern drop the points' parts
@@ -2101,7 +2103,7 @@ stroke's **Thickness** (`sizeSections`, lib/markParts;
 | Stem | the stems from each mark to an axis; untouched, the line's thickness | `connection.stemThickness` |
 | Density curve outline | the density curve's line (2 px until set) | `shape.densityCurveOutlineWidth` |
 | Segment | line segments (Length on a scatter) | `length.segmentThickness` |
-| Interval line | the intervals' strokes (§4.4b): error bars (the thick bar 2.5 × it), a Segment's line, the Ticks, a box's outline, whiskers and median (the median 1.5 × it), a bar's outline; untouched, 3 px for error bars, segments and ticks and 1 px for a box or a bar — what each drew at before | `shape.intervalLineWidth` |
+| Interval line | the intervals' strokes (§4.4b): error bars (the thick bar 2.5 × it), a Segment's line, the Ticks, a box's outline, whiskers and median (the median 1.5 × it), a bar's outline; untouched, 3 px for error bars, segments and ticks and 1 px for a box or a bar — what each drew at before | `shape.intervalLineWidth` (+ `intervalLineWidthField` / `intervalLineWidthByValue`) |
 | Violin / box outline | the violin outline and every box stroke | `shape.distributionOutlineWidth` |
 | Regression line | the fitted line | `x.regression.strokeWidth` |
 | Region outline (dot map) | the geography behind the points; untouched, the points' thickness | `shape.regionOutlineWidth` |
@@ -2115,11 +2117,20 @@ as; its reset goes back to the default.
 
 Every section is the same control. Where strokes can differ from mark to
 mark — the marks' own outline, lines grouped by the Connection variable
-(a line chart's, a radar's) and line segments — it leads with **Vary
+(a line chart's, a radar's), line segments and the Interval line (each
+interval mark is one row) — it leads with **Vary
 by**: "— none —" is one thickness; a categorical or ordinal variable
 swaps it for one thickness per level, seeded at the single value. (An
 area chart's layers are grouped by Color and take one thickness, and so
-do the overlays' strokes.) A mark's outline takes its level's thickness
+do the other overlays' strokes.) The Interval line's levels are seeded
+at the thickness its section shows — its own, else its Draw as's
+default — and each interval mark takes its row's level's thickness
+through one resolver (`intervalLineWidthResolver`,
+lib/intervalLineStyle), a blank value or a level with no thickness of
+its own taking the single one; the thick error bar's 2.5 × and the
+median's 1.5 × multiply the row's thickness as they multiply the single
+one. It lists only real variables: "Interval ends" styles a Segment's
+end points, not its line. A mark's outline takes its level's thickness
 through the one outline resolver (`markOutlineResolver` /
 `outlineWidthResolver`, lib/markOutline) — points, bar segments, slices,
 cells, treemap / sunburst / packed-circle nodes, flow nodes and ribbons,
@@ -2131,8 +2142,10 @@ every other "Vary by" there.
 
 Nothing moved in storage: each thickness is still saved with the part it
 belongs to, so saved charts, themes and the API's setting paths are
-unchanged; the outline's "Vary by" adds two optional keys, absent on
-every chart saved before it. The panels the
+unchanged; the outline's "Vary by" adds two optional keys, and the
+Interval line's two more (`shape.intervalLineWidthField` /
+`intervalLineWidthByValue`), absent on every chart saved before them. No
+thickness "Vary by" draws a legend. The panels the
 thicknesses used to sit in — Connection → Line properties, Shape, Length
 → Segment properties, Color → Regression line — each carry a link to the
 Size section instead, and the "edited" dot for a thickness lights the
@@ -2782,8 +2795,35 @@ Behavior depends on chart context:
   Brightness. The points' picks no longer reach the intervals: a
   band, bar or box draws plain until the Interval fill is given a
   pattern. Beside it, the points' own picks sit under their
-  **Point fill** title. There is no Interval line dash: like the
-  Violin / box outline, the strokes draw solid.
+  **Point fill** title.
+- **Intervals** (§4.4b) drawing a stroke — every Draw as but a band:
+  an **Interval line** subsection, the dash of the strokes the Interval
+  line draws (`IntervalLineSection`). It leads with its own **Vary by**
+  (`pattern.intervalLineField`), as the Interval fill's does: **Auto**
+  (absent) follows the Pattern variable, **none** (`null`) is one dash
+  for every mark, a variable gives each of its levels a dash of its own
+  (listed: the variables Pattern accepts). No variable in force: one
+  dash row — None, the dash swatches and "+" (custom), the shared dash
+  picker — stored sparsely (`intervalLineDash` /
+  `customIntervalLineDash`); a variable: one such row per level
+  (`intervalLineDashOverrides` / `intervalLineCustomDashOverrides`,
+  keyed by level), each "None" until picked — unlike a line chart's
+  lines there is no auto-cycle, so a Pattern variable mapped for the
+  points never starts dashing the intervals. Each mark reads its dash
+  off its own row (`intervalLineDashResolver`, lib/intervalLineDash).
+  The dash runs along the interval: an error bar, a Segment's line, the
+  Ticks' high–low line, a box's outline, whisker stems and median, a
+  bar's outline. The dash recipes are drawn for the untouched 3 px, so a
+  stroke thicker than that — a level varied up under Size, a thick error
+  bar's 2.5 × — stretches its dash by as much (`intervalLineDashAt`):
+  with round caps an unstretched dotted line that thick would close up
+  into a solid one. The short strokes
+  that end it — the error bars' caps, a box's whisker caps, the open /
+  close ticks — stay solid, since a dash a few pixels long reads as a
+  broken cap rather than a pattern. There is no "Apply pattern to
+  range" and no "Fill dash gaps": both belong to a long connecting line
+  (they live on its Connection config). The legend shows no Interval
+  line dash, as it shows no Interval fill pattern.
 - **Geo and STRUCTURE modes** (choropleth / bubble map, hierarchy
   trees, chord / sankey): always the FILL form, even though
   `connection` is mapped — there it's a KEY (region join / parent
@@ -2906,6 +2946,16 @@ renderer, row-based and group-based alike. (Geo maps are the deliberate
 exception: an unresolvable mapped measure there means "missing data"
 and takes the no-data fill/pattern instead.)
 
+**A Shape variable's glyphs cycle.** With a variable on Shape, its
+levels take the six built-in symbols in turn by the order their values
+first appear (circle, square, triangle, diamond, plus, star), starting
+over past the sixth: the seventh level is a circle again, the eighth a
+square. Custom glyphs never join the cycle. A level picked in the Shape
+panel keeps its pick. The marks, the legend and the panel's per-level
+rows all read this one rule (`shapeIndexForLevel` in lib/scales), so the
+glyph a row shows selected is the glyph drawn for that level, whatever
+the variable's type or the order its rows are listed in.
+
 **Custom shape glyphs.** Every shape row (the Default-shape picker and
 the per-category rows) offers the six built-in symbols plus the chart's
 **custom glyphs** and a trailing **"+" chip** that opens an inline
@@ -2946,16 +2996,6 @@ hue, which is the point: modulation used to ASSIGN the level onto the
 HSL component, so it overwrote each palette color's own saturation /
 lightness. Since every swatch has a different one, no level reproduced
 the palette, and swatches outside the configured range were unreachable
-**A Shape variable's glyphs cycle.** With a variable on Shape, its
-levels take the six built-in symbols in turn by the order their values
-first appear (circle, square, triangle, diamond, plus, star), starting
-over past the sixth: the seventh level is a circle again, the eighth a
-square. Custom glyphs never join the cycle. A level picked in the Shape
-panel keeps its pick. The marks, the legend and the panel's per-level
-rows all read this one rule (`shapeIndexForLevel` in lib/scales), so the
-glyph a row shows selected is the glyph drawn for that level, whatever
-the variable's type or the order its rows are listed in.
-
 at any level. Theme ranges default symmetric about the anchor
 (0.15–0.85), so the middle of an even category spread draws the real
 color with the outer categories bracketing it.
@@ -3204,8 +3244,9 @@ carries one line on what the row does. Mapped, top to bottom:
     and its Saturation / Brightness.
   - **Interval line** — error bars and their caps, a Segment's line,
     the Ticks, a box's outline, whiskers and median, a bar's outline:
-    **Color → Interval line**, **Opacity → Interval line**, **Size →
-    Interval line**, and its Saturation / Brightness.
+    **Color → Interval line**, **Opacity → Interval line**, **Pattern →
+    Interval line** (its dash), **Size → Interval line**, and its
+    Saturation / Brightness.
   So a band links the fill's items, error bars, a segment and ticks
   the line's, and bars and a box both. A Segment's ends are points,
   alike untouched; the help links **Color**, **Shape** and **Size** and
@@ -3449,7 +3490,8 @@ their menu's row (Color, Opacity, Saturation, Brightness, Pattern,
 Size) as every part does — a stored Interval color is always an edit
 (nothing that says only the Color-following default is stored), the
 Interval fill's opacity is measured against its Draw as's level, and
-the Interval line's thickness counts once it has its own.
+the Interval line's thickness counts once it has its own or varies by a
+variable, and its dash once it has one or its Vary by is off Auto.
 
 A row's dot counts only what the current chart shows. A setting that
 styles a part the chart does not draw — a line thickness or cap with no
@@ -4091,8 +4133,9 @@ padding so the inner rects stay aligned.
   Interval fill's color slot, shaded by its Saturation / Brightness, at
   its opacity (a band's untouched 0.3, `intervalFillDefaultOpacity`),
   patterned by its own picks (`resolveIntervalPatternDef`), and the
-  Interval line's color slot, shaded and at its opacity, at its
-  thickness (`resolveIntervalLineWidth`). Untouched, the render configs
+  Interval line's color slot, shaded and at its opacity, at its row's
+  thickness (`intervalLineWidthResolver`) in its row's dash
+  (`intervalLineDashResolver`; caps and open / close ticks solid). Untouched, the render configs
   carry both slots' Color-following default (`withColorSlotDefaults`).
   Bands are one polygon per Connection series in category order, in the
   Interval fill read off the series' first row; the Connection line over
@@ -4817,15 +4860,31 @@ check (`arcWrapLevels` in `DataLabelsConfig`).
   value is then the middle of the span — a `{min}–{max}` range label
   centers in its bar); a label on the point against the point. **Outside
   the end hangs the label clear of the end**, on bars and intervals
-  alike: the block's near edge, not its middle, sits the 4px pad past it
-  — on a vertical chart the block's bottom above an end that points up
-  (its top below one that points down), on a horizontal one the text
-  starting right of an end that points right (ending left of one that
-  points left). Bar labels set to Outside the end moved out by half a
-  line when this arrived (on horizontal bars, by half their width). On a
-  horizontal chart that fixes the text alignment, so the Align controls
-  hide while a label sits outside the end there, as they do beside a
-  vertical bar.
+  alike: the label's near edge, not its middle, sits the 4px pad past
+  the end — on a vertical chart the label's bottom above an end that
+  points up (its top below one that points down), on a horizontal one
+  the text starting right of an end that points right (ending left of
+  one that points left). Bar labels set to Outside the end moved out by
+  half a line when this arrived (on horizontal bars, by half their
+  width). On a horizontal chart that fixes the text alignment, so the
+  Align controls hide while a label sits outside the end there, as they
+  do beside a vertical bar.
+  **The gap is optical, and the same on every side.** The pad runs from
+  the mark as DRAWN — past a stroke's half-width (an error bar's cap, a
+  bar's or a box's outline, a thick bar's own 2.5 × line, a box's median
+  line) or a dot's radius and half its outline (a Segment end, a point)
+  — to the label's INK, not to its 1.1em layout box
+  (`alignBoxToAnchorEdge`, `lib/dataLabelsLayout.ts`). A line of digits
+  drawn on its middle reaches much further up than down (the middle is
+  half an x-height above the baseline), so measuring the box put a label
+  hung below a mark about 3px closer than one stood above it, and a dot
+  or a thick cap ate into the gap; now inside / past an end and beside a
+  mark (left / right, above / below) all read 4px. The ink comes from the
+  browser's own metrics for the label's font (canvas `measureText`),
+  else from typical sans-serif proportions (`estimateLabelInk`); a label
+  with a text background meets the pad with its background's edge
+  instead. The same edge rule serves every placement that hangs a label:
+  bars' sides and ends, areas' Layer position, labels on intervals.
 - With separate variables (Combine variables unchecked) the whole
   Position and alignment section becomes one collapsible
   subsection PER VARIABLE (titled by field, like the Color / Size /
@@ -4866,8 +4925,9 @@ check (`arcWrapLevels` in `DataLabelsConfig`).
   thick bar alone its stroke), a Segment end its own dot's radius, a band
   nothing — so labels set beside a box line up in a column; a label on
   the point sits beside the point (under Box, beside the box).
-  Beside the bar, the anchor is the bar's EDGE plus a 4px pad, not its
-  center, so the Adjust-position nudges measure from the edge and a
+  Beside the bar, the anchor is the bar's EDGE (its outline included)
+  plus a 4px pad, not its center, so the Adjust-position nudges measure
+  from the edge and a
   label placed beside a bar keeps that distance however wide the bar
   renders (nudging from the center, a label set beside a wide bar slid
   back over it when the figure narrowed and the bar thinned). On a
@@ -4875,8 +4935,8 @@ check (`arcWrapLevels` in `DataLabelsConfig`).
   hangs away from the bar (left of the bar ends at the anchor, right
   of it starts there) — and the Align controls hide while a side
   is set, series-end and per-variable alignments included. On a
-  horizontal bar the side picks which edge of the label block meets
-  the anchor (above → block bottom, below → block top) and Align
+  horizontal bar the side picks which edge of the label meets the
+  anchor (above → its bottom, below → its top) and Align
   stays the user's (unless the label also sits outside the end, which
   fixes it). The layout reserve for vertical bars follows the
   forced alignment and the pad so a label beside the last bar stays
@@ -4887,12 +4947,12 @@ check (`arcWrapLevels` in `DataLabelsConfig`).
   (default): the label sits on the line, which is how areas labeled
   before the control existed, so saved visuals don't move. On a
   vertical area the placement also picks which edge of the label
-  block meets the anchor, so a tall (wrapped) label stays on the side
+  meets the anchor, so a tall (wrapped) label stays on the side
   its placement names: inside, near end hangs DOWN from just under the
-  top edge (block top on the anchor); inside, near base and outside
-  the top edge stand UP from theirs (block bottom on the anchor); on
+  top edge (its top on the anchor); inside, near base and outside
+  the top edge stand UP from theirs (its bottom on the anchor); on
   the top edge and center stay vertically centered. The 4px pad
-  applies on top. Horizontal areas keep the label centered and leave
+  applies on top, to the label's ink as for bars. Horizontal areas keep the label centered and leave
   its horizontal edge to the Align control.
 - **Position rules** (Adjust position → "+ Add rule") — conditional
   X/Y offsets, evaluated against the label's backing value with the
@@ -7037,14 +7097,23 @@ the same: `intervalFill` / `intervalLine` entries in the existing
 `colorSlots`, `opacitySlots`, `saturationSlots` and `brightnessSlots`
 maps (stored only once touched, like every part's), the Interval fill's
 pattern picks beside the violin's on `channelConfigs.pattern`
-(`intervalField`, `intervalOverrides`, … `defaultIntervalPattern`), and
-the Interval line's thickness on `channelConfigs.shape`
-(`intervalLineWidth`, absent = its Draw as's default) — all optional,
-so no version bump, and all inside the channel configs the undo
-history already snapshots. A rename follows a Vary by variable into
-them (the pattern's `intervalField` and `violinField` included), a
-published embed keeps its column, and a settings patch reaches them by
-those paths. Both slices were already in the
+(`intervalField`, `intervalOverrides`, … `defaultIntervalPattern`) with
+the Interval line's dash (`intervalLineField`, `intervalLineDash`,
+`customIntervalLineDash`, `intervalLineDashOverrides`,
+`intervalLineCustomDashOverrides`), and the Interval line's thickness
+on `channelConfigs.shape` (`intervalLineWidth`, absent = its Draw as's
+default, with `intervalLineWidthField` / `intervalLineWidthByValue`) —
+all optional, so no version bump, and all inside the channel configs
+the undo history already snapshots. A rename follows a Vary by
+variable into them (the pattern's `intervalField`, `intervalLineField`
+and `violinField` and the shape's `intervalLineWidthField` included; a
+renamed level, under a reshape, moves the per-level keys of whichever
+variable drives them), a template's per-level maps union like every
+per-value map, a published embed keeps its column, and a settings
+patch reaches them by those paths — a thickness Vary by seeding its
+levels as the Size section does (`intervalLineWidthVaryBy`, lib/
+intervalLineStyle), the dash's stored as the Pattern section stores it
+(`withIntervalLineDashVaryBy`). Both slices were already in the
 draft the undo history snapshots and the save / load pair carries, so
 a row pick that changes both (Two variables… clearing the single
 variable) undoes as one step. The pairs

@@ -16,6 +16,7 @@ import { MIN_LINE_THICKNESS } from "../../../lib/connectionThickness"
 import { OUTLINE_THICKNESS_MAX, OVERLAY_LINE_THICKNESS_MAX } from "../../../lib/thicknessRanges"
 import { effectiveType } from "../../../lib/fieldType"
 import { intervalLineDefaultWidth } from "../../../lib/intervals"
+import { intervalLineWidthVaryBy } from "../../../lib/intervalLineStyle"
 import { sizeSections, type SizeSection } from "../../../lib/markParts"
 import {
 	axisConfigFromTheme,
@@ -359,22 +360,42 @@ const useViolinOutlineThickness = (noun: string): ThicknessModel => {
  *  a segment's line, ticks, a box's or a bar's outline. Untouched it draws
  *  at its Draw as's default (`intervalLineDefaultWidth`: 3 px for the
  *  strokes, 1 px for an outline), shown as the value; a value here is the
- *  intervals' own, kept across Draw as, and reset goes back to the default. */
+ *  intervals' own, kept across Draw as, and reset goes back to the default.
+ *  Each interval mark is one row, so it can vary by a variable
+ *  (`intervalLineWidthField` / `intervalLineWidthByValue`), each mark taking
+ *  its row's level's thickness (`intervalLineWidthResolver`); picking one
+ *  seeds every level at the value shown (`intervalLineWidthVaryBy`, the
+ *  settings patch's pick too). */
 const useIntervalLineThickness = (noun: string): ThicknessModel => {
 	const { cfg, update } = useShapeConfig()
+	const fields = useFieldLevels()
 	const drawAs = usePartsContext().interval?.drawAs ?? null
 	const own = cfg.intervalLineWidth
 	const auto = intervalLineDefaultWidth(drawAs)
+	const stored = cfg.intervalLineWidthField ?? null
+	const field = stored && fields.has(stored) ? stored : null
+	const byValue = cfg.intervalLineWidthByValue ?? {}
 	return {
 		noun,
 		value: own ?? auto,
 		resetTo: auto,
-		changed: own !== undefined,
+		changed: own !== undefined || field !== null,
 		min: 0,
 		max: OVERLAY_LINE_THICKNESS_MAX,
 		clamp: true,
 		set: (intervalLineWidth) => update({ intervalLineWidth }),
 		reset: () => update({ intervalLineWidth: undefined }),
+		varyBy: {
+			field,
+			fields: fields.names.filter(
+				(name) => name === field || VARY_BY_TYPES.has(fields.typeOf(name))
+			),
+			levels: field ? fields.levelsOf(field) : [],
+			byValue,
+			pick: (next) =>
+				update(intervalLineWidthVaryBy(cfg, next, next ? fields.levelsOf(next) : [], drawAs)),
+			setFor: (level, n) => update({ intervalLineWidthByValue: { ...byValue, [level]: n } }),
+		},
 	}
 }
 

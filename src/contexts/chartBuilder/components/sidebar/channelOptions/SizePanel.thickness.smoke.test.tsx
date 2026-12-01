@@ -212,7 +212,8 @@ describe("Size panel — Interval line", () => {
 		const line = await openSection(q, "Interval line")
 		const input = line.getByLabelText("Thickness") as HTMLInputElement
 		expect(input.value).toBe("3")
-		expect(line.queryByLabelText("Vary by")).toBeNull()
+		// "Vary by" leads, on — none —.
+		expect((line.getByLabelText("Vary by") as HTMLSelectElement).value).toBe("")
 		expect(line.queryByRole("button", { name: "Reset interval line thickness" })).toBeNull()
 		fireEvent.change(input, { target: { value: "5" } })
 		expect(saved(store)).toBe(5)
@@ -227,6 +228,93 @@ describe("Size panel — Interval line", () => {
 			expect((line.getByLabelText("Thickness") as HTMLInputElement).value, drawAs).toBe("1")
 			cleanup()
 		}
+	})
+})
+
+describe("Size panel — Interval line Vary by", () => {
+	const CAT: Encodings = { ...emptyEncodings(), x: { field: "region" }, y: { field: "sales" } }
+	const pairs = (drawAs?: "box" | "bars") => ({
+		interval: { pairs: [{ from: "month", to: "sales" }], ...(drawAs ? { drawAs } : {}) },
+	})
+	type SavedShape = {
+		intervalLineWidth?: number
+		intervalLineWidthField?: string | null
+		intervalLineWidthByValue?: Record<string, number>
+	}
+	const savedShape = (store: Map<string, string>): SavedShape => {
+		const parsed = JSON.parse(store.get("vis-components:currentChannelConfigs") ?? "{}") as {
+			data?: { shape?: SavedShape }
+			shape?: SavedShape
+		}
+		return (parsed.data ?? parsed).shape ?? {}
+	}
+	/** The section header's changed dot. */
+	const dotted = (q: Q, title: string) =>
+		!!q
+			.getAllByRole("button")
+			.find((b) => b.hasAttribute("aria-expanded") && b.textContent?.trim() === title)
+			?.querySelector('[data-tip="customized-dot"]')
+
+	it("lists the discrete variables, exactly as the other thickness Vary bys do", async () => {
+		seed(CAT, pairs())
+		const line = await openSection(await mount(), "Interval line")
+		const varyBy = line.getByLabelText("Vary by") as HTMLSelectElement
+		expect([...varyBy.options].map((o) => o.value)).toEqual(["", "region", "segment"])
+	})
+
+	it("picking a variable seeds one row per level at the value shown; edit, reset, none", async () => {
+		const store = seed(CAT, pairs())
+		const q = await mount()
+		expect(dotted(q, "Interval line")).toBe(false)
+		const line = await openSection(q, "Interval line")
+		fireEvent.change(line.getByLabelText("Vary by"), { target: { value: "region" } })
+		// Seeded at the error bars' untouched 3 px; the single input is gone.
+		expect(savedShape(store)).toMatchObject({
+			intervalLineWidthField: "region",
+			intervalLineWidthByValue: { north: 3, south: 3 },
+		})
+		expect(savedShape(store).intervalLineWidth).toBeUndefined()
+		expect(line.queryByLabelText("Thickness")).toBeNull()
+		const north = line.getByLabelText("Interval line thickness for north") as HTMLInputElement
+		expect(north.value).toBe("3")
+		expect(dotted(q, "Interval line")).toBe(true)
+		// One level edited; its reset puts it back to the single value.
+		fireEvent.change(north, { target: { value: "6" } })
+		expect(savedShape(store).intervalLineWidthByValue).toEqual({ north: 6, south: 3 })
+		fireEvent.click(line.getByRole("button", { name: "reset" }))
+		expect(savedShape(store).intervalLineWidthByValue).toEqual({ north: 3, south: 3 })
+		// — none — clears both and brings back the single thickness.
+		fireEvent.change(line.getByLabelText("Vary by"), { target: { value: "" } })
+		expect(savedShape(store)).toMatchObject({ intervalLineWidthField: null, intervalLineWidthByValue: {} })
+		expect((line.getByLabelText("Thickness") as HTMLInputElement).value).toBe("3")
+		expect(dotted(q, "Interval line")).toBe(false)
+	})
+
+	it("seeds at the line's own thickness, or a box's 1 px", async () => {
+		const own = seed(CAT, { ...pairs(), shape: { intervalLineWidth: 4 } })
+		let line = await openSection(await mount(), "Interval line")
+		fireEvent.change(line.getByLabelText("Vary by"), { target: { value: "segment" } })
+		expect(savedShape(own).intervalLineWidthByValue).toEqual({ retail: 4, wholesale: 4 })
+		cleanup()
+		const box = seed(CAT, pairs("box"))
+		line = await openSection(await mount(), "Interval line")
+		fireEvent.change(line.getByLabelText("Vary by"), { target: { value: "region" } })
+		expect(savedShape(box).intervalLineWidthByValue).toEqual({ north: 1, south: 1 })
+	})
+
+	it("a stored variable that is gone from the data set reads as — none —", async () => {
+		seed(CAT, {
+			...pairs(),
+			shape: { intervalLineWidthField: "gone", intervalLineWidthByValue: { a: 9 } },
+		})
+		const line = await openSection(await mount(), "Interval line")
+		expect((line.getByLabelText("Vary by") as HTMLSelectElement).value).toBe("")
+		expect((line.getByLabelText("Thickness") as HTMLInputElement).value).toBe("3")
+	})
+
+	it("a band draws no Interval line, so there is no section to vary", async () => {
+		seed({ ...LINE_CHART }, { interval: { pairs: [{ from: "month", to: "sales" }] } })
+		expect(sectionTitles(await mount())).not.toContain("Interval line")
 	})
 })
 

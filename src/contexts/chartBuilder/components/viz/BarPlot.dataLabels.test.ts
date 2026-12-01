@@ -2,6 +2,7 @@ import { scaleBand, scaleLinear } from "d3-scale"
 import { describe, expect, it } from "vitest"
 
 import { buildBarAnchors } from "./BarPlot"
+import { alignBoxToAnchorEdge, estimateLabelInk } from "../../lib/dataLabelsLayout"
 import type { StackModeEntry } from "../../lib/stackMode"
 
 /** Phase-1 evidence test for "data labels not respecting stack/overlay
@@ -257,6 +258,34 @@ describe("buildBarAnchors — negative slices", () => {
 		}
 	})
 
+	it("outside-end clears a bar's DRAWN tip (outline included) by the same ink gap above and below", () => {
+		// A 3px outline reaches 1.5px past each tip; the label's ink — not its
+		// box — meets the pad past that, so up and down read the same.
+		const at = Object.fromEntries(
+			buildBarAnchors({
+				aggregation: mixedAggregation as any,
+				categoryScale: scaleBand<string>().domain(["A"]).range([0, 100]).padding(0),
+				measureScale: divergingScale,
+				modes: [{ channel: "hue", mode: "group" }],
+				decimals: null,
+				position: "outside-end",
+				outsideOffsetPx: 4,
+				outlineReach: () => 1.5,
+			}).map((a) => [a.key, a])
+		)
+		const fontSize = 14
+		const placed = (key: string, text: string) =>
+			alignBoxToAnchorEdge({ cx: at[key].cx, cy: at[key].cy, text, fontSize, vAlign: at[key].vAlign })
+		const ink = (text: string) => estimateLabelInk(text, fontSize)
+		const up = placed("A|up", "20")
+		const down = placed("A|down", "-20")
+		// +20 tip at y 160 (outline to 158.5); -20 tip at y 240 (outline to 241.5).
+		const gapAbove = 160 - 1.5 - (up.cy + ink("20").below)
+		const gapBelow = down.cy - ink("-20").above - (240 + 1.5)
+		expect(gapAbove).toBeCloseTo(4, 5)
+		expect(gapBelow).toBeCloseTo(4, 5)
+	})
+
 	it("horizontal bars: outside-end starts the text past a right-pointing tip, ends it before a left-pointing one", () => {
 		const anchors = Object.fromEntries(
 			buildBarAnchors({
@@ -274,6 +303,21 @@ describe("buildBarAnchors — negative slices", () => {
 		expect(anchors["A|down"].cx).toBeCloseTo(160 - 4, 5)
 		expect(anchors["A|down"].hAlign).toBe("right")
 		expect(anchors["A|up"].vAlign).toBeUndefined()
+		// With an outline, the pad runs from its outer edge, the same both ways.
+		const outlined = Object.fromEntries(
+			buildBarAnchors({
+				aggregation: { ...mixedAggregation, mode: "bars-y", isVertical: false } as any,
+				categoryScale: scaleBand<string>().domain(["A"]).range([0, 100]).padding(0),
+				measureScale: scaleLinear().domain([-100, 100]).range([0, 400]),
+				modes: [{ channel: "hue", mode: "group" }],
+				decimals: null,
+				position: "outside-end",
+				outsideOffsetPx: 4,
+				outlineReach: () => 1,
+			}).map((a) => [a.key, a])
+		)
+		expect(outlined["A|up"].cx - (240 + 1)).toBeCloseTo(4, 5)
+		expect(160 - 1 - outlined["A|down"].cx).toBeCloseTo(4, 5)
 	})
 })
 

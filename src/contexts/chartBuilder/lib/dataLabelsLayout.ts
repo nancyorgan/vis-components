@@ -68,7 +68,7 @@ export const labelBlockHeight = (
 /** Which edge of the label block sits on the anchor's y. The layer draws
  *  every label centered on `cy` (`dominantBaseline="middle"`, wrapped lines
  *  centered as a block), so "top" / "bottom" are realized by shifting `cy`
- *  half a block — see `alignBoxToAnchorEdge`. Absent = "middle". */
+ *  — see `alignBoxToAnchorEdge`. Absent = "middle". */
 export type LabelVAlign = "top" | "middle" | "bottom"
 
 /** Pixel pad between a bar's edge and a label placed against it — the
@@ -78,20 +78,111 @@ export type LabelVAlign = "top" | "middle" | "bottom"
  *  keeps matches what the anchors draw. */
 export const BAR_LABEL_EDGE_PAD_PX = 4
 
-/** Shift a box so the edge named by its `vAlign` lands where its center
- *  was: "top" moves the block DOWN half its height (the top edge stays on
- *  the anchor), "bottom" moves it UP. Runs after wrapping and endpoint
- *  recomposition — the block height must be the final text's — and before
- *  overlap avoidance, so collisions see the block where it's drawn. A box
- *  without `vAlign` (or "middle") is returned as-is. */
+/** Where ONE line of label text puts its ink around the point it is drawn
+ *  at, in px. A line is drawn with `dominantBaseline="middle"`: the point is
+ *  the middle of the x-height, half an x-height above the baseline, so a
+ *  line of digits or capitals reaches much further above that point than
+ *  below it (at 16px, about 7.3px up and 4.4px down) — nothing like the
+ *  symmetric 1.1em box the overlap pass measures. `above` / `below` are the
+ *  ink's reach up and down from the point; `startBearing` / `endBearing`
+ *  the gap between the line's advance box and its ink at the start / end
+ *  (a glyph's side bearings). */
+export type LabelInk = {
+	above: number
+	below: number
+	startBearing: number
+	endBearing: number
+}
+
+/** One line's ink, measured (the browser's canvas metrics for the label's
+ *  font) or estimated (`estimateLabelInk`). */
+export type LabelInkMeasure = (line: string, fontSize: number) => LabelInk
+
+/** A sans-serif's proportions, in em: the x-height, the height of digits,
+ *  capitals and ascenders, and a descender's depth. What `estimateLabelInk`
+ *  reads when the font can't be measured (no canvas: tests, SSR). */
+export const LABEL_INK_EM = { xHeight: 0.53, tall: 0.72, descender: 0.21 } as const
+
+/** One line's ink from typical sans-serif proportions (`LABEL_INK_EM`): up
+ *  to the height of a digit or capital when the line has one (else the
+ *  x-height), down to the baseline, or a descender's depth when the line has
+ *  a letter or mark that drops below it. No side bearings. */
+export const estimateLabelInk: LabelInkMeasure = (line, fontSize) => {
+	const mid = (LABEL_INK_EM.xHeight / 2) * fontSize
+	const tall = line === "" || /[0-9A-Zbdfhiklt!?#$%&@'"()[\]{}|/\\^]|[^\x20-\x7e]/.test(line)
+	const drops = /[gjpqy,;()[\]{}|$@_]/.test(line)
+	return {
+		above: (tall ? LABEL_INK_EM.tall : LABEL_INK_EM.xHeight) * fontSize - mid,
+		below: mid + (drops ? LABEL_INK_EM.descender * fontSize : 0),
+		startBearing: 0,
+		endBearing: 0,
+	}
+}
+
+/** The label's own frame, when it draws a text background: how far the
+ *  rect (border included) reaches past the text box on each axis. Its edge,
+ *  not the ink, is then what meets the anchor. */
+export type LabelFrame = { x: number; y: number }
+
+/** Shift a box so the edge its placement names lands ON the anchor —
+ *  optically, the same on every side:
+ *  - `vAlign` "top" hangs the block DOWN from the anchor, "bottom" stands it
+ *    UP on it. The edge that meets the anchor is the INK of the nearest line
+ *    (the first line's top, the last line's bottom — `LabelInk`), so a label
+ *    hung below a mark clears it by exactly as much as one stood above it;
+ *    with a text background, the background's edge.
+ *  - `hAlign` "left" starts the text at the anchor, "right" ends it there
+ *    (the layer forces the alignment); the ink's side bearing, or the
+ *    background's padding, is taken off so the near edge meets the anchor.
+ *  Runs after wrapping and endpoint recomposition — the lines must be the
+ *  final text's — and before overlap avoidance, so collisions see the block
+ *  where it's drawn. A box with neither is returned as-is. `ink` defaults to
+ *  the estimate (`estimateLabelInk`); the layer passes the font's measured
+ *  metrics. */
 export const alignBoxToAnchorEdge = <
-	T extends Pick<LabelBox, "cy" | "text" | "fontSize"> & { vAlign?: LabelVAlign },
+	T extends Pick<LabelBox, "cx" | "cy" | "text" | "fontSize"> & {
+		vAlign?: LabelVAlign
+		hAlign?: "left" | "right"
+		frame?: LabelFrame
+	},
 >(
-	box: T
+	box: T,
+	ink: LabelInkMeasure = estimateLabelInk
 ): T => {
-	if (!box.vAlign || box.vAlign === "middle") return box
-	const half = labelBlockHeight(box) / 2
-	return { ...box, cy: box.vAlign === "top" ? box.cy + half : box.cy - half }
+	const vertical = box.vAlign === "top" || box.vAlign === "bottom"
+	if (!vertical && !box.hAlign) return box
+	const lines = box.text.split("\n")
+	let { cx, cy } = box
+	if (vertical) {
+		if (box.frame) {
+			const half = labelBlockHeight(box) / 2 + box.frame.y
+			cy += box.vAlign === "top" ? half : -half
+		} else {
+			// Wrapped lines step 1.2em, centered as a block on `cy`
+			// (`renderMultilineTspans`): the first line's point sits
+			// 0.6em × (lines − 1) above it, the last line's as far below.
+			const offset = 0.6 * (lines.length - 1) * box.fontSize
+			cy +=
+				box.vAlign === "top"
+					? offset + ink(lines[0] ?? "", box.fontSize).above
+					: -(offset + ink(lines[lines.length - 1] ?? "", box.fontSize).below)
+		}
+	}
+	if (box.hAlign) {
+		if (box.frame) cx += box.hAlign === "left" ? box.frame.x : -box.frame.x
+		else {
+			// Every line starts (ends) at `cx`: the one whose ink reaches
+			// furthest toward the anchor decides.
+			let bearing = Number.POSITIVE_INFINITY
+			for (const line of lines) {
+				const m = ink(line, box.fontSize)
+				const b = box.hAlign === "left" ? m.startBearing : m.endBearing
+				if (b < bearing) bearing = b
+			}
+			if (Number.isFinite(bearing)) cx += box.hAlign === "left" ? -bearing : bearing
+		}
+	}
+	return cx === box.cx && cy === box.cy ? box : { ...box, cx, cy }
 }
 
 /** Filter `boxes` down to "the last anchor per series" — the rightmost /

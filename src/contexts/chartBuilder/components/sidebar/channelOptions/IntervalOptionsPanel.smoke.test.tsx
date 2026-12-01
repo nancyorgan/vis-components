@@ -303,6 +303,7 @@ describe("IntervalOptionsPanel — where the intervals are styled", () => {
 		expect(links(q)).toEqual([
 			"Color → Interval line",
 			"Opacity → Interval line",
+			"Pattern → Interval line",
 			"Size → Interval line",
 		])
 		expect(q.queryByText(/Violin/)).toBeNull()
@@ -327,6 +328,7 @@ describe("IntervalOptionsPanel — where the intervals are styled", () => {
 			"Pattern → Interval fill",
 			"Color → Interval line",
 			"Opacity → Interval line",
+			"Pattern → Interval line",
 			"Size → Interval line",
 		])
 		expect(q.getByText(/rate draws as each box's median line/)).toBeTruthy()

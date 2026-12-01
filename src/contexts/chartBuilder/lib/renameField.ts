@@ -8,6 +8,7 @@ import type {
 } from "./channelConfig"
 import type { AnnotationsConfig } from "./annotationsConfig"
 import { intervalBoundName } from "./intervals"
+import { intervalLineDashField } from "./intervalLineStyle"
 import type { FacetPanelRef } from "./facetPanelRef"
 import {
 	INTERVAL_ENDS_SOURCE,
@@ -617,13 +618,17 @@ const renameViewFieldRefs = <T extends FieldNameConfigs>(
 		// (`violinField` / `intervalField`; absent = Auto and null = none name
 		// no variable). Their per-level picks are keyed by the variable's
 		// VALUES, which a column rename doesn't touch.
+		// The Interval line dash's "Vary by" (`intervalLineField`) the same way.
 		pattern:
 			cc.pattern &&
-			(cc.pattern.violinField === oldName || cc.pattern.intervalField === oldName)
+			(cc.pattern.violinField === oldName ||
+				cc.pattern.intervalField === oldName ||
+				cc.pattern.intervalLineField === oldName)
 				? {
 						...cc.pattern,
 						...(cc.pattern.violinField === oldName ? { violinField: newName } : {}),
 						...(cc.pattern.intervalField === oldName ? { intervalField: newName } : {}),
+						...(cc.pattern.intervalLineField === oldName ? { intervalLineField: newName } : {}),
 					}
 				: cc.pattern,
 		// Segment "Vary by" field. Its `segmentThicknessByValue` map (like
@@ -633,6 +638,9 @@ const renameViewFieldRefs = <T extends FieldNameConfigs>(
 			cc.length && cc.length.segmentThicknessField === oldName
 				? { ...cc.length, segmentThicknessField: newName }
 				: cc.length,
+		// The Interval line's thickness "Vary by" (`intervalLineWidthField`);
+		// its per-level map is keyed by the variable's VALUES, as the
+		// segments' is.
 		shape: cc.shape
 			? patched(cc.shape, {
 					outlineColorRules: renameRuleTokens(
@@ -640,6 +648,11 @@ const renameViewFieldRefs = <T extends FieldNameConfigs>(
 						oldName,
 						newName
 					),
+					...(cc.shape.intervalLineWidthField === oldName
+						? { intervalLineWidthField: newName }
+						: {}),
+					// The Point outline's thickness "Vary by", the same way.
+					...(cc.shape.outlineWidthField === oldName ? { outlineWidthField: newName } : {}),
 				})
 			: cc.shape,
 		drawOrder:
@@ -807,6 +820,26 @@ const renameMeltedValueRefs = <T extends FieldNameConfigs>(
 		when && hue?.kind === "categorical"
 			? patched(hue, { colors: renameKey(hue.colors, oldName, newName) ?? hue.colors })
 			: hue
+	// The Interval line's per-level dash and thickness are keyed by the
+	// levels of the variable each varies by (the dash's follows the Pattern
+	// variable under Auto) — whichever drives it decides.
+	const swapIntervalLineDash = (p: ChannelConfigs["pattern"]): ChannelConfigs["pattern"] =>
+		p && intervalLineDashField(p, enc.pattern?.field ?? null) === variableName
+			? patched(p, {
+					intervalLineDashOverrides: renameKey(p.intervalLineDashOverrides, oldName, newName),
+					intervalLineCustomDashOverrides: renameKey(
+						p.intervalLineCustomDashOverrides,
+						oldName,
+						newName
+					),
+				})
+			: p
+	const swapIntervalLineWidth = (s: ChannelConfigs["shape"]): ChannelConfigs["shape"] =>
+		s && s.intervalLineWidthField === variableName
+			? patched(s, {
+					intervalLineWidthByValue: renameKey(s.intervalLineWidthByValue, oldName, newName),
+				})
+			: s
 	const channelConfigs = patched(cc, {
 		hue: swapHue(cc.hue, drives(enc.hue)),
 		hueCategoricalStash: swapHue(
@@ -840,7 +873,7 @@ const renameMeltedValueRefs = <T extends FieldNameConfigs>(
 							cc.opacity.overrides,
 					})
 				: cc.opacity,
-		pattern:
+		pattern: swapIntervalLineDash(
 			drives(enc.pattern) && cc.pattern
 				? patched(cc.pattern, {
 						overrides:
@@ -901,8 +934,9 @@ const renameMeltedValueRefs = <T extends FieldNameConfigs>(
 						),
 						areaPointScales: renameKey(cc.pattern.areaPointScales, oldName, newName),
 					})
-				: cc.pattern,
-		shape:
+				: cc.pattern
+		),
+		shape: swapIntervalLineWidth(
 			drives(enc.shape) && cc.shape
 				? patched(cc.shape, {
 						overrides:
@@ -915,7 +949,8 @@ const renameMeltedValueRefs = <T extends FieldNameConfigs>(
 							newName
 						),
 					})
-				: cc.shape,
+				: cc.shape
+		),
 		connection: cc.connection
 			? patched(cc.connection, {
 					...(drives(enc.connection)

@@ -119,29 +119,44 @@ export const intervalLine = (
 export const intervalHalfWidth = (step: number, widthScale = 1): number =>
 	(step * INTERVAL_WIDTH_FRACTION * widthScale) / 2
 
-/** How far a row's interval mark reaches across the category axis from its
- *  center (px) — what a data label set beside the mark clears
- *  (`lib/labelPlacement.ts`). The mark is the row's whole drawing, so every
- *  label beside it lines up: a box (whiskers included), a bar or the ticks
- *  reach their half-width; error bars their caps (only a thick bar alone has
- *  none, and reaches half its stroke). A band has no width, and a Segment's
- *  ends are points — their own radius, which the caller knows. */
-export const intervalMarkHalfExtent = (
+/** How far a row's interval drawing reaches around a value a data label
+ *  sits at (px), its strokes included — what a label placed against the
+ *  mark clears (`lib/labelPlacement.ts`):
+ *  - `across` the category axis from the mark's center: what a label beside
+ *    the mark clears. The mark is the row's whole drawing, so every label
+ *    beside it lines up: a box (whiskers included), a bar or the ticks reach
+ *    their half-width, error bars their caps — plus half the Interval line,
+ *    whose round ends and outlines draw past those — and a thick bar alone
+ *    half its own stroke;
+ *  - `along` the measure axis past the value: what a label inside or past an
+ *    end clears — half the stroke drawn there: a cap, a box's or a bar's
+ *    edge, a tick, the round end of a line (a thick bar's own, 2.5 × the
+ *    line). `roles` are the roles of the intervals whose ends the label
+ *    shows; the widest counts.
+ *  A band has no width and no stroke; a Segment's ends are points, whose
+ *  radius the caller knows. */
+export const intervalMarkReach = (
 	plan: Pick<IntervalPlan, "drawAs" | "roles">,
+	roles: readonly IntervalRole[],
 	halfWidth: number,
 	lineWidth: number
-): number => {
+): { across: number; along: number } => {
+	const half = lineWidth / 2
+	const thickHalf = (lineWidth * INTERVAL_THICK_STROKE_FACTOR) / 2
 	switch (plan.drawAs) {
 		case "box":
 		case "bars":
 		case "ticks":
-			return halfWidth
+			return { across: halfWidth + half, along: half }
 		case "errorBars":
-			return plan.roles.some((r) => r === "single" || r === "thin")
-				? halfWidth * INTERVAL_CAP_FRACTION
-				: (lineWidth * INTERVAL_THICK_STROKE_FACTOR) / 2
+			return {
+				across: plan.roles.some((r) => r === "single" || r === "thin")
+					? halfWidth * INTERVAL_CAP_FRACTION + half
+					: thickHalf,
+				along: roles.includes("thick") ? thickHalf : half,
+			}
 		default:
-			return 0
+			return { across: 0, along: 0 }
 	}
 }
 

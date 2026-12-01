@@ -34,6 +34,25 @@ describe("labelPlacement", () => {
 		expect(measurePoint(at, "inside-end", 4)).toBe(104)
 	})
 
+	it("the pad is taken from the mark's DRAWN edge: a stroke's half-width or a dot's radius", () => {
+		// A 3px cap (reach 1.5) and a 5px dot (reach 5) past the same value.
+		const cap = { startPx: 100, endPx: 100, direction: -1 as const, reach: 1.5 }
+		const dot = { ...cap, reach: 5 }
+		expect(measurePoint(cap, "outside-end", 4)).toBe(94.5)
+		expect(measurePoint(dot, "outside-end", 4)).toBe(91)
+		expect(measurePoint(dot, "inside-end", 4)).toBe(109)
+		expect(measurePoint({ ...up, reach: 0.5 }, "inside-base", 4)).toBe(195.5)
+		// On its value, the reach changes nothing.
+		expect(measurePoint(dot, "center", 4)).toBe(100)
+		// Equal on both sides: an end pointing up and one pointing down clear
+		// the same drawn edge by the same pad.
+		const upEnd = { startPx: 100, endPx: 100, direction: -1 as const, reach: 1.5 }
+		const downEnd = { startPx: 200, endPx: 200, direction: 1 as const, reach: 1.5 }
+		expect(100 - 1.5 - measurePoint(upEnd, "outside-end", 4)).toBe(
+			measurePoint(downEnd, "outside-end", 4) - (200 + 1.5)
+		)
+	})
+
 	it("category-axis points: the center, or a pad past the leading / trailing edge", () => {
 		const span = { startPx: 40, endPx: 60 }
 		expect(categoryPoint(span, "center", 4)).toBe(50)

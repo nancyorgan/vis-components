@@ -781,6 +781,8 @@ const withoutThickness = (shape: ShapeConfig): Partial<ShapeConfig> => {
 		regionOutlineWidth: _region,
 		densityCurveOutlineWidth: _curve,
 		intervalLineWidth: _interval,
+		intervalLineWidthField: _intervalField,
+		intervalLineWidthByValue: _intervalByValue,
 		...rest
 	} = shape
 	return rest
@@ -1062,6 +1064,14 @@ const CHANNEL_DOT_CONTROLS: Record<string, (ctx: DotCtx) => DotControl[]> = {
 				(!offered || offered.color.has("intervalFill")) &&
 				configs.pattern?.intervalField !== undefined,
 		},
+		// The Interval line dash's own "Vary by", the same way: counted only
+		// while the intervals draw a stroke.
+		{
+			label: "interval line dash vary-by",
+			changed:
+				(!offered || offered.color.has("intervalLine")) &&
+				configs.pattern?.intervalLineField !== undefined,
+		},
 		// Line-dash state the Pattern menu writes onto the CONNECTION config
 		// (the line renderers' source): the no-field default dash, the
 		// "Fill dash gaps" choice, and the "Apply pattern to range" window.
@@ -1167,10 +1177,12 @@ const CHANNEL_DOT_CONTROLS: Record<string, (ctx: DotCtx) => DotControl[]> = {
 						!!configs.length?.segmentThicknessField),
 			},
 			// Untouched it follows its Draw as (`intervalLineDefaultWidth`);
-			// any value of its own is an edit.
+			// any value of its own is an edit, and so is a "Vary by".
 			{
 				label: "interval line thickness",
-				changed: shown("intervalLine") && configs.shape?.intervalLineWidth != null,
+				changed:
+					shown("intervalLine") &&
+					(configs.shape?.intervalLineWidth != null || !!configs.shape?.intervalLineWidthField),
 			},
 			{
 				label: "violin / box outline thickness",

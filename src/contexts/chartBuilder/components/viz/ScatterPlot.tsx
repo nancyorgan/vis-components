@@ -27,12 +27,14 @@ import {
 	lineOrderAxis,
 	resolveIntervalLineWidth,
 } from "../../lib/intervals"
+import { intervalLineWidthResolver } from "../../lib/intervalLineStyle"
 import { resolveTextFont, resolveTitleFont } from "../../lib/labelsConfig"
 import {
 	resolveSlotColor,
 	slotModulationResolver,
 	slotOpacityResolver,
 } from "../../lib/resolveLayerColor"
+import { outlineWidthResolver } from "../../lib/markOutline"
 import { resolveMarkAesthetics } from "../../lib/resolveMarkAesthetics"
 import {
 	applyPositionScale,
@@ -68,6 +70,7 @@ import { HoverTooltip, type TooltipField } from "./HoverTooltip"
 import { Plot, type CoordFactory, type PlotContext } from "./Plot"
 import { renderAxisStems, renderConnectionLines } from "./scatter/connections"
 import {
+	BOX_MEDIAN_STROKE_FACTOR,
 	DensityCurveShape,
 	linearDomain,
 	meanTooltipFields,
@@ -89,7 +92,7 @@ import {
 } from "./scatter/strip"
 import { buildMeanMarks, meanMarked } from "./scatter/meanMarks"
 import {
-	intervalMarkHalfExtent,
+	intervalMarkReach,
 	intervalMeasureRaw,
 } from "./scatter/intervalGeometry"
 import {
@@ -1044,39 +1047,34 @@ export const ScatterPlot = (props: ScatterPlotProps = {}) => {
 					categoryRows: intervalCategoryRows,
 				})
 			: null
-		// Data labels on the intervals: how far each row's mark reaches across
-		// the category axis, for a label set beside it — the interval drawn at
-		// its ends (a Segment end's own glyph), else the point (under Box, the
-		// box).
-		// Resolved on first use: only a label set beside its mark asks.
+		// Data labels on the intervals: how far each row's mark is drawn around
+		// a label's value, strokes included — the interval drawn at its ends
+		// (a Segment end is its own glyph), else the point (under Box, the box
+		// and its median line). Resolved on first use: only a label placed
+		// against its mark asks.
 		const labelIntervals: IntervalLabelContext | undefined = intervalPlan
 			? (() => {
 					const plan = intervalPlan
 					let geometry: {
 						halfWidth: number
-						markHalf: number
+						lineWidth: number
 						end: ReturnType<typeof intervalEndView> | null
 					} | null = null
 					const resolve = () => {
 						if (geometry) return geometry
 						const categoryScale = plan.categoryAxis === "x" ? xScale : yScale
 						const categoryType = plan.categoryAxis === "x" ? xType : yType
-						// The width the layer draws a box / bar / pair of ticks at.
-						const halfWidth = intervalMarkHalfWidth({
-							plan,
-							categoryScale,
-							categoryType,
-							channelConfigs,
-							categoryRows: intervalCategoryRows,
-							positionsPx: () => [],
-						})
 						geometry = {
-							halfWidth,
-							markHalf: intervalMarkHalfExtent(
+							// The width the layer draws a box / bar / pair of ticks at.
+							halfWidth: intervalMarkHalfWidth({
 								plan,
-								halfWidth,
-								resolveIntervalLineWidth(channelConfigs.shape, plan.drawAs)
-							),
+								categoryScale,
+								categoryType,
+								channelConfigs,
+								categoryRows: intervalCategoryRows,
+								positionsPx: () => [],
+							}),
+							lineWidth: resolveIntervalLineWidth(channelConfigs.shape, plan.drawAs),
 							// A Segment's ends are points, styled per end.
 							end:
 								plan.drawAs === "segment"
@@ -1091,24 +1089,51 @@ export const ScatterPlot = (props: ScatterPlotProps = {}) => {
 						}
 						return geometry
 					}
+					// The Interval line's thickness for a row's mark (one thickness
+					// for every row while it varies by nothing).
+					const lineWidthOf = intervalLineWidthResolver(channelConfigs.shape, plan.drawAs)
+					const pointOutline = outlineWidthResolver(channelConfigs)
+					/** A point glyph's drawn radius: its size plus half its outline. */
+					const glyphReach = (r: number, outline: number) => r + outline / 2
 					return {
 						plan,
 						boundNames: labelBoundNames,
-						halfExtent: (row, ends) => {
-							const { halfWidth, markHalf, end } = resolve()
-							if (ends === null)
-								return plan.hidesPoints
-									? halfWidth
-									: resolveMarkAesthetics(row, aestheticScales, channelConfigs).radius
-							if (!end) return markHalf
+						markReach: (row, ends) => {
+							const { halfWidth, end } = resolve()
+							const lineWidth = lineWidthOf(row)
+							if (ends === null) {
+								// Under Box the point is the median line, inside the box.
+								if (plan.hidesPoints)
+									return {
+										across: halfWidth + lineWidth / 2,
+										along: (lineWidth * BOX_MEDIAN_STROKE_FACTOR) / 2,
+									}
+								const r = glyphReach(
+									resolveMarkAesthetics(row, aestheticScales, channelConfigs).radius,
+									pointOutline(row)
+								)
+								return { across: r, along: r }
+							}
+							if (!end)
+								return intervalMarkReach(
+									plan,
+									ends.map((e) => plan.roles[e.specIndex] ?? "unused"),
+									halfWidth,
+									lineWidth
+								)
+							const endOutline = outlineWidthResolver(end.configs)
 							let r = 0
-							for (const e of ends)
+							for (const e of ends) {
+								const endRow = intervalEndRow(row, e.field)
 								r = Math.max(
 									r,
-									resolveMarkAesthetics(intervalEndRow(row, e.field), end.scales, end.configs)
-										.radius
+									glyphReach(
+										resolveMarkAesthetics(endRow, end.scales, end.configs).radius,
+										endOutline(endRow)
+									)
 								)
-							return r
+							}
+							return { across: r, along: r }
 						},
 					}
 				})()

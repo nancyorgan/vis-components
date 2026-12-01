@@ -9442,6 +9442,12 @@
 				"string"
 			]
 		},
+		"channelConfigs.pattern.customIntervalLineDash": {
+			"kinds": [
+				"null",
+				"string"
+			]
+		},
 		"channelConfigs.pattern.customPatterns": {
 			"doc": "Per-chart custom fill patterns (uploaded black-and-white images: an SVG kept as vector, a PNG / JPEG reduced to a grayscale ink mask — see `lib/customPatterns`).",
 			"items": {
@@ -9634,6 +9640,52 @@
 		"channelConfigs.pattern.intervalInkColors.*": {
 			"color": true,
 			"kinds": [
+				"string"
+			]
+		},
+		"channelConfigs.pattern.intervalLineCustomDashOverrides": {
+			"doc": "Per-level user-typed dasharray, like `customDashOverrides`; wins over `intervalLineDashOverrides` for that level when it parses.",
+			"kinds": [
+				"object"
+			]
+		},
+		"channelConfigs.pattern.intervalLineCustomDashOverrides.*": {
+			"kinds": [
+				"string"
+			]
+		},
+		"channelConfigs.pattern.intervalLineDash": {
+			"doc": "The default Interval line dash, while it varies by nothing. Absent = solid. `customIntervalLineDash` is the picker's \"Custom\" dasharray and wins over it when it parses (`sanitizeCustomDasharray`).",
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"blank",
+				"dash-dot",
+				"dashed",
+				"dotted",
+				"solid"
+			]
+		},
+		"channelConfigs.pattern.intervalLineDashOverrides": {
+			"doc": "Per-level Interval line dash (index into DASH_CYCLE, or \"none\" for solid), like `dashOverrides`; a level with no entry draws solid (no auto-cycle: the strokes stay solid until a dash is picked).",
+			"kinds": [
+				"object"
+			]
+		},
+		"channelConfigs.pattern.intervalLineDashOverrides.*": {
+			"kinds": [
+				"number",
+				"string"
+			],
+			"values": [
+				"none"
+			]
+		},
+		"channelConfigs.pattern.intervalLineField": {
+			"doc": "INTERVAL LINE DASH — the intervals' strokes (error bars, a Segment's line, the Ticks, a box's outline, whiskers and median, a bar's outline: what the Color panel's \"Interval line\" slot colors) take a dash of their own, the Pattern menu's \"Interval line\" item; the short end strokes (error-bar caps, a…",
+			"kinds": [
+				"null",
 				"string"
 			]
 		},
@@ -11865,6 +11917,24 @@
 			"doc": "Stroke width (px) of the intervals' Interval line (Size → Interval line): the error bars (a thick bar draws at 2.5× it), a Segment's line, the Ticks, a Box's outline, whiskers and median (the median at 1.5×), and a Bar's outline.",
 			"kinds": [
 				"number"
+			]
+		},
+		"channelConfigs.shape.intervalLineWidthByValue": {
+			"doc": "Per-level Interval line thickness (px) for `intervalLineWidthField`, keyed by the stringified cell. Seeded with every level when a variable is picked; a level with no entry takes the single thickness.",
+			"kinds": [
+				"object"
+			]
+		},
+		"channelConfigs.shape.intervalLineWidthByValue.*": {
+			"kinds": [
+				"number"
+			]
+		},
+		"channelConfigs.shape.intervalLineWidthField": {
+			"doc": "\"Vary by\" variable for the Interval line's thickness (Size → Interval line), like `outlineWidthField`.",
+			"kinds": [
+				"null",
+				"string"
 			]
 		},
 		"channelConfigs.shape.outlineColor": {

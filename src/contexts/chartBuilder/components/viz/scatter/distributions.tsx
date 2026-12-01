@@ -680,6 +680,10 @@ export const DensityCurveShape = ({
 	)
 }
 
+/** How much thicker a box's median line is than its outline. A data label
+ *  placed against an interval Box's median clears half of it. */
+export const BOX_MEDIAN_STROKE_FACTOR = 1.5
+
 /** A box: the body from `q1` to `q3`, a median line across it, and whiskers
  * out to `lowerWhisker` / `upperWhisker` with a cap at each end. The
  * computed box overlay passes every part; an interval Box (one row's own
@@ -697,6 +701,7 @@ export const BoxShape = ({
 	fillOpacity,
 	strokeOpacity,
 	strokeWidth,
+	strokeDasharray,
 }: {
 	box: {
 		q1: number
@@ -715,7 +720,14 @@ export const BoxShape = ({
 	fillOpacity: number
 	strokeOpacity: number
 	strokeWidth: number
+	/** A dash for the box's strokes — the outline, the whisker stems and the
+	 *  median (an interval Box's Interval line dash); the whiskers' short caps
+	 *  stay solid. Absent = solid. */
+	strokeDasharray?: string
 }) => {
+	// The caps end the whiskers: a dash a few pixels long reads as a broken
+	// cap, so they draw solid under a dashed box.
+	const capDash = strokeDasharray ? "none" : undefined
 	const v = (n: number | null | undefined) =>
 		n === null || n === undefined ? null : applyPositionScale(valueScale, n, valueType)
 	const q1Px = v(box.q1)
@@ -745,7 +757,7 @@ export const BoxShape = ({
 		return (
 			// stroke-opacity and stroke-width are inherited by every stroked
 			// child below; the median line overrides width for emphasis.
-			<g strokeOpacity={strokeOpacity} strokeWidth={strokeWidth}>
+			<g strokeOpacity={strokeOpacity} strokeWidth={strokeWidth} strokeDasharray={strokeDasharray}>
 				{/* The whisker stems stop at the box edges rather than running
 				    through the box: a translucent or empty fill would otherwise
 				    show the stem bisecting the body. */}
@@ -771,6 +783,7 @@ export const BoxShape = ({
 							x2={hi - halfWidth * 0.4}
 							y2={loPx}
 							stroke={color}
+							strokeDasharray={capDash}
 						/>
 						<line
 							x1={lo + halfWidth * 0.4}
@@ -778,6 +791,7 @@ export const BoxShape = ({
 							x2={hi - halfWidth * 0.4}
 							y2={hiPx}
 							stroke={color}
+							strokeDasharray={capDash}
 						/>
 					</>
 				)}
@@ -797,7 +811,7 @@ export const BoxShape = ({
 						x2={hi}
 						y2={medianPx}
 						stroke={color}
-						strokeWidth={strokeWidth * 1.5}
+						strokeWidth={strokeWidth * BOX_MEDIAN_STROKE_FACTOR}
 					/>
 				)}
 			</g>
@@ -809,7 +823,7 @@ export const BoxShape = ({
 	return (
 		// stroke-opacity and stroke-width are inherited by every stroked
 		// child below; the median line overrides width for emphasis.
-		<g strokeOpacity={strokeOpacity} strokeWidth={strokeWidth}>
+		<g strokeOpacity={strokeOpacity} strokeWidth={strokeWidth} strokeDasharray={strokeDasharray}>
 			{/* Stems stop at the box edges — see the vertical branch. */}
 			{whiskers && (
 				<>
@@ -833,6 +847,7 @@ export const BoxShape = ({
 						x2={loPx}
 						y2={hi - halfWidth * 0.4}
 						stroke={color}
+						strokeDasharray={capDash}
 					/>
 					<line
 						x1={hiPx}
@@ -840,6 +855,7 @@ export const BoxShape = ({
 						x2={hiPx}
 						y2={hi - halfWidth * 0.4}
 						stroke={color}
+						strokeDasharray={capDash}
 					/>
 				</>
 			)}
@@ -859,7 +875,7 @@ export const BoxShape = ({
 					x2={medianPx}
 					y2={hi}
 					stroke={color}
-					strokeWidth={strokeWidth * 1.5}
+					strokeWidth={strokeWidth * BOX_MEDIAN_STROKE_FACTOR}
 				/>
 			)}
 		</g>

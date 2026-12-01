@@ -9,14 +9,21 @@
  * end" or "Right of the mark" sits the same way on both.
  *
  *  - Along the MEASURE axis (`measurePoint`): the run's middle, just inside
- *    its base or its end, or just past its end — each a pad off the edge.
+ *    its base or its end, or just past its end — each a pad off the mark's
+ *    DRAWN edge: the value plus the mark's reach past it (`MeasureRun.reach`
+ *    — a stroke's half-width, a dot's radius), so a thick cap or a large dot
+ *    never eats the gap.
  *  - Across the CATEGORY axis (`categoryPoint`): the mark's center, or just
- *    past its leading / trailing edge plus the pad, so the Adjust-position
+ *    past its leading / trailing edge plus the pad (the span the caller
+ *    passes is the mark as drawn, stroke included), so the Adjust-position
  *    nudges measure from the edge and a label beside a mark keeps its
  *    distance however wide the mark draws.
  *  - The hang (`labelHang`): a label beside the mark hangs away from it, and
  *    a label past the end hangs clear of the end — the block's near edge,
  *    not its middle, sits on the point — in the direction the run points.
+ *    The layer realizes the hang on the label's INK (or its text
+ *    background), the same on every side (`alignBoxToAnchorEdge`), so a
+ *    label below a mark clears it by exactly the pad a label above it does.
  *
  * Pure: pixels in, pixels out. */
 
@@ -41,8 +48,16 @@ export type LabelHang = {
 /** A mark's run along the measure axis, in px: from its base to its end,
  *  and which way "past the end" points (+1 = toward larger px). A bar runs
  *  from its baseline to its tip (`measureRunDirection`); a single value has
- *  start = end and a direction given by the caller. */
-export type MeasureRun = { startPx: number; endPx: number; direction: 1 | -1 }
+ *  start = end and a direction given by the caller. `reach` is how far the
+ *  mark is DRAWN past its values (px): half a stroke's width (a cap, a bar's
+ *  outline, a box's edge), a dot's radius; the pad is measured from there.
+ *  Absent = 0. */
+export type MeasureRun = {
+	startPx: number
+	endPx: number
+	direction: 1 | -1
+	reach?: number
+}
 
 /** The way a run from `startPx` to `endPx` points: toward larger px when it
  *  grows that way or not at all (a zero-length bar), else smaller. */
@@ -50,22 +65,24 @@ export const measureRunDirection = (startPx: number, endPx: number): 1 | -1 =>
 	endPx >= startPx ? 1 : -1
 
 /** The measure-axis point for a placement: the run's middle ("center"), a
- *  pad inside its base or its end, or a pad past its end. */
+ *  pad inside its base or its end, or a pad past its end — each pad taken
+ *  from the mark's drawn edge (`MeasureRun.reach`). */
 export const measurePoint = (
 	run: MeasureRun,
 	position: LabelMeasurePlacement,
 	pad: number
 ): number => {
 	if (position === "center") return (run.startPx + run.endPx) / 2
-	if (position === "inside-base") return run.startPx + run.direction * pad
-	if (position === "inside-end") return run.endPx - run.direction * pad
-	return run.endPx + run.direction * pad
+	const off = pad + (run.reach ?? 0)
+	if (position === "inside-base") return run.startPx + run.direction * off
+	if (position === "inside-end") return run.endPx - run.direction * off
+	return run.endPx + run.direction * off
 }
 
 /** The category-axis point for a side: the mark's center, or a pad past its
  *  leading ("before": left / above) or trailing ("after": right / below)
- *  edge. `span` is the mark's extent across the category axis, in px,
- *  `startPx` ≤ `endPx`. */
+ *  edge. `span` is the mark's extent across the category axis as drawn
+ *  (its stroke included), in px, `startPx` ≤ `endPx`. */
 export const categoryPoint = (
 	span: { startPx: number; endPx: number },
 	side: LabelSidePlacement,
@@ -113,7 +130,8 @@ export const placeLabel = (args: {
 	/** The axis the marks' values run along: "y" on a vertical chart. */
 	measureAxis: "x" | "y"
 	run: MeasureRun
-	/** The mark's extent across the category axis, `startPx` ≤ `endPx`. */
+	/** The mark's extent across the category axis as drawn (stroke
+	 *  included), `startPx` ≤ `endPx`. */
 	span: { startPx: number; endPx: number }
 	position: LabelMeasurePlacement
 	side: LabelSidePlacement

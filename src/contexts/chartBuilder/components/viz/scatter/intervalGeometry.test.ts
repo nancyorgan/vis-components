@@ -13,6 +13,7 @@ import {
 	intervalHalfWidth,
 	intervalInsetRange,
 	intervalLine,
+	intervalMarkReach,
 	intervalMeasureRaw,
 	intervalPoint,
 	intervalRect,
@@ -282,5 +283,31 @@ describe("paint order", () => {
 	it("paints the last interval first, so the first lands on top", () => {
 		expect(paintOrder(3)).toEqual([2, 1, 0])
 		expect(paintOrder(0)).toEqual([])
+	})
+})
+
+describe("intervalMarkReach — how far a mark is drawn around a label's value", () => {
+	const plan = (drawAs: IntervalPlan["drawAs"], roles: IntervalPlan["roles"]) => ({ drawAs, roles })
+	it("error bars: the caps plus half the line across; half the line (a thick bar's own) along", () => {
+		const one = plan("errorBars", ["single"])
+		expect(intervalMarkReach(one, ["single"], 10, 3)).toEqual({ across: 6 + 1.5, along: 1.5 })
+		const nested = plan("errorBars", ["thick", "thin"])
+		expect(intervalMarkReach(nested, ["thin"], 10, 2).along).toBe(1)
+		expect(intervalMarkReach(nested, ["thick"], 10, 2).along).toBe(2.5)
+		// A thick bar alone has no caps: half its own stroke across.
+		expect(intervalMarkReach(plan("errorBars", ["thick"]), ["thick"], 10, 2).across).toBe(2.5)
+	})
+	it("a box, a bar or ticks: the half-width plus half the outline across, half the outline along", () => {
+		for (const d of ["box", "bars", "ticks"] as const)
+			expect(intervalMarkReach(plan(d, ["single"]), ["single"], 10, 1)).toEqual({
+				across: 10.5,
+				along: 0.5,
+			})
+	})
+	it("a band draws no width and no stroke", () => {
+		expect(intervalMarkReach(plan("band", ["single"]), ["single"], 10, 3)).toEqual({
+			across: 0,
+			along: 0,
+		})
 	})
 })

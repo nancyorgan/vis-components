@@ -573,6 +573,65 @@ describe("applySettings: a part's own color, opacity, saturation, brightness and
 		expect(own.channelConfigs.shape?.outlineWidthByValue).toEqual({ West: 3 })
 	})
 
+	describe("the Interval line's own Vary bys, as Size and Pattern pick them", () => {
+		/** Error bars on a strip plot: each row one interval mark. */
+		const errorBars = (drawAs?: "box"): Visual => {
+			const v = base()
+			return {
+				...v,
+				encodings: { ...v.encodings, x: { field: "region" }, y: { field: "sales" } },
+				channelConfigs: {
+					...v.channelConfigs,
+					interval: { pairs: [{ from: "year", to: "sales" }], ...(drawAs ? { drawAs } : {}) },
+				},
+			}
+		}
+
+		it("thickness: one per level at the thickness the section shows, and reads the rows for it", () => {
+			expect(settingsReadRows({ channelConfigs: { shape: { intervalLineWidthField: "region" } } })).toBe(true)
+			// Untouched, the error bars' 3 px; a box's 1 px; else its own.
+			const v = ok({ channelConfigs: { shape: { intervalLineWidthField: "region" } } }, errorBars())
+			expect(v.channelConfigs.shape?.intervalLineWidthByValue).toEqual({ East: 3, North: 3, West: 3 })
+			expect(v.channelConfigs.shape?.intervalLineWidth).toBeUndefined()
+			const box = ok({ channelConfigs: { shape: { intervalLineWidthField: "region" } } }, errorBars("box"))
+			expect(box.channelConfigs.shape?.intervalLineWidthByValue).toEqual({ East: 1, North: 1, West: 1 })
+			const own = ok(
+				{ channelConfigs: { shape: { intervalLineWidth: 5, intervalLineWidthField: "region" } } },
+				errorBars()
+			)
+			expect(own.channelConfigs.shape?.intervalLineWidthByValue).toEqual({ East: 5, North: 5, West: 5 })
+			// None clears the map; a map sent along is kept, in the box's range.
+			const none = ok({ channelConfigs: { shape: { intervalLineWidthField: null } } }, v)
+			expect(none.channelConfigs.shape).toMatchObject({ intervalLineWidthField: null, intervalLineWidthByValue: {} })
+			const sent = ok(
+				{ channelConfigs: { shape: { intervalLineWidthField: "region", intervalLineWidthByValue: { West: 99 } } } },
+				errorBars()
+			)
+			expect(sent.channelConfigs.shape?.intervalLineWidthByValue).toEqual({ West: OVERLAY_LINE_THICKNESS_MAX })
+		})
+
+		it("dash: its own Vary by and per-level picks, beside the Interval fill's", () => {
+			const v = ok(
+				{ channelConfigs: { pattern: { intervalLineField: "region", intervalLineDashOverrides: { West: 1 } } } },
+				errorBars()
+			)
+			expect(v.channelConfigs.pattern).toMatchObject({
+				intervalLineField: "region",
+				intervalLineDashOverrides: { West: 1 },
+			})
+			expect(v.channelConfigs.pattern?.intervalField).toBeUndefined()
+			const none = ok({ channelConfigs: { pattern: { intervalLineField: null, intervalLineDash: "dotted" } } }, v)
+			expect(none.channelConfigs.pattern).toMatchObject({
+				intervalLineField: null,
+				intervalLineDash: "dotted",
+				intervalLineDashOverrides: { West: 1 },
+			})
+			expect(paths({ channelConfigs: { pattern: { intervalLineDash: "zigzag" } } }, errorBars())).toEqual([
+				"channelConfigs.pattern.intervalLineDash",
+			])
+		})
+	})
+
 	it("keeps a thickness to its box's range and a level to its slider's", () => {
 		const v = ok(
 			{

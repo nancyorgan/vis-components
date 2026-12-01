@@ -59,6 +59,7 @@ import {
 	type IntervalEndsPart,
 } from "./intervalEnds"
 import { intervalSettingsEffects } from "./intervalEncoding"
+import { intervalLineWidthVaryBy, withIntervalLineDashVaryBy } from "./intervalLineStyle"
 import { resolveIntervalPlan } from "./intervals"
 import {
 	LEGEND_CHANNELS,
@@ -132,6 +133,7 @@ export const SETTINGS_READING_ROWS = [
 	"channelConfigs.connection.thicknessField",
 	"channelConfigs.length.segmentThicknessField",
 	"channelConfigs.shape.outlineWidthField",
+	"channelConfigs.shape.intervalLineWidthField",
 	"channelConfigs.facet.rows",
 	"channelConfigs.facet.cols",
 	"channelConfigs.facet.proportionalSizingX",
@@ -286,6 +288,7 @@ Object.assign(CLAMPS, {
 	"channelConfigs.shape.regionOutlineWidth": outlineThickness,
 	"channelConfigs.shape.densityCurveOutlineWidth": overlayLineThickness,
 	"channelConfigs.shape.intervalLineWidth": overlayLineThickness,
+	"channelConfigs.shape.intervalLineWidthByValue.*": overlayLineThickness,
 	"channelConfigs.x.regression.strokeWidth": overlayLineThickness,
 	"channelConfigs.connection.smoothing": unit,
 	"channelConfigs.defaultOpacity": unit,
@@ -562,6 +565,30 @@ export const applySettingEffects = (
 			},
 		})
 	}
+	// The Interval line's thickness by a variable: the Size section's pick
+	// (one thickness per level at the single thickness it shows, its Draw
+	// as's default when it has none of its own).
+	const intervalShape = configs().shape
+	if (
+		intervalShape &&
+		has(patch, "channelConfigs", "shape", "intervalLineWidthField") &&
+		!has(patch, "channelConfigs", "shape", "intervalLineWidthByValue")
+	) {
+		const field = intervalShape.intervalLineWidthField ?? null
+		const drawAs = resolveIntervalPlan(modeOf(v, typeOf), v.encodings, configs(), typeOf)?.drawAs ?? null
+		setConfigs({
+			...configs(),
+			shape: {
+				...intervalShape,
+				...intervalLineWidthVaryBy(intervalShape, field, field ? levelsOf(field) : [], drawAs),
+			},
+		})
+	}
+	// The Interval line's dash "Vary by", as the Pattern menu picks it.
+	const intervalLineDashBy = sent(patch, "channelConfigs", "pattern", "intervalLineField")
+	const patterned = configs().pattern
+	if (patterned && (intervalLineDashBy === null || typeof intervalLineDashBy === "string"))
+		setConfigs({ ...configs(), pattern: withIntervalLineDashVaryBy(patterned, intervalLineDashBy) })
 
 	// A part's own color, opacity, saturation or brightness (PER_PART_MAPS).
 	// An entry is stored whole, as its menu stores it, and a new "Vary by"

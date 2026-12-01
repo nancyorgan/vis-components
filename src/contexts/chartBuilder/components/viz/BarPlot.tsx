@@ -219,6 +219,14 @@ export const BarPlot = (props: BarPlotProps = {}) => {
 	const aestheticScales = useAestheticScales()
 	const legendHighlight = useLegendHighlight()
 	const markHover = useMarkHoverHighlight(aestheticScales.hue?.field.name ?? null)
+	// A bar label placed against its slice clears the slice's outline: half
+	// its stroke past the rect, read off the slice's rows as the rects read
+	// it (an invisible outline reaches nowhere).
+	const barOutlineFor = markOutlineResolver(channelConfigs, aestheticScales)
+	const barOutlineReach = (rows: ReadonlyArray<Record<string, unknown>> | undefined) => {
+		const o = barOutlineFor(rows?.[0] ?? {})
+		return o.strokeOpacity > 0 && o.strokeWidth > 0 ? o.strokeWidth / 2 : 0
+	}
 	// Combo marks layer: the same hover plumbing ScatterPlot gives its points
 	// and lines. "Show tooltips only at points" and the Draw-order ranking
 	// apply to the layer exactly as on a scatter.
@@ -1142,6 +1150,7 @@ export const BarPlot = (props: BarPlotProps = {}) => {
 								groupHighlight(legendHighlight, groupValues, aestheticScales)
 									.opacityMul,
 							labelPointsScope: dataLabelsCfg?.labelPointsScope,
+							outlineReach: barOutlineReach,
 						})}
 					/>
 				)}
@@ -1796,6 +1805,7 @@ export const buildBarAnchors = ({
 	labelPointsScope,
 	barTotalField,
 	valueIsBarTotal,
+	outlineReach,
 }: {
 	aggregation: Extract<Aggregation, { kind: "ok" }>
 	categoryScale: ReturnType<typeof scaleBand<string>>
@@ -1864,6 +1874,10 @@ export const buildBarAnchors = ({
 	 *  its bar's total — the sum of the layers in its physical bar (its leaf
 	 *  sub-band, on its sign side) — in place of its `textValue`. */
 	valueIsBarTotal?: boolean
+	/** How far a slice's outline is drawn past its rect (half its stroke,
+	 *  px), from the slice's rows: a label inside or past its end, or beside
+	 *  it, keeps the pad from the outline's outer edge. Absent = 0. */
+	outlineReach?: (rows: ReadonlyArray<Record<string, unknown>> | undefined) => number
 }): DataLabelAnchor[] => {
 	const anchors: DataLabelAnchor[] = []
 	const maxLeaves = countMaxLeaves(aggregation.stacks, modes)
@@ -1958,12 +1972,18 @@ export const buildBarAnchors = ({
 			// and "past the end" points the way it grows.
 			const startPx = measureScale(sliceStart)
 			const endPx = measureScale(sliceEnd)
+			// The slice as drawn: its outline reaches half a stroke past it.
+			const reach = outlineReach?.(slice.rows) ?? 0
 			const run = {
 				startPx,
 				endPx,
 				direction: measureRunDirection(startPx, endPx),
+				reach,
 			}
-			const span = { startPx: sliceCatPos, endPx: sliceCatPos + sliceCatSize }
+			const span = {
+				startPx: sliceCatPos - reach,
+				endPx: sliceCatPos + sliceCatSize + reach,
+			}
 			const placeAt = (
 				p: NonNullable<typeof position>,
 				s: NonNullable<typeof side>

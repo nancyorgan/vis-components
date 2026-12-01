@@ -1015,6 +1015,17 @@ export type ShapeConfig = {
 	 * for a box's or a bar's strokes — what each drew at before it could be
 	 * set. 0 hides the strokes. */
 	intervalLineWidth?: number
+	/** "Vary by" variable for the Interval line's thickness (Size → Interval
+	 * line), like `outlineWidthField`. When set, each interval mark (one row)
+	 * takes `intervalLineWidthByValue[String(row[field])]`, falling back to the
+	 * single thickness (`intervalLineWidth`, else its Draw-as default); the
+	 * thick bar's 2.5× and the median's 1.5× multiply it. Absent / null = one
+	 * thickness (`lib/intervalLineStyle.ts`). */
+	intervalLineWidthField?: string | null
+	/** Per-level Interval line thickness (px) for `intervalLineWidthField`,
+	 * keyed by the stringified cell. Seeded with every level when a variable
+	 * is picked; a level with no entry takes the single thickness. */
+	intervalLineWidthByValue?: Record<string, number>
 	/** Outline thickness (px) of a DOT MAP's regions — the geography behind
 	 * its points (Size → Region outline). Absent = the points' own
 	 * `outlineWidth`, which is what the regions drew at before they could be
@@ -1207,6 +1218,31 @@ export type PatternConfig = {
 	 * `defaultIntervalPattern` fills every body. A name = that variable's
 	 * levels drive the per-level picks, independent of the points. */
 	intervalField?: string | null
+	/** INTERVAL LINE DASH — the intervals' strokes (error bars, a Segment's
+	 * line, the Ticks, a box's outline, whiskers and median, a bar's outline:
+	 * what the Color panel's "Interval line" slot colors) take a dash of their
+	 * own, the Pattern menu's "Interval line" item; the short end strokes
+	 * (error-bar caps, a box's whisker caps, the open / close ticks) stay
+	 * solid. Read only while the intervals draw a stroke (`intervalDrawsLine`).
+	 * All sparse: absent = solid. What it VARIES BY, like `intervalField`:
+	 * absent = Auto, the Pattern variable (per-level picks in
+	 * `intervalLineDashOverrides` keyed by its levels; none mapped = the
+	 * default dash); `null` = none, one `intervalLineDash` for every mark; a
+	 * name = that variable's levels, independent of the points
+	 * (`lib/intervalLineStyle.ts`). */
+	intervalLineField?: string | null
+	/** The default Interval line dash, while it varies by nothing. Absent =
+	 * solid. `customIntervalLineDash` is the picker's "Custom" dasharray and
+	 * wins over it when it parses (`sanitizeCustomDasharray`). */
+	intervalLineDash?: LineDashPattern
+	customIntervalLineDash?: string | null
+	/** Per-level Interval line dash (index into DASH_CYCLE, or "none" for
+	 * solid), like `dashOverrides`; a level with no entry draws solid (no
+	 * auto-cycle: the strokes stay solid until a dash is picked). */
+	intervalLineDashOverrides?: Record<string, PatternOverride>
+	/** Per-level user-typed dasharray, like `customDashOverrides`; wins over
+	 * `intervalLineDashOverrides` for that level when it parses. */
+	intervalLineCustomDashOverrides?: Record<string, string>
 	/** POINT OUTLINE DASH (polygon mode / radar): the dash the point glyphs'
 	 * outline ring draws with — the Pattern menu's "Point outline"
 	 * subsection, the fourth radar target beside Point fill, Connection

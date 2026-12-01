@@ -15,7 +15,11 @@
  *  - the Interval line paints the strokes — error bars and their caps, a
  *    Segment's line, the Ticks, a box's outline, whiskers and median, a
  *    bar's outline — with its color, Saturation / Brightness and opacity, at
- *    its thickness (`resolveIntervalLineWidth`; a thick error bar 2.5 × it).
+ *    its thickness (`intervalLineWidthResolver`, per row by its own "Vary
+ *    by"; a thick error bar 2.5 × it), in its dash
+ *    (`intervalLineDashResolver`, stretched with a stroke thicker than the
+ *    untouched 3 px — `intervalLineDashAt`; the caps and the open / close
+ *    ticks stay solid).
  * Untouched, both follow the Color variable (`defaultColorSlot`): the line
  * in the marks' colors, the fill in their pale fill-palette twins. A
  * Segment's two ends are POINTS (glyph, size, fill, outline), alike until
@@ -44,9 +48,10 @@ import {
 	intervalDrawsFill,
 	intervalFillDefaultOpacity,
 	intervalHasWidth,
-	resolveIntervalLineWidth,
 	type IntervalPlan,
 } from "../../../lib/intervals"
+import { intervalLineDashAt, intervalLineDashResolver } from "../../../lib/intervalLineDash"
+import { intervalLineWidthResolver } from "../../../lib/intervalLineStyle"
 import { outlineWidthResolver } from "../../../lib/markOutline"
 import { OPACITY_SLOT_DEFS } from "../../../lib/opacitySlots"
 import type { PatternDefSpec } from "../../../lib/patternDefs"
@@ -388,9 +393,15 @@ export const renderIntervalMarks = (args: IntervalLayerArgs): React.ReactNode =>
 		const localDim = highlight ? 1 : hoveredIdx === null || hoveredIdx === it.i ? 1 : 0.3
 		return { mh, focus: localDim * mh.opacityMul }
 	}
-	// The intervals' two parts, per row, and the Interval line's thickness.
+	// The intervals' two parts, per row, and the Interval line's thickness
+	// and dash, per row (each by its own "Vary by"; the dash follows the
+	// Pattern variable under Auto).
 	const paintOf = intervalStyler({ plan, channelConfigs, aestheticScales })
-	const lineWidth = resolveIntervalLineWidth(channelConfigs.shape, plan.drawAs)
+	const lineWidthOf = intervalLineWidthResolver(channelConfigs.shape, plan.drawAs)
+	const dashOf = intervalLineDashResolver(
+		channelConfigs.pattern,
+		aestheticScales.pattern?.field.name ?? null
+	)
 	/** A body's paint: its pattern over its Interval fill, else the fill. */
 	const bodyFill = (row: Row, paint: IntervalPaint): string => {
 		const pattern = intervalPatternDef(row, paint, aestheticScales, channelConfigs)
@@ -468,6 +479,7 @@ export const renderIntervalMarks = (args: IntervalLayerArgs): React.ReactNode =>
 					const whiskerValues = whiskers ? intervalBounds(it.row, whiskers) : null
 					const median = plan.measureField ? parseNumericCell(it.row[plan.measureField]) : null
 					const paint = paintOf(it.row)
+					const lineWidth = lineWidthOf(it.row)
 					const { mh, focus } = focusOf(it)
 					return (
 						<g
@@ -495,6 +507,7 @@ export const renderIntervalMarks = (args: IntervalLayerArgs): React.ReactNode =>
 								fillOpacity={paint.fillOpacity}
 								strokeOpacity={mh.outline ? 1 : paint.lineOpacity}
 								strokeWidth={mh.outline ? Math.max(lineWidth, mh.outlineWidth) : lineWidth}
+								strokeDasharray={intervalLineDashAt(dashOf(it.row), lineWidth)}
 							/>
 						</g>
 					)
@@ -509,6 +522,8 @@ export const renderIntervalMarks = (args: IntervalLayerArgs): React.ReactNode =>
 				{sorted.map((it) => {
 					const paint = paintOf(it.row)
 					const fill = bodyFill(it.row, paint)
+					const lineWidth = lineWidthOf(it.row)
+					const dash = intervalLineDashAt(dashOf(it.row), lineWidth)
 					const { mh, focus } = focusOf(it)
 					return (
 						<g key={it.i} data-interval-mark="bars" opacity={focus} {...hoverProps(it)}>
@@ -524,6 +539,7 @@ export const renderIntervalMarks = (args: IntervalLayerArgs): React.ReactNode =>
 										stroke={mh.outline ?? paint.line}
 										strokeWidth={mh.outline ? Math.max(lineWidth, mh.outlineWidth) : lineWidth}
 										strokeOpacity={mh.outline ? 1 : paint.lineOpacity}
+										strokeDasharray={dash}
 									/>
 								)
 							})}
@@ -590,6 +606,8 @@ export const renderIntervalMarks = (args: IntervalLayerArgs): React.ReactNode =>
 			<g data-interval-layer="segment">
 				{sorted.map((it) => {
 					const paint = paintOf(it.row)
+					const lineWidth = lineWidthOf(it.row)
+					const dash = intervalLineDashAt(dashOf(it.row), lineWidth)
 					const { mh, focus } = focusOf(it)
 					return (
 						<g key={it.i} data-interval-mark="segment" opacity={focus} {...hoverProps(it)}>
@@ -606,6 +624,7 @@ export const renderIntervalMarks = (args: IntervalLayerArgs): React.ReactNode =>
 											stroke={mh.fill ?? paint.line}
 											strokeWidth={lineWidth}
 											strokeLinecap={INTERVAL_LINECAP}
+											strokeDasharray={dash}
 											opacity={paint.lineOpacity}
 										/>
 										{endGlyph(it, mh, spec.from, from, "from")}
@@ -620,13 +639,18 @@ export const renderIntervalMarks = (args: IntervalLayerArgs): React.ReactNode =>
 		)
 	}
 
-	// Error bars and ticks: strokes in the Interval line.
+	// Error bars and ticks: strokes in the Interval line. The dash runs along
+	// the interval — an error bar, the ticks' high–low line — while the short
+	// strokes that end it (the caps, the open / close ticks) stay solid: a
+	// dash a few pixels long reads as a broken cap, not as a pattern.
 	const capHalf = halfWidth * INTERVAL_CAP_FRACTION
 	const ticks = plan.drawAs === "ticks"
 	return (
 		<g data-interval-layer={plan.drawAs}>
 			{sorted.map((it) => {
 				const paint = paintOf(it.row)
+				const lineWidth = lineWidthOf(it.row)
+				const dash = dashOf(it.row)
 				const { mh, focus } = focusOf(it)
 				return (
 					<g
@@ -650,13 +674,16 @@ export const renderIntervalMarks = (args: IntervalLayerArgs): React.ReactNode =>
 										data-interval-role={role}
 										{...l}
 										strokeWidth={lineWidth}
+										strokeDasharray={
+											role === "line" ? intervalLineDashAt(dash, lineWidth) : undefined
+										}
 									/>
 								))
 							const { main, caps } = errorBarLines(role, categoryAxis, it.center, sp, capHalf)
 							const width = role === "thick" ? lineWidth * INTERVAL_THICK_STROKE_FACTOR : lineWidth
 							return (
 								<g key={k} data-interval-role={role} strokeWidth={width}>
-									<line {...main} />
+									<line {...main} strokeDasharray={intervalLineDashAt(dash, width)} />
 									{caps.map((c, j) => (
 										// eslint-disable-next-line react/no-array-index-key -- the From cap then the To cap
 										<line key={j} {...c} />

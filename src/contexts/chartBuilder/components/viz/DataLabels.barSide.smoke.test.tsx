@@ -7,7 +7,7 @@ import {
 	DEFAULT_DATA_LABELS_CONFIG,
 	type DataLabelsConfig,
 } from "../../lib/channelConfig"
-import { BAR_LABEL_EDGE_PAD_PX, labelHeight } from "../../lib/dataLabelsLayout"
+import { BAR_LABEL_EDGE_PAD_PX, estimateLabelInk } from "../../lib/dataLabelsLayout"
 import { ptToPx } from "../../lib/fontUnit"
 import { DEFAULT_LABELS_CONFIG } from "../../lib/labelsConfig"
 // Axis titles seeded cleared (""): jsdom gives the chart a tiny fallback
@@ -111,15 +111,25 @@ const dataLabels = (container: HTMLElement) =>
 
 const num = (el: Element, attr: string) => Number(el.getAttribute(attr) ?? NaN)
 
-/** Right edge of the widest-reaching bar slice: `x + width` over the bar
- *  rects (the ones whose parent group carries the chart's slices). */
+/** The bar slices' rects (the ones whose parent group carries the chart's
+ *  slices). */
+const barRects = (container: HTMLElement) =>
+	[...container.querySelectorAll("rect")].filter(
+		(r) => r.getAttribute("fill")?.startsWith("#") && num(r, "height") > 0
+	)
+/** How far a slice's outline is drawn past its rect: half its stroke. A
+ *  label placed against the bar keeps the pad from there. */
+const outlineReach = (container: HTMLElement) => {
+	const widths = new Set(barRects(container).map((r) => num(r, "stroke-width")))
+	expect(widths.size).toBe(1)
+	return ([...widths][0] ?? 0) / 2
+}
+/** Right edge of each bar slice as drawn: `x + width` plus its outline. */
 const barRightEdges = (container: HTMLElement) =>
-	[...container.querySelectorAll("rect")]
-		.filter((r) => r.getAttribute("fill")?.startsWith("#") && num(r, "height") > 0)
-		.map((r) => num(r, "x") + num(r, "width"))
+	barRects(container).map((r) => num(r, "x") + num(r, "width") + outlineReach(container))
 
 describe("Data labels — Bar side on stacked bars", () => {
-	it("'after' starts every label the pad past its bar's right edge, text hanging right", () => {
+	it("'after' starts every label the pad past its bar's drawn right edge, text hanging right", () => {
 		seed({ barLabelSide: "after", alignment: "right", xOffset: 0 })
 		const { container } = mount()
 		const labels = dataLabels(container)
@@ -153,14 +163,11 @@ describe("Data labels — Bar side on stacked bars", () => {
 		nudgedX.forEach((x, i) => expect(x - plainX[i]).toBeCloseTo(12, 5))
 	})
 
-	it("'before' ends every label the pad before its bar's left edge", () => {
+	it("'before' ends every label the pad before its bar's drawn left edge", () => {
 		seed({ barLabelSide: "before", alignment: "left" })
 		const { container } = mount()
-		const lefts = new Set(
-			[...container.querySelectorAll("rect")]
-				.filter((r) => r.getAttribute("fill")?.startsWith("#") && num(r, "height") > 0)
-				.map((r) => num(r, "x").toFixed(3))
-		)
+		const reach = outlineReach(container)
+		const lefts = new Set(barRects(container).map((r) => (num(r, "x") - reach).toFixed(3)))
 		const labels = dataLabels(container)
 		expect(labels).toHaveLength(6)
 		for (const t of labels) {
@@ -184,25 +191,21 @@ describe("Data labels — Bar side on stacked bars", () => {
 })
 
 describe("Data labels — Outside the end hangs clear of the bar", () => {
-	it("each label's block bottom sits the pad above its slice's top: half a line further out", () => {
+	it("each label's ink bottom sits the pad above its slice's drawn top", () => {
 		seed({ barLabelPosition: "outside-end" })
 		const { container } = mount()
-		const tops = new Set(
-			[...container.querySelectorAll("rect")]
-				.filter((r) => r.getAttribute("fill")?.startsWith("#") && num(r, "height") > 0)
-				.map((r) => num(r, "y").toFixed(3))
-		)
+		const reach = outlineReach(container)
+		const tops = new Set(barRects(container).map((r) => (num(r, "y") - reach).toFixed(3)))
 		const labels = dataLabels(container)
 		expect(labels).toHaveLength(6)
 		for (const t of labels) {
-			const half =
-				labelHeight({
-					text: t.textContent ?? "",
-					fontSize: ptToPx(DEFAULT_DATA_LABELS_CONFIG.fontSize),
-				}) / 2
+			const below = estimateLabelInk(
+				t.textContent ?? "",
+				ptToPx(DEFAULT_DATA_LABELS_CONFIG.fontSize)
+			).below
 			// The alignment is still the user's (centered), on vertical bars.
 			expect(t.getAttribute("text-anchor")).toBe("middle")
-			expect(tops.has((num(t, "y") + half + BAR_LABEL_EDGE_PAD_PX).toFixed(3))).toBe(true)
+			expect(tops.has((num(t, "y") + below + BAR_LABEL_EDGE_PAD_PX).toFixed(3))).toBe(true)
 		}
 	})
 })

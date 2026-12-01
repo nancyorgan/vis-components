@@ -23,6 +23,7 @@ const getMeasureContext = (): CanvasRenderingContext2D | null => {
  *  Multi-line (wrapped, `\n`-joined) labels measure their widest LINE —
  *  the rendered bounding box of stacked tspans is the widest line. */
 import { max } from "d3-array"
+import type { LabelInk } from "../../../lib/dataLabelsLayout"
 
 export const measureMaxLabelWidth = (
 	labels: readonly string[],
@@ -123,4 +124,60 @@ export const measureTitleWidth = (
 		widths[0] = prefixWidth + firstWithGap
 	}
 	return max(widths) as number
+}
+
+/** One line's ink around the point a data label draws it at
+ *  (`LabelInk`, `lib/dataLabelsLayout.ts`), from the browser's own metrics
+ *  for the label's font: the line's ink box (canvas `actualBoundingBox*`,
+ *  from the alphabetic baseline) shifted to the point SVG's
+ *  `dominantBaseline="middle"` puts on `y` — the middle of the x-height —
+ *  and its side bearings. Null when the canvas API or its ink metrics are
+ *  unavailable (SSR, tests): the caller estimates (`estimateLabelInk`).
+ *  Cached per font and line. */
+const inkCache = new Map<string, LabelInk | null>()
+const xHeightCache = new Map<string, number>()
+export const measureLabelInk = (
+	line: string,
+	fontSize: number,
+	fontFamily: string | null | undefined,
+	fontWeight?: number,
+	italic?: boolean
+): LabelInk | null => {
+	if (line === "") return null
+	const font = `${italic ? "italic " : ""}${fontWeight ? `${fontWeight} ` : ""}${fontSize}px ${fontFamily ?? "sans-serif"}`
+	const key = `${font}\u0000${line}`
+	const hit = inkCache.get(key)
+	if (hit !== undefined) return hit
+	const ctx = getMeasureContext()
+	let out: LabelInk | null = null
+	if (ctx) {
+		ctx.font = font
+		ctx.textBaseline = "alphabetic"
+		ctx.textAlign = "left"
+		let xHeight = xHeightCache.get(font)
+		if (xHeight === undefined) {
+			xHeight = ctx.measureText("x").actualBoundingBoxAscent
+			xHeightCache.set(font, xHeight)
+		}
+		const m = ctx.measureText(line)
+		const ascent = m.actualBoundingBoxAscent
+		const descent = m.actualBoundingBoxDescent
+		if (
+			Number.isFinite(ascent) &&
+			Number.isFinite(descent) &&
+			Number.isFinite(xHeight) &&
+			xHeight > 0 &&
+			ascent + descent > 0
+		) {
+			const mid = xHeight / 2
+			out = {
+				above: ascent - mid,
+				below: descent + mid,
+				startBearing: -m.actualBoundingBoxLeft,
+				endBearing: m.width - m.actualBoundingBoxRight,
+			}
+		}
+	}
+	inkCache.set(key, out)
+	return out
 }
