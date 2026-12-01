@@ -301,6 +301,113 @@ describe("renameFieldInConfigs — standard (view-field) rewrite", () => {
 		expect(swapped.channelConfigs.interval?.pairs?.[0]).toEqual({ from: "region", to: "sales" })
 	})
 
+	it("carries a From / To variable's Interval ends picks along — its color, glyph and size", () => {
+		const ends = { field: null, measureSource: "intervalEnds" as const }
+		const state = baseState()
+		state.encodings = { ...state.encodings, x: { field: "region" }, hue: ends, shape: ends, area: ends }
+		state.channelConfigs = {
+			interval: { pairs: [{ from: "sales", to: "profit" }], drawAs: "segment" },
+			hue: { kind: "categorical", colors: { sales: "#111111", profit: "#222222" }, stackMode: "stack" },
+			shape: { ...DEFAULT_SHAPE_CONFIG, overrides: { sales: 3 }, fillOverrides: { sales: "none" } },
+			area: { minRadius: 3, maxRadius: 18, overrides: { sales: 12 } },
+		}
+		const next = renameFieldInConfigs(state, [...fields, q("profit")], "sales", "revenue")
+		expect(next.channelConfigs.interval?.pairs).toEqual([{ from: "revenue", to: "profit" }])
+		expect(next.channelConfigs.hue).toMatchObject({ colors: { revenue: "#111111", profit: "#222222" } })
+		expect(next.channelConfigs.shape?.overrides).toEqual({ revenue: 3 })
+		expect(next.channelConfigs.shape?.fillOverrides).toEqual({ revenue: "none" })
+		expect(next.channelConfigs.area?.overrides).toEqual({ revenue: 12 })
+		// The marker itself names no variable.
+		expect(next.encodings.hue).toEqual(ends)
+		// A swap through the remap moves each variable's picks with it.
+		const swapped = remapFieldsInConfigs(state, [...fields, q("profit")], { sales: "profit", profit: "sales" })
+		expect(swapped.channelConfigs.hue).toMatchObject({ colors: { profit: "#111111", sales: "#222222" } })
+		// Only a channel varying by Interval ends: a Color variable's own
+		// categories are values, which a rename leaves.
+		const byVariable = baseState()
+		byVariable.encodings = { ...byVariable.encodings, hue: { field: "region" } }
+		byVariable.channelConfigs = { ...state.channelConfigs, shape: undefined, area: undefined }
+		const kept = renameFieldInConfigs(byVariable, [...fields, q("profit")], "sales", "revenue")
+		expect(kept.channelConfigs.hue).toMatchObject({ colors: { sales: "#111111" } })
+		// …and only a variable the pairs hold is a level.
+		const other = baseState()
+		other.encodings = { ...other.encodings, hue: ends }
+		other.channelConfigs = { hue: { kind: "categorical", colors: { sales: "#111111" }, stackMode: "stack" } }
+		expect(renameFieldInConfigs(other, fields, "sales", "revenue")).toBe(other)
+	})
+
+	it("carries its picks on the point outline and the fill's opacity / levels along too", () => {
+		const ends = { field: null, measureSource: "intervalEnds" as const }
+		const state = baseState()
+		state.encodings = { ...state.encodings, outlineHue: ends, opacity: ends, saturation: ends, brightness: ends }
+		state.channelConfigs = {
+			interval: { pairs: [{ from: "sales", to: "profit" }], drawAs: "segment" },
+			outlineHue: { kind: "categorical", colors: { sales: "#111111" }, stackMode: "stack" },
+			opacity: { kind: "categorical", overrides: { sales: 0.5 } },
+			saturation: { min: 0.1, max: 0.9, overrides: { sales: 0.2 } },
+			brightness: { min: 0.1, max: 0.9, overrides: { sales: 0.3 } },
+			opacitySlots: {
+				border: {
+					field: null,
+					level: 1,
+					measureSource: "intervalEnds",
+					opacity: { kind: "categorical", overrides: { sales: 0.4 } },
+				},
+			},
+			saturationSlots: {
+				outline: { field: null, level: null, measureSource: "intervalEnds", range: { min: 0, max: 1, overrides: { sales: 0.7 } } },
+			},
+			shape: {
+				...DEFAULT_SHAPE_CONFIG,
+				outlineWidthMeasureSource: "intervalEnds",
+				outlineWidthByValue: { sales: 3 },
+			},
+		}
+		const next = renameFieldInConfigs(state, [...fields, q("profit")], "sales", "revenue").channelConfigs
+		expect(next.outlineHue).toMatchObject({ colors: { revenue: "#111111" } })
+		expect(next.opacity).toEqual({ kind: "categorical", overrides: { revenue: 0.5 } })
+		expect(next.saturation?.overrides).toEqual({ revenue: 0.2 })
+		expect(next.brightness?.overrides).toEqual({ revenue: 0.3 })
+		expect(next.opacitySlots?.border?.opacity).toEqual({ kind: "categorical", overrides: { revenue: 0.4 } })
+		expect(next.saturationSlots?.outline?.range?.overrides).toEqual({ revenue: 0.7 })
+		expect(next.shape?.outlineWidthByValue).toEqual({ revenue: 3 })
+		// A part holding no marker keeps its value keys.
+		const plain = baseState()
+		plain.channelConfigs = { ...state.channelConfigs, shape: { ...DEFAULT_SHAPE_CONFIG, outlineWidthByValue: { sales: 3 } } }
+		const kept = renameFieldInConfigs(plain, [...fields, q("profit")], "sales", "revenue").channelConfigs
+		expect(kept.shape?.outlineWidthByValue).toEqual({ sales: 3 })
+	})
+
+	it("follows the field into the Interval parts' Vary by — color, opacity and pattern alike", () => {
+		const state = baseState()
+		state.channelConfigs = {
+			colorSlots: { intervalLine: { field: "region", singleColor: "#000000" } },
+			opacitySlots: { intervalFill: { field: "region", level: 0.3 } },
+			saturationSlots: { intervalLine: { field: "region", level: null } },
+			pattern: {
+				overrides: {},
+				inkColors: {},
+				backgroundColor: null,
+				stackMode: "stack",
+				intervalField: "region",
+				violinField: "region",
+				intervalOverrides: { West: 1 },
+			},
+		}
+		const next = renameFieldInConfigs(state, fields, "region", "area")
+		expect(next.channelConfigs.colorSlots?.intervalLine?.field).toBe("area")
+		expect(next.channelConfigs.opacitySlots?.intervalFill?.field).toBe("area")
+		expect(next.channelConfigs.saturationSlots?.intervalLine?.field).toBe("area")
+		expect(next.channelConfigs.pattern?.intervalField).toBe("area")
+		expect(next.channelConfigs.pattern?.violinField).toBe("area")
+		// The per-level picks are keyed by values, which a rename leaves.
+		expect(next.channelConfigs.pattern?.intervalOverrides).toEqual({ West: 1 })
+		// "None" (null) and Auto (absent) name no variable.
+		const none = baseState()
+		none.channelConfigs = { pattern: { ...state.channelConfigs.pattern!, intervalField: null, violinField: null } }
+		expect(renameFieldInConfigs(none, fields, "region", "area")).toBe(none)
+	})
+
 	it("keeps composed labels' identity when none mentions the field", () => {
 		const state = baseState()
 		state.dataLabelsConfig = {

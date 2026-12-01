@@ -19,7 +19,6 @@ import {
 	nearestByCategory,
 	paintOrder,
 	resolveRowIntervals,
-	segmentLine,
 	tickLines,
 	type RowIntervals,
 } from "./intervalGeometry"
@@ -238,11 +237,6 @@ describe("error bars and ticks keep From and To", () => {
 		])
 	})
 
-	it("a dumbbell's stroke stops at the hollow From end's ring", () => {
-		expect(segmentLine("x", 50, { from: 80, to: 20 }, 5)).toEqual({ x1: 50, y1: 75, x2: 50, y2: 20 })
-		expect(segmentLine("x", 50, { from: 20, to: 80 }, 5)).toEqual({ x1: 50, y1: 25, x2: 50, y2: 80 })
-		expect(segmentLine("x", 50, { from: 20, to: 23 }, 5)).toBeNull()
-	})
 })
 
 describe("rects", () => {

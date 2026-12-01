@@ -92,10 +92,10 @@ describe("defaultColorSlot", () => {
 	})
 })
 
-describe("an interval drawn as a Box", () => {
-	// A candlestick: x + two pairs, Color on a direction that is NOT the
-	// category axis. Each body is one row, so it can take any discrete
-	// Color variable.
+describe("the Interval fill and Interval line", () => {
+	// A candlestick: x + two pairs drawn as a Box, Color on a direction that
+	// is NOT the category axis. Each mark is one row, so its parts can take
+	// any Color variable.
 	const candle = enc({ x: { field: "day" }, hue: { field: "direction" } })
 	const boxCfg = {
 		interval: { pairs: [{ from: "open", to: "close" }, { from: "low", to: "high" }], drawAs: "box" },
@@ -103,21 +103,110 @@ describe("an interval drawn as a Box", () => {
 		categoricalPaletteId: "visual-pick",
 	} as ChannelConfigs
 
-	it("violin / box fill and outline follow any discrete Color variable", () => {
-		const t = theme("tints")
-		expect(defaultColorSlot("violinFill", candle, boxCfg, "categorical", t)).toMatchObject({
-			field: "direction",
-			paletteId: "tints",
-		})
-		expect(defaultColorSlot("violinStroke", candle, boxCfg, "ordinal", t)?.field).toBe("direction")
-		expect(defaultColorSlot("violinFill", candle, boxCfg, "quantitative", t)).toBeUndefined()
+	it("untouched, the line varies by the Color variable on Color's own palette", () => {
+		for (const t of [theme("tints"), theme(null)])
+			expect(defaultColorSlot("intervalLine", candle, boxCfg, "categorical", t)).toMatchObject({
+				field: "direction",
+				paletteId: "visual-pick",
+				palette: ["#aa0000", "#00aa00"],
+				hue: { kind: "categorical", colors: {} },
+			})
 	})
 
-	it("not while the intervals draw otherwise", () => {
-		const bars = { ...boxCfg, interval: { ...boxCfg.interval, drawAs: "bars" } } as ChannelConfigs
-		expect(defaultColorSlot("violinFill", candle, bars, "categorical", theme("tints"))).toBeUndefined()
-		const lined = enc({ x: { field: "day" }, y: { field: "close" }, hue: { field: "direction" }, connection: { field: "direction" } })
-		expect(defaultColorSlot("violinFill", lined, boxCfg, "categorical", theme("tints"))).toBeUndefined()
+	it("the fill varies by it on the theme's fill palette, else as the line", () => {
+		expect(defaultColorSlot("intervalFill", candle, boxCfg, "categorical", theme("tints"))).toMatchObject({
+			field: "direction",
+			paletteId: "tints",
+			palette: TINTS.colors,
+		})
+		// No fill palette of its own: the marks' colors, as the band drew
+		// them before (a color with no twin is the mark's).
+		expect(defaultColorSlot("intervalFill", candle, boxCfg, "categorical", theme(null))).toMatchObject({
+			field: "direction",
+			paletteId: "visual-pick",
+		})
+	})
+
+	it("an ordinal Color variable: both on Color's ordinal palette", () => {
+		const cfg = { ...boxCfg, ordinalPalette: ["#111111", "#222222"], ordinalPaletteId: "ramp" } as ChannelConfigs
+		for (const key of ["intervalFill", "intervalLine"] as const)
+			expect(defaultColorSlot(key, candle, cfg, "ordinal", theme("tints")), key).toMatchObject({
+				field: "direction",
+				paletteId: "ramp",
+				palette: ["#111111", "#222222"],
+			})
+	})
+
+	it("a number or a date on Color: both take Color's gradient", () => {
+		const gradient = {
+			kind: "quantitative",
+			palette: "viridis",
+			lowColor: "#000000",
+			lowValue: null,
+			midColor: null,
+			midValue: null,
+			highColor: "#ffffff",
+			highValue: null,
+			stackMode: "stack",
+		} as const
+		const cfg = { ...boxCfg, hue: gradient } as ChannelConfigs
+		for (const type of ["quantitative", "temporal"] as const)
+			for (const key of ["intervalFill", "intervalLine"] as const)
+				expect(defaultColorSlot(key, candle, cfg, type, theme("tints")), `${key} ${type}`).toMatchObject({
+					field: "direction",
+					hue: gradient,
+				})
+	})
+
+	it("with nothing on Color: the marks' color, the fill its pale twin", () => {
+		const noHue = enc({ x: { field: "day" } })
+		const cfg = { ...boxCfg, defaultFill: "#00aa00" } as ChannelConfigs
+		expect(defaultColorSlot("intervalLine", noHue, cfg, null, theme("tints"))).toEqual({
+			field: null,
+			singleColor: "#00aa00",
+		})
+		expect(defaultColorSlot("intervalFill", noHue, cfg, null, theme("tints"))).toEqual({
+			field: null,
+			singleColor: "#ffd8b1",
+		})
+		// No twin: the marks' color.
+		expect(defaultColorSlot("intervalFill", noHue, cfg, null, theme(null))?.singleColor).toBe("#00aa00")
+	})
+
+	it("whatever the intervals draw as — switching Draw as keeps their colors", () => {
+		const t = theme("tints")
+		const box = defaultColorSlot("intervalFill", candle, boxCfg, "categorical", t)
+		for (const drawAs of ["bars", "errorBars"] as const) {
+			const cfg = { ...boxCfg, interval: { ...boxCfg.interval, drawAs } } as ChannelConfigs
+			expect(defaultColorSlot("intervalFill", candle, cfg, "categorical", t), drawAs).toEqual(box)
+		}
+	})
+
+	it("none while no interval draws", () => {
+		const t = theme("tints")
+		const noInterval = { categoricalPalette: boxCfg.categoricalPalette } as ChannelConfigs
+		for (const key of ["intervalFill", "intervalLine"] as const) {
+			expect(defaultColorSlot(key, candle, noInterval, "categorical", t), key).toBeUndefined()
+			expect(defaultColorSlot(key, enc({}), boxCfg, "categorical", t), key).toBeUndefined()
+		}
+		expect(withColorSlotDefaults(noInterval, candle, "categorical", t).colorSlots).toBeUndefined()
+	})
+
+	it("an interval Box no longer feeds the Violin / box defaults", () => {
+		const t = theme("tints")
+		expect(defaultColorSlot("violinFill", candle, boxCfg, "categorical", t)).toBeUndefined()
+		expect(defaultColorSlot("violinStroke", candle, boxCfg, "categorical", t)).toBeUndefined()
+		const slots = withColorSlotDefaults(boxCfg, candle, "categorical", t).colorSlots
+		expect(Object.keys(slots ?? {}).sort()).toEqual(["intervalFill", "intervalLine"])
+	})
+
+	it("a stored slot wins, and one that says only the default reads as untouched", () => {
+		const t = theme("tints")
+		const dflt = defaultColorSlot("intervalLine", candle, boxCfg, "categorical", t)
+		expect(dflt && isDefaultColorSlot(dflt, dflt)).toBe(true)
+		const picked = { field: null, singleColor: "#123456" }
+		const stored = { ...boxCfg, colorSlots: { intervalLine: picked } } as ChannelConfigs
+		expect(withColorSlotDefaults(stored, candle, "categorical", t).colorSlots?.intervalLine).toBe(picked)
 	})
 })
 

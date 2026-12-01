@@ -25,10 +25,15 @@ import type { ChannelConfigs } from "./channelConfig"
 import { getChartModeDef } from "./chartMode"
 import type { ChartModeDef, FieldTypeLookup } from "./chartModes/types"
 import { colorSlotsFor, type ColorSlotDef } from "./colorSlots"
-import { resolveIntervalPlan, type IntervalPlan } from "./intervals"
+import {
+	intervalDrawsFill,
+	intervalDrawsLine,
+	resolveIntervalPlan,
+	type IntervalPlan,
+} from "./intervals"
 import { markNoun, markPartTitles, partTitle } from "./markPartTitles"
 import { modulationSlotsFor, type ModulationSlotDef } from "./modulationSlots"
-import { opacitySlotsFor, type OpacitySlotDef } from "./opacitySlots"
+import { opacityDefaultLevel, opacitySlotsFor, type OpacitySlotDef } from "./opacitySlots"
 import type { MapConfig } from "./mapConfig"
 import { rugOn, type PartId, type TargetContext, type TargetPart } from "./partTargets"
 import { RADAR_LINE_INHERIT } from "./radarLineSlot"
@@ -45,10 +50,11 @@ export type PartsContext = {
 	 *  fill and outline have nothing to style. */
 	pureDensityCurve: boolean
 	/** The chart's intervals as they draw, resolved with the field types
-	 *  (`resolveIntervalPlan`; null = none draw). Intervals drawn as a Box
-	 *  hide the points (`hidesPoints`): each box's median line stands in for
-	 *  them, so — as on the pure density curve — the marks' own parts have
-	 *  nothing to style and the Violin / box targets take over. */
+	 *  (`resolveIntervalPlan`; null = none draw). Whatever they draw as, the
+	 *  Interval fill and Interval line style them. Intervals drawn as a Box
+	 *  also hide the points (`hidesPoints`): each box's median line stands
+	 *  in for them, so — as on the pure density curve — the marks' own parts
+	 *  have nothing to style. */
 	interval: IntervalPlan | null
 }
 
@@ -119,7 +125,8 @@ export type DrawnParts = {
 	/** The chart's own marks are drawn at all. False for the pure density
 	 *  curve, which draws the curve in their place, and while intervals draw
 	 *  as a Box, which draws a box per row in their place (the measure
-	 *  position becomes its median line). */
+	 *  position becomes its median line; the boxes are the Interval fill and
+	 *  Interval line). */
 	marks: boolean
 	/** Point markers, sized by the Size row: a scatter's points, the markers
 	 *  along a line, an area's edge or a radar polygon, a combo's points, a
@@ -140,13 +147,14 @@ export type DrawnParts = {
 	stems: boolean
 	/** The rug along a histogram's or a density curve's axis. */
 	rug: boolean
-	/** Interval strokes — error bars, segments or ticks (`lib/intervals`) —
-	 *  whose thickness is the segment thickness (`length.segmentThickness`). */
-	intervalStrokes: boolean
+	/** The intervals' bodies — a band, a bar, a box (`lib/intervals`) —
+	 *  the Interval fill styles. */
+	intervalFill: boolean
+	/** The intervals' strokes — error bars, a segment's line, ticks, a box's
+	 *  outline, whiskers and median, a bar's outline — the Interval line
+	 *  styles, at its own thickness (`shape.intervalLineWidth`). */
+	intervalLine: boolean
 }
-
-/** The interval Draw-as choices that draw strokes rather than bodies. */
-const INTERVAL_STROKES: ReadonlySet<string | null> = new Set(["errorBars", "segment", "ticks"])
 
 export const drawnParts = (ctx: PartsContext): DrawnParts => {
 	const { modeDef, encodings, configs, pureDensityCurve, interval } = ctx
@@ -159,7 +167,7 @@ export const drawnParts = (ctx: PartsContext): DrawnParts => {
 		((canvas.connectionRole === "line" || canvas.connectionRole === "polygon") &&
 			connected)
 	// The pure density curve draws in the marks' place, and so do intervals
-	// drawn as a Box (the boxes are styled by the Violin / box targets).
+	// drawn as a Box (the boxes are the Interval fill and Interval line).
 	const marks = !pureDensityCurve && interval?.hidesPoints !== true
 	const segments = marks && segmentsDrawn(canvas.lengthRole, encodings, configs)
 	// The Size row sizes point markers wherever the mode reads it as a mark
@@ -184,7 +192,8 @@ export const drawnParts = (ctx: PartsContext): DrawnParts => {
 			canvas.connectionRole === "line" &&
 			(configs.connection?.axisStem ?? "none") !== "none",
 		rug: rugOn(configs),
-		intervalStrokes: marks && INTERVAL_STROKES.has(interval?.drawAs ?? null),
+		intervalFill: intervalDrawsFill(interval?.drawAs),
+		intervalLine: intervalDrawsLine(interval?.drawAs),
 	}
 }
 
@@ -206,6 +215,8 @@ export const PART_ORDER: readonly PartId[] = [
 	"pointFill",
 	"pointOutline",
 	"stem",
+	"intervalFill",
+	"intervalLine",
 	"regressionLine",
 	"regressionBand",
 	"violinFill",
@@ -216,14 +227,16 @@ export const PART_ORDER: readonly PartId[] = [
 ]
 
 /** The parts that are BODIES under a line or under points: an area's or a
- *  radar polygon's fill, a violin / box, a density curve's fill, a
- *  confidence band. They sit behind the marks they belong to, so their
+ *  radar polygon's fill, an interval's band, bar or box, a violin / box, a
+ *  density curve's fill, a confidence band. They sit behind the marks they
+ *  belong to, so their
  *  palette is the theme's FILL palette (pale versions of the marks'
  *  colors); every other part — lines, outlines, points — takes Color's own
  *  palette. One rule by the part's kind, so no menu picks a palette per
  *  target by hand. */
 const BODY_PARTS: ReadonlySet<PartId> = new Set<PartId>([
 	"body",
+	"intervalFill",
 	"violinFill",
 	"densityFill",
 	"regressionBand",
@@ -277,8 +290,8 @@ const targetDrawn = (def: { part: TargetPart }, parts: DrawnParts): boolean =>
 	def.part !== "stem" || parts.stems
 
 /** The chart, as the target table asks about it — with how its intervals
- *  draw, field types included. */
-export const targetContext = ({
+ *  draw, field types included (the Interval fill and line targets' gate). */
+const targetContext = ({
 	modeDef,
 	encodings,
 	configs,
@@ -370,7 +383,8 @@ export const opacitySections = (ctx: PartsContext): OpacitySection[] => {
 	const linked = isLayered(modeDef)
 	// Marks with no outline of their own (the pure density curve, which
 	// draws none; line segments) leave the Border nothing to act on.
-	const slots = opacitySlotsFor(targetContext(ctx)).filter(
+	const tctx = targetContext(ctx)
+	const slots = opacitySlotsFor(tctx).filter(
 		(d) => (parts.outline || d.key !== "border") && targetDrawn(d, parts)
 	)
 	const section = (def: OpacitySlotDef): OpacitySection => ({
@@ -378,13 +392,17 @@ export const opacitySections = (ctx: PartsContext): OpacitySection[] => {
 		part: partOf(def.part, own),
 		kind: "slot",
 		// The Border target is the marks' outline and the Line target the
-		// connection line — titled per chart, like the Fill.
+		// connection line — titled per chart, like the Fill. A part whose
+		// untouched level depends on what the chart draws (the Interval
+		// fill) carries the level for this chart.
 		def:
 			def.key === "border"
 				? { ...def, label: titles.outline }
 				: def.key === "line"
 					? { ...def, label: titles.line }
-					: def,
+					: def.defaultLevelIn
+						? { ...def, defaultLevel: opacityDefaultLevel(def, tctx) }
+						: def,
 		hideVaryBy: linked,
 	})
 	// Flow diagrams draw nothing from the overall opacity (nodes and ribbons
@@ -459,6 +477,9 @@ export type SizeSection = {
 	 *    (`shape.densityCurveOutlineWidth`);
 	 *  - `segment`: line segments (`length.segmentThickness`, with its
 	 *    "Vary by");
+	 *  - `intervalLine`: the intervals' strokes — error bars, a segment's
+	 *    line, ticks, a box's or a bar's outline (`shape.intervalLineWidth`;
+	 *    untouched, 3 px for the strokes and 1 px for an outline);
 	 *  - `violinOutline`: the violin / box overlay's strokes
 	 *    (`shape.distributionOutlineWidth`);
 	 *  - `regressionLine`: the regression line
@@ -470,6 +491,7 @@ export type SizeSection = {
 		| "line"
 		| "stem"
 		| "segment"
+		| "intervalLine"
 		| "violinOutline"
 		| "densityOutline"
 		| "regressionLine"
@@ -491,10 +513,6 @@ export const sizedMarkTitle = (modeDef: Pick<ChartModeDef, "canvas">): string =>
 
 /** The title of a chart's stems, wherever a menu lists them. */
 export const STEM_TITLE = "Stem"
-
-/** The Size menu's section for interval strokes (error bars, segments,
- *  ticks) when no line segments draw. */
-export const INTERVAL_SEGMENT_TITLE = "Segment"
 
 /** The Size menu's thickness subsections, in `PART_ORDER`. Every stroke
  *  the chart draws has one; a stroke it does not draw has none. The overlay
@@ -520,10 +538,6 @@ export const sizeSections = (ctx: PartsContext): SizeSection[] => {
 	// Segments are one stroke: the mark itself.
 	if (parts.segments)
 		out.push({ part: own.fill, kind: "segment", title: titles.fill, varyBy: true })
-	// Interval strokes take the segment thickness (one section, so line
-	// segments drawn beside them share it).
-	else if (parts.intervalStrokes)
-		out.push({ part: own.fill, kind: "segment", title: INTERVAL_SEGMENT_TITLE, varyBy: true })
 	if (parts.line) {
 		const role = modeDef.canvas.connectionRole
 		out.push({
@@ -536,6 +550,7 @@ export const sizeSections = (ctx: PartsContext): SizeSection[] => {
 	if (parts.stems)
 		out.push({ part: "stem", kind: "stem", title: STEM_TITLE, varyBy: false })
 	for (const [part, kind] of [
+		["intervalLine", "intervalLine"],
 		["violinOutline", "violinOutline"],
 		["densityOutline", "densityOutline"],
 		["regressionLine", "regressionLine"],
@@ -583,6 +598,9 @@ export type OfferedTargets = {
 	opacity: ReadonlySet<string>
 	/** Keys of `saturationSlots` / `brightnessSlots`. */
 	modulation: ReadonlySet<string>
+	/** The untouched level of each offered opacity target, for this chart
+	 *  (`opacityDefaultLevel`): what an edit is measured against. */
+	opacityLevels: ReadonlyMap<string, number>
 	/** The Size menu's thickness sections, by kind. */
 	size: ReadonlyMap<SizeSection["kind"], SizeSection>
 	/** Which parts the chart draws: a setting that styles an absent part is
@@ -598,9 +616,17 @@ const slotKeys = (
 	return keys
 }
 
+const opacityLevels = (sections: readonly OpacitySection[]): Map<string, number> => {
+	const levels = new Map<string, number>()
+	for (const section of sections)
+		if (section.kind === "slot") levels.set(section.def.key, section.def.defaultLevel)
+	return levels
+}
+
 export const offeredTargets = (ctx: PartsContext): OfferedTargets => ({
 	color: slotKeys(colorSections(ctx)),
 	opacity: slotKeys(opacitySections(ctx)),
+	opacityLevels: opacityLevels(opacitySections(ctx)),
 	modulation: slotKeys(modulationSections(ctx)),
 	size: new Map(sizeSections(ctx).map((section) => [section.kind, section])),
 	parts: drawnParts(ctx),

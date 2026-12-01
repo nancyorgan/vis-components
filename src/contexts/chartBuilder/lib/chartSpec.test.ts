@@ -370,6 +370,110 @@ describe("intervals", () => {
 	})
 })
 
+describe("Interval ends", () => {
+	const ENDS = { measureSource: "intervalEnds" } as const
+	const SEGMENT = {
+		settings: { channelConfigs: { interval: { pairs: [{ from: "sales", to: "profit" }], drawAs: "segment" } } },
+	}
+
+	it("varies a Segment's ends on Color, Shape and Size, stored as the marker", () => {
+		const { visual, problems, warnings } = composeVisual(
+			spec({ encodings: { x: "region", hue: ENDS, shape: ENDS, area: ENDS }, ...SEGMENT }),
+			deps
+		)
+		expect(problems).toEqual([])
+		expect(warnings).toEqual([])
+		for (const ch of ["hue", "shape", "area"] as const)
+			expect(visual.encodings[ch]).toEqual({ field: null, measureSource: "intervalEnds" })
+		// Color's scale is a categorical one, as the shelf's pick leaves it:
+		// a gradient a quantitative Color variable left is stashed.
+		const graded = ok({ encodings: { x: "region", hue: "profit" }, ...SEGMENT })
+		expect(graded.channelConfigs.hue?.kind).toBe("quantitative")
+		const ends = editVisual(graded, { encodings: { hue: ENDS } }, deps).visual
+		expect(ends.channelConfigs.hue?.kind).not.toBe("quantitative")
+		expect(ends.channelConfigs.hueQuantStash).toEqual(graded.channelConfigs.hue)
+		// Per-level picks through the settings, keyed by the variable's name.
+		const picked = ok({
+			encodings: { x: "region", hue: ENDS },
+			settings: {
+				channelConfigs: {
+					...SEGMENT.settings.channelConfigs,
+					hue: { kind: "categorical", colors: { sales: "#123456" }, stackMode: "stack" },
+				},
+			},
+		})
+		expect(picked.channelConfigs.hue).toMatchObject({ colors: { sales: "#123456" } })
+	})
+
+	it("reaches the Point outline: its color on the encodings, its own parts through settings", () => {
+		const v = ok({
+			encodings: { x: "region", outlineHue: ENDS, opacity: ENDS },
+			settings: {
+				channelConfigs: {
+					...SEGMENT.settings.channelConfigs,
+					opacitySlots: { border: { measureSource: "intervalEnds" } },
+					shape: { outlineWidthMeasureSource: "intervalEnds" },
+				},
+			},
+		})
+		expect(v.encodings.outlineHue).toEqual({ field: null, measureSource: "intervalEnds" })
+		expect(v.encodings.opacity).toEqual({ field: null, measureSource: "intervalEnds" })
+		expect(v.channelConfigs.opacitySlots?.border).toMatchObject({
+			field: null,
+			measureSource: "intervalEnds",
+			opacity: { kind: "categorical", overrides: {} },
+		})
+		// One thickness per variable at the ends, seeded at the single one.
+		expect(v.channelConfigs.shape?.outlineWidthByValue).toEqual({
+			sales: v.channelConfigs.shape?.outlineWidth,
+			profit: v.channelConfigs.shape?.outlineWidth,
+		})
+		// A field sent to a part holding it replaces it.
+		const edited = editVisual(v, { settings: { channelConfigs: { opacitySlots: { border: { field: "segment" } } } } }, deps)
+		expect(edited.problems).toEqual([])
+		expect(edited.visual.channelConfigs.opacitySlots?.border?.measureSource).toBeUndefined()
+		expect(edited.visual.channelConfigs.opacitySlots?.border?.field).toBe("segment")
+		// Only the point outline's slots take it.
+		const rug = editVisual(v, { settings: { channelConfigs: { opacitySlots: { rug: { measureSource: "intervalEnds" } } } } }, deps)
+		expect(rug.problems.map((p) => p.path)).toEqual(["settings.channelConfigs.opacitySlots.rug.measureSource"])
+	})
+
+	it("refuses it on another channel, and any other derived marker", () => {
+		const other = composeVisual(spec({ encodings: { x: "region", pattern: ENDS } as never }), deps)
+		expect(other.problems.map((p) => p.path)).toEqual(["encodings.pattern"])
+		const wrong = composeVisual(
+			spec({ encodings: { x: "region", hue: { measureSource: "hexCount" } } as never }),
+			deps
+		)
+		expect(wrong.problems.map((p) => p.path)).toEqual(["encodings.hue"])
+	})
+
+	it("notes a pick that changes nothing yet, and keeps it", () => {
+		const { visual, problems, warnings } = composeVisual(
+			spec({ encodings: { x: "region", hue: ENDS } }),
+			deps
+		)
+		expect(problems).toEqual([])
+		expect(visual.encodings.hue).toEqual({ field: null, measureSource: "intervalEnds" })
+		expect(warnings).toEqual([expect.stringMatching(/styles the ends of intervals drawn as Segment/)])
+	})
+
+	it("an edit picks it, a field replaces it, and a re-shape it names keeps it", () => {
+		const dumbbell = ok({ encodings: { x: "region" }, ...SEGMENT })
+		const picked = editVisual(dumbbell, { encodings: { shape: ENDS } }, deps)
+		expect(picked.problems).toEqual([])
+		expect(picked.visual.encodings.shape).toEqual({ field: null, measureSource: "intervalEnds" })
+		const replaced = editVisual(picked.visual, { encodings: { shape: "segment" } }, deps)
+		expect(replaced.visual.encodings.shape).toEqual({ field: "segment" })
+		const reshaped = editVisual(dumbbell, { variation: "Scatter", encodings: { hue: ENDS } }, deps)
+		expect(reshaped.visual.encodings.hue).toEqual({ field: null, measureSource: "intervalEnds" })
+	})
+
+	it("is described in the vocabulary", () => {
+		expect(chartSpecVocabulary().specKeys.encodings).toMatch(/"measureSource": "intervalEnds"/)
+	})
+})
+
 describe("chartSpecVocabulary", () => {
 	it("lists channels without text, every family, and the keys", () => {
 		const vocab = chartSpecVocabulary()

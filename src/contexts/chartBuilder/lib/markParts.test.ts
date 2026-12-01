@@ -663,39 +663,70 @@ describe("mark parts — intervals", () => {
 		})
 	}
 
-	it("error bars, segments and ticks are strokes the Size menu thickens as a Segment", () => {
+	it("error bars, segments and ticks draw an Interval line, thickened under Size → Interval line", () => {
 		const errorBars = withInterval("scatter-plain", { single: "Age" })
-		expect(drawnParts(errorBars).intervalStrokes).toBe(true)
-		// The stroke is the marks' own part, so it sorts with their fill.
-		expect(sizeSections(errorBars).map((s) => s.title)).toEqual(["Segment", "Point outline"])
-		expect(sizeSections(errorBars).find((s) => s.kind === "segment")?.varyBy).toBe(true)
-		const box = withInterval("scatter-plain", { single: "Age", drawAs: "box" })
-		expect(drawnParts(box).intervalStrokes).toBe(false)
-		// A line chart's intervals are bands: bodies, no stroke.
+		expect(drawnParts(errorBars)).toMatchObject({ intervalFill: false, intervalLine: true })
+		const line = ["Point fill", "Point outline", "Interval line"]
+		expect(partsOffered(errorBars)).toEqual({ color: line, opacity: line, saturation: line, brightness: line })
+		// Its own section (no longer the Segment thickness), listed with the
+		// overlays' strokes: one thickness, no "Vary by".
+		expect(sizeSections(errorBars).map((s) => s.title)).toEqual(["Point outline", "Interval line"])
+		expect(sizeSections(errorBars).find((s) => s.kind === "intervalLine")?.varyBy).toBe(false)
+		expect(sizeSections(errorBars).some((s) => s.kind === "segment")).toBe(false)
+		for (const drawAs of ["segment", "ticks"] as const) {
+			const pairs = [
+				{ from: "Age", to: "Score" },
+				{ from: "Score", to: "Age" },
+			]
+			const ctx = withInterval("scatter-plain", { pairs, drawAs })
+			expect(partsOffered(ctx).color, drawAs).toEqual(line)
+			expect(patternMenu(ctx, false).sections.map((s) => s.title), drawAs).toEqual(["Point fill"])
+		}
+	})
+
+	it("a line chart's intervals are bands: an Interval fill, no line, with its own pattern", () => {
 		const band = withInterval("line", { single: "Sales" })
-		expect(drawnParts(band).intervalStrokes).toBe(false)
+		expect(drawnParts(band)).toMatchObject({ intervalFill: true, intervalLine: false })
+		expect(partsOffered(band).color).toEqual(["Line", "Point fill", "Point outline", "Interval fill"])
+		expect(partsOffered(band).opacity).toEqual(partsOffered(band).color)
+		expect(sizeSections(band).some((s) => s.kind === "intervalLine")).toBe(false)
+		expect(patternMenu(band, false).sections.map((s) => s.title)).toContain("Interval fill")
+		// A band's untouched opacity is 0.3, shown as the level.
+		const fill = opacitySections(band).find((s) => s.kind === "slot" && s.def.key === "intervalFill")
+		expect(fill?.kind === "slot" && fill.def.defaultLevel).toBe(0.3)
+		expect(offeredTargets(band).opacityLevels.get("intervalFill")).toBe(0.3)
 	})
 
-	it("line segments already drawn keep the one Segment section", () => {
+	it("line segments already drawn keep their Segment section beside the Interval line", () => {
 		const both = withInterval("vector-field", { single: "Age" })
-		expect(drawnParts(both).intervalStrokes).toBe(true)
-		expect(sizeSections(both).filter((s) => s.kind === "segment")).toHaveLength(1)
+		expect(drawnParts(both).intervalLine).toBe(true)
+		expect(sizeSections(both).map((s) => s.kind)).toEqual(["segment", "intervalLine"])
 	})
 
-	it("an interval drawn as a Box lists the Violin / box targets, with its outline in Size and its fill in Pattern", () => {
-		const plain = contextFor(chart("scatter-plain"))
-		const box = withInterval("scatter-plain", {
-			pairs: [{ from: "Age", to: "Score" }],
-			drawAs: "box",
-		})
-		expect(partsOffered(plain).color).not.toContain("Violin / box fill")
-		expect(partsOffered(box).color).toEqual(expect.arrayContaining(["Violin / box fill", "Violin / box outline"]))
-		expect(sizeSections(box).map((s) => s.title)).toContain("Violin / box outline")
-		expect(patternMenu(box, false).sections.map((s) => s.title)).toContain("Violin / box fill")
-		expect(patternMenu(plain, false).sections.map((s) => s.title)).not.toContain("Violin / box fill")
+	it("Bars and a Box draw both parts; a box or bar body is opaque untouched", () => {
+		for (const drawAs of ["bars", "box"] as const) {
+			const ctx = withInterval("scatter-plain", { pairs: [{ from: "Age", to: "Score" }], drawAs })
+			expect(drawnParts(ctx), drawAs).toMatchObject({ intervalFill: true, intervalLine: true })
+			expect(partsOffered(ctx).color, drawAs).toEqual(
+				expect.arrayContaining(["Interval fill", "Interval line"])
+			)
+			expect(sizeSections(ctx).map((s) => s.title), drawAs).toContain("Interval line")
+			const fill = opacitySections(ctx).find((s) => s.kind === "slot" && s.def.key === "intervalFill")
+			expect(fill?.kind === "slot" && fill.def.defaultLevel, drawAs).toBe(1)
+		}
 	})
 
-	it("a Box hides the points: their parts leave every menu, the Violin / box ones stay", () => {
+	it("an interval Box no longer brings the Violin / box targets", () => {
+		const box = withInterval("scatter-plain", { pairs: [{ from: "Age", to: "Score" }], drawAs: "box" })
+		for (const titles of Object.values(partsOffered(box))) {
+			expect(titles).not.toContain("Violin / box fill")
+			expect(titles).not.toContain("Violin / box outline")
+		}
+		expect(sizeSections(box).map((s) => s.title)).not.toContain("Violin / box outline")
+		expect(patternMenu(box, false).sections.map((s) => s.title)).not.toContain("Violin / box fill")
+	})
+
+	it("a Box hides the points: their parts leave every menu, the Interval ones stay", () => {
 		const box = withInterval("scatter-plain", { pairs: [{ from: "Age", to: "Score" }], drawAs: "box" })
 		expect(box.interval?.hidesPoints).toBe(true)
 		expect(drawnParts(box)).toMatchObject({
@@ -704,17 +735,18 @@ describe("mark parts — intervals", () => {
 			glyphs: false,
 			outline: false,
 			stems: false,
-			intervalStrokes: false,
+			intervalFill: true,
+			intervalLine: true,
 		})
-		const both = ["Violin / box fill", "Violin / box outline"]
+		const both = ["Interval fill", "Interval line"]
 		expect(partsOffered(box)).toEqual({ color: both, opacity: both, saturation: both, brightness: both })
-		// No Point size or Point outline thickness: only the box's outline.
-		expect(sizeSections(box).map((s) => s.title)).toEqual(["Violin / box outline"])
+		// No Point size or Point outline thickness: only the Interval line.
+		expect(sizeSections(box).map((s) => s.title)).toEqual(["Interval line"])
 		// Pattern: only the boxes' fill, with or without a Pattern variable.
 		for (const mapped of [false, true]) {
 			const menu = patternMenu(box, mapped)
 			expect(menu.mode).toBe("fill")
-			expect(menu.sections.map((s) => s.title)).toEqual(["Violin / box fill"])
+			expect(menu.sections.map((s) => s.title)).toEqual(["Interval fill"])
 		}
 	})
 
@@ -722,19 +754,23 @@ describe("mark parts — intervals", () => {
 		const box = withInterval("vector-field", { pairs: [{ from: "Age", to: "Score" }], drawAs: "box" })
 		expect(drawnParts(box)).toMatchObject({ marks: false, segments: false, glyphs: false })
 		expect(patternMenu(box, false).segments).toBeNull()
-		expect(patternMenu(box, false).sections.map((s) => s.title)).toEqual(["Violin / box fill"])
+		expect(patternMenu(box, false).sections.map((s) => s.title)).toEqual(["Interval fill"])
 	})
 
-	it("every other Draw as keeps the points and their parts", () => {
+	it("every other Draw as keeps the points and their parts, beside the Interval ones", () => {
 		for (const drawAs of [undefined, "bars", "segment"] as const) {
 			const ctx = withInterval("scatter-plain", { pairs: [{ from: "Age", to: "Score" }], drawAs })
 			expect(drawnParts(ctx).points, drawAs).toBe(true)
-			expect(partsOffered(ctx).color, drawAs).toEqual(["Point fill", "Point outline"])
-			expect(patternMenu(ctx, false).sections.map((s) => s.title), drawAs).toEqual(["Point fill"])
+			expect(partsOffered(ctx).color.slice(0, 2), drawAs).toEqual(["Point fill", "Point outline"])
 		}
+		// Under Bars the points' own picks get a header beside the Interval
+		// fill's, so the two read as peers.
+		const bars = withInterval("scatter-plain", { pairs: [{ from: "Age", to: "Score" }], drawAs: "bars" })
+		expect(patternMenu(bars, false).sections.map((s) => s.title)).toEqual(["Point fill", "Interval fill"])
+		expect(patternMenu(bars, false).sections.every((s) => s.titled)).toBe(true)
 	})
 
-	it("a Box that draws nothing (a side no longer quantitative) keeps the points and offers no box parts", () => {
+	it("a Box that draws nothing (a side no longer quantitative) keeps the points and offers no interval parts", () => {
 		const stale = withInterval("scatter-plain", { pairs: [{ from: "Age", to: "Group" }], drawAs: "box" })
 		expect(stale.interval).toBeNull()
 		expect(drawnParts(stale).points).toBe(true)

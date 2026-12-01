@@ -350,7 +350,8 @@ export const ScatterPlot = (props: ScatterPlotProps = {}) => {
 	// The violin / box bodies' defs join the points' (their own "Violin / box
 	// fill" pick, see `buildOverlayPatternDefs`); the union dedups by svgId.
 	// The interval bands, bars and boxes join them the same way: each resolves
-	// its pattern through the styling it draws with (`buildIntervalPatternDefs`).
+	// its own "Interval fill" pick through the paint it draws with
+	// (`buildIntervalPatternDefs`).
 	const patternDefs = useMemo(() => {
 		const patternField = aestheticScales.pattern?.field.name ?? null
 		const bodyDefs = buildOverlayPatternDefs({
@@ -369,7 +370,6 @@ export const ScatterPlot = (props: ScatterPlotProps = {}) => {
 									rowsForChart,
 									channelConfigs,
 									aestheticScales,
-									theme: liveTheme,
 								})
 							)
 							.map((d) => [d.svgId, d] as const)
@@ -400,7 +400,7 @@ export const ScatterPlot = (props: ScatterPlotProps = {}) => {
 		const defs = new Map(pointDefs.map((d) => [d.svgId, d] as const))
 		for (const d of overlayDefs) if (!defs.has(d.svgId)) defs.set(d.svgId, d)
 		return [...defs.values()]
-	}, [rowsForChart, aestheticScales, channelConfigs, encodings, intervalPlan, liveTheme])
+	}, [rowsForChart, aestheticScales, channelConfigs, encodings, intervalPlan])
 
 	const missing = !encodings.x?.field && !encodings.y?.field
 
@@ -986,7 +986,7 @@ export const ScatterPlot = (props: ScatterPlotProps = {}) => {
 					yType,
 					channelConfigs,
 					aestheticScales,
-					theme: liveTheme,
+					encodings,
 					hoveredIdx,
 					setHovered,
 					highlight: legendHighlight,

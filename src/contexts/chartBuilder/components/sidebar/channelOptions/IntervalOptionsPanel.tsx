@@ -1,7 +1,7 @@
 import { useAtom, useAtomValue, useSetAtom } from "jotai"
 
-import { LABEL_COL } from "../../../../../components/ui/LabeledField"
-import { SelectInput } from "../../../../../components/ui/SelectInput"
+import { combine as c } from "../../../../../lib/cls"
+import { Segmented } from "../../../../../components/ui/Segmented"
 import { SidebarJumpText, channelJump } from "../../../../../components/ui/SidebarJumpLink"
 import { Slider } from "../../../../../components/ui/Slider"
 import { MAX_INTERVALS } from "../../../lib/channelConfig"
@@ -15,6 +15,8 @@ import {
 	INTERVAL_DRAW_AS_LABELS,
 	INTERVAL_INERT_HELP,
 	intervalDrawAsEdited,
+	intervalDrawsFill,
+	intervalDrawsLine,
 	intervalHasWidth,
 	type IntervalDrawAs,
 	type IntervalPlan,
@@ -39,8 +41,9 @@ import { sizeJumpId } from "./SizeThicknessSections"
  *  Connection makes every interval a band), Width only for the kinds that
  *  have one (`intervalHasWidth`). While the interval draws nothing
  *  (`intervalInertReason`) both are hidden and the reason is said instead.
- *  No styling lives here: each kind is styled in the menus of the mark it
- *  resembles, and the help says where. */
+ *  No styling lives here: the intervals' two parts, Interval fill and
+ *  Interval line, are items of the Color, Opacity, Saturation, Brightness,
+ *  Pattern and Size menus, and the help links to them. */
 export const IntervalOptionsPanel = () => {
 	const encodings = useAtomValue(currentEncodingsAtom)
 	const [configs, setConfigs] = useAtom(currentChannelConfigsAtom)
@@ -81,18 +84,14 @@ export const IntervalOptionsPanel = () => {
 	return (
 		<div className="vc-option-panel">
 			{plan !== null && drawAsShown && (
-				<SelectInput<IntervalDrawAs>
-					label="Draw as"
-					labelClassName={LABEL_COL}
-					value={plan.drawAs}
-					options={plan.options.map((o) => ({ value: o, label: INTERVAL_DRAW_AS_LABELS[o] }))}
+				<DrawAsToggle
+					plan={plan}
+					changed={intervalDrawAsEdited(plan, configs)}
 					onChange={(next) => {
 						// "band" is never among several options (Connection makes it
 						// the only one), so every pick here is a storable one.
 						if (next !== "band") setConfigs((prev) => withIntervalDrawAs(prev, next))
 					}}
-					changed={intervalDrawAsEdited(plan, configs)}
-					selectClassName="min-w-0 flex-1"
 				/>
 			)}
 			{widthShown && (
@@ -144,71 +143,112 @@ const spanHelp = (plan: IntervalPlan): string => {
 	return `Each interval runs from its From variable to its To variable along the ${plan.axis.toUpperCase()} axis.`
 }
 
-/** Where each kind is styled: the menus of the mark it resembles. */
+/** Draw as: the segmented toggle over the kinds that fit (`plan.options`).
+ *  Up to five don't fit beside a label, so the label sits on its own line
+ *  in the row-label style and the toggle spans the panel under it, one line
+ *  of buttons sharing the width. */
+const DrawAsToggle = ({
+	plan,
+	changed,
+	onChange,
+}: {
+	plan: IntervalPlan
+	changed: boolean
+	onChange: (next: IntervalDrawAs) => void
+}) => (
+	<div className="flex flex-col gap-1 text-sm">
+		<span className={c("vc-text", changed && "font-semibold !text-vc-section-header")}>
+			Draw as
+		</span>
+		<Segmented<IntervalDrawAs>
+			ariaLabel="Draw as"
+			value={plan.drawAs}
+			segments={plan.options.map((o) => ({ key: o, label: INTERVAL_DRAW_AS_LABELS[o] }))}
+			onChange={onChange}
+			fullWidth
+		/>
+	</div>
+)
+
+/** Where the intervals are styled: their two parts, Interval fill (the
+ *  bodies) and Interval line (the strokes), are items of the menus that
+ *  style parts — linked here for the ones this Draw as draws. */
 const StyleHelp = ({ plan }: { plan: IntervalPlan }) => {
-	const color = <SidebarJumpText target={channelJump("hue")}>Color</SidebarJumpText>
-	const opacity = <SidebarJumpText target={channelJump("opacity")}>Opacity</SidebarJumpText>
-	const pattern = <SidebarJumpText target={channelJump("pattern")}>Pattern</SidebarJumpText>
-	const segment = (
-		<SidebarJumpText target={channelJump("area", sizeJumpId("segment"))}>Size → Segment</SidebarJumpText>
+	const fill = intervalDrawsFill(plan.drawAs)
+	const line = intervalDrawsLine(plan.drawAs)
+	const item = (
+		channel: "hue" | "opacity" | "pattern" | "area",
+		menu: string,
+		part: "intervalFill" | "intervalLine"
+	) => (
+		<SidebarJumpText
+			target={channelJump(
+				channel,
+				channel === "hue"
+					? `color:${part}`
+					: channel === "opacity"
+						? `opacity:${part}`
+						: channel === "pattern"
+							? `pattern:${part}`
+							: sizeJumpId("intervalLine")
+			)}
+		>
+			{menu} → {part === "intervalFill" ? "Interval fill" : "Interval line"}
+		</SidebarJumpText>
 	)
-	switch (plan.drawAs) {
-		case "band":
-			return (
-				<p className="vc-help">
-					A band takes its points&apos; color under {color} (the theme&apos;s paler
-					fill-palette twin, where it has one) at a fraction of their opacity
-					under {opacity}, and a pattern under {pattern}.
-				</p>
-			)
-		case "errorBars":
-		case "ticks":
-			return (
-				<p className="vc-help">
-					{plan.drawAs === "ticks" ? "Ticks" : "Error bars"} take the points&apos;
-					color under {color} and {opacity}, and their thickness under {segment}.
-				</p>
-			)
-		case "segment":
-			return (
-				<p className="vc-help">
-					The segment takes the points&apos; color under {color} and {opacity} and
-					its thickness under {segment}. Its ends are points, styled under{" "}
-					<SidebarJumpText target={channelJump("shape")}>Shape</SidebarJumpText> and{" "}
-					<SidebarJumpText target={channelJump("area")}>Size</SidebarJumpText>: hollow
-					at From, filled at To.
-				</p>
-			)
-		case "bars":
-			return (
-				<p className="vc-help">
-					Bars take the points&apos; fill and outline under {color}, {opacity} and{" "}
-					{pattern}, and the outline&apos;s thickness under{" "}
-					<SidebarJumpText target={channelJump("area", sizeJumpId("outline"))}>
-						Size → Point outline
-					</SidebarJumpText>
-					.
-				</p>
-			)
-		case "box":
-			return (
-				<p className="vc-help">
-					Set box colors under{" "}
-					<SidebarJumpText target={channelJump("hue", "color:violinFill")}>
-						Color → Violin / box fill
-					</SidebarJumpText>{" "}
-					and{" "}
-					<SidebarJumpText target={channelJump("hue", "color:violinStroke")}>
-						Violin / box outline
-					</SidebarJumpText>
-					, the outline thickness under{" "}
-					<SidebarJumpText target={channelJump("area", sizeJumpId("violinOutline"))}>
-						Size → Violin / box outline
-					</SidebarJumpText>
-					, and a fill pattern under {pattern}.
-					{plan.measureField !== null &&
-						` ${plan.measureField} draws as each box's median line.`}
-				</p>
-			)
-	}
+	const fillItems = (
+		<>
+			{item("hue", "Color", "intervalFill")}, {item("opacity", "Opacity", "intervalFill")} and{" "}
+			{item("pattern", "Pattern", "intervalFill")}
+		</>
+	)
+	const lineItems = (
+		<>
+			{item("hue", "Color", "intervalLine")}, {item("opacity", "Opacity", "intervalLine")} and{" "}
+			{item("area", "Size", "intervalLine")}
+		</>
+	)
+	const bodies =
+		plan.drawAs === "band" ? "bands" : plan.drawAs === "box" ? "boxes" : "bars"
+	const strokes =
+		plan.drawAs === "box"
+			? "their outlines, whiskers and median lines"
+			: plan.drawAs === "bars"
+				? "their outlines"
+				: plan.drawAs === "ticks"
+					? "the ticks"
+					: plan.drawAs === "segment"
+						? "the segment's line"
+						: "the error bars"
+	return (
+		<p className="vc-help">
+			{fill && (
+				<>
+					Style the {bodies} under {fillItems}
+				</>
+			)}
+			{fill && line && <>, and {strokes} under {lineItems}.</>}
+			{fill && !line && "."}
+			{!fill && line && (
+				<>
+					Style {strokes} under {lineItems}.
+				</>
+			)}{" "}
+			Saturation and Brightness list the same {fill && line ? "items" : "item"}.
+			{plan.drawAs === "segment" && (
+				<>
+					{" "}
+					The segment&apos;s ends are points, styled under{" "}
+					<SidebarJumpText target={channelJump("hue")}>Color</SidebarJumpText>,{" "}
+					<SidebarJumpText target={channelJump("shape")}>Shape</SidebarJumpText>,{" "}
+					<SidebarJumpText target={channelJump("area")}>Size</SidebarJumpText> and the
+					other point menus, their outline included; vary them by Interval ends there to
+					give each end the look of its variable.
+				</>
+			)}
+			{plan.drawAs === "box" &&
+				plan.measureField !== null &&
+				` ${plan.measureField} draws as each box's median line.`}
+		</p>
+	)
 }

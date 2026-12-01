@@ -29,6 +29,7 @@ import {
 	orderCategories,
 	sampleRampCssStops,
 } from "../../../lib/legendSections"
+import type { FieldType } from "../../../lib/types"
 import { uniqueValues } from "../../../lib/uniqueFieldValues"
 import {
 	inkForHueColor,
@@ -69,6 +70,10 @@ import type { ReversibleLegendProps } from "./types"
 
 type CombinedGroupLegendProps = ReversibleLegendProps & {
 	channels: ReadonlyArray<GroupChannel>
+	/** How the Size channel reads `values` when it differs from `type`
+	 * (`CombinedSection.areaType`: Interval ends sizes its categorical
+	 * levels by rank). Absent = `type`. */
+	areaType?: FieldType
 	/** When the section's only group channel is hue and the field is
 	 * quantitative, this controls whether the legend renders as a
 	 * gradient bar or as five sampled swatches. Mirrors ColorLegend's
@@ -173,6 +178,7 @@ type CombinedGroupLegendProps = ReversibleLegendProps & {
 // up the full Legend / Jotai tree. Internal callers stay unchanged.
 export const CombinedGroupLegend = ({
 	channels,
+	areaType,
 	type,
 	values,
 	configs,
@@ -257,13 +263,15 @@ export const CombinedGroupLegend = ({
 	// through to the categorical renderer, where each category's swatch should
 	// be sized by its rank radius (mirroring the standalone AreaLegend). Area
 	// only accepts quantitative / ordinal fields, so `type === "ordinal"` is
-	// the exact non-quant case that reaches here.
+	// the exact non-quant case that reaches here — or a section whose Size
+	// reads its categorical levels as ranks (`areaType`, Interval ends).
+	const sizeType = areaType ?? type
 	const areaSizeScale =
-		channels.includes("area") && type === "ordinal"
-			? makeAreaScale(values, type, configs.area, undefined, true, pinnedOrder)
+		channels.includes("area") && sizeType === "ordinal"
+			? makeAreaScale(values, sizeType, configs.area, undefined, true, pinnedOrder)
 			: null
 	const areaRadiusFor = (v: string): number | null =>
-		areaSizeScale ? applyAreaScale(areaSizeScale, v, type) : null
+		areaSizeScale ? applyAreaScale(areaSizeScale, v, sizeType) : null
 	const patCategories = hasPat ? patternCategoriesFor(values, type) : null
 	// Standalone-pattern tile background: the legend override wins, then the
 	// Pattern menu's Background override, then what the marks draw — their

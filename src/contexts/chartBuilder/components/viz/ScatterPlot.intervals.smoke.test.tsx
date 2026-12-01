@@ -8,7 +8,7 @@ import {
 	DEFAULT_CONNECTION_CONFIG,
 	DEFAULT_DATA_LABELS_CONFIG,
 	DEFAULT_DISTRIBUTION_OVERLAY_CONFIG,
-	DEFAULT_OPACITY,
+	DEFAULT_FILL,
 	DEFAULT_PATTERN_CONFIG,
 	DEFAULT_SEGMENT_THICKNESS,
 	EMPTY_CHANNEL_CONFIGS,
@@ -16,8 +16,9 @@ import {
 	type IntervalPair,
 	type StoredIntervalDrawAs,
 } from "../../lib/channelConfig"
+import { INTERVAL_ENDS_KEY } from "../../lib/intervalEnds"
 import {
-	INTERVAL_BAND_OPACITY_FACTOR,
+	INTERVAL_BAND_OPACITY,
 	INTERVAL_THICK_STROKE_FACTOR,
 } from "../../lib/intervals"
 import { DEFAULT_LABELS_CONFIG, DEFAULT_TOOLTIP_CONFIG } from "../../lib/labelsConfig"
@@ -37,6 +38,7 @@ import {
 	currentFieldOverridesAtom,
 	currentLabelsAtom,
 	currentTooltipConfigAtom,
+	hoveredLegendEntryAtom,
 	loadedDatasetsAtom,
 	previewVersionIdAtom,
 } from "../../store/atoms"
@@ -64,11 +66,16 @@ const mount = (opts: {
 	visibleFields?: string[]
 	/** The panel's pooled scale rows (a shared facet axis). */
 	scalesRowsOverrideY?: Rows
+	/** Encodings stored as given (a derived `measureSource`). */
+	derived?: Partial<Encodings>
+	/** A hovered legend entry. */
+	hovered?: { field: string; value: string }
 }) => {
 	installInMemoryLocalStorage()
 	const encodings = emptyEncodings()
 	for (const [ch, field] of Object.entries(opts.encodings))
 		encodings[ch as keyof Encodings] = { field: field ?? null }
+	Object.assign(encodings, opts.derived)
 	const ds = buildDataset({
 		id: DATASET_ID,
 		name: "iv",
@@ -109,6 +116,7 @@ const mount = (opts: {
 			...DEFAULT_TOOLTIP_CONFIG,
 			visibleFields: opts.visibleFields ?? [],
 		})
+		if (opts.hovered) snap.set(hoveredLegendEntryAtom, opts.hovered)
 	}
 	const { container } = render(
 		<TestProvider initializeState={init}>
@@ -121,6 +129,9 @@ const mount = (opts: {
 }
 
 afterEach(cleanup)
+
+/** A shape config with nothing but what the tests set. */
+const EMPTY_SHAPE = { overrides: {}, outlineColor: "#ffffff", outlineWidth: 1 }
 
 const num = (el: Element | null | undefined, attr: string) => Number(el?.getAttribute(attr))
 const marksOf = (c: HTMLElement, kind: string) => [
@@ -161,7 +172,7 @@ describe("interval layer — error bars", () => {
 		// The points still draw.
 		expect(points(c)).toHaveLength(2)
 		// Each bar: the main line and a cap at each end, in the mark color at
-		// the segment thickness.
+		// the Interval line's untouched 3 px (what line segments draw at).
 		const lines = bars[0]?.querySelectorAll("line") ?? []
 		expect(lines).toHaveLength(3)
 		expect(bars[0]?.querySelector("[data-interval-role]")?.getAttribute("stroke-width")).toBe(
@@ -468,7 +479,7 @@ describe("interval layer — no measure position (x + interval)", () => {
 		expect(texts).toContain("rate_low, rate_high")
 	})
 
-	it("a dumbbell (Segment): hollow end at From, filled end at To, order kept", () => {
+	it("a dumbbell (Segment): both ends are the chart's point, alike, From and To in order", () => {
 		const c = mount({
 			fields: { s: "categorical", w19: "quantitative", w24: "quantitative" },
 			rows: [
@@ -485,17 +496,23 @@ describe("interval layer — no measure position (x + interval)", () => {
 			[segs[0], true],
 			[segs[1], false],
 		] as const) {
-			const glyphs = [...(g?.querySelectorAll("path[transform]") ?? [])]
-			expect(glyphs).toHaveLength(2)
-			const [hollow, filled] = glyphs
-			expect(hollow?.getAttribute("fill")).toBe("none")
-			expect(filled?.getAttribute("fill")).not.toBe("none")
-			const from = translateOf(hollow)
-			const to = translateOf(filled)
+			const from = g?.querySelector('[data-interval-end="from"] path')
+			const to = g?.querySelector('[data-interval-end="to"] path')
+			// Both filled in the marks' color, with the same glyph, size and
+			// outline: nothing tells the ends apart until something varies them.
+			for (const attr of ["fill", "stroke", "stroke-width", "fill-opacity", "d"])
+				expect(from?.getAttribute(attr)).toBe(to?.getAttribute(attr))
+			expect(from?.getAttribute("fill")).toBe(DEFAULT_FILL)
+			const a = translateOf(from)
+			const b = translateOf(to)
 			// Rising (20 → 40): To sits higher on screen; falling: lower.
-			if (rising) expect(to?.y).toBeLessThan(from?.y ?? 0)
-			else expect(to?.y).toBeGreaterThan(from?.y ?? 0)
-			expect(g?.querySelectorAll("line")).toHaveLength(1)
+			if (rising) expect(b?.y).toBeLessThan(a?.y ?? 0)
+			else expect(b?.y).toBeGreaterThan(a?.y ?? 0)
+			// One line, end to end: nothing trims it at either end any more.
+			const lines = g?.querySelectorAll("line") ?? []
+			expect(lines).toHaveLength(1)
+			expect(num(lines[0], "y1")).toBeCloseTo(a?.y ?? NaN, 5)
+			expect(num(lines[0], "y2")).toBeCloseTo(b?.y ?? NaN, 5)
 		}
 	})
 
@@ -539,7 +556,7 @@ describe("interval layer — bands (Connection mapped)", () => {
 		],
 	}
 
-	it("nested bands: outer first, one shared opacity, under the line", () => {
+	it("nested bands: outer first, at the Interval fill's honest 0.3, under the line", () => {
 		const c = mount({
 			...FAN,
 			encodings: { x: "m", y: "med", connection: "s" },
@@ -553,8 +570,7 @@ describe("interval layer — bands (Connection mapped)", () => {
 			"outerBand",
 			"innerBand",
 		])
-		const opacity = DEFAULT_OPACITY * INTERVAL_BAND_OPACITY_FACTOR
-		for (const p of polys) expect(num(p, "fill-opacity")).toBeCloseTo(opacity, 5)
+		for (const p of polys) expect(num(p, "fill-opacity")).toBe(INTERVAL_BAND_OPACITY)
 		expect(polys[0]?.getAttribute("fill")).toBe(polys[1]?.getAttribute("fill"))
 		// Six vertices: forward along From, back along To.
 		expect(polys[1]?.getAttribute("points")?.split(" ")).toHaveLength(6)
@@ -664,24 +680,428 @@ describe("interval layer — patterns", () => {
 		return refs
 	}
 
-	it("a Box body wears the Violin / box fill pattern", () => {
-		const c = mount({
-			...OHLC,
-			encodings: { x: "date" },
-			pairs: [["open", "close"]],
-			drawAs: "box",
-			configs: { pattern: { ...DEFAULT_PATTERN_CONFIG, defaultViolinPattern: 2 } },
-		})
-		expect(patternRefs(c, '[data-interval-mark="box"] rect')).toHaveLength(3)
+	it("a Box body wears the Interval fill pattern, not the Violin / box fill's", () => {
+		const box = (pattern: Partial<typeof DEFAULT_PATTERN_CONFIG>) =>
+			mount({
+				...OHLC,
+				encodings: { x: "date" },
+				pairs: [["open", "close"]],
+				drawAs: "box",
+				configs: { pattern: { ...DEFAULT_PATTERN_CONFIG, ...pattern } },
+			})
+		expect(patternRefs(box({ defaultIntervalPattern: 2 }), '[data-interval-mark="box"] rect')).toHaveLength(3)
+		cleanup()
+		expect(patternRefs(box({ defaultViolinPattern: 2 }), '[data-interval-mark="box"] rect')).toHaveLength(0)
 	})
 
-	it("Bars wear the points' pattern", () => {
+	it("Bars wear the Interval fill pattern; the points' default pattern stays the points'", () => {
+		const bars = (configs: ChannelConfigs) =>
+			mount({ ...OHLC, encodings: { x: "date" }, pairs: [["open", "close"]], configs })
+		expect(
+			patternRefs(
+				bars({ pattern: { ...DEFAULT_PATTERN_CONFIG, defaultIntervalPattern: 2 } }),
+				'[data-interval-mark="bars"] rect'
+			)
+		).toHaveLength(3)
+		cleanup()
+		expect(patternRefs(bars({ defaultPattern: 2 }), '[data-interval-mark="bars"] rect')).toHaveLength(0)
+	})
+
+	it("a band's pattern varies by its own variable, independent of the points", () => {
+		const c = mount({
+			fields: { m: "categorical", s: "categorical", v: "quantitative", lo: "quantitative", hi: "quantitative" },
+			rows: [
+				{ m: "Jan", s: "a", v: "5", lo: "4", hi: "6" },
+				{ m: "Feb", s: "a", v: "6", lo: "5", hi: "7" },
+				{ m: "Jan", s: "b", v: "3", lo: "2", hi: "4" },
+				{ m: "Feb", s: "b", v: "4", lo: "3", hi: "5" },
+			],
+			encodings: { x: "m", y: "v", connection: "s" },
+			pairs: [["lo", "hi"]],
+			configs: {
+				pattern: { ...DEFAULT_PATTERN_CONFIG, intervalField: "s", intervalOverrides: { b: 1 } },
+			},
+		})
+		// Only the "b" band picked a pattern.
+		expect(patternRefs(c, "[data-interval-layer='band'] polygon")).toHaveLength(1)
+	})
+})
+
+describe("interval layer — the Interval fill and Interval line", () => {
+	const COLORED = { ...CI, encodings: { x: "hospital", y: "rate", hue: "hospital" } } as const
+	const strokeOf = (g: Element | undefined) => g?.getAttribute("stroke")
+
+	it("untouched, each error bar takes its point's color, fully opaque, at 3 px", () => {
+		const c = mount({ ...COLORED, pairs: [["ci_low", "ci_high"]] })
+		const pointFills = points(c).map((p) => p.getAttribute("fill"))
+		const bars = marksOf(c, "errorBars")
+		expect(bars.map(strokeOf)).toEqual(pointFills)
+		expect(new Set(pointFills).size).toBe(2)
+		for (const g of bars) expect(num(g, "opacity")).toBe(1)
+		expect(num(bars[0]?.querySelector("[data-interval-role]"), "stroke-width")).toBe(3)
+	})
+
+	it("Interval line → Vary by recolors the error bars, not the points", () => {
+		const c = mount({
+			...CI,
+			encodings: { x: "hospital", y: "rate" },
+			pairs: [["ci_low", "ci_high"]],
+			configs: {
+				colorSlots: {
+					intervalLine: {
+						field: "hospital",
+						singleColor: "#000000",
+						hue: { kind: "categorical", stackMode: "overlay", colors: { Northside: "#ff0000", Mercy: "#0000ff" } },
+						palette: ["#111111", "#222222"],
+					},
+				},
+			},
+		})
+		expect(marksOf(c, "errorBars").map(strokeOf)).toEqual(["#ff0000", "#0000ff"])
+		// The points keep their own (single) color.
+		for (const p of points(c)) expect(p.getAttribute("fill")).toBe(DEFAULT_FILL)
+	})
+
+	it("the Interval line's opacity and thickness drive the error bars (the thick bar 2.5 ×)", () => {
+		const c = mount({
+			fields: { g: "categorical", v: "quantitative", lo: "quantitative", hi: "quantitative", lo2: "quantitative", hi2: "quantitative" },
+			rows: [{ g: "a", v: "5", lo: "4", hi: "6", lo2: "2", hi2: "8" }],
+			encodings: { x: "g", y: "v" },
+			pairs: [
+				["lo", "hi"],
+				["lo2", "hi2"],
+			],
+			configs: {
+				opacitySlots: { intervalLine: { field: null, level: 0.4 } },
+				shape: { ...EMPTY_SHAPE, intervalLineWidth: 2 },
+			},
+		})
+		expect(num(marksOf(c, "errorBars")[0], "opacity")).toBeCloseTo(0.4, 5)
+		expect(num(c.querySelector('[data-interval-role="thick"]'), "stroke-width")).toBe(2 * INTERVAL_THICK_STROKE_FACTOR)
+		expect(num(c.querySelector('[data-interval-role="thin"]'), "stroke-width")).toBe(2)
+		// The points keep their own opacity.
+		for (const p of points(c)) expect(p.getAttribute("opacity") ?? p.getAttribute("fill-opacity")).not.toBe("0.4")
+	})
+
+	it("a band's color and opacity are the Interval fill's, independent of the line", () => {
+		const c = mount({
+			fields: { m: "categorical", s: "categorical", v: "quantitative", lo: "quantitative", hi: "quantitative" },
+			rows: [
+				{ m: "Jan", s: "a", v: "5", lo: "4", hi: "6" },
+				{ m: "Feb", s: "a", v: "6", lo: "5", hi: "7" },
+			],
+			encodings: { x: "m", y: "v", connection: "s" },
+			pairs: [["lo", "hi"]],
+			configs: {
+				colorSlots: { intervalFill: { field: null, singleColor: "#123456" } },
+				opacitySlots: { intervalFill: { field: null, level: 0.6 } },
+			},
+		})
+		const poly = c.querySelector("[data-interval-layer='band'] polygon")
+		expect(poly?.getAttribute("fill")).toBe("#123456")
+		expect(num(poly, "fill-opacity")).toBeCloseTo(0.6, 5)
+		const line = c.querySelector("polyline")
+		expect(line?.getAttribute("stroke")).not.toBe("#123456")
+	})
+
+	it("Bars: the body is the Interval fill, the outline the Interval line", () => {
 		const c = mount({
 			...OHLC,
 			encodings: { x: "date" },
 			pairs: [["open", "close"]],
-			configs: { defaultPattern: 2 },
+			configs: {
+				colorSlots: {
+					intervalFill: { field: null, singleColor: "#aaaaaa" },
+					intervalLine: { field: null, singleColor: "#222222" },
+				},
+				opacitySlots: { intervalFill: { field: null, level: 0.5 } },
+			},
 		})
-		expect(patternRefs(c, '[data-interval-mark="bars"] rect')).toHaveLength(3)
+		const rect = marksOf(c, "bars")[0]?.querySelector("rect")
+		expect(rect?.getAttribute("fill")).toBe("#aaaaaa")
+		expect(num(rect, "fill-opacity")).toBe(0.5)
+		expect(rect?.getAttribute("stroke")).toBe("#222222")
+		// Untouched, a bar's outline is 1 px.
+		expect(num(rect, "stroke-width")).toBe(1)
+	})
+
+	it("a Box: its body the Interval fill, its outline, whiskers and median the Interval line; the Violin / box slots don't reach it", () => {
+		const box = (configs: ChannelConfigs) =>
+			mount({
+				fields: { svc: "categorical", min: "quantitative", q1: "quantitative", median: "quantitative", q3: "quantitative", max: "quantitative" },
+				rows: [{ svc: "A", min: "1", q1: "3", median: "4", q3: "6", max: "11" }],
+				encodings: { x: "svc", y: "median" },
+				pairs: [
+					["q1", "q3"],
+					["min", "max"],
+				],
+				drawAs: "box",
+				configs,
+			})
+		const c = box({
+			colorSlots: {
+				intervalFill: { field: null, singleColor: "#aaaaaa" },
+				intervalLine: { field: null, singleColor: "#222222" },
+				violinFill: { field: null, singleColor: "#ff0000" },
+				violinStroke: { field: null, singleColor: "#00ff00" },
+			},
+			shape: { ...EMPTY_SHAPE, intervalLineWidth: 4, distributionOutlineWidth: 9 },
+		})
+		const g = marksOf(c, "box")[0]
+		expect(g?.querySelector("rect")?.getAttribute("fill")).toBe("#aaaaaa")
+		for (const l of g?.querySelectorAll("line") ?? []) expect(l.getAttribute("stroke")).toBe("#222222")
+		// The strokes' group: the Interval line's thickness; the median 1.5 ×.
+		expect(num(g?.querySelector("g[stroke-width]"), "stroke-width")).toBe(4)
+		const median = [...(g?.querySelectorAll("line[stroke-width]") ?? [])]
+		expect(median.map((l) => num(l, "stroke-width"))).toEqual([6])
+		cleanup()
+		// Untouched: 1 px, as the box always drew.
+		const plain = box({})
+		expect(num(marksOf(plain, "box")[0]?.querySelector("g[stroke-width]"), "stroke-width")).toBe(1)
+	})
+
+	it("Segment: the line is the Interval line, its ends are still the points", () => {
+		const c = mount({
+			fields: { s: "categorical", w19: "quantitative", w24: "quantitative" },
+			rows: [{ s: "Up", w19: "20", w24: "40" }],
+			encodings: { x: "s" },
+			pairs: [["w19", "w24"]],
+			drawAs: "segment",
+			configs: {
+				colorSlots: { intervalLine: { field: null, singleColor: "#ff00ff" } },
+				shape: { ...EMPTY_SHAPE, intervalLineWidth: 6 },
+			},
+		})
+		const g = marksOf(c, "segment")[0]
+		const line = g?.querySelector("line")
+		expect(line?.getAttribute("stroke")).toBe("#ff00ff")
+		expect(num(line, "stroke-width")).toBe(6)
+		const ends = [...(g?.querySelectorAll("path[transform]") ?? [])]
+		expect(ends.map((e) => e.getAttribute("fill"))).toEqual([DEFAULT_FILL, DEFAULT_FILL])
+	})
+})
+
+describe("interval layer — a Segment's ends, by Interval ends", () => {
+	const PALETTE = ["#111111", "#222222", "#333333", "#444444"]
+	/** The marks' single color — the points', and the Interval line's untouched. */
+	const MARK = "#777777"
+	const DUMBBELL = {
+		fields: {
+			s: "categorical",
+			region: "categorical",
+			v: "quantitative",
+			w19: "quantitative",
+			w24: "quantitative",
+			b19: "quantitative",
+			b24: "quantitative",
+		} as Record<string, FieldType>,
+		rows: [
+			{ s: "Up", region: "N", v: "25", w19: "20", w24: "40", b19: "5", b24: "15" },
+			{ s: "Down", region: "S", v: "20", w19: "30", w24: "10", b19: "8", b24: "2" },
+		],
+	}
+	const ENDS = { field: null, measureSource: "intervalEnds" as const }
+	const segment = (opts: {
+		derived?: Partial<Encodings>
+		encodings?: Partial<Record<keyof Encodings, string>>
+		pairs?: Array<[string, string]>
+		drawAs?: StoredIntervalDrawAs
+		configs?: ChannelConfigs
+		hovered?: { field: string; value: string }
+	}) =>
+		mount({
+			...DUMBBELL,
+			encodings: opts.encodings ?? { x: "s" },
+			pairs: opts.pairs ?? [["w19", "w24"]],
+			drawAs: opts.drawAs ?? "segment",
+			derived: opts.derived,
+			hovered: opts.hovered,
+			configs: { categoricalPalette: PALETTE, defaultFill: MARK, ...opts.configs },
+		})
+	/** Each segment's ends, From then To, pair by pair. */
+	const endsOf = (c: HTMLElement, side: "from" | "to") => [
+		...c.querySelectorAll(`[data-interval-end="${side}"] path`),
+	]
+	/** A glyph's reach from its center, read off its path. */
+	const reach = (el: Element | undefined) =>
+		Math.max(
+			...(el?.getAttribute("d")?.match(/-?\d+(\.\d+)?/g) ?? ["0"]).map((n) => Math.abs(Number(n)))
+		)
+
+	it("Color: each end takes its variable's color; the line stays the Interval line", () => {
+		const c = segment({ derived: { hue: ENDS } })
+		expect(endsOf(c, "from").map((e) => e.getAttribute("fill"))).toEqual([PALETTE[0], PALETTE[0]])
+		expect(endsOf(c, "to").map((e) => e.getAttribute("fill"))).toEqual([PALETTE[1], PALETTE[1]])
+		for (const l of c.querySelectorAll("[data-interval-mark=segment] line"))
+			expect(l.getAttribute("stroke")).toBe(MARK)
+		cleanup()
+		// A per-level pick, keyed by the variable's name, as a category's.
+		const picked = segment({
+			derived: { hue: ENDS },
+			configs: { hue: { kind: "categorical", colors: { w24: "#abcdef" }, stackMode: "stack" } },
+		})
+		expect(endsOf(picked, "to")[0]?.getAttribute("fill")).toBe("#abcdef")
+		expect(endsOf(picked, "from")[0]?.getAttribute("fill")).toBe(PALETTE[0])
+	})
+
+	it("Shape: a glyph per variable, its own pick included", () => {
+		const auto = segment({ derived: { shape: ENDS } })
+		const [from] = endsOf(auto, "from")
+		const [to] = endsOf(auto, "to")
+		expect(from?.getAttribute("d")).not.toBe(to?.getAttribute("d"))
+		// Colors are untouched: both ends in the marks' color.
+		expect(from?.getAttribute("fill")).toBe(MARK)
+		expect(to?.getAttribute("fill")).toBe(MARK)
+		cleanup()
+		const picked = segment({
+			derived: { shape: ENDS },
+			configs: { shape: { ...EMPTY_SHAPE, overrides: { w19: 3, w24: 3 } } },
+		})
+		expect(endsOf(picked, "from")[0]?.getAttribute("d")).toBe(
+			endsOf(picked, "to")[0]?.getAttribute("d")
+		)
+		expect(endsOf(picked, "from")[0]?.getAttribute("d")).not.toBe(from?.getAttribute("d"))
+	})
+
+	it("Size: by rank (From smallest), or each variable's own size", () => {
+		const auto = segment({ derived: { area: ENDS } })
+		expect(reach(endsOf(auto, "from")[0])).toBeLessThan(reach(endsOf(auto, "to")[0]))
+		cleanup()
+		const picked = segment({
+			derived: { area: ENDS },
+			configs: { area: { minRadius: 3, maxRadius: 18, overrides: { w19: 14, w24: 4 } } },
+		})
+		expect(reach(endsOf(picked, "from")[0])).toBeGreaterThan(reach(endsOf(picked, "to")[0]))
+	})
+
+	it("a Color variable colors both ends by the row while Shape varies by Interval ends", () => {
+		const c = segment({ encodings: { x: "s", hue: "region" }, derived: { shape: ENDS } })
+		const from = endsOf(c, "from")
+		const to = endsOf(c, "to")
+		// Row N in the palette's first color, row S in its second — both ends.
+		expect(from.map((e) => e.getAttribute("fill"))).toEqual([PALETTE[0], PALETTE[1]])
+		expect(to.map((e) => e.getAttribute("fill"))).toEqual([PALETTE[0], PALETTE[1]])
+		expect(from[0]?.getAttribute("d")).not.toBe(to[0]?.getAttribute("d"))
+	})
+
+	it("two Segment intervals: four variables, four colors", () => {
+		const c = segment({
+			derived: { hue: ENDS },
+			pairs: [
+				["w19", "w24"],
+				["b19", "b24"],
+			],
+		})
+		const row = marksOf(c, "segment")[0]
+		const fills = (side: "from" | "to") =>
+			[...(row?.querySelectorAll(`[data-interval-end="${side}"] path`) ?? [])].map((e) =>
+				e.getAttribute("fill")
+			)
+		// Painted last interval first: b19 → b24, then w19 → w24.
+		expect(fills("from")).toEqual([PALETTE[2], PALETTE[0]])
+		expect(fills("to")).toEqual([PALETTE[3], PALETTE[1]])
+	})
+
+	it("styles only the ends: the points keep the marks' color", () => {
+		const c = segment({ encodings: { x: "s", y: "v" }, derived: { hue: ENDS } })
+		expect(points(c).map((p) => p.getAttribute("fill"))).toEqual([MARK, MARK])
+		expect(endsOf(c, "to")[0]?.getAttribute("fill")).toBe(PALETTE[1])
+	})
+
+	it("changes nothing while the intervals draw as something else", () => {
+		const c = segment({ encodings: { x: "s", y: "v" }, derived: { hue: ENDS }, drawAs: "errorBars" })
+		expect(marksOf(c, "errorBars")).toHaveLength(2)
+		expect(points(c).map((p) => p.getAttribute("fill"))).toEqual([MARK, MARK])
+	})
+
+	it("the Point outline's color: each end its variable's, on the outline palette", () => {
+		const c = segment({
+			derived: { outlineHue: ENDS },
+			configs: { outlineCategoricalPalette: ["#aa0000", "#00aa00"] },
+		})
+		expect(endsOf(c, "from").map((e) => e.getAttribute("stroke"))).toEqual(["#aa0000", "#aa0000"])
+		expect(endsOf(c, "to").map((e) => e.getAttribute("stroke"))).toEqual(["#00aa00", "#00aa00"])
+		// The fill is untouched.
+		expect(endsOf(c, "to")[0]?.getAttribute("fill")).toBe(MARK)
+	})
+
+	it("the Point outline's thickness and opacity: each end its variable's", () => {
+		const c = segment({
+			encodings: { x: "s", y: "v" },
+			configs: {
+				shape: {
+					...EMPTY_SHAPE,
+					outlineWidth: 2,
+					outlineWidthField: null,
+					outlineWidthMeasureSource: "intervalEnds",
+					outlineWidthByValue: { w19: 1, w24: 4 },
+				},
+				opacitySlots: {
+					border: {
+						field: null,
+						level: 1,
+						measureSource: "intervalEnds",
+						opacity: { kind: "categorical", overrides: { w19: 0.9, w24: 0.3 } },
+					},
+				},
+			},
+		})
+		const from = endsOf(c, "from")[0]
+		const to = endsOf(c, "to")[0]
+		expect(num(from, "stroke-width")).toBe(1)
+		expect(num(to, "stroke-width")).toBe(4)
+		expect(num(from, "stroke-opacity")).toBe(0.9)
+		expect(num(to, "stroke-opacity")).toBe(0.3)
+		// The chart's points keep the one thickness and level.
+		for (const p of points(c)) {
+			expect(num(p, "stroke-width")).toBe(2)
+			expect(num(p, "stroke-opacity")).toBe(1)
+		}
+	})
+
+	it("the fill's Opacity and Saturation: a level per variable", () => {
+		const c = segment({
+			derived: { opacity: ENDS, saturation: ENDS },
+			configs: {
+				defaultFill: "#3366cc",
+				opacity: { kind: "categorical", overrides: { w19: 0.5, w24: 1 } },
+				saturation: { min: 0, max: 0.5 },
+			},
+		})
+		expect(num(endsOf(c, "from")[0], "fill-opacity")).toBe(0.5)
+		expect(num(endsOf(c, "to")[0], "fill-opacity")).toBe(1)
+		// w19 fully gray, w24 untouched (0.5 is the anchor).
+		expect(endsOf(c, "from")[0]?.getAttribute("fill")).not.toBe("#3366cc")
+		expect(endsOf(c, "to")[0]?.getAttribute("fill")?.toLowerCase()).toBe("#3366cc")
+	})
+
+	it("an outline part picked while no Segment draws changes nothing", () => {
+		const c = segment({
+			encodings: { x: "s", y: "v" },
+			drawAs: "errorBars",
+			configs: {
+				shape: {
+					...EMPTY_SHAPE,
+					outlineWidth: 2,
+					outlineWidthMeasureSource: "intervalEnds",
+					outlineWidthByValue: { w19: 1, w24: 4 },
+				},
+			},
+		})
+		for (const p of points(c)) expect(num(p, "stroke-width")).toBe(2)
+	})
+
+	it("a legend hover on a variable lights its ends and fades the others", () => {
+		const c = segment({
+			derived: { hue: ENDS },
+			hovered: { field: INTERVAL_ENDS_KEY, value: "w19" },
+		})
+		const g = marksOf(c, "segment")[0]
+		// The row itself (and so its line) is untouched.
+		expect(g?.getAttribute("opacity")).toBe("1")
+		const from = Number(g?.querySelector('[data-interval-end="from"]')?.getAttribute("opacity"))
+		const to = Number(g?.querySelector('[data-interval-end="to"]')?.getAttribute("opacity"))
+		expect(from).toBe(1)
+		expect(to).toBeLessThan(0.5)
 	})
 })

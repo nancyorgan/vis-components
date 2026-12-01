@@ -1323,6 +1323,15 @@
 				"number"
 			]
 		},
+		"channelConfigs.brightnessSlots.areaPointFill.measureSource": {
+			"doc": "A derived \"Vary by\" in place of `field` (which is then null): only \"intervalEnds\", on the point outline (`outline`) — each end of a Segment takes its variable's level (`lib/intervalEnds.ts`). Optional so saved configs load unchanged.",
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"intervalEnds"
+			]
+		},
 		"channelConfigs.brightnessSlots.areaPointFill.range": {
 			"kinds": [
 				"object"
@@ -1375,6 +1384,15 @@
 			"kinds": [
 				"null",
 				"number"
+			]
+		},
+		"channelConfigs.brightnessSlots.areaPointOutline.measureSource": {
+			"doc": "A derived \"Vary by\" in place of `field` (which is then null): only \"intervalEnds\", on the point outline (`outline`) — each end of a Segment takes its variable's level (`lib/intervalEnds.ts`). Optional so saved configs load unchanged.",
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"intervalEnds"
 			]
 		},
 		"channelConfigs.brightnessSlots.areaPointOutline.range": {
@@ -1431,6 +1449,15 @@
 				"number"
 			]
 		},
+		"channelConfigs.brightnessSlots.comboPointFill.measureSource": {
+			"doc": "A derived \"Vary by\" in place of `field` (which is then null): only \"intervalEnds\", on the point outline (`outline`) — each end of a Segment takes its variable's level (`lib/intervalEnds.ts`). Optional so saved configs load unchanged.",
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"intervalEnds"
+			]
+		},
 		"channelConfigs.brightnessSlots.comboPointFill.range": {
 			"kinds": [
 				"object"
@@ -1483,6 +1510,15 @@
 			"kinds": [
 				"null",
 				"number"
+			]
+		},
+		"channelConfigs.brightnessSlots.densityCurveFill.measureSource": {
+			"doc": "A derived \"Vary by\" in place of `field` (which is then null): only \"intervalEnds\", on the point outline (`outline`) — each end of a Segment takes its variable's level (`lib/intervalEnds.ts`). Optional so saved configs load unchanged.",
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"intervalEnds"
 			]
 		},
 		"channelConfigs.brightnessSlots.densityCurveFill.range": {
@@ -1539,6 +1575,15 @@
 				"number"
 			]
 		},
+		"channelConfigs.brightnessSlots.densityCurveStroke.measureSource": {
+			"doc": "A derived \"Vary by\" in place of `field` (which is then null): only \"intervalEnds\", on the point outline (`outline`) — each end of a Segment takes its variable's level (`lib/intervalEnds.ts`). Optional so saved configs load unchanged.",
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"intervalEnds"
+			]
+		},
 		"channelConfigs.brightnessSlots.densityCurveStroke.range": {
 			"kinds": [
 				"object"
@@ -1591,6 +1636,15 @@
 			"kinds": [
 				"null",
 				"number"
+			]
+		},
+		"channelConfigs.brightnessSlots.geoPointFill.measureSource": {
+			"doc": "A derived \"Vary by\" in place of `field` (which is then null): only \"intervalEnds\", on the point outline (`outline`) — each end of a Segment takes its variable's level (`lib/intervalEnds.ts`). Optional so saved configs load unchanged.",
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"intervalEnds"
 			]
 		},
 		"channelConfigs.brightnessSlots.geoPointFill.range": {
@@ -1647,6 +1701,15 @@
 				"number"
 			]
 		},
+		"channelConfigs.brightnessSlots.geoPointStroke.measureSource": {
+			"doc": "A derived \"Vary by\" in place of `field` (which is then null): only \"intervalEnds\", on the point outline (`outline`) — each end of a Segment takes its variable's level (`lib/intervalEnds.ts`). Optional so saved configs load unchanged.",
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"intervalEnds"
+			]
+		},
 		"channelConfigs.brightnessSlots.geoPointStroke.range": {
 			"kinds": [
 				"object"
@@ -1699,6 +1762,15 @@
 			"kinds": [
 				"null",
 				"number"
+			]
+		},
+		"channelConfigs.brightnessSlots.geoRegionFill.measureSource": {
+			"doc": "A derived \"Vary by\" in place of `field` (which is then null): only \"intervalEnds\", on the point outline (`outline`) — each end of a Segment takes its variable's level (`lib/intervalEnds.ts`). Optional so saved configs load unchanged.",
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"intervalEnds"
 			]
 		},
 		"channelConfigs.brightnessSlots.geoRegionFill.range": {
@@ -1755,6 +1827,15 @@
 				"number"
 			]
 		},
+		"channelConfigs.brightnessSlots.geoRegionStroke.measureSource": {
+			"doc": "A derived \"Vary by\" in place of `field` (which is then null): only \"intervalEnds\", on the point outline (`outline`) — each end of a Segment takes its variable's level (`lib/intervalEnds.ts`). Optional so saved configs load unchanged.",
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"intervalEnds"
+			]
+		},
 		"channelConfigs.brightnessSlots.geoRegionStroke.range": {
 			"kinds": [
 				"object"
@@ -1792,6 +1873,132 @@
 				"stack"
 			]
 		},
+		"channelConfigs.brightnessSlots.intervalFill": {
+			"kinds": [
+				"object"
+			]
+		},
+		"channelConfigs.brightnessSlots.intervalFill.field": {
+			"kinds": [
+				"null",
+				"string"
+			]
+		},
+		"channelConfigs.brightnessSlots.intervalFill.level": {
+			"kinds": [
+				"null",
+				"number"
+			]
+		},
+		"channelConfigs.brightnessSlots.intervalFill.measureSource": {
+			"doc": "A derived \"Vary by\" in place of `field` (which is then null): only \"intervalEnds\", on the point outline (`outline`) — each end of a Segment takes its variable's level (`lib/intervalEnds.ts`). Optional so saved configs load unchanged.",
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"intervalEnds"
+			]
+		},
+		"channelConfigs.brightnessSlots.intervalFill.range": {
+			"kinds": [
+				"object"
+			]
+		},
+		"channelConfigs.brightnessSlots.intervalFill.range.max": {
+			"kinds": [
+				"number"
+			]
+		},
+		"channelConfigs.brightnessSlots.intervalFill.range.min": {
+			"doc": "Anchored levels, NOT absolute HSL components: 0.5 leaves the base color's saturation alone, 0 is fully gray, 1 fully saturated. See `anchoredComponent` in lib/scales.",
+			"kinds": [
+				"number"
+			]
+		},
+		"channelConfigs.brightnessSlots.intervalFill.range.overrides": {
+			"doc": "Per-value overrides, keyed by the value's string form: a category of a categorical/ordinal field mapped to the channel, or a packed-circles derived value (a depth level \"1\"/\"2\"/… or a top-level group name). An unset value falls back to the even min→max spread.",
+			"kinds": [
+				"object"
+			]
+		},
+		"channelConfigs.brightnessSlots.intervalFill.range.overrides.*": {
+			"kinds": [
+				"number"
+			]
+		},
+		"channelConfigs.brightnessSlots.intervalFill.range.stackMode": {
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"group",
+				"overlay",
+				"stack"
+			]
+		},
+		"channelConfigs.brightnessSlots.intervalLine": {
+			"kinds": [
+				"object"
+			]
+		},
+		"channelConfigs.brightnessSlots.intervalLine.field": {
+			"kinds": [
+				"null",
+				"string"
+			]
+		},
+		"channelConfigs.brightnessSlots.intervalLine.level": {
+			"kinds": [
+				"null",
+				"number"
+			]
+		},
+		"channelConfigs.brightnessSlots.intervalLine.measureSource": {
+			"doc": "A derived \"Vary by\" in place of `field` (which is then null): only \"intervalEnds\", on the point outline (`outline`) — each end of a Segment takes its variable's level (`lib/intervalEnds.ts`). Optional so saved configs load unchanged.",
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"intervalEnds"
+			]
+		},
+		"channelConfigs.brightnessSlots.intervalLine.range": {
+			"kinds": [
+				"object"
+			]
+		},
+		"channelConfigs.brightnessSlots.intervalLine.range.max": {
+			"kinds": [
+				"number"
+			]
+		},
+		"channelConfigs.brightnessSlots.intervalLine.range.min": {
+			"doc": "Anchored levels, NOT absolute HSL components: 0.5 leaves the base color's saturation alone, 0 is fully gray, 1 fully saturated. See `anchoredComponent` in lib/scales.",
+			"kinds": [
+				"number"
+			]
+		},
+		"channelConfigs.brightnessSlots.intervalLine.range.overrides": {
+			"doc": "Per-value overrides, keyed by the value's string form: a category of a categorical/ordinal field mapped to the channel, or a packed-circles derived value (a depth level \"1\"/\"2\"/… or a top-level group name). An unset value falls back to the even min→max spread.",
+			"kinds": [
+				"object"
+			]
+		},
+		"channelConfigs.brightnessSlots.intervalLine.range.overrides.*": {
+			"kinds": [
+				"number"
+			]
+		},
+		"channelConfigs.brightnessSlots.intervalLine.range.stackMode": {
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"group",
+				"overlay",
+				"stack"
+			]
+		},
 		"channelConfigs.brightnessSlots.line": {
 			"kinds": [
 				"object"
@@ -1807,6 +2014,15 @@
 			"kinds": [
 				"null",
 				"number"
+			]
+		},
+		"channelConfigs.brightnessSlots.line.measureSource": {
+			"doc": "A derived \"Vary by\" in place of `field` (which is then null): only \"intervalEnds\", on the point outline (`outline`) — each end of a Segment takes its variable's level (`lib/intervalEnds.ts`). Optional so saved configs load unchanged.",
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"intervalEnds"
 			]
 		},
 		"channelConfigs.brightnessSlots.line.range": {
@@ -1863,6 +2079,15 @@
 				"number"
 			]
 		},
+		"channelConfigs.brightnessSlots.outline.measureSource": {
+			"doc": "A derived \"Vary by\" in place of `field` (which is then null): only \"intervalEnds\", on the point outline (`outline`) — each end of a Segment takes its variable's level (`lib/intervalEnds.ts`). Optional so saved configs load unchanged.",
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"intervalEnds"
+			]
+		},
 		"channelConfigs.brightnessSlots.outline.range": {
 			"kinds": [
 				"object"
@@ -1915,6 +2140,15 @@
 			"kinds": [
 				"null",
 				"number"
+			]
+		},
+		"channelConfigs.brightnessSlots.polygonFill.measureSource": {
+			"doc": "A derived \"Vary by\" in place of `field` (which is then null): only \"intervalEnds\", on the point outline (`outline`) — each end of a Segment takes its variable's level (`lib/intervalEnds.ts`). Optional so saved configs load unchanged.",
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"intervalEnds"
 			]
 		},
 		"channelConfigs.brightnessSlots.polygonFill.range": {
@@ -1971,6 +2205,15 @@
 				"number"
 			]
 		},
+		"channelConfigs.brightnessSlots.regressionCiFill.measureSource": {
+			"doc": "A derived \"Vary by\" in place of `field` (which is then null): only \"intervalEnds\", on the point outline (`outline`) — each end of a Segment takes its variable's level (`lib/intervalEnds.ts`). Optional so saved configs load unchanged.",
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"intervalEnds"
+			]
+		},
 		"channelConfigs.brightnessSlots.regressionCiFill.range": {
 			"kinds": [
 				"object"
@@ -2023,6 +2266,15 @@
 			"kinds": [
 				"null",
 				"number"
+			]
+		},
+		"channelConfigs.brightnessSlots.regressionStroke.measureSource": {
+			"doc": "A derived \"Vary by\" in place of `field` (which is then null): only \"intervalEnds\", on the point outline (`outline`) — each end of a Segment takes its variable's level (`lib/intervalEnds.ts`). Optional so saved configs load unchanged.",
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"intervalEnds"
 			]
 		},
 		"channelConfigs.brightnessSlots.regressionStroke.range": {
@@ -2079,6 +2331,15 @@
 				"number"
 			]
 		},
+		"channelConfigs.brightnessSlots.rug.measureSource": {
+			"doc": "A derived \"Vary by\" in place of `field` (which is then null): only \"intervalEnds\", on the point outline (`outline`) — each end of a Segment takes its variable's level (`lib/intervalEnds.ts`). Optional so saved configs load unchanged.",
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"intervalEnds"
+			]
+		},
 		"channelConfigs.brightnessSlots.rug.range": {
 			"kinds": [
 				"object"
@@ -2131,6 +2392,15 @@
 			"kinds": [
 				"null",
 				"number"
+			]
+		},
+		"channelConfigs.brightnessSlots.stem.measureSource": {
+			"doc": "A derived \"Vary by\" in place of `field` (which is then null): only \"intervalEnds\", on the point outline (`outline`) — each end of a Segment takes its variable's level (`lib/intervalEnds.ts`). Optional so saved configs load unchanged.",
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"intervalEnds"
 			]
 		},
 		"channelConfigs.brightnessSlots.stem.range": {
@@ -2187,6 +2457,15 @@
 				"number"
 			]
 		},
+		"channelConfigs.brightnessSlots.violinFill.measureSource": {
+			"doc": "A derived \"Vary by\" in place of `field` (which is then null): only \"intervalEnds\", on the point outline (`outline`) — each end of a Segment takes its variable's level (`lib/intervalEnds.ts`). Optional so saved configs load unchanged.",
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"intervalEnds"
+			]
+		},
 		"channelConfigs.brightnessSlots.violinFill.range": {
 			"kinds": [
 				"object"
@@ -2239,6 +2518,15 @@
 			"kinds": [
 				"null",
 				"number"
+			]
+		},
+		"channelConfigs.brightnessSlots.violinStroke.measureSource": {
+			"doc": "A derived \"Vary by\" in place of `field` (which is then null): only \"intervalEnds\", on the point outline (`outline`) — each end of a Segment takes its variable's level (`lib/intervalEnds.ts`). Optional so saved configs load unchanged.",
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"intervalEnds"
 			]
 		},
 		"channelConfigs.brightnessSlots.violinStroke.range": {
@@ -3926,6 +4214,396 @@
 			]
 		},
 		"channelConfigs.colorSlots.geoRegionStroke.singleColor": {
+			"color": true,
+			"doc": "The \"None\" single color, theme-seeded per slot.",
+			"kinds": [
+				"string"
+			]
+		},
+		"channelConfigs.colorSlots.intervalFill": {
+			"kinds": [
+				"object"
+			]
+		},
+		"channelConfigs.colorSlots.intervalFill.colorRules": {
+			"doc": "Conditional color rules (the Color menu's \"+ Add color rule\" rows; the Line slot is the one that surfaces them). An implicit rule (`> 0`) tests the slot's mapped variable's value; a `{Variable}` rule tests that variable in the mark's rows.",
+			"items": {
+				"kinds": [
+					"object"
+				]
+			},
+			"kinds": [
+				"list"
+			]
+		},
+		"channelConfigs.colorSlots.intervalFill.colorRules[].color": {
+			"color": true,
+			"kinds": [
+				"string"
+			]
+		},
+		"channelConfigs.colorSlots.intervalFill.colorRules[].condition": {
+			"kinds": [
+				"string"
+			]
+		},
+		"channelConfigs.colorSlots.intervalFill.field": {
+			"doc": "Dataset column driving this slot's color, or null = single color.",
+			"kinds": [
+				"null",
+				"string"
+			]
+		},
+		"channelConfigs.colorSlots.intervalFill.hue": {
+			"doc": "Reuses the hue union (categorical {colors} | quantitative gradient). NOTE: `stackMode` inside this union is inert for slots — never feed a slot's stackMode to `resolveStackMode`; only `hue`/`pattern` own layout.",
+			"kinds": [
+				"object"
+			]
+		},
+		"channelConfigs.colorSlots.intervalFill.hue.colors": {
+			"kinds": [
+				"object"
+			]
+		},
+		"channelConfigs.colorSlots.intervalFill.hue.colors.*": {
+			"color": true,
+			"kinds": [
+				"string"
+			]
+		},
+		"channelConfigs.colorSlots.intervalFill.hue.customStops": {
+			"doc": "N-stop user-defined custom gradient — read only when palette is `\"custom\"`. The first/last stops anchor the gradient; any number of additional middle stops are allowed. The legacy `lowColor`/`midColor`/`highColor` fields stay for backwards compatibility with saved charts that pre-date this field.",
+			"items": {
+				"kinds": [
+					"object"
+				]
+			},
+			"kinds": [
+				"list"
+			]
+		},
+		"channelConfigs.colorSlots.intervalFill.hue.customStops[].color": {
+			"color": true,
+			"kinds": [
+				"string"
+			]
+		},
+		"channelConfigs.colorSlots.intervalFill.hue.customStops[].value": {
+			"kinds": [
+				"null",
+				"number"
+			]
+		},
+		"channelConfigs.colorSlots.intervalFill.hue.highColor": {
+			"color": true,
+			"kinds": [
+				"string"
+			]
+		},
+		"channelConfigs.colorSlots.intervalFill.hue.highValue": {
+			"kinds": [
+				"null",
+				"number"
+			]
+		},
+		"channelConfigs.colorSlots.intervalFill.hue.interpolation": {
+			"doc": "Color space used to blend between gradient stops — \"rgb\" (matches CSS gradients), \"hsb\", or \"oklch\" (perceptually uniform). Read only by the custom-gradient paths (customLinear / customDiverging / manual stops); presets are fully-specified ramps with nothing left to blend.",
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"hsb",
+				"oklch",
+				"rgb"
+			]
+		},
+		"channelConfigs.colorSlots.intervalFill.hue.kind": {
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"categorical",
+				"quantitative"
+			]
+		},
+		"channelConfigs.colorSlots.intervalFill.hue.lowColor": {
+			"color": true,
+			"kinds": [
+				"string"
+			]
+		},
+		"channelConfigs.colorSlots.intervalFill.hue.lowValue": {
+			"kinds": [
+				"null",
+				"number"
+			]
+		},
+		"channelConfigs.colorSlots.intervalFill.hue.midColor": {
+			"color": true,
+			"kinds": [
+				"null",
+				"string"
+			]
+		},
+		"channelConfigs.colorSlots.intervalFill.hue.midValue": {
+			"kinds": [
+				"null",
+				"number"
+			]
+		},
+		"channelConfigs.colorSlots.intervalFill.hue.palette": {
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"BrBG",
+				"PRGn",
+				"PiYG",
+				"PuOr",
+				"RdBu",
+				"RdYlBu",
+				"Spectral",
+				"blues",
+				"custom",
+				"customDiverging",
+				"customLinear",
+				"inferno",
+				"magma",
+				"plasma",
+				"viridis"
+			]
+		},
+		"channelConfigs.colorSlots.intervalFill.hue.sourcePaletteId": {
+			"doc": "Records the dropdown selection that originated this config — a preset name (`\"viridis\"`), a saved gradient ID, `\"custom\"`, etc. Survives color edits so a \"Reset colors\" action can re-resolve to the originating palette's defaults instead of switching the whole palette type.",
+			"kinds": [
+				"string"
+			]
+		},
+		"channelConfigs.colorSlots.intervalFill.hue.stackMode": {
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"group",
+				"overlay",
+				"stack"
+			]
+		},
+		"channelConfigs.colorSlots.intervalFill.palette": {
+			"color": true,
+			"items": {
+				"kinds": [
+					"string"
+				]
+			},
+			"kinds": [
+				"list",
+				"null"
+			]
+		},
+		"channelConfigs.colorSlots.intervalFill.paletteId": {
+			"doc": "Categorical palette selection (mirrors `categoricalPaletteId`).",
+			"kinds": [
+				"null",
+				"string"
+			]
+		},
+		"channelConfigs.colorSlots.intervalFill.singleColor": {
+			"color": true,
+			"doc": "The \"None\" single color, theme-seeded per slot.",
+			"kinds": [
+				"string"
+			]
+		},
+		"channelConfigs.colorSlots.intervalLine": {
+			"kinds": [
+				"object"
+			]
+		},
+		"channelConfigs.colorSlots.intervalLine.colorRules": {
+			"doc": "Conditional color rules (the Color menu's \"+ Add color rule\" rows; the Line slot is the one that surfaces them). An implicit rule (`> 0`) tests the slot's mapped variable's value; a `{Variable}` rule tests that variable in the mark's rows.",
+			"items": {
+				"kinds": [
+					"object"
+				]
+			},
+			"kinds": [
+				"list"
+			]
+		},
+		"channelConfigs.colorSlots.intervalLine.colorRules[].color": {
+			"color": true,
+			"kinds": [
+				"string"
+			]
+		},
+		"channelConfigs.colorSlots.intervalLine.colorRules[].condition": {
+			"kinds": [
+				"string"
+			]
+		},
+		"channelConfigs.colorSlots.intervalLine.field": {
+			"doc": "Dataset column driving this slot's color, or null = single color.",
+			"kinds": [
+				"null",
+				"string"
+			]
+		},
+		"channelConfigs.colorSlots.intervalLine.hue": {
+			"doc": "Reuses the hue union (categorical {colors} | quantitative gradient). NOTE: `stackMode` inside this union is inert for slots — never feed a slot's stackMode to `resolveStackMode`; only `hue`/`pattern` own layout.",
+			"kinds": [
+				"object"
+			]
+		},
+		"channelConfigs.colorSlots.intervalLine.hue.colors": {
+			"kinds": [
+				"object"
+			]
+		},
+		"channelConfigs.colorSlots.intervalLine.hue.colors.*": {
+			"color": true,
+			"kinds": [
+				"string"
+			]
+		},
+		"channelConfigs.colorSlots.intervalLine.hue.customStops": {
+			"doc": "N-stop user-defined custom gradient — read only when palette is `\"custom\"`. The first/last stops anchor the gradient; any number of additional middle stops are allowed. The legacy `lowColor`/`midColor`/`highColor` fields stay for backwards compatibility with saved charts that pre-date this field.",
+			"items": {
+				"kinds": [
+					"object"
+				]
+			},
+			"kinds": [
+				"list"
+			]
+		},
+		"channelConfigs.colorSlots.intervalLine.hue.customStops[].color": {
+			"color": true,
+			"kinds": [
+				"string"
+			]
+		},
+		"channelConfigs.colorSlots.intervalLine.hue.customStops[].value": {
+			"kinds": [
+				"null",
+				"number"
+			]
+		},
+		"channelConfigs.colorSlots.intervalLine.hue.highColor": {
+			"color": true,
+			"kinds": [
+				"string"
+			]
+		},
+		"channelConfigs.colorSlots.intervalLine.hue.highValue": {
+			"kinds": [
+				"null",
+				"number"
+			]
+		},
+		"channelConfigs.colorSlots.intervalLine.hue.interpolation": {
+			"doc": "Color space used to blend between gradient stops — \"rgb\" (matches CSS gradients), \"hsb\", or \"oklch\" (perceptually uniform). Read only by the custom-gradient paths (customLinear / customDiverging / manual stops); presets are fully-specified ramps with nothing left to blend.",
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"hsb",
+				"oklch",
+				"rgb"
+			]
+		},
+		"channelConfigs.colorSlots.intervalLine.hue.kind": {
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"categorical",
+				"quantitative"
+			]
+		},
+		"channelConfigs.colorSlots.intervalLine.hue.lowColor": {
+			"color": true,
+			"kinds": [
+				"string"
+			]
+		},
+		"channelConfigs.colorSlots.intervalLine.hue.lowValue": {
+			"kinds": [
+				"null",
+				"number"
+			]
+		},
+		"channelConfigs.colorSlots.intervalLine.hue.midColor": {
+			"color": true,
+			"kinds": [
+				"null",
+				"string"
+			]
+		},
+		"channelConfigs.colorSlots.intervalLine.hue.midValue": {
+			"kinds": [
+				"null",
+				"number"
+			]
+		},
+		"channelConfigs.colorSlots.intervalLine.hue.palette": {
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"BrBG",
+				"PRGn",
+				"PiYG",
+				"PuOr",
+				"RdBu",
+				"RdYlBu",
+				"Spectral",
+				"blues",
+				"custom",
+				"customDiverging",
+				"customLinear",
+				"inferno",
+				"magma",
+				"plasma",
+				"viridis"
+			]
+		},
+		"channelConfigs.colorSlots.intervalLine.hue.sourcePaletteId": {
+			"doc": "Records the dropdown selection that originated this config — a preset name (`\"viridis\"`), a saved gradient ID, `\"custom\"`, etc. Survives color edits so a \"Reset colors\" action can re-resolve to the originating palette's defaults instead of switching the whole palette type.",
+			"kinds": [
+				"string"
+			]
+		},
+		"channelConfigs.colorSlots.intervalLine.hue.stackMode": {
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"group",
+				"overlay",
+				"stack"
+			]
+		},
+		"channelConfigs.colorSlots.intervalLine.palette": {
+			"color": true,
+			"items": {
+				"kinds": [
+					"string"
+				]
+			},
+			"kinds": [
+				"list",
+				"null"
+			]
+		},
+		"channelConfigs.colorSlots.intervalLine.paletteId": {
+			"doc": "Categorical palette selection (mirrors `categoricalPaletteId`).",
+			"kinds": [
+				"null",
+				"string"
+			]
+		},
+		"channelConfigs.colorSlots.intervalLine.singleColor": {
 			"color": true,
 			"doc": "The \"None\" single color, theme-seeded per slot.",
 			"kinds": [
@@ -6973,6 +7651,15 @@
 				"number"
 			]
 		},
+		"channelConfigs.opacitySlots.areaPointFill.measureSource": {
+			"doc": "A derived \"Vary by\" in place of `field` (which is then null): only \"intervalEnds\", on the point outline (`border`) — each end of a Segment takes its variable's opacity (`lib/intervalEnds.ts`). Optional so saved configs load unchanged.",
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"intervalEnds"
+			]
+		},
 		"channelConfigs.opacitySlots.areaPointFill.opacity": {
 			"kinds": [
 				"object"
@@ -7031,6 +7718,15 @@
 		"channelConfigs.opacitySlots.areaPointOutline.level": {
 			"kinds": [
 				"number"
+			]
+		},
+		"channelConfigs.opacitySlots.areaPointOutline.measureSource": {
+			"doc": "A derived \"Vary by\" in place of `field` (which is then null): only \"intervalEnds\", on the point outline (`border`) — each end of a Segment takes its variable's opacity (`lib/intervalEnds.ts`). Optional so saved configs load unchanged.",
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"intervalEnds"
 			]
 		},
 		"channelConfigs.opacitySlots.areaPointOutline.opacity": {
@@ -7093,6 +7789,15 @@
 				"number"
 			]
 		},
+		"channelConfigs.opacitySlots.border.measureSource": {
+			"doc": "A derived \"Vary by\" in place of `field` (which is then null): only \"intervalEnds\", on the point outline (`border`) — each end of a Segment takes its variable's opacity (`lib/intervalEnds.ts`). Optional so saved configs load unchanged.",
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"intervalEnds"
+			]
+		},
 		"channelConfigs.opacitySlots.border.opacity": {
 			"kinds": [
 				"object"
@@ -7151,6 +7856,15 @@
 		"channelConfigs.opacitySlots.comboPointFill.level": {
 			"kinds": [
 				"number"
+			]
+		},
+		"channelConfigs.opacitySlots.comboPointFill.measureSource": {
+			"doc": "A derived \"Vary by\" in place of `field` (which is then null): only \"intervalEnds\", on the point outline (`border`) — each end of a Segment takes its variable's opacity (`lib/intervalEnds.ts`). Optional so saved configs load unchanged.",
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"intervalEnds"
 			]
 		},
 		"channelConfigs.opacitySlots.comboPointFill.opacity": {
@@ -7213,6 +7927,15 @@
 				"number"
 			]
 		},
+		"channelConfigs.opacitySlots.densityCurveFill.measureSource": {
+			"doc": "A derived \"Vary by\" in place of `field` (which is then null): only \"intervalEnds\", on the point outline (`border`) — each end of a Segment takes its variable's opacity (`lib/intervalEnds.ts`). Optional so saved configs load unchanged.",
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"intervalEnds"
+			]
+		},
 		"channelConfigs.opacitySlots.densityCurveFill.opacity": {
 			"kinds": [
 				"object"
@@ -7271,6 +7994,15 @@
 		"channelConfigs.opacitySlots.densityCurveStroke.level": {
 			"kinds": [
 				"number"
+			]
+		},
+		"channelConfigs.opacitySlots.densityCurveStroke.measureSource": {
+			"doc": "A derived \"Vary by\" in place of `field` (which is then null): only \"intervalEnds\", on the point outline (`border`) — each end of a Segment takes its variable's opacity (`lib/intervalEnds.ts`). Optional so saved configs load unchanged.",
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"intervalEnds"
 			]
 		},
 		"channelConfigs.opacitySlots.densityCurveStroke.opacity": {
@@ -7333,6 +8065,15 @@
 				"number"
 			]
 		},
+		"channelConfigs.opacitySlots.geoPointFill.measureSource": {
+			"doc": "A derived \"Vary by\" in place of `field` (which is then null): only \"intervalEnds\", on the point outline (`border`) — each end of a Segment takes its variable's opacity (`lib/intervalEnds.ts`). Optional so saved configs load unchanged.",
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"intervalEnds"
+			]
+		},
 		"channelConfigs.opacitySlots.geoPointFill.opacity": {
 			"kinds": [
 				"object"
@@ -7391,6 +8132,15 @@
 		"channelConfigs.opacitySlots.geoPointStroke.level": {
 			"kinds": [
 				"number"
+			]
+		},
+		"channelConfigs.opacitySlots.geoPointStroke.measureSource": {
+			"doc": "A derived \"Vary by\" in place of `field` (which is then null): only \"intervalEnds\", on the point outline (`border`) — each end of a Segment takes its variable's opacity (`lib/intervalEnds.ts`). Optional so saved configs load unchanged.",
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"intervalEnds"
 			]
 		},
 		"channelConfigs.opacitySlots.geoPointStroke.opacity": {
@@ -7453,6 +8203,15 @@
 				"number"
 			]
 		},
+		"channelConfigs.opacitySlots.geoRegionFill.measureSource": {
+			"doc": "A derived \"Vary by\" in place of `field` (which is then null): only \"intervalEnds\", on the point outline (`border`) — each end of a Segment takes its variable's opacity (`lib/intervalEnds.ts`). Optional so saved configs load unchanged.",
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"intervalEnds"
+			]
+		},
 		"channelConfigs.opacitySlots.geoRegionFill.opacity": {
 			"kinds": [
 				"object"
@@ -7513,6 +8272,15 @@
 				"number"
 			]
 		},
+		"channelConfigs.opacitySlots.geoRegionStroke.measureSource": {
+			"doc": "A derived \"Vary by\" in place of `field` (which is then null): only \"intervalEnds\", on the point outline (`border`) — each end of a Segment takes its variable's opacity (`lib/intervalEnds.ts`). Optional so saved configs load unchanged.",
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"intervalEnds"
+			]
+		},
 		"channelConfigs.opacitySlots.geoRegionStroke.opacity": {
 			"kinds": [
 				"object"
@@ -7557,6 +8325,144 @@
 				"stack"
 			]
 		},
+		"channelConfigs.opacitySlots.intervalFill": {
+			"kinds": [
+				"object"
+			]
+		},
+		"channelConfigs.opacitySlots.intervalFill.field": {
+			"kinds": [
+				"null",
+				"string"
+			]
+		},
+		"channelConfigs.opacitySlots.intervalFill.level": {
+			"kinds": [
+				"number"
+			]
+		},
+		"channelConfigs.opacitySlots.intervalFill.measureSource": {
+			"doc": "A derived \"Vary by\" in place of `field` (which is then null): only \"intervalEnds\", on the point outline (`border`) — each end of a Segment takes its variable's opacity (`lib/intervalEnds.ts`). Optional so saved configs load unchanged.",
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"intervalEnds"
+			]
+		},
+		"channelConfigs.opacitySlots.intervalFill.opacity": {
+			"kinds": [
+				"object"
+			]
+		},
+		"channelConfigs.opacitySlots.intervalFill.opacity.kind": {
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"categorical",
+				"quantitative"
+			]
+		},
+		"channelConfigs.opacitySlots.intervalFill.opacity.max": {
+			"kinds": [
+				"number"
+			]
+		},
+		"channelConfigs.opacitySlots.intervalFill.opacity.min": {
+			"kinds": [
+				"number"
+			]
+		},
+		"channelConfigs.opacitySlots.intervalFill.opacity.overrides": {
+			"kinds": [
+				"object"
+			]
+		},
+		"channelConfigs.opacitySlots.intervalFill.opacity.overrides.*": {
+			"kinds": [
+				"number"
+			]
+		},
+		"channelConfigs.opacitySlots.intervalFill.opacity.stackMode": {
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"group",
+				"overlay",
+				"stack"
+			]
+		},
+		"channelConfigs.opacitySlots.intervalLine": {
+			"kinds": [
+				"object"
+			]
+		},
+		"channelConfigs.opacitySlots.intervalLine.field": {
+			"kinds": [
+				"null",
+				"string"
+			]
+		},
+		"channelConfigs.opacitySlots.intervalLine.level": {
+			"kinds": [
+				"number"
+			]
+		},
+		"channelConfigs.opacitySlots.intervalLine.measureSource": {
+			"doc": "A derived \"Vary by\" in place of `field` (which is then null): only \"intervalEnds\", on the point outline (`border`) — each end of a Segment takes its variable's opacity (`lib/intervalEnds.ts`). Optional so saved configs load unchanged.",
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"intervalEnds"
+			]
+		},
+		"channelConfigs.opacitySlots.intervalLine.opacity": {
+			"kinds": [
+				"object"
+			]
+		},
+		"channelConfigs.opacitySlots.intervalLine.opacity.kind": {
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"categorical",
+				"quantitative"
+			]
+		},
+		"channelConfigs.opacitySlots.intervalLine.opacity.max": {
+			"kinds": [
+				"number"
+			]
+		},
+		"channelConfigs.opacitySlots.intervalLine.opacity.min": {
+			"kinds": [
+				"number"
+			]
+		},
+		"channelConfigs.opacitySlots.intervalLine.opacity.overrides": {
+			"kinds": [
+				"object"
+			]
+		},
+		"channelConfigs.opacitySlots.intervalLine.opacity.overrides.*": {
+			"kinds": [
+				"number"
+			]
+		},
+		"channelConfigs.opacitySlots.intervalLine.opacity.stackMode": {
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"group",
+				"overlay",
+				"stack"
+			]
+		},
 		"channelConfigs.opacitySlots.line": {
 			"kinds": [
 				"object"
@@ -7571,6 +8477,15 @@
 		"channelConfigs.opacitySlots.line.level": {
 			"kinds": [
 				"number"
+			]
+		},
+		"channelConfigs.opacitySlots.line.measureSource": {
+			"doc": "A derived \"Vary by\" in place of `field` (which is then null): only \"intervalEnds\", on the point outline (`border`) — each end of a Segment takes its variable's opacity (`lib/intervalEnds.ts`). Optional so saved configs load unchanged.",
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"intervalEnds"
 			]
 		},
 		"channelConfigs.opacitySlots.line.opacity": {
@@ -7633,6 +8548,15 @@
 				"number"
 			]
 		},
+		"channelConfigs.opacitySlots.node.measureSource": {
+			"doc": "A derived \"Vary by\" in place of `field` (which is then null): only \"intervalEnds\", on the point outline (`border`) — each end of a Segment takes its variable's opacity (`lib/intervalEnds.ts`). Optional so saved configs load unchanged.",
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"intervalEnds"
+			]
+		},
 		"channelConfigs.opacitySlots.node.opacity": {
 			"kinds": [
 				"object"
@@ -7691,6 +8615,15 @@
 		"channelConfigs.opacitySlots.polygonFill.level": {
 			"kinds": [
 				"number"
+			]
+		},
+		"channelConfigs.opacitySlots.polygonFill.measureSource": {
+			"doc": "A derived \"Vary by\" in place of `field` (which is then null): only \"intervalEnds\", on the point outline (`border`) — each end of a Segment takes its variable's opacity (`lib/intervalEnds.ts`). Optional so saved configs load unchanged.",
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"intervalEnds"
 			]
 		},
 		"channelConfigs.opacitySlots.polygonFill.opacity": {
@@ -7753,6 +8686,15 @@
 				"number"
 			]
 		},
+		"channelConfigs.opacitySlots.regressionCiFill.measureSource": {
+			"doc": "A derived \"Vary by\" in place of `field` (which is then null): only \"intervalEnds\", on the point outline (`border`) — each end of a Segment takes its variable's opacity (`lib/intervalEnds.ts`). Optional so saved configs load unchanged.",
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"intervalEnds"
+			]
+		},
 		"channelConfigs.opacitySlots.regressionCiFill.opacity": {
 			"kinds": [
 				"object"
@@ -7811,6 +8753,15 @@
 		"channelConfigs.opacitySlots.regressionStroke.level": {
 			"kinds": [
 				"number"
+			]
+		},
+		"channelConfigs.opacitySlots.regressionStroke.measureSource": {
+			"doc": "A derived \"Vary by\" in place of `field` (which is then null): only \"intervalEnds\", on the point outline (`border`) — each end of a Segment takes its variable's opacity (`lib/intervalEnds.ts`). Optional so saved configs load unchanged.",
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"intervalEnds"
 			]
 		},
 		"channelConfigs.opacitySlots.regressionStroke.opacity": {
@@ -7873,6 +8824,15 @@
 				"number"
 			]
 		},
+		"channelConfigs.opacitySlots.ribbon.measureSource": {
+			"doc": "A derived \"Vary by\" in place of `field` (which is then null): only \"intervalEnds\", on the point outline (`border`) — each end of a Segment takes its variable's opacity (`lib/intervalEnds.ts`). Optional so saved configs load unchanged.",
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"intervalEnds"
+			]
+		},
 		"channelConfigs.opacitySlots.ribbon.opacity": {
 			"kinds": [
 				"object"
@@ -7931,6 +8891,15 @@
 		"channelConfigs.opacitySlots.rug.level": {
 			"kinds": [
 				"number"
+			]
+		},
+		"channelConfigs.opacitySlots.rug.measureSource": {
+			"doc": "A derived \"Vary by\" in place of `field` (which is then null): only \"intervalEnds\", on the point outline (`border`) — each end of a Segment takes its variable's opacity (`lib/intervalEnds.ts`). Optional so saved configs load unchanged.",
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"intervalEnds"
 			]
 		},
 		"channelConfigs.opacitySlots.rug.opacity": {
@@ -7993,6 +8962,15 @@
 				"number"
 			]
 		},
+		"channelConfigs.opacitySlots.stem.measureSource": {
+			"doc": "A derived \"Vary by\" in place of `field` (which is then null): only \"intervalEnds\", on the point outline (`border`) — each end of a Segment takes its variable's opacity (`lib/intervalEnds.ts`). Optional so saved configs load unchanged.",
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"intervalEnds"
+			]
+		},
 		"channelConfigs.opacitySlots.stem.opacity": {
 			"kinds": [
 				"object"
@@ -8053,6 +9031,15 @@
 				"number"
 			]
 		},
+		"channelConfigs.opacitySlots.violinFill.measureSource": {
+			"doc": "A derived \"Vary by\" in place of `field` (which is then null): only \"intervalEnds\", on the point outline (`border`) — each end of a Segment takes its variable's opacity (`lib/intervalEnds.ts`). Optional so saved configs load unchanged.",
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"intervalEnds"
+			]
+		},
 		"channelConfigs.opacitySlots.violinFill.opacity": {
 			"kinds": [
 				"object"
@@ -8111,6 +9098,15 @@
 		"channelConfigs.opacitySlots.violinStroke.level": {
 			"kinds": [
 				"number"
+			]
+		},
+		"channelConfigs.opacitySlots.violinStroke.measureSource": {
+			"doc": "A derived \"Vary by\" in place of `field` (which is then null): only \"intervalEnds\", on the point outline (`border`) — each end of a Segment takes its variable's opacity (`lib/intervalEnds.ts`). Optional so saved configs load unchanged.",
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"intervalEnds"
 			]
 		},
 		"channelConfigs.opacitySlots.violinStroke.opacity": {
@@ -8523,6 +9519,30 @@
 				"number"
 			]
 		},
+		"channelConfigs.pattern.defaultIntervalPattern": {
+			"kinds": [
+				"null",
+				"number"
+			]
+		},
+		"channelConfigs.pattern.defaultIntervalPatternInk": {
+			"kinds": [
+				"null",
+				"string"
+			]
+		},
+		"channelConfigs.pattern.defaultIntervalRotation": {
+			"kinds": [
+				"null",
+				"number"
+			]
+		},
+		"channelConfigs.pattern.defaultIntervalScale": {
+			"kinds": [
+				"null",
+				"number"
+			]
+		},
 		"channelConfigs.pattern.defaultPolygonPattern": {
 			"doc": "No-variable default polygon pattern (palette index); null/absent = none. The analogue of `ChannelConfigs.defaultPattern` for polygons.",
 			"kinds": [
@@ -8597,6 +9617,59 @@
 			"color": true,
 			"kinds": [
 				"string"
+			]
+		},
+		"channelConfigs.pattern.intervalField": {
+			"doc": "What the interval body's pattern VARIES BY — the Interval fill subsection's \"Vary by\", like `violinField`. Absent = Auto: the Pattern variable (per-level picks in `intervalOverrides` keyed by its levels, none mapped = the default pattern).",
+			"kinds": [
+				"null",
+				"string"
+			]
+		},
+		"channelConfigs.pattern.intervalInkColors": {
+			"kinds": [
+				"object"
+			]
+		},
+		"channelConfigs.pattern.intervalInkColors.*": {
+			"color": true,
+			"kinds": [
+				"string"
+			]
+		},
+		"channelConfigs.pattern.intervalOverrides": {
+			"doc": "INTERVAL FILL — the intervals' bodies (a band, a bar, a box: what the Color panel's \"Interval fill\" slot colors) take their own pattern pick, separate from the points', the way the violin / box body does. Read only while the intervals draw a body (`intervalDrawsFill`).",
+			"kinds": [
+				"object"
+			]
+		},
+		"channelConfigs.pattern.intervalOverrides.*": {
+			"kinds": [
+				"number",
+				"string"
+			],
+			"values": [
+				"none"
+			]
+		},
+		"channelConfigs.pattern.intervalRotations": {
+			"kinds": [
+				"object"
+			]
+		},
+		"channelConfigs.pattern.intervalRotations.*": {
+			"kinds": [
+				"number"
+			]
+		},
+		"channelConfigs.pattern.intervalScales": {
+			"kinds": [
+				"object"
+			]
+		},
+		"channelConfigs.pattern.intervalScales.*": {
+			"kinds": [
+				"number"
 			]
 		},
 		"channelConfigs.pattern.overrides": {
@@ -9460,6 +10533,15 @@
 				"number"
 			]
 		},
+		"channelConfigs.saturationSlots.areaPointFill.measureSource": {
+			"doc": "A derived \"Vary by\" in place of `field` (which is then null): only \"intervalEnds\", on the point outline (`outline`) — each end of a Segment takes its variable's level (`lib/intervalEnds.ts`). Optional so saved configs load unchanged.",
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"intervalEnds"
+			]
+		},
 		"channelConfigs.saturationSlots.areaPointFill.range": {
 			"kinds": [
 				"object"
@@ -9512,6 +10594,15 @@
 			"kinds": [
 				"null",
 				"number"
+			]
+		},
+		"channelConfigs.saturationSlots.areaPointOutline.measureSource": {
+			"doc": "A derived \"Vary by\" in place of `field` (which is then null): only \"intervalEnds\", on the point outline (`outline`) — each end of a Segment takes its variable's level (`lib/intervalEnds.ts`). Optional so saved configs load unchanged.",
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"intervalEnds"
 			]
 		},
 		"channelConfigs.saturationSlots.areaPointOutline.range": {
@@ -9568,6 +10659,15 @@
 				"number"
 			]
 		},
+		"channelConfigs.saturationSlots.comboPointFill.measureSource": {
+			"doc": "A derived \"Vary by\" in place of `field` (which is then null): only \"intervalEnds\", on the point outline (`outline`) — each end of a Segment takes its variable's level (`lib/intervalEnds.ts`). Optional so saved configs load unchanged.",
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"intervalEnds"
+			]
+		},
 		"channelConfigs.saturationSlots.comboPointFill.range": {
 			"kinds": [
 				"object"
@@ -9620,6 +10720,15 @@
 			"kinds": [
 				"null",
 				"number"
+			]
+		},
+		"channelConfigs.saturationSlots.densityCurveFill.measureSource": {
+			"doc": "A derived \"Vary by\" in place of `field` (which is then null): only \"intervalEnds\", on the point outline (`outline`) — each end of a Segment takes its variable's level (`lib/intervalEnds.ts`). Optional so saved configs load unchanged.",
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"intervalEnds"
 			]
 		},
 		"channelConfigs.saturationSlots.densityCurveFill.range": {
@@ -9676,6 +10785,15 @@
 				"number"
 			]
 		},
+		"channelConfigs.saturationSlots.densityCurveStroke.measureSource": {
+			"doc": "A derived \"Vary by\" in place of `field` (which is then null): only \"intervalEnds\", on the point outline (`outline`) — each end of a Segment takes its variable's level (`lib/intervalEnds.ts`). Optional so saved configs load unchanged.",
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"intervalEnds"
+			]
+		},
 		"channelConfigs.saturationSlots.densityCurveStroke.range": {
 			"kinds": [
 				"object"
@@ -9728,6 +10846,15 @@
 			"kinds": [
 				"null",
 				"number"
+			]
+		},
+		"channelConfigs.saturationSlots.geoPointFill.measureSource": {
+			"doc": "A derived \"Vary by\" in place of `field` (which is then null): only \"intervalEnds\", on the point outline (`outline`) — each end of a Segment takes its variable's level (`lib/intervalEnds.ts`). Optional so saved configs load unchanged.",
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"intervalEnds"
 			]
 		},
 		"channelConfigs.saturationSlots.geoPointFill.range": {
@@ -9784,6 +10911,15 @@
 				"number"
 			]
 		},
+		"channelConfigs.saturationSlots.geoPointStroke.measureSource": {
+			"doc": "A derived \"Vary by\" in place of `field` (which is then null): only \"intervalEnds\", on the point outline (`outline`) — each end of a Segment takes its variable's level (`lib/intervalEnds.ts`). Optional so saved configs load unchanged.",
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"intervalEnds"
+			]
+		},
 		"channelConfigs.saturationSlots.geoPointStroke.range": {
 			"kinds": [
 				"object"
@@ -9836,6 +10972,15 @@
 			"kinds": [
 				"null",
 				"number"
+			]
+		},
+		"channelConfigs.saturationSlots.geoRegionFill.measureSource": {
+			"doc": "A derived \"Vary by\" in place of `field` (which is then null): only \"intervalEnds\", on the point outline (`outline`) — each end of a Segment takes its variable's level (`lib/intervalEnds.ts`). Optional so saved configs load unchanged.",
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"intervalEnds"
 			]
 		},
 		"channelConfigs.saturationSlots.geoRegionFill.range": {
@@ -9892,6 +11037,15 @@
 				"number"
 			]
 		},
+		"channelConfigs.saturationSlots.geoRegionStroke.measureSource": {
+			"doc": "A derived \"Vary by\" in place of `field` (which is then null): only \"intervalEnds\", on the point outline (`outline`) — each end of a Segment takes its variable's level (`lib/intervalEnds.ts`). Optional so saved configs load unchanged.",
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"intervalEnds"
+			]
+		},
 		"channelConfigs.saturationSlots.geoRegionStroke.range": {
 			"kinds": [
 				"object"
@@ -9929,6 +11083,132 @@
 				"stack"
 			]
 		},
+		"channelConfigs.saturationSlots.intervalFill": {
+			"kinds": [
+				"object"
+			]
+		},
+		"channelConfigs.saturationSlots.intervalFill.field": {
+			"kinds": [
+				"null",
+				"string"
+			]
+		},
+		"channelConfigs.saturationSlots.intervalFill.level": {
+			"kinds": [
+				"null",
+				"number"
+			]
+		},
+		"channelConfigs.saturationSlots.intervalFill.measureSource": {
+			"doc": "A derived \"Vary by\" in place of `field` (which is then null): only \"intervalEnds\", on the point outline (`outline`) — each end of a Segment takes its variable's level (`lib/intervalEnds.ts`). Optional so saved configs load unchanged.",
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"intervalEnds"
+			]
+		},
+		"channelConfigs.saturationSlots.intervalFill.range": {
+			"kinds": [
+				"object"
+			]
+		},
+		"channelConfigs.saturationSlots.intervalFill.range.max": {
+			"kinds": [
+				"number"
+			]
+		},
+		"channelConfigs.saturationSlots.intervalFill.range.min": {
+			"doc": "Anchored levels, NOT absolute HSL components: 0.5 leaves the base color's saturation alone, 0 is fully gray, 1 fully saturated. See `anchoredComponent` in lib/scales.",
+			"kinds": [
+				"number"
+			]
+		},
+		"channelConfigs.saturationSlots.intervalFill.range.overrides": {
+			"doc": "Per-value overrides, keyed by the value's string form: a category of a categorical/ordinal field mapped to the channel, or a packed-circles derived value (a depth level \"1\"/\"2\"/… or a top-level group name). An unset value falls back to the even min→max spread.",
+			"kinds": [
+				"object"
+			]
+		},
+		"channelConfigs.saturationSlots.intervalFill.range.overrides.*": {
+			"kinds": [
+				"number"
+			]
+		},
+		"channelConfigs.saturationSlots.intervalFill.range.stackMode": {
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"group",
+				"overlay",
+				"stack"
+			]
+		},
+		"channelConfigs.saturationSlots.intervalLine": {
+			"kinds": [
+				"object"
+			]
+		},
+		"channelConfigs.saturationSlots.intervalLine.field": {
+			"kinds": [
+				"null",
+				"string"
+			]
+		},
+		"channelConfigs.saturationSlots.intervalLine.level": {
+			"kinds": [
+				"null",
+				"number"
+			]
+		},
+		"channelConfigs.saturationSlots.intervalLine.measureSource": {
+			"doc": "A derived \"Vary by\" in place of `field` (which is then null): only \"intervalEnds\", on the point outline (`outline`) — each end of a Segment takes its variable's level (`lib/intervalEnds.ts`). Optional so saved configs load unchanged.",
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"intervalEnds"
+			]
+		},
+		"channelConfigs.saturationSlots.intervalLine.range": {
+			"kinds": [
+				"object"
+			]
+		},
+		"channelConfigs.saturationSlots.intervalLine.range.max": {
+			"kinds": [
+				"number"
+			]
+		},
+		"channelConfigs.saturationSlots.intervalLine.range.min": {
+			"doc": "Anchored levels, NOT absolute HSL components: 0.5 leaves the base color's saturation alone, 0 is fully gray, 1 fully saturated. See `anchoredComponent` in lib/scales.",
+			"kinds": [
+				"number"
+			]
+		},
+		"channelConfigs.saturationSlots.intervalLine.range.overrides": {
+			"doc": "Per-value overrides, keyed by the value's string form: a category of a categorical/ordinal field mapped to the channel, or a packed-circles derived value (a depth level \"1\"/\"2\"/… or a top-level group name). An unset value falls back to the even min→max spread.",
+			"kinds": [
+				"object"
+			]
+		},
+		"channelConfigs.saturationSlots.intervalLine.range.overrides.*": {
+			"kinds": [
+				"number"
+			]
+		},
+		"channelConfigs.saturationSlots.intervalLine.range.stackMode": {
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"group",
+				"overlay",
+				"stack"
+			]
+		},
 		"channelConfigs.saturationSlots.line": {
 			"kinds": [
 				"object"
@@ -9944,6 +11224,15 @@
 			"kinds": [
 				"null",
 				"number"
+			]
+		},
+		"channelConfigs.saturationSlots.line.measureSource": {
+			"doc": "A derived \"Vary by\" in place of `field` (which is then null): only \"intervalEnds\", on the point outline (`outline`) — each end of a Segment takes its variable's level (`lib/intervalEnds.ts`). Optional so saved configs load unchanged.",
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"intervalEnds"
 			]
 		},
 		"channelConfigs.saturationSlots.line.range": {
@@ -10000,6 +11289,15 @@
 				"number"
 			]
 		},
+		"channelConfigs.saturationSlots.outline.measureSource": {
+			"doc": "A derived \"Vary by\" in place of `field` (which is then null): only \"intervalEnds\", on the point outline (`outline`) — each end of a Segment takes its variable's level (`lib/intervalEnds.ts`). Optional so saved configs load unchanged.",
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"intervalEnds"
+			]
+		},
 		"channelConfigs.saturationSlots.outline.range": {
 			"kinds": [
 				"object"
@@ -10052,6 +11350,15 @@
 			"kinds": [
 				"null",
 				"number"
+			]
+		},
+		"channelConfigs.saturationSlots.polygonFill.measureSource": {
+			"doc": "A derived \"Vary by\" in place of `field` (which is then null): only \"intervalEnds\", on the point outline (`outline`) — each end of a Segment takes its variable's level (`lib/intervalEnds.ts`). Optional so saved configs load unchanged.",
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"intervalEnds"
 			]
 		},
 		"channelConfigs.saturationSlots.polygonFill.range": {
@@ -10108,6 +11415,15 @@
 				"number"
 			]
 		},
+		"channelConfigs.saturationSlots.regressionCiFill.measureSource": {
+			"doc": "A derived \"Vary by\" in place of `field` (which is then null): only \"intervalEnds\", on the point outline (`outline`) — each end of a Segment takes its variable's level (`lib/intervalEnds.ts`). Optional so saved configs load unchanged.",
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"intervalEnds"
+			]
+		},
 		"channelConfigs.saturationSlots.regressionCiFill.range": {
 			"kinds": [
 				"object"
@@ -10160,6 +11476,15 @@
 			"kinds": [
 				"null",
 				"number"
+			]
+		},
+		"channelConfigs.saturationSlots.regressionStroke.measureSource": {
+			"doc": "A derived \"Vary by\" in place of `field` (which is then null): only \"intervalEnds\", on the point outline (`outline`) — each end of a Segment takes its variable's level (`lib/intervalEnds.ts`). Optional so saved configs load unchanged.",
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"intervalEnds"
 			]
 		},
 		"channelConfigs.saturationSlots.regressionStroke.range": {
@@ -10216,6 +11541,15 @@
 				"number"
 			]
 		},
+		"channelConfigs.saturationSlots.rug.measureSource": {
+			"doc": "A derived \"Vary by\" in place of `field` (which is then null): only \"intervalEnds\", on the point outline (`outline`) — each end of a Segment takes its variable's level (`lib/intervalEnds.ts`). Optional so saved configs load unchanged.",
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"intervalEnds"
+			]
+		},
 		"channelConfigs.saturationSlots.rug.range": {
 			"kinds": [
 				"object"
@@ -10268,6 +11602,15 @@
 			"kinds": [
 				"null",
 				"number"
+			]
+		},
+		"channelConfigs.saturationSlots.stem.measureSource": {
+			"doc": "A derived \"Vary by\" in place of `field` (which is then null): only \"intervalEnds\", on the point outline (`outline`) — each end of a Segment takes its variable's level (`lib/intervalEnds.ts`). Optional so saved configs load unchanged.",
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"intervalEnds"
 			]
 		},
 		"channelConfigs.saturationSlots.stem.range": {
@@ -10324,6 +11667,15 @@
 				"number"
 			]
 		},
+		"channelConfigs.saturationSlots.violinFill.measureSource": {
+			"doc": "A derived \"Vary by\" in place of `field` (which is then null): only \"intervalEnds\", on the point outline (`outline`) — each end of a Segment takes its variable's level (`lib/intervalEnds.ts`). Optional so saved configs load unchanged.",
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"intervalEnds"
+			]
+		},
 		"channelConfigs.saturationSlots.violinFill.range": {
 			"kinds": [
 				"object"
@@ -10376,6 +11728,15 @@
 			"kinds": [
 				"null",
 				"number"
+			]
+		},
+		"channelConfigs.saturationSlots.violinStroke.measureSource": {
+			"doc": "A derived \"Vary by\" in place of `field` (which is then null): only \"intervalEnds\", on the point outline (`outline`) — each end of a Segment takes its variable's level (`lib/intervalEnds.ts`). Optional so saved configs load unchanged.",
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"intervalEnds"
 			]
 		},
 		"channelConfigs.saturationSlots.violinStroke.range": {
@@ -10500,6 +11861,12 @@
 				"string"
 			]
 		},
+		"channelConfigs.shape.intervalLineWidth": {
+			"doc": "Stroke width (px) of the intervals' Interval line (Size → Interval line): the error bars (a thick bar draws at 2.5× it), a Segment's line, the Ticks, a Box's outline, whiskers and median (the median at 1.5×), and a Bar's outline.",
+			"kinds": [
+				"number"
+			]
+		},
 		"channelConfigs.shape.outlineColor": {
 			"color": true,
 			"doc": "Stroke color applied to every point mark. Seeded from the theme's `outlineColor` on chart creation; users can override per-chart in the Shape panel.",
@@ -10551,6 +11918,15 @@
 			"kinds": [
 				"null",
 				"string"
+			]
+		},
+		"channelConfigs.shape.outlineWidthMeasureSource": {
+			"doc": "A derived \"Vary by\" for the outline's thickness in place of `outlineWidthField` (which is then null): only \"intervalEnds\" — each end of a Segment takes its variable's thickness, keyed in `outlineWidthByValue` by the variable's name (`lib/intervalEnds.ts`). Absent = none.",
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"intervalEnds"
 			]
 		},
 		"channelConfigs.shape.overrides": {

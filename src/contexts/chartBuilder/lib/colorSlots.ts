@@ -93,6 +93,8 @@ export const legacySlotColor = (
 		case "comboPointFill":
 		case "polygonFill":
 		case "areaPointFill":
+		case "intervalFill":
+		case "intervalLine":
 			// No legacy per-feature color field to seed from; the slot's
 			// theme-seeded singleColor is the source of truth.
 			return undefined
@@ -169,6 +171,11 @@ export const colorSlotEdited = (
 	// config only on an explicit choice — "Single color" or a field — and
 	// picking Automatic deletes it, so presence IS the edit.
 	if (COLOR_SLOT_DEFS[key]?.inherit) return true
+	// The intervals' parts default to a color derived from the chart (the
+	// Color variable, the marks' color, its pale twin), and the menu and a
+	// settings patch store nothing that says only that default
+	// (`isDefaultColorSlot`): a stored one is an edit, whatever it holds.
+	if (key === "intervalFill" || key === "intervalLine") return true
 	if (slotCfg.field != null || slotCfg.paletteId != null) return true
 	// A conditional color rule is an edit; an emptied list (every rule
 	// removed) is not.

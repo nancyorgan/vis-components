@@ -11,7 +11,11 @@ import {
 	MEASURE_OPTION_VALUE,
 	resolveHistogramMeasure,
 } from "../../../lib/histogramMeasure"
-import { opacitySlotEdited, type OpacitySlotDef } from "../../../lib/opacitySlots"
+import {
+	normalizedOpacitySlot,
+	opacitySlotEdited,
+	type OpacitySlotDef,
+} from "../../../lib/opacitySlots"
 import { resolveHierarchyIdField } from "../../../lib/buildHierarchy"
 import {
 	PACKED_MEASURE_OPTION_VALUE,
@@ -40,6 +44,20 @@ import { useChartModeDef } from "../../../store/useChartModeDef"
 import { useCurrentDatasetView } from "../../../store/useCurrentDatasetView"
 import { usePartsContext } from "../../../store/usePartsContext"
 import { useVaryByFieldFilter } from "../../../store/useVaryByFieldFilter"
+import { useIntervalEnds } from "../../../store/useIntervalEnds"
+import {
+	INTERVAL_ENDS_LABEL,
+	INTERVAL_ENDS_OPTION_VALUE,
+	intervalEndsLapsedHelp,
+	intervalEndsPartLapsed,
+	intervalEndsPartSourceOf,
+	intervalEndsSourceForOptionValue,
+	intervalEndsSourceOf,
+	withIntervalEndsPartPicked,
+	withIntervalEndsPicked,
+	withoutIntervalEndsPart,
+} from "../../../lib/intervalEnds"
+import { useIntervalPlan } from "../../../store/useIntervalPlan"
 
 import { CollapsibleSubsection } from "../../../../../components/ui/CollapsibleSubsection"
 import { LABEL_COL } from "../../../../../components/ui/LabeledField"
@@ -85,7 +103,7 @@ export const OpacityOptionsPanel = () => {
 		: false
 	const fillChanged =
 		valueChanged(configs.defaultOpacity, theme.defaultOpacity) ||
-		(!!encodings.opacity?.field && scaleChanged)
+		((!!encodings.opacity?.field || intervalEndsSourceOf(encodings.opacity)) && scaleChanged)
 
 	return (
 		<div className="vc-option-panel">
@@ -155,6 +173,11 @@ const FillOpacityControls = ({
 		isHierarchyModeId(useChartModeDef().id),
 		!!encodings.connection?.field
 	)
+	// "Interval ends": each end of a Segment takes its variable's opacity
+	// (lib/intervalEnds); kept listed after it lapses.
+	const intervalEnds = useIntervalEnds()
+	const endsSource = intervalEndsSourceOf(encodings.opacity)
+	const endsOptions = intervalEnds.options("opacity")
 
 	// "Vary by" selector — changing it here changes the shelf encoding and
 	// vice-versa (both read `currentEncodingsAtom`). The aesthetic-scale build
@@ -181,8 +204,18 @@ const FillOpacityControls = ({
 		// Packed circles add the hierarchy-derived options (Top-level group /
 		// Nesting depth) — same list the encoding shelf's dropdown shows.
 		...packedOptions.map(({ value, label }) => ({ value, label })),
+		...endsOptions,
+		...(endsSource && endsOptions.length === 0
+			? [{ value: INTERVAL_ENDS_OPTION_VALUE, label: INTERVAL_ENDS_LABEL }]
+			: []),
 	]
 	const setField = (value: string) => {
+		if (intervalEndsSourceForOptionValue(value)) {
+			const next = withIntervalEndsPicked({ encodings, configs }, "opacity", theme)
+			setEncodings(next.encodings)
+			setConfigs(next.configs)
+			return
+		}
 		if (
 			value === MEASURE_OPTION_VALUE.count ||
 			value === MEASURE_OPTION_VALUE.density
@@ -220,7 +253,9 @@ const FillOpacityControls = ({
 					? MEASURE_OPTION_VALUE[histSource]
 					: packedSource
 						? PACKED_MEASURE_OPTION_VALUE[packedSource]
-						: (fieldName ?? "")
+						: endsSource
+							? INTERVAL_ENDS_OPTION_VALUE
+							: (fieldName ?? "")
 			}
 			options={varyByOptions}
 			onChange={setField}
@@ -283,8 +318,43 @@ const FillOpacityControls = ({
 		)
 	}
 
+	// Interval ends: one opacity per variable at a Segment's ends, keyed by
+	// its name, as a category's.
+	if (endsSource && intervalEnds.active("opacity")) {
+		const cfg =
+			configs.opacity?.kind === "categorical"
+				? configs.opacity
+				: DEFAULT_OPACITY_CATEGORICAL
+		const scale = makeOpacityScale(intervalEnds.levels, "categorical", cfg)
+		const update = (opacity: OpacityConfig) =>
+			setConfigs((prev) => ({
+				...prev,
+				opacity: preserveStackMode(prev.opacity, opacity),
+			}))
+		return (
+			<div className="flex flex-col gap-2">
+				{!hideVaryBy && varyBy}
+				<CategoricalOpacityList
+					values={intervalEnds.levels}
+					overrides={cfg.overrides}
+					resolve={(v) => Math.round((scale(v) ?? 1) * 100) / 100}
+					onSet={(value, opacity) =>
+						update({
+							kind: "categorical",
+							overrides: { ...cfg.overrides, [value]: opacity },
+						})
+					}
+					onReset={(value) => {
+						const { [value]: _removed, ...rest } = cfg.overrides
+						update({ kind: "categorical", overrides: rest })
+					}}
+				/>
+			</div>
+		)
+	}
+
 	// Histogram measure sources vary opacity by a quantitative range.
-	if (measureSource) {
+	if (histSource) {
 		const cfg =
 			configs.opacity?.kind === "quantitative"
 				? configs.opacity
@@ -305,12 +375,14 @@ const FillOpacityControls = ({
 		)
 	}
 
-	// No field mapped — single overall-opacity level.
+	// No field mapped — single overall-opacity level (also what a lapsed
+	// Interval ends draws, with a note).
 	if (!dataset || !fieldName) {
 		const currentOpacity = configs.defaultOpacity ?? theme.defaultOpacity
 		return (
 			<div className="flex flex-col gap-2">
 				{!hideVaryBy && varyBy}
+				{endsSource && <p className="vc-help">{intervalEndsLapsedHelp("opacity")}</p>}
 				<OpacityLevelInput
 					value={currentOpacity}
 					defaultLevel={theme.defaultOpacity}
@@ -392,13 +464,27 @@ const OpacitySlotSubsection = ({
 	const overrides = useAtomValue(currentFieldOverridesAtom)
 	const [configs, setConfigs] = useAtom(currentChannelConfigsAtom)
 	const dataset = useCurrentDatasetView()
+	const theme = useCurrentTheme()
+	// The point outline (`border`) can vary a Segment's ends by Interval ends
+	// (lib/intervalEnds); no other part's marks are end glyphs.
+	const { plan: intervalPlan } = useIntervalPlan()
+	const intervalEnds = useIntervalEnds()
+	const isOutline = def.key === "border"
+	const endsSource = isOutline && intervalEndsPartSourceOf(configs, "outlineOpacity")
+	const endsActive = endsSource && intervalEnds.levels.length > 0
+	const endsLapsed = isOutline && intervalEndsPartLapsed(configs, "outlineOpacity", intervalPlan)
+	const endsOptions = isOutline ? intervalEnds.options("outlineOpacity") : []
 
 	const slotCfg = configs.opacitySlots?.[def.key]
 	const field = slotCfg?.field ?? null
+	// `def.defaultLevel` is this chart's untouched level (the sections carry
+	// it resolved: the Interval fill's depends on what the intervals draw).
 	const level = slotCfg?.level ?? def.defaultLevel
 
 	// Merge a partial slot update, always carrying a concrete `level` and
-	// `field` so the stored slot is well-formed once created.
+	// `field` so the stored slot is well-formed once created. A part whose
+	// untouched level follows the chart keeps no entry that says only that
+	// level (`normalizedOpacitySlot`), so it keeps following.
 	const updateSlot = (partial: Partial<OpacitySlotConfig>) =>
 		setConfigs((prev) => {
 			const existing = prev.opacitySlots?.[def.key]
@@ -407,12 +493,14 @@ const OpacitySlotSubsection = ({
 				level: existing?.level ?? level,
 				...existing,
 			}
+			const next = normalizedOpacitySlot(def, { ...base, ...partial }, def.defaultLevel)
+			if (next === undefined) {
+				const { [def.key]: _removed, ...rest } = prev.opacitySlots ?? {}
+				return { ...prev, opacitySlots: rest }
+			}
 			return {
 				...prev,
-				opacitySlots: {
-					...prev.opacitySlots,
-					[def.key]: { ...base, ...partial },
-				},
+				opacitySlots: { ...prev.opacitySlots, [def.key]: next },
 			}
 		})
 
@@ -422,9 +510,20 @@ const OpacitySlotSubsection = ({
 		...(dataset?.fields ?? [])
 			.filter((f) => canVary(f.name, slotCfg?.field ?? null))
 			.map((f) => ({ value: f.name, label: f.name })),
+		...endsOptions,
+		...(endsSource && endsOptions.length === 0
+			? [{ value: INTERVAL_ENDS_OPTION_VALUE, label: INTERVAL_ENDS_LABEL }]
+			: []),
 	]
 
 	const setField = (fieldName: string) => {
+		if (intervalEndsSourceForOptionValue(fieldName)) {
+			setConfigs((prev) =>
+				withIntervalEndsPartPicked(prev, "outlineOpacity", { levels: intervalEnds.levels, theme })
+			)
+			return
+		}
+		if (endsSource) setConfigs((prev) => withoutIntervalEndsPart(prev, "outlineOpacity"))
 		if (fieldName === "" || !dataset) {
 			updateSlot({ field: null })
 			return
@@ -442,7 +541,7 @@ const OpacitySlotSubsection = ({
 
 	// This slot deviates when it has a field mapped or its level moved off the
 	// part's default — shared with the top-level Opacity dot so they can't drift.
-	const slotChanged = opacitySlotEdited(def.key, slotCfg)
+	const slotChanged = opacitySlotEdited(def.key, slotCfg, def.defaultLevel)
 
 	return (
 		<CollapsibleSubsection
@@ -455,14 +554,19 @@ const OpacitySlotSubsection = ({
 						<SelectInput
 							label="Vary by"
 							labelClassName={LABEL_COL}
-							value={field ?? ""}
+							value={endsSource ? INTERVAL_ENDS_OPTION_VALUE : (field ?? "")}
 							options={fieldOptions}
 							onChange={setField}
 							disabled={!dataset}
 							selectClassName="flex-1"
 						/>
 					) : null}
-					{hideVaryBy || field === null || !def.acceptsFieldMapping ? (
+					{endsLapsed && !hideVaryBy && (
+						<p className="vc-help">{intervalEndsLapsedHelp("outlineOpacity")}</p>
+					)}
+					{endsActive && !hideVaryBy ? (
+						<EndsOpacityList slotCfg={slotCfg} levels={intervalEnds.levels} updateSlot={updateSlot} />
+					) : hideVaryBy || field === null || !def.acceptsFieldMapping ? (
 						<OpacityLevelInput
 							value={level}
 							defaultLevel={def.defaultLevel}
@@ -489,6 +593,36 @@ const OpacitySlotSubsection = ({
 					)}
 			</div>
 		</CollapsibleSubsection>
+	)
+}
+
+/** Per-level opacity sliders for a slot varying by Interval ends: the
+ *  variables at a Segment's ends, keyed by name as a category's are. */
+const EndsOpacityList = ({
+	slotCfg,
+	levels,
+	updateSlot,
+}: {
+	slotCfg: OpacitySlotConfig | undefined
+	levels: string[]
+	updateSlot: (partial: Partial<OpacitySlotConfig>) => void
+}) => {
+	const cfg =
+		slotCfg?.opacity?.kind === "categorical" ? slotCfg.opacity : DEFAULT_OPACITY_CATEGORICAL
+	const scale = makeOpacityScale(levels, "categorical", cfg)
+	return (
+		<CategoricalOpacityList
+			values={levels}
+			overrides={cfg.overrides}
+			resolve={(v) => Math.round((scale(v) ?? 1) * 100) / 100}
+			onSet={(value, opacity) =>
+				updateSlot({ opacity: { kind: "categorical", overrides: { ...cfg.overrides, [value]: opacity } } })
+			}
+			onReset={(value) => {
+				const { [value]: _removed, ...rest } = cfg.overrides
+				updateSlot({ opacity: { kind: "categorical", overrides: rest } })
+			}}
+		/>
 	)
 }
 

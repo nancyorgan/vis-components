@@ -13,8 +13,19 @@ import { getChartModeDef } from "./chartMode"
 import { didYouMean } from "./didYouMean"
 import { foldFlowNodeTitles } from "./foldFlowNodeTitles"
 import { formatSpecProblem } from "./formatTick"
+import {
+	INTERVAL_ENDS_CHANNELS,
+	INTERVAL_ENDS_LABEL,
+	INTERVAL_ENDS_PARTS,
+	INTERVAL_ENDS_SOURCE,
+	intervalEndLevels,
+	isIntervalEndsChannel,
+	withIntervalEndsPicked,
+	type IntervalEndsChannel,
+	type IntervalEndsPart,
+} from "./intervalEnds"
 import { withSingleInterval } from "./intervalEncoding"
-import { INTERVAL_INERT_HELP, intervalInertReason } from "./intervals"
+import { INTERVAL_INERT_HELP, intervalInertReason, resolveIntervalPlan } from "./intervals"
 import { detectGeoFields, type GeoFieldDetection } from "./geo/detectGeoFields"
 import { parseLocalDate } from "./localDate"
 import { UNTITLED_VISUAL_NAME } from "./nameUniqueness"
@@ -45,6 +56,16 @@ import { isTemplate, isTrashed } from "./visualTrash"
 /** Every channel except the legacy `text`, which data labels replaced. */
 export type SpecChannel = Exclude<EncodingChannel, "text">
 
+/** A derived variable in place of a field name — the stored marker itself.
+ * Only "Interval ends", on `hue`, `shape` or `area` (`lib/intervalEnds`):
+ * the ends of intervals drawn as Segment vary by the variable each shows. */
+export type SpecDerived = { measureSource: "intervalEnds" }
+
+/** Channel → field name; Color, Shape and Size may name `SpecDerived`. */
+export type SpecEncodings = {
+	[C in SpecChannel]?: C extends IntervalEndsChannel ? string | SpecDerived : string
+}
+
 export type AxisSpec = {
 	/** Axis title; "" draws none, absent falls back to the field name. */
 	title?: string
@@ -62,8 +83,8 @@ export type ChartSpec = {
 	name?: string
 	family?: QuickStartChartType
 	variation?: string
-	/** Channel → field name. */
-	encodings: Partial<Record<SpecChannel, string>>
+	/** Channel → field name (or a derived variable, `SpecDerived`). */
+	encodings: SpecEncodings
 	/** Field-type overrides, as the Fields panel sets them. */
 	fieldTypes?: Record<string, FieldType>
 	title?: string
@@ -82,7 +103,7 @@ export type ChartSpec = {
 export type ChartSpecEdit = Partial<
 	Omit<ChartSpec, "datasetId" | "folderId" | "encodings" | "axes">
 > & {
-	encodings?: Partial<Record<SpecChannel, string | null>>
+	encodings?: { [C in SpecChannel]?: SpecEncodings[C] | null }
 	axes?: Partial<
 		Record<
 			"x" | "y",
@@ -133,7 +154,7 @@ export const SPEC_KEYS: Readonly<Record<keyof ChartSpec, string>> = {
 	family: "A quick-start chart family the encodings should make.",
 	variation:
 		"A quick-start variation by name (it implies its family). A map finds its region (or longitude / latitude) columns from their values; a flow its target column. On an edit, re-shapes the chart as that variation, keeping titles, legend, labels and theme.",
-	encodings: "Required. Channel → field name (null unmaps, in an edit).",
+	encodings: `Required. Channel → field name (null unmaps, in an edit). ${INTERVAL_ENDS_CHANNELS.map((c) => `"${c}"`).join(", ")} may instead take {"measureSource": "intervalEnds"} ("${INTERVAL_ENDS_LABEL}"): the ends of intervals drawn as Segment vary by the variable each end shows, styled per level (the variable's name) like a categorical variable's levels. The point outline's own opacity, saturation, brightness and thickness take it in settings: channelConfigs.opacitySlots.border, saturationSlots.outline and brightnessSlots.outline .measureSource, and shape.outlineWidthMeasureSource.`,
 	fieldTypes: "Field → type overrides, as the Fields panel sets them.",
 	title: "The chart title.",
 	subtitle: "The chart subtitle.",
@@ -240,7 +261,15 @@ const shapeProblems = (input: unknown, edit: boolean): SpecProblem[] => {
 	for (const [ch, field] of Object.entries(isObj(input.encodings) ? input.encodings : {})) {
 		if (!oneOf(SPEC_CHANNELS, ch))
 			bad(`encodings.${ch}`, `unknown channel "${ch}"${didYouMean(ch, SPEC_CHANNELS)}`)
-		else if (!(typeof field === "string" && field !== "") && !(edit && field === null))
+		else if (isObj(field)) {
+			if (!isSpecDerived(field))
+				bad(`encodings.${ch}`, `a derived variable is {"measureSource": "${INTERVAL_ENDS_SOURCE}"}`)
+			else if (!isIntervalEndsChannel(ch as SpecChannel))
+				bad(
+					`encodings.${ch}`,
+					`"${INTERVAL_ENDS_SOURCE}" varies ${quoted(INTERVAL_ENDS_CHANNELS)} only`
+				)
+		} else if (!(typeof field === "string" && field !== "") && !(edit && field === null))
 			bad(`encodings.${ch}`, edit ? "must name a field, or be null to unmap" : "must name a field")
 	}
 	if (input.fieldTypes !== undefined && !isObj(input.fieldTypes))
@@ -798,6 +827,74 @@ const checkIntervalShapes = (
 		})
 }
 
+/** A spec encoding naming a derived variable (`SpecDerived`). */
+const isSpecDerived = (v: unknown): v is SpecDerived =>
+	isObj(v) && Object.keys(v).length === 1 && v.measureSource === INTERVAL_ENDS_SOURCE
+
+/** The point-outline parts a spec's settings vary by Interval ends. */
+const intervalEndsPartPicks = (settings: unknown): IntervalEndsPart[] => {
+	const cc = isObj(settings) && isObj(settings.channelConfigs) ? settings.channelConfigs : {}
+	const at = (...path: string[]): unknown =>
+		path.reduce<unknown>((o, k) => (isObj(o) ? o[k] : undefined), cc)
+	return INTERVAL_ENDS_PARTS.filter(
+		(part) =>
+			(part === "outlineOpacity"
+				? at("opacitySlots", "border", "measureSource")
+				: part === "outlineSaturation"
+					? at("saturationSlots", "outline", "measureSource")
+					: part === "outlineBrightness"
+						? at("brightnessSlots", "outline", "measureSource")
+						: at("shape", "outlineWidthMeasureSource")) === INTERVAL_ENDS_SOURCE
+	)
+}
+
+/** The channels a spec's encodings vary by Interval ends. */
+const intervalEndsPicks = (encodings: unknown): IntervalEndsChannel[] =>
+	isObj(encodings)
+		? INTERVAL_ENDS_CHANNELS.filter((ch) => isSpecDerived(encodings[ch]))
+		: []
+
+/** A spec's field-name encodings alone — what the scaffold, the variation
+ * match and the field checks read; derived variables apply on their own
+ * (`withIntervalEndsPicks`). */
+const fieldEncodings = (encodings: unknown): Partial<Record<SpecChannel, string>> =>
+	Object.fromEntries(
+		Object.entries(isObj(encodings) ? encodings : {}).filter(([, v]) => typeof v === "string")
+	) as Partial<Record<SpecChannel, string>>
+
+/** `visual` with each of `channels` varying by Interval ends — the pick the
+ * shelf makes (`withIntervalEndsPicked`). */
+const withIntervalEndsPicks = (
+	visual: Visual,
+	channels: readonly IntervalEndsChannel[],
+	theme: Theme
+): Visual => {
+	let draft = { encodings: visual.encodings, configs: visual.channelConfigs }
+	for (const ch of channels) draft = withIntervalEndsPicked(draft, ch, theme)
+	return channels.length === 0
+		? visual
+		: { ...visual, encodings: draft.encodings, channelConfigs: draft.configs }
+}
+
+/** A note when the spec varies a channel by Interval ends and no Segment
+ * draws yet — the pick is kept and changes nothing until one does.
+ * Mutates `out`. */
+const noteLapsedIntervalEnds = (
+	visual: Visual,
+	picks: readonly string[],
+	typeOf: (f: string) => FieldType | undefined,
+	out: { warnings: string[] }
+): void => {
+	const channels = picks
+	if (channels.length === 0) return
+	const mode = getChartModeDef(visual.encodings, typeOf, visual.channelConfigs, visual.mapConfig)
+	const plan = resolveIntervalPlan(mode, visual.encodings, visual.channelConfigs, typeOf)
+	if (intervalEndLevels(plan).length > 0) return
+	out.warnings.push(
+		`${quoted(channels)} ${channels.length === 1 ? "varies" : "vary"} by "${INTERVAL_ENDS_SOURCE}", which styles the ends of intervals drawn as Segment; it changes nothing until they do (From / To pairs in settings.channelConfigs.interval.pairs, drawAs "segment")`
+	)
+}
+
 /** A note when the spec touches the interval and it draws nothing yet
  * (`intervalInertReason`), saying why. Mutates `out`. */
 const noteInertInterval = (
@@ -824,7 +921,8 @@ export const composeVisual = (spec: ChartSpec, deps: ComposeDeps): ComposeResult
 		out.problems.push({ path: "folderId", message: `no folder with id "${spec.folderId}"` })
 	const theme = deps.theme
 	const draft = newVisualDraft(theme)
-	const encs = (isObj(spec.encodings) ? spec.encodings : {}) as Partial<Record<SpecChannel, string>>
+	const encs = fieldEncodings(spec.encodings)
+	const endsPicks = intervalEndsPicks(spec.encodings)
 	const known = new Map(deps.fields.map((f) => [f.name, f.type]))
 	const typeOf = (f: string) => spec.fieldTypes?.[f] ?? known.get(f)
 	const assignments = assignmentsOf(encs, typeOf)
@@ -870,7 +968,7 @@ export const composeVisual = (spec: ChartSpec, deps: ComposeDeps): ComposeResult
 	}
 	const visual = applyCommon(
 		spec,
-		base,
+		withIntervalEndsPicks(base, endsPicks, theme),
 		deps,
 		out,
 		regionColumnOnConnection(pick?.variation.geo, encs.connection, geo)
@@ -890,6 +988,7 @@ export const composeVisual = (spec: ChartSpec, deps: ComposeDeps): ComposeResult
 	)
 	checkFlowTarget(picked, pick, deps, out)
 	noteInertInterval(picked, spec, typeOf, out)
+	noteLapsedIntervalEnds(picked, [...endsPicks, ...intervalEndsPartPicks(spec.settings)], typeOf, out)
 	return { visual: intake(picked), ...out }
 }
 
@@ -927,9 +1026,17 @@ export const editVisual = (
 	const typeOf = (f: string) => patch.fieldTypes?.[f] ?? draft.fieldTypeOverrides[f] ?? known.get(f)
 	const encodings = { ...draft.encodings }
 	let configs = draft.channelConfigs
+	const endsPicks = intervalEndsPicks(patch.encodings)
 	for (const [ch, field] of Object.entries(isObj(patch.encodings) ? patch.encodings : {}) as Array<
-		[SpecChannel, string | null]
+		[SpecChannel, string | SpecDerived | null]
 	>) {
+		// Interval ends: the pick the shelf makes.
+		if (isIntervalEndsChannel(ch) && isSpecDerived(field)) {
+			const next = withIntervalEndsPicked({ encodings, configs }, ch, deps.theme)
+			encodings[ch] = next.encodings[ch]
+			configs = next.configs
+			continue
+		}
 		if (!SPEC_CHANNELS.includes(ch) || (field !== null && typeof field !== "string")) continue
 		const fresh = field !== null && field !== encodings[ch]?.field
 		encodings[ch] = { field }
@@ -971,9 +1078,11 @@ export const editVisual = (
 	// A family is checked against the encodings; a named variation also
 	// re-shapes the chart as that variation.
 	const pick = resolveVariation(patch, mappedOf(common), typeOf, out)
+	// A re-shape scaffolds fresh encodings, as the quick-start bar does (a
+	// stored derived pick goes with them); one this edit names is kept.
 	const visual =
 		pick && typeof patch.variation === "string"
-			? reshape(common, pick, patch, deps, typeOf, out)
+			? withIntervalEndsPicks(reshape(common, pick, patch, deps, typeOf, out), endsPicks, theme)
 			: common
 	if (patch.name !== undefined) visual.name = patch.name.trim() || stored.name
 	const edits = isObj(patch.encodings) ? patch.encodings : {}
@@ -990,5 +1099,6 @@ export const editVisual = (
 	)
 	checkFlowTarget(picked, pick, deps, out)
 	noteInertInterval(picked, patch, typeOf, out)
+	noteLapsedIntervalEnds(picked, [...endsPicks, ...intervalEndsPartPicks(patch.settings)], typeOf, out)
 	return { visual: intake(picked), ...out }
 }

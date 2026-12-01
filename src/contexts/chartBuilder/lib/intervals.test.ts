@@ -4,7 +4,7 @@ import { getChartModeDef } from "./chartMode"
 import { BarsXMode } from "./chartModes/barsX"
 import { ScatterMode } from "./chartModes/scatter"
 import {
-	INTERVAL_BAND_OPACITY_FACTOR,
+	INTERVAL_BAND_OPACITY,
 	INTERVAL_DRAW_AS_LABELS,
 	INTERVAL_INERT_HELP,
 	INTERVAL_ROLE_LABELS,
@@ -15,6 +15,10 @@ import {
 	intervalDrawAsEdited,
 	intervalDrawAsOptions,
 	intervalDrawn,
+	intervalDrawsFill,
+	intervalDrawsLine,
+	intervalFillDefaultOpacity,
+	intervalLineDefaultWidth,
 	intervalExtent,
 	intervalFieldNames,
 	intervalHasWidth,
@@ -28,6 +32,7 @@ import {
 	intervalTooltipFields,
 	isIntervalVariable,
 	lineOrderAxis,
+	resolveIntervalLineWidth,
 	resolveIntervalDrawAs,
 	resolveIntervalPlan,
 	type IntervalPlan,
@@ -560,9 +565,32 @@ describe("intervalSlotStep", () => {
 	})
 })
 
-describe("stroke and band constants", () => {
-	it("thick error bars are 2.5× the segment; bands draw at 0.3× the fill opacity", () => {
+describe("the Interval fill and Interval line", () => {
+	const ALL = ["band", "errorBars", "box", "bars", "segment", "ticks"] as const
+
+	it("a body is the fill's — a band, a bar, a box; a stroke the line's — every kind but the band", () => {
+		expect(ALL.filter((d) => intervalDrawsFill(d))).toEqual(["band", "box", "bars"])
+		expect(ALL.filter((d) => intervalDrawsLine(d))).toEqual(["errorBars", "box", "bars", "segment", "ticks"])
+		expect(intervalDrawsFill(null)).toBe(false)
+		expect(intervalDrawsLine(undefined)).toBe(false)
+	})
+
+	it("untouched, a band is translucent (0.3), every other body opaque", () => {
+		expect(INTERVAL_BAND_OPACITY).toBe(0.3)
+		expect(intervalFillDefaultOpacity("band")).toBe(0.3)
+		for (const d of ["box", "bars"] as const) expect(intervalFillDefaultOpacity(d)).toBe(1)
+	})
+
+	it("untouched, the strokes are 3 px and an outline 1 px; a thick error bar is 2.5 ×", () => {
+		for (const d of ["errorBars", "segment", "ticks"] as const) expect(intervalLineDefaultWidth(d)).toBe(3)
+		for (const d of ["box", "bars"] as const) expect(intervalLineDefaultWidth(d)).toBe(1)
 		expect(INTERVAL_THICK_STROKE_FACTOR).toBe(2.5)
-		expect(INTERVAL_BAND_OPACITY_FACTOR).toBe(0.3)
+	})
+
+	it("a thickness of its own wins, whatever the Draw as, 0 included", () => {
+		expect(resolveIntervalLineWidth(undefined, "box")).toBe(1)
+		expect(resolveIntervalLineWidth({ intervalLineWidth: 4 }, "box")).toBe(4)
+		expect(resolveIntervalLineWidth({ intervalLineWidth: 4 }, "errorBars")).toBe(4)
+		expect(resolveIntervalLineWidth({ intervalLineWidth: 0 }, "errorBars")).toBe(0)
 	})
 })

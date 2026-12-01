@@ -8,6 +8,12 @@ import type {
 } from "./channelConfig"
 import type { AnnotationsConfig } from "./annotationsConfig"
 import type { FacetPanelRef } from "./facetPanelRef"
+import {
+	INTERVAL_ENDS_SOURCE,
+	intervalEndsPartSourceOf,
+	type IntervalEndsChannel,
+	type IntervalEndsPart,
+} from "./intervalEnds"
 import type {
 	DerivedVariable,
 	DerivedVariablesConfig,
@@ -440,6 +446,72 @@ const slotsAsRecord = <S>(
 ): Record<string, S | undefined> | undefined =>
 	slots as Record<string, S | undefined> | undefined
 
+/** "Interval ends" (`lib/intervalEnds`) has the variables at the segments'
+ * ends as its LEVELS, so its per-level picks are keyed by field NAMES: a
+ * renamed From / To variable carries its picks along on every encoding row
+ * and point-outline part varying by it — fill and outline color, opacity,
+ * saturation, brightness, glyph (and the glyph's own fill / outline), size,
+ * outline opacity / saturation / brightness / thickness. Only a name the
+ * Interval row's pairs hold (`pairs`, before the rename) is a level. Same
+ * reference when nothing moves. */
+const renameIntervalEndLevel = (
+	cc: ChannelConfigs,
+	pairs: ChannelConfigs["interval"],
+	enc: Partial<Encodings>,
+	oldName: string,
+	newName: string
+): ChannelConfigs => {
+	if (!pairs?.pairs?.some((p) => p.from === oldName || p.to === oldName)) return cc
+	const ends = (ch: IntervalEndsChannel) => enc[ch]?.measureSource === INTERVAL_ENDS_SOURCE
+	const part = (p: IntervalEndsPart) => intervalEndsPartSourceOf(cc, p)
+	const key = <V>(map: Record<string, V> | undefined) => renameKey(map, oldName, newName)
+	type Categorical = Extract<NonNullable<ChannelConfigs["hue"]>, { kind: "categorical" }>
+	const swapColors = (hue: Categorical): Categorical => patched(hue, { colors: key(hue.colors) ?? hue.colors })
+	const swapOpacity = (o: ChannelConfigs["opacity"]): ChannelConfigs["opacity"] =>
+		o?.kind === "categorical" ? patched(o, { overrides: key(o.overrides) ?? o.overrides }) : o
+	const patch: Partial<ChannelConfigs> = {}
+	if (ends("hue")) {
+		if (cc.hue?.kind === "categorical") patch.hue = swapColors(cc.hue)
+		if (cc.hueCategoricalStash) patch.hueCategoricalStash = swapColors(cc.hueCategoricalStash)
+	}
+	if (ends("outlineHue") && cc.outlineHue?.kind === "categorical") patch.outlineHue = swapColors(cc.outlineHue)
+	if (ends("opacity")) patch.opacity = swapOpacity(cc.opacity)
+	for (const ch of ["saturation", "brightness"] as const) {
+		const c = cc[ch]
+		if (ends(ch) && c) patch[ch] = patched(c, { overrides: key(c.overrides) })
+	}
+	const shape = cc.shape
+	if (shape && (ends("shape") || part("outlineWidth")))
+		patch.shape = patched(shape, {
+			...(ends("shape")
+				? {
+						overrides: key(shape.overrides) ?? shape.overrides,
+						fillOverrides: key(shape.fillOverrides),
+						strokeOverrides: key(shape.strokeOverrides),
+					}
+				: {}),
+			...(part("outlineWidth") ? { outlineWidthByValue: key(shape.outlineWidthByValue) } : {}),
+		})
+	if (ends("area") && cc.area) patch.area = patched(cc.area, { overrides: key(cc.area.overrides) })
+	const border = cc.opacitySlots?.border
+	if (part("outlineOpacity") && border)
+		patch.opacitySlots = patched(cc.opacitySlots ?? {}, {
+			border: patched(border, { opacity: swapOpacity(border.opacity) }),
+		})
+	for (const [p, map] of [
+		["outlineSaturation", "saturationSlots"],
+		["outlineBrightness", "brightnessSlots"],
+	] as const) {
+		const outline = cc[map]?.outline
+		const range = outline?.range
+		if (part(p) && outline && range)
+			patch[map] = patched(cc[map] ?? {}, {
+				outline: patched(outline, { range: patched(range, { overrides: key(range.overrides) }) }),
+			})
+	}
+	return patched(cc, patch)
+}
+
 /** Standard-mode rewrite: swap every VIEW-field reference. */
 const renameViewFieldRefs = <T extends FieldNameConfigs>(
 	state: T,
@@ -475,7 +547,13 @@ const renameViewFieldRefs = <T extends FieldNameConfigs>(
 			})
 		: dle
 
-	const cc = state.channelConfigs
+	const cc = renameIntervalEndLevel(
+		state.channelConfigs,
+		state.channelConfigs.interval,
+		state.encodings,
+		oldName,
+		newName
+	)
 	// Axis-level field references: the regression's per-group split and the
 	// mirrored axis's two-level direction field.
 	const swapAxis = (axis: ChannelConfigs["x"]): ChannelConfigs["x"] =>
@@ -534,6 +612,19 @@ const renameViewFieldRefs = <T extends FieldNameConfigs>(
 					),
 				}
 			: cc.interval,
+		// The Violin / box fill's and the Interval fill's pattern "Vary by"
+		// (`violinField` / `intervalField`; absent = Auto and null = none name
+		// no variable). Their per-level picks are keyed by the variable's
+		// VALUES, which a column rename doesn't touch.
+		pattern:
+			cc.pattern &&
+			(cc.pattern.violinField === oldName || cc.pattern.intervalField === oldName)
+				? {
+						...cc.pattern,
+						...(cc.pattern.violinField === oldName ? { violinField: newName } : {}),
+						...(cc.pattern.intervalField === oldName ? { intervalField: newName } : {}),
+					}
+				: cc.pattern,
 		// Segment "Vary by" field. Its `segmentThicknessByValue` map (like
 		// `connection.thicknessByValue`) is keyed by the field's VALUES, which
 		// a column rename doesn't touch.
@@ -786,6 +877,17 @@ const renameMeltedValueRefs = <T extends FieldNameConfigs>(
 							newName
 						),
 						violinScales: renameKey(cc.pattern.violinScales, oldName, newName),
+						intervalOverrides: renameKey(
+							cc.pattern.intervalOverrides,
+							oldName,
+							newName
+						),
+						intervalInkColors: renameKey(
+							cc.pattern.intervalInkColors,
+							oldName,
+							newName
+						),
+						intervalScales: renameKey(cc.pattern.intervalScales, oldName, newName),
 						areaPointOverrides: renameKey(
 							cc.pattern.areaPointOverrides,
 							oldName,

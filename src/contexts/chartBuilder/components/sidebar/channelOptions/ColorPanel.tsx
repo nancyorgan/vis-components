@@ -1,3 +1,4 @@
+import { intervalEndsSourceOf } from "../../../lib/intervalEnds"
 import { useAtom, useAtomValue } from "jotai"
 import {
 	DEFAULT_CATEGORICAL_HUE_CONFIG,
@@ -60,9 +61,9 @@ import { ColorRulesEditor, markRuleHelp } from "../ColorRulesEditor"
  *   - Fill  — the primary color encoding (variable mapped via the Color shelf
  *             row); reuses the full hue palette/gradient editor.
  *   - Outline — the independent `outlineHue` color encoding.
- *   - Generic color slots (Line / Rug / Violin-Box Fill+Outline / Stem /
- *     Polygon Fill / Radar Spine) — each an independent optional color
- *     encoding.
+ *   - Generic color slots (Line / Rug / Interval Fill+Line / Violin-Box
+ *     Fill+Outline / Stem / Polygon Fill / Radar Spine) — each an
+ *     independent optional color encoding.
  * Every subheader follows the same shape: None (single color) by default, or
  * map a variable → pick a palette → adjust per-level colors (categorical) or a
  * gradient (quantitative). Data labels are intentionally excluded — they keep
@@ -73,8 +74,8 @@ export const ColorPanel = () => {
 	// PURE density curve (standalone "Density" display, marks suppressed) → the
 	// mark Fill / Outline groups have nothing to style and are hidden; the
 	// Density Curve slots take over. Histogram + curve keeps them (bars render).
-	// Intervals drawn as a Box suppress the marks too: the Violin / box fill
-	// and outline style the boxes.
+	// Intervals drawn as a Box suppress the marks too: the Interval fill and
+	// Interval line style the boxes (and every other Draw as's marks).
 	// Which subsections this chart shows, their titles and their order are
 	// decided in one place for every menu (lib/markParts).
 	const sections = colorSections(usePartsContext())
@@ -98,7 +99,8 @@ export const ColorPanel = () => {
 			"outlineHue",
 			configs,
 			theme,
-			!!encodings.outlineHue?.field
+			// Interval ends counts as a variable here (its per-level colors).
+			!!encodings.outlineHue?.field || intervalEndsSourceOf(encodings.outlineHue)
 		).length > 0
 
 	return (

@@ -27,6 +27,15 @@ import { useColorLink } from "../../../store/useColorLink"
 import { useCurrentTheme } from "../../../store/useCurrentTheme"
 import { useCurrentDatasetView } from "../../../store/useCurrentDatasetView"
 import { useVaryByFieldFilter } from "../../../store/useVaryByFieldFilter"
+import { useIntervalEnds } from "../../../store/useIntervalEnds"
+import {
+	INTERVAL_ENDS_LABEL,
+	INTERVAL_ENDS_OPTION_VALUE,
+	intervalEndsLapsedHelp,
+	intervalEndsSourceForOptionValue,
+	intervalEndsSourceOf,
+	withIntervalEndsPicked,
+} from "../../../lib/intervalEnds"
 
 import { ColorInput } from "../../../../../components/ui/ColorInput"
 import { LABEL_COL } from "../../../../../components/ui/LabeledField"
@@ -48,9 +57,14 @@ import { ColorRulesEditor, markRuleHelp } from "../ColorRulesEditor"
 const useOutlineHueField = () => {
 	const overrides = useAtomValue(currentFieldOverridesAtom)
 	const [encodings, setEncodings] = useAtom(currentEncodingsAtom)
-	const [, setConfigs] = useAtom(currentChannelConfigsAtom)
+	const [configs, setConfigs] = useAtom(currentChannelConfigsAtom)
 	const theme = useCurrentTheme()
 	const dataset = useCurrentDatasetView()
+	// "Interval ends" — each end of a Segment takes its variable's outline
+	// color (lib/intervalEnds); kept listed after it lapses.
+	const intervalEnds = useIntervalEnds()
+	const endsSource = intervalEndsSourceOf(encodings.outlineHue)
+	const endsOptions = intervalEnds.options("outlineHue")
 
 	const value = encodings.outlineHue?.field ?? null
 	const canVary = useVaryByFieldFilter()
@@ -62,9 +76,19 @@ const useOutlineHueField = () => {
 	const fieldOptions = [
 		{ value: "", label: "— none —" },
 		...eligible.map((f) => ({ value: f.name, label: f.name })),
+		...endsOptions,
+		...(endsSource && endsOptions.length === 0
+			? [{ value: INTERVAL_ENDS_OPTION_VALUE, label: INTERVAL_ENDS_LABEL }]
+			: []),
 	]
 
 	const onChange = (fieldName: string) => {
+		if (intervalEndsSourceForOptionValue(fieldName)) {
+			const next = withIntervalEndsPicked({ encodings, configs }, "outlineHue", theme)
+			setEncodings(next.encodings)
+			setConfigs(next.configs)
+			return
+		}
 		const newField = fieldName === "" ? null : fieldName
 		setEncodings((prev) => ({ ...prev, outlineHue: { field: newField } }))
 		if (newField && dataset) {
@@ -73,7 +97,16 @@ const useOutlineHueField = () => {
 		}
 	}
 
-	return { value, fieldOptions, onChange, disabled: !dataset }
+	return {
+		value: endsSource ? INTERVAL_ENDS_OPTION_VALUE : (value ?? ""),
+		field: value,
+		endsActive: intervalEnds.active("outlineHue"),
+		endsLapsed: intervalEnds.lapsed("outlineHue"),
+		levels: intervalEnds.levels,
+		fieldOptions,
+		onChange,
+		disabled: !dataset,
+	}
 }
 
 /** Field-selector for the `outlineHue` channel. Standalone form used by the
@@ -85,7 +118,7 @@ const OutlineColorFieldDropdown = () => {
 		<SelectInput
 			label="Vary by"
 			labelClassName={LABEL_COL}
-			value={value ?? ""}
+			value={value}
 			options={fieldOptions}
 			onChange={onChange}
 			disabled={disabled}
@@ -102,7 +135,8 @@ const OutlineColorFieldDropdown = () => {
  *  scale, rules, and per-category overrides all layer on top of. */
 export const OutlineColorRow = () => {
 	const [configs, setConfigs] = useAtom(currentChannelConfigsAtom)
-	const { value, fieldOptions, onChange, disabled } = useOutlineHueField()
+	const { value, field, endsActive, endsLapsed, levels, fieldOptions, onChange, disabled } =
+		useOutlineHueField()
 	const theme = useCurrentTheme()
 	const cfg: ShapeConfig = { ...shapeConfigFromTheme(theme), ...configs.shape }
 	const defaultColor = theme.outlineColor
@@ -135,13 +169,21 @@ export const OutlineColorRow = () => {
 			<SelectInput
 				label="Vary by"
 				labelClassName={LABEL_COL}
-				value={value ?? ""}
+				value={value}
 				options={fieldOptions}
 				onChange={onChange}
 				disabled={disabled}
 				selectClassName="flex-1"
 			/>
-			{value === null ? (
+			{endsLapsed && <p className="vc-help">{intervalEndsLapsedHelp("outlineHue")}</p>}
+			{endsActive ? (
+				<OutlineCategoricalControls
+					values={levels}
+					fieldName={null}
+					type="categorical"
+					theme={theme}
+				/>
+			) : field === null ? (
 				<div className="flex flex-wrap items-center gap-2">
 					<ColorInput
 						label="Color"
@@ -169,7 +211,7 @@ export const OutlineColorRow = () => {
 				defaultColor={cfg.outlineColor}
 				palette={outlinePalette}
 				ruleLabel="outline"
-				help={markRuleHelp("outline", value)}
+				help={markRuleHelp("outline", endsActive || endsLapsed ? INTERVAL_ENDS_LABEL : field)}
 			/>
 		</div>
 	)
@@ -215,7 +257,7 @@ const OutlineColorScaleControls = () => {
 
 	return (
 		<OutlineCategoricalControls
-			dataset={dataset}
+			values={uniqueFieldValues(dataset.rows, fieldName, { type })}
 			fieldName={fieldName}
 			type={type}
 			theme={theme}
@@ -224,21 +266,22 @@ const OutlineColorScaleControls = () => {
 }
 
 const OutlineCategoricalControls = ({
-	dataset,
+	values,
 	fieldName,
 	type,
 	theme,
 }: {
-	dataset: {
-		rows: Array<Record<string, string>>
-	}
-	fieldName: string
+	/** The categories, one swatch each: a variable's values, or the Interval
+	 *  ends levels (`fieldName` null — no column, no pinned order, nothing
+	 *  linked to Color). */
+	values: string[]
+	fieldName: string | null
 	type: FieldType
 	theme: AtomValueType<typeof themeAtom>
 }) => {
 	const [configs, setConfigs] = useAtom(currentChannelConfigsAtom)
 	const levelOrders = useAtomValue(currentFieldLevelOrdersAtom)
-	const levelOrder = levelOrders[fieldName]
+	const levelOrder = fieldName ? levelOrders[fieldName] : undefined
 	const colorLink = useColorLink()
 
 	const cfg =
@@ -265,8 +308,6 @@ const OutlineCategoricalControls = ({
 	// the renderer. Per-value overrides live in `outlineHue.colors`.
 	const scheme =
 		outlinePaletteForHueType(type, configs) ?? CATEGORICAL_HUE_PALETTE
-
-	const uniqueValues = uniqueFieldValues(dataset.rows, fieldName, { type })
 
 	const update = (next: HueConfig) =>
 		setConfigs((prev) => ({ ...prev, outlineHue: next }))
@@ -309,10 +350,10 @@ const OutlineCategoricalControls = ({
 				/>
 			)}
 			<CategoricalSwatchList
-				values={uniqueValues}
+				values={values}
 				scheme={scheme}
 				colors={cfg.colors}
-				defaults={linkedCategoryColors(colorLink, fieldName, scheme)}
+				defaults={fieldName ? linkedCategoryColors(colorLink, fieldName, scheme) : undefined}
 				onSetColor={setColor}
 				onResetColor={resetColor}
 				labelPrefix="Outline color"

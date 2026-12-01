@@ -232,10 +232,21 @@ export type DatasetView = {
  *  Hexbins — `hue` (Fill color) only:
  *   - "hexCount": points-per-hexagon when both x and y are quantitative.
  *     Deliberately distinct from the histogram's "count" so detection and
- *     fallback logic can never confuse the two. */
+ *     fallback logic can never confuse the two.
+ *
+ *  Intervals drawn as Segment — `hue` (Color), `shape` and `area` (Size):
+ *   - "intervalEnds": the variable each END of a segment shows (its pair's
+ *     From or To variable), categorical; only the end glyphs vary by it
+ *     (`lib/intervalEnds.ts`). */
 export type Encoding = {
 	field: string | null
-	measureSource?: "count" | "density" | "rootGroup" | "depth" | "hexCount"
+	measureSource?:
+		| "count"
+		| "density"
+		| "rootGroup"
+		| "depth"
+		| "hexCount"
+		| "intervalEnds"
 }
 export type Encodings = Record<EncodingChannel, Encoding>
 

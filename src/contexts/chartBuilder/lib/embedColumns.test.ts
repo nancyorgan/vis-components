@@ -69,6 +69,26 @@ describe("embedColumns", () => {
 		expect(kept(single)).toEqual(["Class", "Average", "Score"])
 	})
 
+	it("keeps a column the Interval fill or line varies by — its color or its pattern", () => {
+		const ranged = {
+			encodings: { ...emptyEncodings(), x: { field: "Class" } },
+			tooltipConfig: { ...DEFAULT_TOOLTIP_CONFIG, visibleFields: ["Class"] },
+		}
+		const pairs = { interval: { pairs: [{ from: "Score", to: "Salary" }] } }
+		expect(
+			kept({ ...ranged, channelConfigs: { ...pairs, colorSlots: { intervalLine: { field: "Pupil", singleColor: "#000000" } } } })
+		).toEqual(["Class", "Pupil", "Score", "Salary"])
+		expect(
+			kept({
+				...ranged,
+				channelConfigs: {
+					...pairs,
+					pattern: { overrides: {}, inkColors: {}, backgroundColor: null, stackMode: "stack", intervalField: "Pupil" },
+				},
+			})
+		).toEqual(["Class", "Pupil", "Score", "Salary"])
+	})
+
 	it("keeps every column while the tooltip lists the whole row", () => {
 		expect(embedColumns(visual({ tooltipConfig: DEFAULT_TOOLTIP_CONFIG }), DATA)).toEqual({
 			kept: FIELDS.map((f) => f.name),

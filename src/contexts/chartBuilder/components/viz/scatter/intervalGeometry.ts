@@ -7,8 +7,8 @@
  * one (category on y, intervals running along x).
  *
  * A pair's From and To keep their stored order all the way to the pixels —
- * nothing here sorts them — so a dumbbell's hollow end and the OHLC ticks
- * land on the right variable. */
+ * nothing here sorts them — so a dumbbell's ends and the OHLC ticks land on
+ * the right variable. */
 
 import {
 	intervalBounds,
@@ -267,21 +267,6 @@ export const intervalRect = (
 	return categoryAxis === "x"
 		? { x: center - halfWidth, y: lo, width: halfWidth * 2, height: len }
 		: { x: lo, y: center - halfWidth, width: len, height: halfWidth * 2 }
-}
-
-/** A dumbbell's stroke, From to To, pulled back `trimFrom` px at the From
- *  end so it stops at the hollow glyph's ring instead of crossing it. Null
- *  when the ends are closer than the trim. */
-export const segmentLine = (
-	categoryAxis: IntervalAxis,
-	center: number,
-	span: IntervalSpanPx,
-	trimFrom: number
-): IntervalLine | null => {
-	const len = Math.abs(span.to - span.from)
-	if (len <= trimFrom) return null
-	const dir = span.to >= span.from ? 1 : -1
-	return intervalLine(categoryAxis, center, span.from + dir * trimFrom, center, span.to)
 }
 
 /** One band per series: the rows grouped by the series (Connection)

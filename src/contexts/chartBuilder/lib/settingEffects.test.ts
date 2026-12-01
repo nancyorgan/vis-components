@@ -509,6 +509,49 @@ describe("applySettings: a part's own color, opacity, saturation, brightness and
 		expect(restated.channelConfigs.opacitySlots?.stem).toMatchObject({ level: 0.5, opacity: { min: 0.2, max: 0.9 } })
 	})
 
+	it("the intervals' parts: the Interval fill's opacity starts from the level its Draw as shows", () => {
+		/** Year bands around sales, one per region (a band: Connection mapped). */
+		const banded = (): Visual => {
+			const v = base()
+			return {
+				...v,
+				encodings: {
+					...v.encodings,
+					x: { field: "year" },
+					y: { field: "sales" },
+					connection: { field: "region" },
+				},
+				channelConfigs: { ...v.channelConfigs, interval: { pairs: [{ from: "year", to: "sales" }] } },
+			}
+		}
+		// Varying by a variable starts from the band's 0.3.
+		const varied = ok({ channelConfigs: { opacitySlots: { intervalFill: { field: "region" } } } }, banded())
+		expect(varied.channelConfigs.opacitySlots?.intervalFill).toMatchObject({ field: "region", level: 0.3 })
+		// A level that says only the band's default stays unset, as the menu
+		// stores it; any other is the part's own.
+		expect(
+			ok({ channelConfigs: { opacitySlots: { intervalFill: { level: 0.3 } } } }, banded()).channelConfigs
+				.opacitySlots?.intervalFill
+		).toBeUndefined()
+		expect(
+			ok({ channelConfigs: { opacitySlots: { intervalFill: { level: 0.5 } } } }, banded()).channelConfigs
+				.opacitySlots?.intervalFill
+		).toEqual({ field: null, level: 0.5 })
+		// The line's color varies by a variable on the theme's palette; the
+		// fill's on the fill palette (a body), as their menus seed them.
+		const colored = ok(
+			{ channelConfigs: { colorSlots: { intervalLine: { field: "region" } } } },
+			{ ...banded(), channelConfigs: { ...banded().channelConfigs, interval: { pairs: [{ from: "year", to: "sales" }], drawAs: "bars" } } }
+		)
+		expect(colored.channelConfigs.colorSlots?.intervalLine).toMatchObject({ field: "region", hue: { kind: "categorical" } })
+		// Its thickness keeps to the overlay lines' range.
+		const thick = ok({ channelConfigs: { shape: { intervalLineWidth: 99 } } }, banded())
+		expect(thick.channelConfigs.shape?.intervalLineWidth).toBe(OVERLAY_LINE_THICKNESS_MAX)
+		// And its pattern takes its own Vary by.
+		const patterned = ok({ channelConfigs: { pattern: { intervalField: "region", intervalOverrides: { West: 1 } } } }, banded())
+		expect(patterned.channelConfigs.pattern).toMatchObject({ intervalField: "region", intervalOverrides: { West: 1 } })
+	})
+
 	it("seeds the theme's range when a saturation or brightness varies by a variable", () => {
 		const sat = ok({ channelConfigs: { saturationSlots: { stem: { field: "region" } } } }, scatter())
 		expect(sat.channelConfigs.saturationSlots?.stem).toEqual({

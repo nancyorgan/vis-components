@@ -69,23 +69,44 @@ const overlayCategories = (rows: ReadonlyArray<Row>, categoryField: string) => {
 	return [...seen]
 }
 
-/** One violin / box body's stroke / fill / opacity, resolved against `slotRow`
- * — the row its color, opacity and shading slots read. `category` keys the
- * legacy per-category overrides (visuals saved before the color slots).
- * Shared by the computed shapes (`overlayStyler`, a category's first row)
- * and the interval Box (`scatter/intervals.tsx`, each body its own row), so
- * both read the Violin / box fill and outline the same way. */
-export const overlayRowStyler = (args: {
+/** Per-category stroke / fill / opacity resolution for the violin and box
+ * shapes — ONE implementation shared by the renderer and the upfront
+ * `<pattern>` defs pass (`buildOverlayPatternDefs`), so a patterned body's
+ * tile color is exactly the fill it would otherwise draw. */
+export const overlayStyler = (args: {
+	rowsForChart: ReadonlyArray<Row>
+	categoryField: string
 	overlay: DistributionOverlayConfig
 	channelConfigs: ChannelConfigs
 	aestheticScales: AestheticScales
-}): ((slotRow: Row, category?: string) => OverlayStyle) => {
-	const { overlay, channelConfigs } = args
+}): ((category: string) => OverlayStyle) => {
+	const { rowsForChart, categoryField, overlay, channelConfigs } = args
 	const { colorSlots, opacitySlots } = args.aestheticScales
 	// Following the Color variable is NOT done here: an untouched Violin /
 	// box fill or outline slot arrives already varying by it (the render-side
 	// `withColorSlotDefaults`, fill in the theme's fill palette), so the slot
 	// branch below draws it like any explicit "Vary by".
+	// A violin/box is an aggregate, but color/opacity slots resolve per-row —
+	// so resolve each shape against a representative row: the first data row
+	// of its category. This lets a slot vary by any field that's constant
+	// within a category (e.g. a facet field, constant across the whole panel),
+	// not just the category-axis field. A field that varies within a category
+	// resolves from that first row (ambiguous for a single shape by
+	// construction). The single-variable path has no category field, so its
+	// lone group takes the panel's first row.
+	const firstRowByCategory = new Map<string, Row>()
+	if (categoryField) {
+		for (const r of rowsForChart) {
+			const cat = coerceCategory(r[categoryField])
+			if (cat !== null && !firstRowByCategory.has(cat)) {
+				firstRowByCategory.set(cat, r)
+			}
+		}
+	}
+	const slotRowFor = (category: string): Row =>
+		categoryField
+			? (firstRowByCategory.get(category) ?? { [categoryField]: category })
+			: (rowsForChart[0] ?? {})
 	// The Saturation / Brightness menus' Violin / box slots — absolute per
 	// part, like the points' Outline slot (identity when untouched).
 	const modulateStroke = slotModulationResolver(
@@ -98,7 +119,7 @@ export const overlayRowStyler = (args: {
 		channelConfigs,
 		args.aestheticScales
 	)
-	return (slotRow, category = "") => {
+	return (category) => {
 		// Legacy resolution (visuals saved before the color slots): the
 		// per-category override, else the single color / fillColor.
 		const legacyStroke = overlay.colorOverrides[category] ?? overlay.color
@@ -106,6 +127,7 @@ export const overlayRowStyler = (args: {
 		// The violinStroke / violinFill color slots, when configured, own
 		// the color (independent field mapping or single color). Absent
 		// slots fall through to the legacy resolution above (back-compat).
+		const slotRow = slotRowFor(category)
 		const stroke = channelConfigs.colorSlots?.violinStroke
 			? resolveSlotColor(
 					colorSlots.violinStroke,
@@ -153,43 +175,6 @@ export const overlayRowStyler = (args: {
 			slotRow,
 		}
 	}
-}
-
-/** Per-category stroke / fill / opacity resolution for the violin and box
- * shapes — ONE implementation shared by the renderer and the upfront
- * `<pattern>` defs pass (`buildOverlayPatternDefs`), so a patterned body's
- * tile color is exactly the fill it would otherwise draw. */
-export const overlayStyler = (args: {
-	rowsForChart: ReadonlyArray<Row>
-	categoryField: string
-	overlay: DistributionOverlayConfig
-	channelConfigs: ChannelConfigs
-	aestheticScales: AestheticScales
-}): ((category: string) => OverlayStyle) => {
-	const { rowsForChart, categoryField } = args
-	// A violin/box is an aggregate, but color/opacity slots resolve per-row —
-	// so resolve each shape against a representative row: the first data row
-	// of its category. This lets a slot vary by any field that's constant
-	// within a category (e.g. a facet field, constant across the whole panel),
-	// not just the category-axis field. A field that varies within a category
-	// resolves from that first row (ambiguous for a single shape by
-	// construction). The single-variable path has no category field, so its
-	// lone group takes the panel's first row.
-	const firstRowByCategory = new Map<string, Row>()
-	if (categoryField) {
-		for (const r of rowsForChart) {
-			const cat = coerceCategory(r[categoryField])
-			if (cat !== null && !firstRowByCategory.has(cat)) {
-				firstRowByCategory.set(cat, r)
-			}
-		}
-	}
-	const slotRowFor = (category: string): Row =>
-		categoryField
-			? (firstRowByCategory.get(category) ?? { [categoryField]: category })
-			: (rowsForChart[0] ?? {})
-	const styleOf = overlayRowStyler(args)
-	return (category) => styleOf(slotRowFor(category), category)
 }
 
 /** The `<pattern>` def a violin / box body references, or null for a plain
@@ -277,36 +262,6 @@ export const buildOverlayPatternDefs = (args: {
 			const d = overlayPatternDef(styleFor(category), aestheticScales, channelConfigs)
 			if (d && !defs.has(d.svgId)) defs.set(d.svgId, d)
 		}
-	}
-	return [...defs.values()]
-}
-
-/** Every `<pattern>` def an interval Box's bodies will reference — one
- * body per row, styled by `overlayRowStyler` exactly as the interval layer
- * draws it (`scatter/intervals.tsx`), so a body never references a def that
- * wasn't emitted. Empty unless a pattern variable or a default violin
- * pattern is set. */
-export const buildIntervalBoxPatternDefs = (args: {
-	rows: ReadonlyArray<Row>
-	categoryField: string
-	overlay: DistributionOverlayConfig
-	channelConfigs: ChannelConfigs
-	aestheticScales: AestheticScales
-}): PatternDefSpec[] => {
-	const { rows, categoryField, overlay, channelConfigs, aestheticScales } = args
-	const bodyMapped =
-		bodyPatternScales(aestheticScales, channelConfigs).pattern !== null
-	if (!bodyMapped && (channelConfigs.pattern?.defaultViolinPattern ?? null) === null)
-		return []
-	const styleOf = overlayRowStyler({ overlay, channelConfigs, aestheticScales })
-	const defs = new Map<string, PatternDefSpec>()
-	for (const row of rows) {
-		const d = overlayPatternDef(
-			styleOf(row, coerceCategory(row[categoryField]) ?? ""),
-			aestheticScales,
-			channelConfigs
-		)
-		if (d && !defs.has(d.svgId)) defs.set(d.svgId, d)
 	}
 	return [...defs.values()]
 }

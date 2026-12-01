@@ -8,6 +8,7 @@ import {
 } from "./channelConfig"
 import type { ChartModeDef } from "./chartModes/types"
 import { COLOR_SLOT_DEFS, densityCurveFillOn, legacySlotColor } from "./colorSlots"
+import { buildQuantHueConfigFromTheme } from "./hueDefaults"
 import { resolveIntervalDrawAs } from "./intervals"
 import { CATEGORICAL_HUE_PALETTE } from "./scales"
 import { seedColorSlot } from "./seedColorSlot"
@@ -16,20 +17,24 @@ import type { Encodings, FieldType, Theme } from "./types"
 
 /** Color slots whose UNTOUCHED state varies by the Color variable instead of
  * drawing one color. Fills seed the theme's FILL palette (pale bodies under
- * the marks); the violin / box outline seeds the Color mapping's own
- * palette, so it draws in the marks' colors. With no Color variable, the
- * fills take the fill-palette color analogous to the marks' single color.
+ * the marks); the violin / box outline and the Interval line seed the Color
+ * mapping's own palette, so they draw in the marks' colors. With no Color
+ * variable, the fills take the fill-palette color analogous to the marks'
+ * single color (and the Interval line the marks' color itself).
  *
  * The rule behind the fills: **a body under a line or under points, left
- * on Auto, takes the theme's fill palette** — a violin / box, a density
- * curve's fill, a radar polygon, a confidence band (and a filled area,
- * whose fill is the Color mapping itself: `withAreaPaletteDefaults`). */
+ * on Auto, takes the theme's fill palette** — an interval's band, bar or
+ * box, a violin / box, a density curve's fill, a radar polygon, a
+ * confidence band (and a filled area, whose fill is the Color mapping
+ * itself: `withAreaPaletteDefaults`). */
 export const COLOR_FOLLOWING_SLOTS = [
 	"violinFill",
 	"violinStroke",
 	"densityCurveFill",
 	"polygonFill",
 	"regressionCiFill",
+	"intervalFill",
+	"intervalLine",
 ] as const satisfies readonly ColorSlotKey[]
 
 export type ColorFollowingSlot = (typeof COLOR_FOLLOWING_SLOTS)[number]
@@ -60,8 +65,8 @@ const norm = (c: string): string => c.trim().toLowerCase()
  * of the categorical palette (the visual's, else the theme default), the
  * fill palette's entry at the same position — a pale version of it. `null`
  * when the theme sets no fill palette or the color isn't a palette entry.
- * What a body under a mark of that color fills with (an interval band
- * under its line's color, per row). */
+ * What a body under a mark of that color fills with (the Interval fill with
+ * nothing on Color). */
 export const fillPaletteTwin = (
 	color: string,
 	configs: ChannelConfigs,
@@ -186,8 +191,74 @@ const bodyFollowingFillPalette = (
 }
 
 /** The encodings the color-slot defaults read: Color, the positions (the
- * overlay's category axis) and the Interval row (an interval Box). */
+ * overlay's category axis) and what decides whether intervals draw (the
+ * Interval row, Connection). */
 type SlotDefaultEncodings = Pick<Encodings, "hue" | "x" | "y" | "connection" | "interval">
+
+/** A slot varying by the Color variable on the Color mapping's OWN palette
+ * (the visual's pick, not the theme default), so it draws exactly in the
+ * marks' colors; per-value Color picks reach it through the render link
+ * (`linkColorConfigs`), so none are copied. */
+const followingColorPalette = (
+	hueField: string,
+	hueType: "categorical" | "ordinal",
+	configs: ChannelConfigs,
+	singleColor: string
+): ColorSlotConfig => {
+	const ordinal = hueType === "ordinal"
+	const palette =
+		(ordinal ? configs.ordinalPalette : undefined) ??
+		configs.categoricalPalette ??
+		CATEGORICAL_HUE_PALETTE
+	return {
+		field: hueField,
+		singleColor,
+		hue: { ...DEFAULT_CATEGORICAL_HUE_CONFIG, colors: {} },
+		paletteId:
+			(ordinal ? configs.ordinalPaletteId : undefined) ?? configs.categoricalPaletteId ?? null,
+		palette: [...palette],
+	}
+}
+
+/** What an UNTOUCHED Interval fill or Interval line draws — the look each
+ * Draw as had while it wore the styling of the mark it resembled, now in
+ * parts of their own:
+ *  - Interval line: the marks' color — "Vary by" the Color variable on
+ *    Color's own palette (a categorical or ordinal one; Color's gradient for
+ *    a number or a date), else the marks' single color.
+ *  - Interval fill: its pale twin — "Vary by" the Color variable on the
+ *    theme's fill palette where the theme sets one apart (a categorical
+ *    variable), else as the line; with nothing on Color, the fill-palette
+ *    twin of the marks' single color, else that color.
+ * Each interval mark is ONE row, so any Color variable can key it: nothing
+ * varies inside a mark (a candlestick colored by direction). `undefined`
+ * while no interval draws (the render configs then carry no entry). */
+const intervalSlotDefault = (
+	key: "intervalFill" | "intervalLine",
+	encodings: SlotDefaultEncodings,
+	configs: ChannelConfigs,
+	hueType: FieldType | null,
+	theme: Theme
+): ColorSlotConfig | undefined => {
+	if (resolveIntervalDrawAs(encodings, configs) === null) return undefined
+	const markColor = configs.defaultFill ?? theme.defaultFill
+	const singleColor =
+		key === "intervalFill" ? (fillPaletteTwin(markColor, configs, theme) ?? markColor) : markColor
+	const hueField = encodings.hue?.field ?? null
+	if (!hueField || !hueType) return { field: null, singleColor }
+	if (hueType === "quantitative" || hueType === "temporal")
+		return {
+			field: hueField,
+			singleColor,
+			hue:
+				configs.hue?.kind === "quantitative"
+					? { ...configs.hue }
+					: buildQuantHueConfigFromTheme(theme),
+		}
+	if (key === "intervalFill" && hueType === "categorical" && areaFillPalette(theme))
+		return { singleColor, ...seedColorSlot(hueField, hueType, theme, "fill"), field: hueField }
+	return followingColorPalette(hueField, hueType, configs, singleColor)
+}
 
 /** What an UNCONFIGURED color-following slot draws: "Vary by" the Color
  * variable, with the palette its kind seeds; with NO Color variable, a fill
@@ -198,11 +269,11 @@ type SlotDefaultEncodings = Pick<Encodings, "hue" | "x" | "y" | "connection" | "
  *
  * Follows Color only when Color maps a DISCRETE variable the body can key by:
  *  - violin / box: the overlay's category variable (a body is one category;
- *    any other variable can vary inside it, so it falls back to one color);
- *    any discrete Color variable while the intervals draw as a Box, whose
- *    every body is one row (a candlestick colored by direction).
+ *    any other variable can vary inside it, so it falls back to one color).
  *  - density-curve fill: any discrete Color variable, which splits the curve
- *    into one filled KDE per value — only while "Fill under curve" is on. */
+ *    into one filled KDE per value — only while "Fill under curve" is on.
+ * The Interval fill and line follow ANY Color variable (`intervalSlotDefault`):
+ * each of their marks is one row. */
 export const defaultColorSlot = (
 	key: ColorSlotKey,
 	encodings: SlotDefaultEncodings,
@@ -213,6 +284,8 @@ export const defaultColorSlot = (
 	if (!isColorFollowingSlot(key)) return undefined
 	if (key === "polygonFill" || key === "regressionCiFill")
 		return bodyFollowingFillPalette(key, encodings, configs, hueType, theme)
+	if (key === "intervalFill" || key === "intervalLine")
+		return intervalSlotDefault(key, encodings, configs, hueType, theme)
 	if (key === "densityCurveFill" && !densityCurveFillOn(configs)) return undefined
 	const hueField = encodings.hue?.field ?? null
 	if (!hueField) {
@@ -223,32 +296,15 @@ export const defaultColorSlot = (
 	if (hueType !== "categorical" && hueType !== "ordinal") return undefined
 	if (
 		key !== "densityCurveFill" &&
-		!overlayCategoryFields(encodings, configs).includes(hueField) &&
-		resolveIntervalDrawAs(encodings, configs) !== "box"
+		!overlayCategoryFields(encodings, configs).includes(hueField)
 	) {
 		return undefined
 	}
 	const singleColor =
 		legacySlotColor(key, configs) ?? COLOR_SLOT_DEFS[key].themeColor(theme)
-	if (key === "violinStroke") {
-		// The outline keeps the Color mapping's OWN palette (the visual's pick,
-		// not the theme default), so it draws exactly in the marks' colors.
-		const ordinal = hueType === "ordinal"
-		const palette =
-			(ordinal ? configs.ordinalPalette : undefined) ??
-			configs.categoricalPalette ??
-			CATEGORICAL_HUE_PALETTE
-		return {
-			field: hueField,
-			singleColor,
-			hue: { ...DEFAULT_CATEGORICAL_HUE_CONFIG, colors: {} },
-			paletteId:
-				(ordinal ? configs.ordinalPaletteId : undefined) ??
-				configs.categoricalPaletteId ??
-				null,
-			palette: [...palette],
-		}
-	}
+	// The outline keeps the Color mapping's OWN palette (the visual's pick,
+	// not the theme default), so it draws exactly in the marks' colors.
+	if (key === "violinStroke") return followingColorPalette(hueField, hueType, configs, singleColor)
 	return {
 		singleColor,
 		...seedColorSlot(hueField, hueType, theme, "fill"),

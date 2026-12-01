@@ -1,5 +1,7 @@
-import { useEffect } from "react"
+import { useEffect, useMemo } from "react"
 import { useAtom, useAtomValue, useSetAtom } from "jotai"
+import { withIntervalEndsFields } from "../../../lib/intervalEnds"
+import { useIntervalPlan } from "../../../store/useIntervalPlan"
 import { densityCurveGroupField, densityCurveOn } from "../../../lib/colorSlots"
 import { effectiveType } from "../../../lib/fieldType"
 import { resolveHistogramMeasure } from "../../../lib/histogramMeasure"
@@ -38,7 +40,15 @@ import { useCurrentTheme } from "../../../store/useCurrentTheme"
  *  channels are mapped, visible and quantitative in the current chart. */
 export const useLegendPanelBase = () => {
 	const [cfg, setCfg] = useAtom(currentLegendConfigAtom)
-	const encodings = useAtomValue(currentEncodingsAtom)
+	const storedEncodings = useAtomValue(currentEncodingsAtom)
+	// "Interval ends" reads as one more variable wherever it varies a
+	// Segment's ends — its in-memory key as the field — so the panel lists,
+	// groups and titles its legend as the Legend draws it (legendSections).
+	const { plan: intervalPlan } = useIntervalPlan()
+	const encodings = useMemo(
+		() => withIntervalEndsFields(storedEncodings, intervalPlan),
+		[storedEncodings, intervalPlan]
+	)
 	const overrides = useAtomValue(currentFieldOverridesAtom)
 	const levelOrders = useAtomValue(currentFieldLevelOrdersAtom)
 	const dataset = useCurrentDatasetView()
@@ -82,8 +92,9 @@ export const useLegendPanelBase = () => {
 				configs
 			)
 		: null
-	const hueMeasureActive = !!(histMeasure && encodings.hue?.measureSource)
-	const opacityMeasureActive = !!(histMeasure && encodings.opacity?.measureSource)
+	const binMeasure = (source: string | undefined) => source === "count" || source === "density"
+	const hueMeasureActive = !!histMeasure && binMeasure(encodings.hue?.measureSource)
+	const opacityMeasureActive = !!histMeasure && binMeasure(encodings.opacity?.measureSource)
 	// [0, max] domain for the measure legend, matching the bars + Legend.tsx
 	// (shared seam — faceted charts top out at the largest per-panel bin).
 	const measureDomain =

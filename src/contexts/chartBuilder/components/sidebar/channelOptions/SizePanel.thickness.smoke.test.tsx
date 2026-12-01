@@ -1,4 +1,4 @@
-import { cleanup, render, within } from "@testing-library/react"
+import { cleanup, fireEvent, render, within } from "@testing-library/react"
 import { TestProvider } from "../../../../../testSupport/TestProvider"
 import { installInMemoryLocalStorage } from "../../../../../testSupport/localStorageShim"
 import { buildDataset as buildDatasetFixture } from "../../../../../testSupport/fixtures"
@@ -189,6 +189,44 @@ describe("Size panel — one section per stroke", () => {
 		])
 		const regression = await openSection(q, "Regression line")
 		expect((regression.getByLabelText("Thickness") as HTMLInputElement).value).toBe("4")
+	})
+})
+
+describe("Size panel — Interval line", () => {
+	const CAT: Encodings = { ...emptyEncodings(), x: { field: "region" }, y: { field: "sales" } }
+	const pairs = (drawAs?: "box" | "bars") => ({
+		interval: { pairs: [{ from: "month", to: "sales" }], ...(drawAs ? { drawAs } : {}) },
+	})
+	const saved = (store: Map<string, string>) => {
+		const parsed = JSON.parse(store.get("vis-components:currentChannelConfigs") ?? "{}") as {
+			data?: { shape?: { intervalLineWidth?: number } }
+			shape?: { intervalLineWidth?: number }
+		}
+		return (parsed.data ?? parsed).shape?.intervalLineWidth
+	}
+
+	it("error bars: its own section (not the Segment), 3 px untouched, one thickness", async () => {
+		const store = seed(CAT, pairs())
+		const q = await mount()
+		expect(sectionTitles(q)).toEqual(["Point", "Point outline", "Interval line"])
+		const line = await openSection(q, "Interval line")
+		const input = line.getByLabelText("Thickness") as HTMLInputElement
+		expect(input.value).toBe("3")
+		expect(line.queryByLabelText("Vary by")).toBeNull()
+		expect(line.queryByRole("button", { name: "Reset interval line thickness" })).toBeNull()
+		fireEvent.change(input, { target: { value: "5" } })
+		expect(saved(store)).toBe(5)
+		fireEvent.click(line.getByRole("button", { name: "Reset interval line thickness" }))
+		expect(saved(store)).toBeUndefined()
+	})
+
+	it("a box's or a bar's outline: 1 px untouched", async () => {
+		for (const drawAs of ["box", "bars"] as const) {
+			seed(CAT, pairs(drawAs))
+			const line = await openSection(await mount(), "Interval line")
+			expect((line.getByLabelText("Thickness") as HTMLInputElement).value, drawAs).toBe("1")
+			cleanup()
+		}
 	})
 })
 

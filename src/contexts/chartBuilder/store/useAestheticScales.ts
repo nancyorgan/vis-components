@@ -84,6 +84,11 @@ export type AestheticScales = {
 	 * the Pattern variable or varies by nothing. Optional so fixture scales
 	 * in tests don't have to supply it. */
 	violinPattern?: { categories: string[]; field: AestheticFieldInfo } | null
+	/** The intervals' bodies' OWN pattern categories when the Interval fill's
+	 * "Vary by" names a variable (`PatternConfig.intervalField`); null when it
+	 * follows the Pattern variable or varies by nothing. Optional like
+	 * `violinPattern`. */
+	intervalPattern?: { categories: string[]; field: AestheticFieldInfo } | null
 	/** Color scales for the generic color slots (line / rug / violin / stem /
 	 * spine). Each entry is present only when that slot maps a field; renderers
 	 * fall back to the slot's single color (or a legacy field) otherwise. */
@@ -186,18 +191,21 @@ export const useAestheticScales = (): AestheticScales => {
 		const length = build("length")
 		const angle = build("angle")
 		const pattern = build("pattern")
-		// The violin / box body's own pattern variable lives on the pattern
-		// config (`violinField`), not in `encodings` — same shape as a color
-		// slot's field. Only a NAME builds a scale; absent / null don't.
-		const violinPattern = (() => {
-			const field = channelConfigs.pattern?.violinField
+		// The violin / box body's and the interval bodies' own pattern
+		// variables live on the pattern config (`violinField`,
+		// `intervalField`), not in `encodings` — same shape as a color slot's
+		// field. Only a NAME builds a scale; absent / null don't.
+		const bodyPattern = (field: string | null | undefined) => {
 			if (typeof field !== "string" || !field) return null
 			const type = effectiveType(dataset, field, overrides)
 			return {
+				categories: patternCategoriesFor(
+					rows.map((r) => r[field]),
+					type
+				),
 				field: { name: field, type } as AestheticFieldInfo,
-				values: rows.map((r) => r[field]),
 			}
-		})()
+		}
 
 		const hueLegendCfg = legendChannelCfgs.hue
 		const hueDomain = hue
@@ -426,15 +434,8 @@ export const useAestheticScales = (): AestheticScales => {
 						field: pattern.field,
 					}
 				: null,
-			violinPattern: violinPattern
-				? {
-						categories: patternCategoriesFor(
-							violinPattern.values,
-							violinPattern.field.type
-						),
-						field: violinPattern.field,
-					}
-				: null,
+			violinPattern: bodyPattern(channelConfigs.pattern?.violinField),
+			intervalPattern: bodyPattern(channelConfigs.pattern?.intervalField),
 			colorSlots,
 			opacitySlots: opacitySlotsScales,
 			saturationSlots: buildModulationSlots("saturationSlots"),

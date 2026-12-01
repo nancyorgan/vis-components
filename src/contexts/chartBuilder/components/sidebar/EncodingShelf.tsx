@@ -33,6 +33,15 @@ import {
 	withIntervalPairsEntered,
 	withSingleInterval,
 } from "../../lib/intervalEncoding"
+import {
+	INTERVAL_ENDS_LABEL,
+	INTERVAL_ENDS_OPTION_VALUE,
+	intervalEndsOptions,
+	intervalEndsSourceForOptionValue,
+	intervalEndsSourceOf,
+	isIntervalEndsChannel,
+	withIntervalEndsPicked,
+} from "../../lib/intervalEnds"
 import { intervalSingleOptions } from "../../lib/intervals"
 import { offeredTargets } from "../../lib/markParts"
 import { useChartModeDef } from "../../store/useChartModeDef"
@@ -150,6 +159,14 @@ export const EncodingShelf = ({ channel }: Props) => {
 		encodings,
 		dataset ? (n) => effectiveType(dataset, n, overrides) : undefined
 	)
+	// "Interval ends" — offered on Color, Shape and Size while the intervals
+	// draw as Segment; it styles the segments' two end glyphs by the variable
+	// each end shows (lib/intervalEnds).
+	const intervalEndsSource = intervalEndsSourceOf(encodings[channel])
+	const intervalEndsOpts = intervalEndsOptions(channel, intervalPlan)
+	// While it varies the ends, the row's per-level settings count as a
+	// mapped variable's do (its changed dot).
+	const variesBy = !!value || (intervalEndsSource && intervalEndsOpts.length > 0)
 
 	// Field options are filtered ONLY by the channel's `accepts` type
 	// rule (e.g. pattern accepts categorical+ordinal, not quantitative).
@@ -264,6 +281,15 @@ export const EncodingShelf = ({ channel }: Props) => {
 							}
 				)
 			}
+			return
+		}
+		// "Interval ends" picked → the marker, the field cleared; Color's
+		// scale becomes categorical (the same lib call a chart spec makes).
+		if (intervalEndsSourceForOptionValue(fieldName) && isIntervalEndsChannel(channel)) {
+			const next = withIntervalEndsPicked({ encodings, configs }, channel, theme)
+			setEncodings(next.encodings)
+			setConfigs(next.configs)
+			clearScaffoldFlag()
 			return
 		}
 		const newField = fieldName === "" ? null : fieldName
@@ -452,12 +478,12 @@ export const EncodingShelf = ({ channel }: Props) => {
 				channel,
 				configs,
 				theme,
-				!!value,
+				variesBy,
 				encodings.hue?.field ?? null,
 				offered,
 				dotInterval
 			),
-		[channel, configs, theme, value, encodings.hue?.field, offered, dotInterval]
+		[channel, configs, theme, variesBy, encodings.hue?.field, offered, dotInterval]
 	)
 
 	// DEV-only diagnostic: when a "changed" dot is lit, log exactly which config
@@ -472,7 +498,7 @@ export const EncodingShelf = ({ channel }: Props) => {
 				channel,
 				configs,
 				theme,
-				!!value,
+				variesBy,
 				encodings.hue?.field ?? null,
 				offered,
 				dotInterval
@@ -483,14 +509,14 @@ export const EncodingShelf = ({ channel }: Props) => {
 				why.length ? why : "(special-cased, see helper)"
 			)
 		}
-	}, [hasCustomization, channel, configs, theme, value, encodings.hue?.field, offered, dotInterval])
+	}, [hasCustomization, channel, configs, theme, variesBy, encodings.hue?.field, offered, dotInterval])
 
 	// Once a field is selected, render the variable name in the section
 	// accent color (matching `AsideSection` titles) and bold so the user
 	// can scan a long encoding list and immediately see which channels
 	// are in use without expanding each disclosure.
 	const selectClass = `min-w-0 flex-1 ${
-		value || derivedSource || hexbinSource || facetPair || intervalPairs
+		value || derivedSource || hexbinSource || intervalEndsSource || facetPair || intervalPairs
 			? "text-vc-section-header font-semibold"
 			: "vc-text"
 	}`
@@ -528,6 +554,13 @@ export const EncodingShelf = ({ channel }: Props) => {
 		// select displays it and the user can clear it.
 		...(hexbinSource && hexbinOptions.length === 0
 			? [{ value: HEXBIN_MEASURE_OPTION_VALUE, label: HEXBIN_COUNT_LABEL }]
+			: []),
+		...intervalEndsOpts,
+		// Same gating-lost fallback: a selected "Interval ends" stays listed
+		// after the intervals stop drawing as Segment, so it shows and can be
+		// cleared (the ends draw as if the row were unmapped meanwhile).
+		...(intervalEndsSource && intervalEndsOpts.length === 0
+			? [{ value: INTERVAL_ENDS_OPTION_VALUE, label: INTERVAL_ENDS_LABEL }]
 			: []),
 	]
 
@@ -571,7 +604,9 @@ export const EncodingShelf = ({ channel }: Props) => {
 								? PACKED_MEASURE_OPTION_VALUE[derivedSource]
 								: hexbinSource
 									? HEXBIN_MEASURE_OPTION_VALUE
-									: (value ?? "")
+									: intervalEndsSource
+										? INTERVAL_ENDS_OPTION_VALUE
+										: (value ?? "")
 				}
 				options={fieldOptions}
 				onChange={(next) => onChange(next)}

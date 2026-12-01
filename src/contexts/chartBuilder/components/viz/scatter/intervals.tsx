@@ -7,44 +7,57 @@
  * geometry lives in `./intervalGeometry` (pure, tested on its own); this
  * module paints it.
  *
- * Nothing here is styled on its own. Each Draw as wears the styling of the
- * mark it resembles, so the menus that style that mark style it too:
- *  - Band: an area-like body in the fill palette's twin of the marks'
- *    color (`fillPaletteTwin`), at the Fill opacity times
- *    `INTERVAL_BAND_OPACITY_FACTOR` (nested bands overlap darker), with the
- *    points' pattern (`defaultToNone`, as on any line chart);
- *  - Bars: the points' fill (or pattern) and outline;
- *  - Box: the Violin / box fill and outline (`overlayRowStyler`, per row,
- *    so a candlestick's bodies follow Color), its pattern and its outline
- *    thickness;
- *  - Error bars, Segment and Ticks: the segment stroke — the marks' color
- *    at the segment thickness (`resolveSegmentThickness`); a Segment's ends
- *    are the points' glyph, hollow at From and filled at To.
+ * Every Draw as is styled by the intervals' own two parts, so switching it
+ * keeps their colors (`intervalStyler`):
+ *  - the Interval fill paints the bodies — a band, a bar, a box — with its
+ *    color, Saturation / Brightness, opacity (a band's untouched level is
+ *    0.3, so nested bands read darker where they overlap) and pattern;
+ *  - the Interval line paints the strokes — error bars and their caps, a
+ *    Segment's line, the Ticks, a box's outline, whiskers and median, a
+ *    bar's outline — with its color, Saturation / Brightness and opacity, at
+ *    its thickness (`resolveIntervalLineWidth`; a thick error bar 2.5 × it).
+ * Untouched, both follow the Color variable (`defaultColorSlot`): the line
+ * in the marks' colors, the fill in their pale fill-palette twins. A
+ * Segment's two ends are POINTS (glyph, size, fill, outline), alike until
+ * something that styles a point varies them by Interval ends
+ * (`lib/intervalEnds`); under Box the points are not drawn.
  * Every mark is a hover target and shares its row's `i` with the point, so
  * hovering one lights the other. */
 
 import {
 	DEFAULT_DISTRIBUTION_OVERLAY_CONFIG,
+	DEFAULT_FILL,
 	type ChannelConfigs,
 	type DistributionOverlayConfig,
 } from "../../../lib/channelConfig"
-import { coerceCategory } from "../../../lib/aggregators/distributions"
-import { resolvePatternDefForItem } from "../../../lib/buildPatternDefs"
-import { fillPaletteTwin } from "../../../lib/colorSlotDefaults"
 import { GlyphMark, resolveGlyph } from "../../../lib/customGlyphs"
+import { intervalEndView } from "../../../lib/intervalEndScales"
 import {
-	INTERVAL_BAND_OPACITY_FACTOR,
+	INTERVAL_ENDS_KEY,
+	intervalEndLevels,
+	intervalEndRow,
+	type IntervalEndsChannel,
+} from "../../../lib/intervalEnds"
+import {
 	INTERVAL_THICK_STROKE_FACTOR,
 	intervalBounds,
+	intervalDrawsFill,
+	intervalFillDefaultOpacity,
 	intervalHasWidth,
+	resolveIntervalLineWidth,
 	type IntervalPlan,
 } from "../../../lib/intervals"
 import { outlineWidthResolver } from "../../../lib/markOutline"
+import { OPACITY_SLOT_DEFS } from "../../../lib/opacitySlots"
 import type { PatternDefSpec } from "../../../lib/patternDefs"
 import { pointStyleResolver } from "../../../lib/pointStyle"
 import {
+	resolveIntervalPatternDef,
+	resolveSlotColor,
+	resolveSlotOpacity,
+	slotModulationResolver,
+	slotModulationUnitsResolver,
 	slotOpacityResolver,
-	type PatternDefItem,
 } from "../../../lib/resolveLayerColor"
 import { resolveMarkAesthetics } from "../../../lib/resolveMarkAesthetics"
 import {
@@ -52,23 +65,15 @@ import {
 	parseNumericCell,
 	type PositionScale,
 } from "../../../lib/scales"
-import {
-	resolveSegmentThickness,
-	segmentStrokeLinecap,
-} from "../../../lib/segmentStroke"
-import type { FieldType, Theme } from "../../../lib/types"
+import type { Encodings, FieldType } from "../../../lib/types"
 import type { AestheticScales } from "../../../store/useAestheticScales"
 import {
 	rowHighlight,
 	type LegendHighlight,
+	type MarkHighlight,
 } from "../../../store/useLegendHighlight"
 import { clientToSvgLocal } from "../svgLocalPoint"
-import {
-	BoxShape,
-	buildIntervalBoxPatternDefs,
-	overlayPatternDef,
-	overlayRowStyler,
-} from "./distributions"
+import { BoxShape } from "./distributions"
 import {
 	INTERVAL_CAP_FRACTION,
 	bandPolygonPoints,
@@ -78,12 +83,12 @@ import {
 	intervalCategoryStep,
 	intervalHalfWidth,
 	intervalInsetRange,
+	intervalLine,
 	intervalPoint,
 	intervalRect,
 	nearestByCategory,
 	paintOrder,
 	resolveRowIntervals,
-	segmentLine,
 	tickLines,
 	type RowIntervals,
 } from "./intervalGeometry"
@@ -91,8 +96,13 @@ import type { HoverState } from "./types"
 
 type Row = Record<string, unknown>
 
+/** The intervals' stroke ends: round, as line segments draw by default. The
+ *  Interval line has no cap setting of its own. */
+const INTERVAL_LINECAP = "round"
+
 /** The measure axis's Violin / box config with its defaults under it — the
- *  interval Box's legacy colors and the Width knob (`boxWidthScale`). */
+ *  Width knob (`boxWidthScale`), which the interval kinds with a width share
+ *  with the computed box. */
 const intervalOverlay = (
 	plan: Pick<IntervalPlan, "axis">,
 	channelConfigs: ChannelConfigs
@@ -137,114 +147,138 @@ export const insetIntervalCategoryScale = <S extends PositionScale>(args: {
 	return continuous.copy().range(range) as S
 }
 
-/** A band's paint, off the row it resolves against (its series' first
- *  row): the fill palette's twin of the marks' color for that row —
- *  shaded by the row's Saturation / Brightness like the mark — else the
- *  mark's own color; the Fill opacity times `INTERVAL_BAND_OPACITY_FACTOR`;
- *  and the item its pattern resolves from (ink on the mark's
- *  pre-modulation color, as the points' does). */
-export const intervalBandStyle = (
-	row: Row,
-	aestheticScales: AestheticScales,
-	channelConfigs: ChannelConfigs,
-	theme: Theme
-): { fill: string; opacity: number; patternItem: PatternDefItem } => {
-	const aes = resolveMarkAesthetics(row, aestheticScales, channelConfigs)
-	const twin = fillPaletteTwin(aes.preModulationHue, channelConfigs, theme)
-	const fill =
-		twin === null
-			? aes.fill
-			: aes.satUnit === null && aes.briUnit === null
-				? twin
-				: modulateColor(twin, aes.satUnit, aes.briUnit)
-	const patternField = aestheticScales.pattern?.field.name ?? null
-	return {
-		fill,
-		opacity: aes.opacity * INTERVAL_BAND_OPACITY_FACTOR,
-		patternItem: {
-			patternValue: patternField ? row[patternField] : undefined,
-			fill,
-			preModulationHue: aes.preModulationHue,
-			satUnit: aes.satUnit,
-			briUnit: aes.briUnit,
-		},
+/** One interval mark's paint, resolved against its row (a band's: its
+ *  series' first row). */
+export type IntervalPaint = {
+	/** The Interval fill as drawn, after its Saturation / Brightness. */
+	fill: string
+	/** The Interval fill before modulation — what a pattern's ink pairs on
+	 *  (the palette's exact swatch hex; see `PatternDefItem.preModulationHue`). */
+	preModulationFill: string
+	/** The Interval fill's unit levels (null = untouched), so a pattern tile
+	 *  modulates like the body. */
+	satUnit: number | null
+	briUnit: number | null
+	fillOpacity: number
+	/** The Interval line as drawn, after its Saturation / Brightness. */
+	line: string
+	lineOpacity: number
+}
+
+/** The paint of the intervals' two parts, per row: the Interval fill's and
+ *  the Interval line's color slots (untouched, the render configs carry
+ *  their Color-following default — `withColorSlotDefaults`), shaded by
+ *  their Saturation / Brightness slots, at their Opacity slots' levels (the
+ *  fill's untouched level by Draw as, `intervalFillDefaultOpacity`). ONE
+ *  implementation shared by the layer and the upfront `<pattern>` defs pass,
+ *  so a body's tile sits on exactly the fill it would otherwise draw. */
+export const intervalStyler = (args: {
+	plan: Pick<IntervalPlan, "drawAs">
+	channelConfigs: ChannelConfigs
+	aestheticScales: AestheticScales
+}): ((row: Row) => IntervalPaint) => {
+	const { plan, channelConfigs, aestheticScales } = args
+	const { colorSlots, opacitySlots } = aestheticScales
+	const fillCfg = channelConfigs.colorSlots?.intervalFill
+	const lineCfg = channelConfigs.colorSlots?.intervalLine
+	// Absent only where the render-side default was not applied: the marks'
+	// single color.
+	const markColor = channelConfigs.defaultFill ?? DEFAULT_FILL
+	const fillUnits = slotModulationUnitsResolver("intervalFill", channelConfigs, aestheticScales)
+	const modulateLine = slotModulationResolver("intervalLine", channelConfigs, aestheticScales)
+	const fillDefaultOpacity = intervalFillDefaultOpacity(plan.drawAs)
+	return (row) => {
+		const preModulationFill = resolveSlotColor(colorSlots.intervalFill, fillCfg, row, markColor)
+		const units = fillUnits?.(row) ?? { sat: null, bri: null }
+		return {
+			fill:
+				units.sat === null && units.bri === null
+					? preModulationFill
+					: modulateColor(preModulationFill, units.sat, units.bri),
+			preModulationFill,
+			satUnit: units.sat,
+			briUnit: units.bri,
+			fillOpacity: resolveSlotOpacity(
+				opacitySlots.intervalFill,
+				channelConfigs.opacitySlots?.intervalFill,
+				row,
+				fillDefaultOpacity
+			),
+			line: modulateLine(resolveSlotColor(colorSlots.intervalLine, lineCfg, row, markColor), row),
+			lineOpacity: resolveSlotOpacity(
+				opacitySlots.intervalLine,
+				channelConfigs.opacitySlots?.intervalLine,
+				row,
+				OPACITY_SLOT_DEFS.intervalLine.defaultLevel
+			),
+		}
 	}
 }
 
-/** The pattern a band or a bar wears, or null for a plain fill: the
- *  points' pattern resolution (a band, always on a line chart, keeps the
- *  line chart's `defaultToNone`). */
-const markPatternDef = (
-	item: PatternDefItem,
-	aestheticScales: AestheticScales,
-	channelConfigs: ChannelConfigs,
-	defaultToNone: boolean
-): PatternDefSpec | null =>
-	aestheticScales.pattern || channelConfigs.defaultPattern != null
-		? resolvePatternDefForItem(
-				item,
-				aestheticScales,
-				channelConfigs,
-				channelConfigs.pattern?.backgroundColor ?? null,
-				{ defaultToNone, includeDefaultPattern: true }
-			)
-		: null
-
-/** A bar's pattern item: the row's mark fill, as a point's. */
-const barPatternItem = (
-	row: Row,
+/** The scales a body's pattern resolves against, per the Interval fill's
+ *  "Vary by" (`PatternConfig.intervalField`): absent = the Pattern
+ *  variable's scale, as for the points; null = no variable (the default
+ *  interval pattern alone); a name = the body's own scale
+ *  (`AestheticScales.intervalPattern`). */
+const intervalPatternScales = (
 	aestheticScales: AestheticScales,
 	channelConfigs: ChannelConfigs
-): PatternDefItem => {
-	const aes = resolveMarkAesthetics(row, aestheticScales, channelConfigs)
-	const patternField = aestheticScales.pattern?.field.name ?? null
+): AestheticScales => {
+	const varyBy = channelConfigs.pattern?.intervalField
+	if (varyBy === undefined) return aestheticScales
 	return {
-		patternValue: patternField ? row[patternField] : undefined,
-		fill: aes.fill,
-		preModulationHue: aes.preModulationHue,
-		satUnit: aes.satUnit,
-		briUnit: aes.briUnit,
+		...aestheticScales,
+		pattern: varyBy === null ? null : (aestheticScales.intervalPattern ?? null),
 	}
 }
 
-/** Every `<pattern>` def the interval layer will reference — resolved per
- *  row through the same styling the layer draws with, for the renderer's
- *  upfront `<defs>` pass. Every row is resolved (not only the ones that
- *  end up drawn), so whichever row a body resolves against has its def. */
+/** The `<pattern>` def a band, bar or box body references, or null for a
+ *  plain fill — the Pattern menu's "Interval fill" pick
+ *  (`resolveIntervalPatternDef`), tiled over the body's own Interval fill.
+ *  The pattern category (with a variable in force) reads off the body's
+ *  row; the ink pairs on the fill BEFORE the Interval fill's sat/bri, and
+ *  the tile modulates by the same units, as a mark's does. */
+export const intervalPatternDef = (
+	row: Row,
+	paint: IntervalPaint,
+	aestheticScales: AestheticScales,
+	channelConfigs: ChannelConfigs
+): PatternDefSpec | null => {
+	const scales = intervalPatternScales(aestheticScales, channelConfigs)
+	const field = scales.pattern?.field.name ?? null
+	return resolveIntervalPatternDef(
+		{
+			patternValue: field ? row[field] : undefined,
+			fill: paint.fill,
+			preModulationHue: paint.preModulationFill,
+			satUnit: paint.satUnit,
+			briUnit: paint.briUnit,
+		},
+		scales,
+		channelConfigs,
+		channelConfigs.pattern?.backgroundColor ?? null
+	)
+}
+
+/** Every `<pattern>` def the interval bodies will reference — resolved per
+ *  row through the same paint the layer draws with, for the renderer's
+ *  upfront `<defs>` pass. Every row is resolved (not only the ones that end
+ *  up drawn), so whichever row a band resolves against has its def. Empty
+ *  unless the intervals draw a body and a pattern can tile it. */
 export const buildIntervalPatternDefs = (args: {
 	plan: IntervalPlan
 	rowsForChart: ReadonlyArray<Row>
 	channelConfigs: ChannelConfigs
 	aestheticScales: AestheticScales
-	theme: Theme
 }): PatternDefSpec[] => {
-	const { plan, rowsForChart, channelConfigs, aestheticScales, theme } = args
-	if (plan.drawAs === "box")
-		return buildIntervalBoxPatternDefs({
-			rows: rowsForChart,
-			categoryField: plan.categoryField,
-			overlay: intervalOverlay(plan, channelConfigs),
-			channelConfigs,
-			aestheticScales,
-		})
-	if (plan.drawAs !== "band" && plan.drawAs !== "bars") return []
-	if (!aestheticScales.pattern && channelConfigs.defaultPattern == null) return []
+	const { plan, rowsForChart, channelConfigs, aestheticScales } = args
+	if (!intervalDrawsFill(plan.drawAs)) return []
+	const mapped = intervalPatternScales(aestheticScales, channelConfigs).pattern !== null
+	if (!mapped && (channelConfigs.pattern?.defaultIntervalPattern ?? null) === null) return []
+	const paintOf = intervalStyler({ plan, channelConfigs, aestheticScales })
 	const defs = new Map<string, PatternDefSpec>()
 	for (const row of rowsForChart) {
-		const d =
-			plan.drawAs === "band"
-				? markPatternDef(
-						intervalBandStyle(row, aestheticScales, channelConfigs, theme).patternItem,
-						aestheticScales,
-						channelConfigs,
-						true
-					)
-				: markPatternDef(
-						barPatternItem(row, aestheticScales, channelConfigs),
-						aestheticScales,
-						channelConfigs,
-						false
-					)
+		const d = intervalPatternDef(row, paintOf(row), aestheticScales, channelConfigs)
 		if (d && !defs.has(d.svgId)) defs.set(d.svgId, d)
 	}
 	return [...defs.values()]
@@ -259,8 +293,9 @@ export type IntervalLayerArgs = {
 	yType: FieldType
 	channelConfigs: ChannelConfigs
 	aestheticScales: AestheticScales
-	/** For the band's fill-palette twin. */
-	theme: Theme
+	/** The encodings a point reads, for the ones that vary a Segment's ends
+	 *  by Interval ends; none when omitted. */
+	encodings?: Partial<Pick<Encodings, IntervalEndsChannel>>
 	/** The hovered row's `i` — with no legend highlight active, every other
 	 *  row's marks dim, as the points do. */
 	hoveredIdx: number | null
@@ -309,7 +344,6 @@ export const renderIntervalMarks = (args: IntervalLayerArgs): React.ReactNode =>
 			: items.map((it) => it.center),
 		span > 0 ? span / 4 : 40
 	)
-	const overlay = intervalOverlay(plan, channelConfigs)
 	const halfWidth = intervalHalfWidth(step, intervalWidthScale(plan, channelConfigs))
 
 	/** A row's hover: its tooltip (the full row, plus the ± Low / High rows
@@ -332,7 +366,14 @@ export const renderIntervalMarks = (args: IntervalLayerArgs): React.ReactNode =>
 		const localDim = highlight ? 1 : hoveredIdx === null || hoveredIdx === it.i ? 1 : 0.3
 		return { mh, focus: localDim * mh.opacityMul }
 	}
-	const linecap = segmentStrokeLinecap(channelConfigs.length)
+	// The intervals' two parts, per row, and the Interval line's thickness.
+	const paintOf = intervalStyler({ plan, channelConfigs, aestheticScales })
+	const lineWidth = resolveIntervalLineWidth(channelConfigs.shape, plan.drawAs)
+	/** A body's paint: its pattern over its Interval fill, else the fill. */
+	const bodyFill = (row: Row, paint: IntervalPaint): string => {
+		const pattern = intervalPatternDef(row, paint, aestheticScales, channelConfigs)
+		return pattern ? `url(#${pattern.svgId})` : paint.fill
+	}
 
 	if (plan.drawAs === "band") {
 		const seriesField = plan.seriesField
@@ -350,10 +391,9 @@ export const renderIntervalMarks = (args: IntervalLayerArgs): React.ReactNode =>
 		return (
 			<g data-interval-layer="band">
 				{series.map((s) => {
-					const style = intervalBandStyle(s.rep.row, aestheticScales, channelConfigs, args.theme)
-					const pattern = markPatternDef(style.patternItem, aestheticScales, channelConfigs, true)
+					const paint = paintOf(s.rep.row)
 					const mh = rowHighlight(highlight, s.rep.row)
-					const fill = mh.fill ?? (pattern ? `url(#${pattern.svgId})` : style.fill)
+					const fill = mh.fill ?? bodyFill(s.rep.row, paint)
 					const onMove = (e: React.MouseEvent<SVGPolygonElement>) => {
 						const local = clientToSvgLocal(e.currentTarget, e.clientX, e.clientY)
 						const near = nearestByCategory(
@@ -374,7 +414,7 @@ export const renderIntervalMarks = (args: IntervalLayerArgs): React.ReactNode =>
 										data-interval-role={plan.roles[k]}
 										points={points}
 										fill={fill}
-										fillOpacity={style.opacity}
+										fillOpacity={paint.fillOpacity}
 										stroke="none"
 										onMouseEnter={(e) => {
 											onMove(e)
@@ -392,11 +432,8 @@ export const renderIntervalMarks = (args: IntervalLayerArgs): React.ReactNode =>
 	}
 
 	const sorted = order(items, (it) => it.row)
-	const segmentWidth = (row: Row) => resolveSegmentThickness(channelConfigs.length, row)
 
 	if (plan.drawAs === "box") {
-		const styleOf = overlayRowStyler({ overlay, channelConfigs, aestheticScales })
-		const outlineWidth = channelConfigs.shape?.distributionOutlineWidth ?? 1
 		const bodyAt = plan.roles.indexOf("body")
 		const whiskersAt = plan.roles.indexOf("whiskers")
 		return (
@@ -408,8 +445,7 @@ export const renderIntervalMarks = (args: IntervalLayerArgs): React.ReactNode =>
 					const whiskers = whiskersAt >= 0 ? plan.specs[whiskersAt] : undefined
 					const whiskerValues = whiskers ? intervalBounds(it.row, whiskers) : null
 					const median = plan.measureField ? parseNumericCell(it.row[plan.measureField]) : null
-					const style = styleOf(it.row, coerceCategory(it.row[plan.categoryField]) ?? "")
-					const pattern = overlayPatternDef(style, aestheticScales, channelConfigs)
+					const paint = paintOf(it.row)
 					const { mh, focus } = focusOf(it)
 					return (
 						<g
@@ -432,13 +468,11 @@ export const renderIntervalMarks = (args: IntervalLayerArgs): React.ReactNode =>
 								axis={categoryAxis}
 								valueScale={measureScale}
 								valueType="quantitative"
-								color={mh.outline ?? style.stroke}
-								fillColor={mh.fill ?? (pattern ? `url(#${pattern.svgId})` : style.fill)}
-								fillOpacity={style.fillOpacity}
-								strokeOpacity={mh.outline ? 1 : style.strokeOpacity}
-								strokeWidth={
-									mh.outline ? Math.max(outlineWidth, mh.outlineWidth) : outlineWidth
-								}
+								color={mh.outline ?? paint.line}
+								fillColor={mh.fill ?? bodyFill(it.row, paint)}
+								fillOpacity={paint.fillOpacity}
+								strokeOpacity={mh.outline ? 1 : paint.lineOpacity}
+								strokeWidth={mh.outline ? Math.max(lineWidth, mh.outlineWidth) : lineWidth}
 							/>
 						</g>
 					)
@@ -448,23 +482,12 @@ export const renderIntervalMarks = (args: IntervalLayerArgs): React.ReactNode =>
 	}
 
 	if (plan.drawAs === "bars") {
-		const pointStyle = pointStyleResolver(channelConfigs, aestheticScales)
-		const outlineWidthFor = outlineWidthResolver(channelConfigs)
-		const borderOpacity = slotOpacityResolver("border", channelConfigs, aestheticScales)
 		return (
 			<g data-interval-layer="bars">
 				{sorted.map((it) => {
-					const aes = resolveMarkAesthetics(it.row, aestheticScales, channelConfigs)
-					const { fill, stroke } = pointStyle.colors(it.row, aes.fill)
-					const pattern = markPatternDef(
-						barPatternItem(it.row, aestheticScales, channelConfigs),
-						aestheticScales,
-						channelConfigs,
-						false
-					)
-					const paint = pattern ? `url(#${pattern.svgId})` : fill
+					const paint = paintOf(it.row)
+					const fill = bodyFill(it.row, paint)
 					const { mh, focus } = focusOf(it)
-					const width = outlineWidthFor(it.row)
 					return (
 						<g key={it.i} data-interval-mark="bars" opacity={focus} {...hoverProps(it)}>
 							{paintOrder(plan.specs.length).map((k) => {
@@ -474,11 +497,11 @@ export const renderIntervalMarks = (args: IntervalLayerArgs): React.ReactNode =>
 									<rect
 										key={k}
 										{...intervalRect(categoryAxis, it.center, sp, halfWidth)}
-										fill={mh.fill ?? paint}
-										fillOpacity={paint === "none" && !mh.fill ? 0 : aes.opacity}
-										stroke={mh.outline ?? stroke}
-										strokeWidth={mh.outline ? Math.max(width, mh.outlineWidth) : width}
-										strokeOpacity={mh.outline ? 1 : borderOpacity(it.row)}
+										fill={mh.fill ?? fill}
+										fillOpacity={paint.fillOpacity}
+										stroke={mh.outline ?? paint.line}
+										strokeWidth={mh.outline ? Math.max(lineWidth, mh.outlineWidth) : lineWidth}
+										strokeOpacity={mh.outline ? 1 : paint.lineOpacity}
 									/>
 								)
 							})}
@@ -490,61 +513,81 @@ export const renderIntervalMarks = (args: IntervalLayerArgs): React.ReactNode =>
 	}
 
 	if (plan.drawAs === "segment") {
-		const pointStyle = pointStyleResolver(channelConfigs, aestheticScales)
-		const outlineWidthFor = outlineWidthResolver(channelConfigs)
-		const borderOpacity = slotOpacityResolver("border", channelConfigs, aestheticScales)
+		// The line is the Interval line; its two ends are POINTS, each drawn
+		// exactly as a point of the chart is — through a stand-in row that
+		// carries the end's variable (`intervalEndRow`), so Color, Shape and
+		// Size can vary them by Interval ends (`lib/intervalEnds`). Untouched,
+		// both ends look alike: the chart's point.
+		// Every row and point-outline part varying by Interval ends reads the
+		// end's level; the rest are the chart's own (`intervalEndView`).
+		const end = intervalEndView({
+			plan,
+			levels: intervalEndLevels(plan),
+			encodings: args.encodings ?? {},
+			channelConfigs,
+			base: aestheticScales,
+		})
+		const pointStyle = pointStyleResolver(end.configs, end.scales)
+		const outlineWidthFor = outlineWidthResolver(end.configs)
+		const borderOpacity = slotOpacityResolver("border", end.configs, end.scales)
+		// A legend hover on Interval ends lights the ends of its variable and
+		// fades the others; any other highlight acts on the whole row, as the
+		// row's point does.
+		const endsHovered = highlight?.field === INTERVAL_ENDS_KEY
+		/** One end: a point at `at`, styled by its stand-in row. */
+		const endGlyph = (
+			it: RowIntervals,
+			rowMh: MarkHighlight,
+			level: string,
+			at: { x: number; y: number },
+			side: "from" | "to"
+		) => {
+			const row = intervalEndRow(it.row, level)
+			const aes = resolveMarkAesthetics(row, end.scales, end.configs)
+			const { fill, stroke } = pointStyle.colors(row, aes.fill)
+			const glyph = resolveGlyph(pointStyle.shapeIndex(row), channelConfigs.shape?.customGlyphs)
+			const outline = outlineWidthFor(row)
+			const mh = endsHovered ? rowHighlight(highlight, row) : rowMh
+			const shownFill = mh.fill ?? fill
+			return (
+				<g data-interval-end={side} opacity={endsHovered ? mh.opacityMul : undefined}>
+					<GlyphMark
+						glyph={glyph}
+						r={aes.radius}
+						transform={`translate(${at.x},${at.y})`}
+						fill={shownFill}
+						fillOpacity={shownFill === "none" ? 0 : aes.opacity}
+						stroke={mh.outline ?? stroke}
+						strokeWidth={mh.outline ? Math.max(outline, mh.outlineWidth) : outline}
+						strokeOpacity={mh.outline ? 1 : borderOpacity(row)}
+					/>
+				</g>
+			)
+		}
 		return (
 			<g data-interval-layer="segment">
 				{sorted.map((it) => {
-					const aes = resolveMarkAesthetics(it.row, aestheticScales, channelConfigs)
-					const { fill, stroke } = pointStyle.colors(it.row, aes.fill)
-					const glyph = resolveGlyph(
-						pointStyle.shapeIndex(it.row),
-						channelConfigs.shape?.customGlyphs
-					)
+					const paint = paintOf(it.row)
 					const { mh, focus } = focusOf(it)
-					const outline = outlineWidthFor(it.row)
-					// The hollow From end is ringed in the mark's own color.
-					const ring = mh.fill ?? (fill === "none" ? aes.fill : fill)
 					return (
 						<g key={it.i} data-interval-mark="segment" opacity={focus} {...hoverProps(it)}>
 							{paintOrder(plan.specs.length).map((k) => {
 								const sp = it.spans[k]
-								if (!sp) return null
-								const line = segmentLine(categoryAxis, it.center, sp, aes.radius)
+								const spec = plan.specs[k]
+								if (!sp || spec?.kind !== "pair") return null
 								const from = intervalPoint(categoryAxis, it.center, sp.from)
 								const to = intervalPoint(categoryAxis, it.center, sp.to)
 								return (
 									<g key={k}>
-										{line && (
-											<line
-												{...line}
-												stroke={mh.fill ?? aes.fill}
-												strokeWidth={segmentWidth(it.row)}
-												strokeLinecap={linecap}
-												opacity={aes.opacity}
-											/>
-										)}
-										<GlyphMark
-											glyph={glyph}
-											r={aes.radius}
-											transform={`translate(${from.x},${from.y})`}
-											fill="none"
-											fillOpacity={0}
-											stroke={ring}
-											strokeWidth={Math.max(1, outline)}
-											strokeOpacity={aes.opacity}
+										<line
+											{...intervalLine(categoryAxis, it.center, sp.from, it.center, sp.to)}
+											stroke={mh.fill ?? paint.line}
+											strokeWidth={lineWidth}
+											strokeLinecap={INTERVAL_LINECAP}
+											opacity={paint.lineOpacity}
 										/>
-										<GlyphMark
-											glyph={glyph}
-											r={aes.radius}
-											transform={`translate(${to.x},${to.y})`}
-											fill={mh.fill ?? fill}
-											fillOpacity={fill === "none" && !mh.fill ? 0 : aes.opacity}
-											stroke={mh.outline ?? stroke}
-											strokeWidth={mh.outline ? Math.max(outline, mh.outlineWidth) : outline}
-											strokeOpacity={mh.outline ? 1 : borderOpacity(it.row)}
-										/>
+										{endGlyph(it, mh, spec.from, from, "from")}
+										{endGlyph(it, mh, spec.to, to, "to")}
 									</g>
 								)
 							})}
@@ -555,22 +598,21 @@ export const renderIntervalMarks = (args: IntervalLayerArgs): React.ReactNode =>
 		)
 	}
 
-	// Error bars and ticks: the segment stroke in the mark's color.
+	// Error bars and ticks: strokes in the Interval line.
 	const capHalf = halfWidth * INTERVAL_CAP_FRACTION
 	const ticks = plan.drawAs === "ticks"
 	return (
 		<g data-interval-layer={plan.drawAs}>
 			{sorted.map((it) => {
-				const aes = resolveMarkAesthetics(it.row, aestheticScales, channelConfigs)
+				const paint = paintOf(it.row)
 				const { mh, focus } = focusOf(it)
-				const base = segmentWidth(it.row)
 				return (
 					<g
 						key={it.i}
 						data-interval-mark={plan.drawAs}
-						opacity={focus * aes.opacity}
-						stroke={mh.fill ?? aes.fill}
-						strokeLinecap={linecap}
+						opacity={focus * paint.lineOpacity}
+						stroke={mh.fill ?? paint.line}
+						strokeLinecap={INTERVAL_LINECAP}
 						fill="none"
 						{...hoverProps(it)}
 					>
@@ -585,11 +627,11 @@ export const renderIntervalMarks = (args: IntervalLayerArgs): React.ReactNode =>
 										key={`${k}-${j}`}
 										data-interval-role={role}
 										{...l}
-										strokeWidth={base}
+										strokeWidth={lineWidth}
 									/>
 								))
 							const { main, caps } = errorBarLines(role, categoryAxis, it.center, sp, capHalf)
-							const width = role === "thick" ? base * INTERVAL_THICK_STROKE_FACTOR : base
+							const width = role === "thick" ? lineWidth * INTERVAL_THICK_STROKE_FACTOR : lineWidth
 							return (
 								<g key={k} data-interval-role={role} strokeWidth={width}>
 									<line {...main} />

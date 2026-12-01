@@ -18,8 +18,10 @@ import {
 	currentChannelConfigsAtom,
 	currentEncodingsAtom,
 } from "../../../store/atoms"
+import { intervalEndsLapsedHelp } from "../../../lib/intervalEnds"
 import { useChartModeDef } from "../../../store/useChartModeDef"
 import { useCurrentTheme } from "../../../store/useCurrentTheme"
+import { useIntervalEnds } from "../../../store/useIntervalEnds"
 import { useDrawnParts } from "../../../store/usePartsContext"
 
 import { ResetLink } from "../../../../../components/ui/ResetLink"
@@ -47,7 +49,12 @@ export const ShapeOptionsPanel = () => {
 	const [configs, setConfigs] = useAtom(currentChannelConfigsAtom)
 	const encodings = useAtomValue(currentEncodingsAtom)
 	const theme = useCurrentTheme()
-	const fieldMapped = !!encodings.shape?.field
+	// "Interval ends" varies a Segment's end glyphs like a mapped variable,
+	// one glyph per variable at an end; with no Segment drawing it changes
+	// nothing, and the Default shape (what draws) shows with a note.
+	const intervalEnds = useIntervalEnds()
+	const endsLapsed = intervalEnds.lapsed("shape")
+	const fieldMapped = !!encodings.shape?.field || intervalEnds.active("shape")
 	// Only glyph modes (scatter, radar, combo points) draw a shape on each
 	// mark. Everywhere else — cells (bars, tiles, hexbins) and outline
 	// modes (wedges, regions, packed / nested circles, ribbons) — the
@@ -174,6 +181,7 @@ export const ShapeOptionsPanel = () => {
 
 	return (
 		<div className="vc-option-panel">
+			{endsLapsed && <p className="vc-help">{intervalEndsLapsedHelp("shape")}</p>}
 			{!fieldMapped && (
 				<>
 					<div className={`${PLAIN_ROWS} text-sm`}>

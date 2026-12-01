@@ -22,6 +22,8 @@ import {
 } from "../../../store/atoms"
 import { useChartModeDef } from "../../../store/useChartModeDef"
 import { useCurrentDatasetView } from "../../../store/useCurrentDatasetView"
+import { useIntervalEnds } from "../../../store/useIntervalEnds"
+import { intervalEndsType } from "../../../lib/intervalEnds"
 
 export type UniqueValues = {
 	values: string[]
@@ -63,7 +65,14 @@ export const useUniqueValuesForChannel = (
 	const levelOrders = useAtomValue(currentFieldLevelOrdersAtom)
 	const modeDef = useChartModeDef()
 	const dataset = useCurrentDatasetView()
+	const intervalEnds = useIntervalEnds()
 	const fieldName = encodings[channel].field
+	// "Interval ends" (Shape varying a Segment's ends): its levels are the
+	// variables at the ends, read as a categorical variable's. (Color's
+	// panel lists them itself.)
+	if (channel === "shape" && intervalEnds.active("shape")) {
+		return { values: intervalEnds.levels, type: intervalEndsType("shape") }
+	}
 	// Hierarchy-DERIVED pattern sources (Top-level group / Nesting depth):
 	// category rows come from the tree, not a column — the same stable
 	// dataset-order lists the renderer's derived pattern domain uses.

@@ -15,6 +15,7 @@ import {
 import { MIN_LINE_THICKNESS } from "../../../lib/connectionThickness"
 import { OUTLINE_THICKNESS_MAX, OVERLAY_LINE_THICKNESS_MAX } from "../../../lib/thicknessRanges"
 import { effectiveType } from "../../../lib/fieldType"
+import { intervalLineDefaultWidth } from "../../../lib/intervals"
 import { sizeSections, type SizeSection } from "../../../lib/markParts"
 import {
 	axisConfigFromTheme,
@@ -34,6 +35,17 @@ import { useCurrentDatasetView } from "../../../store/useCurrentDatasetView"
 import { useCurrentTheme } from "../../../store/useCurrentTheme"
 import { useDrawnParts, usePartsContext } from "../../../store/usePartsContext"
 import { useVaryByFieldFilter } from "../../../store/useVaryByFieldFilter"
+import { useIntervalEnds } from "../../../store/useIntervalEnds"
+import { useIntervalPlan } from "../../../store/useIntervalPlan"
+import {
+	INTERVAL_ENDS_LABEL,
+	INTERVAL_ENDS_OPTION_VALUE,
+	intervalEndsLapsedHelp,
+	intervalEndsPartLapsed,
+	intervalEndsPartSourceOf,
+	withIntervalEndsPartPicked,
+	withoutIntervalEndsPart,
+} from "../../../lib/intervalEnds"
 
 import { CollapsibleSubsection } from "../../../../../components/ui/CollapsibleSubsection"
 import { LABEL_COL } from "../../../../../components/ui/LabeledField"
@@ -43,8 +55,9 @@ import { SelectInput } from "../../../../../components/ui/SelectInput"
 
 /** The Size row's thickness sections: one per stroke the chart draws
  *  (`sizeSections`, lib/markParts). Every thickness lives here — the
- *  marks' outline, the connecting line, stems, line segments, the violin /
- *  box strokes, the regression line — so "how thick is it?" has one place
+ *  marks' outline, the connecting line, stems, line segments, the
+ *  intervals' line, the violin / box strokes, the regression line — so "how
+ *  thick is it?" has one place
  *  to look, beside "how big is it?". Each section is the same control: a
  *  single value, or, where the stroke can differ from mark to mark, a
  *  "Vary by" variable with one value per level. */
@@ -81,6 +94,16 @@ type ThicknessModel = {
 	varyBy?: {
 		/** The variable in effect (null = one thickness). */
 		field: string | null
+		/** A derived entry offered after the variables ("Interval ends"), and
+		 *  whether it is the pick (`varies`: in effect now; `note`: kept but
+		 *  changing nothing, and why). */
+		derived?: {
+			option: { value: string; label: string } | null
+			picked: boolean
+			varies: boolean
+			note: string | null
+			pick: () => void
+		}
 		/** The variables offered. */
 		fields: string[]
 		levels: string[]
@@ -256,8 +279,16 @@ const useShapeConfig = () => {
  *  they are offered (`useVaryByFieldFilter`). */
 const useOutlineThickness = (noun: string): ThicknessModel => {
 	const { cfg, update, theme } = useShapeConfig()
+	const [configs, setConfigs] = useAtom(currentChannelConfigsAtom)
 	const fields = useFieldLevels()
 	const canVary = useVaryByFieldFilter()
+	// "Interval ends": each end of a Segment takes its variable's outline
+	// thickness (lib/intervalEnds); kept listed after it lapses.
+	const { plan: intervalPlan } = useIntervalPlan()
+	const intervalEnds = useIntervalEnds()
+	const endsPicked = intervalEndsPartSourceOf(configs, "outlineWidth")
+	const endsVaries = endsPicked && intervalEnds.levels.length > 0
+	const endsOption = intervalEnds.options("outlineWidth")[0] ?? null
 	const stored = cfg.outlineWidthField ?? null
 	const field = stored && fields.has(stored) ? stored : null
 	const byValue = cfg.outlineWidthByValue ?? {}
@@ -265,19 +296,34 @@ const useOutlineThickness = (noun: string): ThicknessModel => {
 		noun,
 		value: cfg.outlineWidth,
 		resetTo: theme.outlineWidth,
-		changed: valueChanged(cfg.outlineWidth, theme.outlineWidth) || field !== null,
+		changed: valueChanged(cfg.outlineWidth, theme.outlineWidth) || field !== null || endsPicked,
 		min: 0,
 		max: OUTLINE_THICKNESS_MAX,
 		clamp: true,
 		set: (outlineWidth) => update({ outlineWidth }),
 		varyBy: {
 			field,
+			derived: {
+				option:
+					endsOption ??
+					(endsPicked ? { value: INTERVAL_ENDS_OPTION_VALUE, label: INTERVAL_ENDS_LABEL } : null),
+				picked: endsPicked,
+				varies: endsVaries,
+				note: intervalEndsPartLapsed(configs, "outlineWidth", intervalPlan)
+					? intervalEndsLapsedHelp("outlineWidth")
+					: null,
+				pick: () =>
+					setConfigs((prev) =>
+						withIntervalEndsPartPicked(prev, "outlineWidth", { levels: intervalEnds.levels, theme })
+					),
+			},
 			fields: fields.names.filter(
 				(name) => VARY_BY_TYPES.has(fields.typeOf(name)) && canVary(name, field)
 			),
-			levels: field ? fields.levelsOf(field) : [],
+			levels: endsVaries ? intervalEnds.levels : field ? fields.levelsOf(field) : [],
 			byValue,
-			pick: (next) =>
+			pick: (next) => {
+				if (endsPicked) setConfigs((prev) => withoutIntervalEndsPart(prev, "outlineWidth"))
 				update(
 					next === null
 						? { outlineWidthField: null, outlineWidthByValue: {} }
@@ -285,7 +331,8 @@ const useOutlineThickness = (noun: string): ThicknessModel => {
 								outlineWidthField: next,
 								outlineWidthByValue: thicknessByLevel(fields.levelsOf(next), cfg.outlineWidth),
 							}
-				),
+				)
+			},
 			setFor: (level, n) => update({ outlineWidthByValue: { ...byValue, [level]: n } }),
 		},
 	}
@@ -305,6 +352,29 @@ const useViolinOutlineThickness = (noun: string): ThicknessModel => {
 		max: OUTLINE_THICKNESS_MAX,
 		clamp: true,
 		set: (distributionOutlineWidth) => update({ distributionOutlineWidth }),
+	}
+}
+
+/** The intervals' Interval line (`shape.intervalLineWidth`): error bars,
+ *  a segment's line, ticks, a box's or a bar's outline. Untouched it draws
+ *  at its Draw as's default (`intervalLineDefaultWidth`: 3 px for the
+ *  strokes, 1 px for an outline), shown as the value; a value here is the
+ *  intervals' own, kept across Draw as, and reset goes back to the default. */
+const useIntervalLineThickness = (noun: string): ThicknessModel => {
+	const { cfg, update } = useShapeConfig()
+	const drawAs = usePartsContext().interval?.drawAs ?? null
+	const own = cfg.intervalLineWidth
+	const auto = intervalLineDefaultWidth(drawAs)
+	return {
+		noun,
+		value: own ?? auto,
+		resetTo: auto,
+		changed: own !== undefined,
+		min: 0,
+		max: OVERLAY_LINE_THICKNESS_MAX,
+		clamp: true,
+		set: (intervalLineWidth) => update({ intervalLineWidth }),
+		reset: () => update({ intervalLineWidth: undefined }),
 	}
 }
 
@@ -406,6 +476,7 @@ const THICKNESS_STORE: Record<SizeSection["kind"], (noun: string) => ThicknessMo
 	line: useLineThickness,
 	stem: useStemThickness,
 	segment: useSegmentThickness,
+	intervalLine: useIntervalLineThickness,
 	violinOutline: useViolinOutlineThickness,
 	regressionLine: useRegressionThickness,
 }
@@ -419,6 +490,7 @@ const ThicknessControl = ({
 	offerVaryBy: boolean
 }) => {
 	const varyBy = offerVaryBy ? model.varyBy : undefined
+	const derived = varyBy?.derived
 	const single = (
 		<div className="flex items-center gap-2 text-sm">
 			<NumberInput
@@ -448,16 +520,22 @@ const ThicknessControl = ({
 			<SelectInput
 				label="Vary by"
 				labelClassName={LABEL_COL}
-				changed={varyBy.field !== null}
-				value={varyBy.field ?? ""}
+				changed={varyBy.field !== null || !!derived?.picked}
+				value={derived?.picked && derived.option ? derived.option.value : (varyBy.field ?? "")}
 				options={[
 					{ value: "", label: "— none —" },
 					...varyBy.fields.map((name) => ({ value: name, label: name })),
+					...(derived?.option ? [derived.option] : []),
 				]}
-				onChange={(next) => varyBy.pick(next === "" ? null : next)}
+				onChange={(next) =>
+					derived?.option && next === derived.option.value
+						? derived.pick()
+						: varyBy.pick(next === "" ? null : next)
+				}
 				selectClassName="flex-1"
 			/>
-			{varyBy.field === null ? (
+			{derived?.note && <p className="vc-help">{derived.note}</p>}
+			{varyBy.field === null && !derived?.varies ? (
 				single
 			) : (
 				<div className="flex flex-col gap-1.5">
@@ -489,7 +567,7 @@ const ThicknessControl = ({
 							</div>
 						)
 					})}
-					{varyBy.levels.length === 0 && (
+					{varyBy.levels.length === 0 && varyBy.field !== null && (
 						<p className="vc-help">No {varyBy.field} values in the data yet.</p>
 					)}
 				</div>

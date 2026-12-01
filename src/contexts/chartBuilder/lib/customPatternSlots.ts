@@ -11,7 +11,7 @@ import type { MapConfig } from "./mapConfig"
  * `i >= CUSTOM_PATTERN_BASE` refers to the chart's
  * `PatternConfig.customPatterns[i - CUSTOM_PATTERN_BASE]`. Every fill
  * pick can hold one: the Pattern menu's per-category and default picks
- * (point, polygon, violin / box, area-point fills) and the map's no-data
+ * (point, polygon, violin / box, interval, area-point fills) and the map's no-data
  * pattern (`MapConfig.noDataPattern`). The list is one per chart, so a
  * pattern uploaded from any of those pickers is selectable from all.
  */
@@ -48,11 +48,13 @@ const PICK_MAP_KEYS = [
 	"overrides",
 	"polygonOverrides",
 	"violinOverrides",
+	"intervalOverrides",
 	"areaPointOverrides",
 ] as const
 const PICK_DEFAULT_KEYS = [
 	"defaultPolygonPattern",
 	"defaultViolinPattern",
+	"defaultIntervalPattern",
 	"defaultAreaPointPattern",
 ] as const
 

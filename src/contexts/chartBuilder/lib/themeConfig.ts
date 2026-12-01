@@ -775,10 +775,12 @@ const withoutThickness = (shape: ShapeConfig): Partial<ShapeConfig> => {
 	const {
 		outlineWidth: _outline,
 		outlineWidthField: _field,
+		outlineWidthMeasureSource: _source,
 		outlineWidthByValue: _byValue,
 		distributionOutlineWidth: _overlay,
 		regionOutlineWidth: _region,
 		densityCurveOutlineWidth: _curve,
+		intervalLineWidth: _interval,
 		...rest
 	} = shape
 	return rest
@@ -1000,7 +1002,7 @@ const CHANNEL_DOT_CONTROLS: Record<string, (ctx: DotCtx) => DotControl[]> = {
 			changed: Object.entries(configs.opacitySlots ?? {}).some(
 				([key, slot]) =>
 					(!offered || offered.opacity.has(key)) &&
-					opacitySlotEdited(key as OpacitySlotKey, slot)
+					opacitySlotEdited(key as OpacitySlotKey, slot, offered?.opacityLevels.get(key))
 			),
 		},
 		// Scale + stacking edits live on `configs.opacity`, which is retained when
@@ -1015,8 +1017,9 @@ const CHANNEL_DOT_CONTROLS: Record<string, (ctx: DotCtx) => DotControl[]> = {
 	],
 	// With no marks drawn (the pure density curve) the Shape menu has no
 	// glyph or outline to show a control for.
-	// The outline's thickness and the violin / box strokes' are stored on the
-	// shape config but edited (and dotted) under Size.
+	// The outline's thickness, the Interval line's and the violin / box
+	// strokes' are stored on the shape config but edited (and dotted) under
+	// Size.
 	shape: ({ configs, theme, offered }) => [
 		{
 			label: "shape config",
@@ -1050,6 +1053,14 @@ const CHANNEL_DOT_CONTROLS: Record<string, (ctx: DotCtx) => DotControl[]> = {
 			changed:
 				(!offered || offered.color.has("violinFill")) &&
 				configs.pattern?.violinField !== undefined,
+		},
+		// The Interval fill's own "Vary by", the same way: counted only while
+		// the intervals draw a body.
+		{
+			label: "interval pattern vary-by",
+			changed:
+				(!offered || offered.color.has("intervalFill")) &&
+				configs.pattern?.intervalField !== undefined,
 		},
 		// Line-dash state the Pattern menu writes onto the CONNECTION config
 		// (the line renderers' source): the no-field default dash, the
@@ -1123,7 +1134,8 @@ const CHANNEL_DOT_CONTROLS: Record<string, (ctx: DotCtx) => DotControl[]> = {
 				changed:
 					shown("outline") &&
 					(differs(configs.shape?.outlineWidth, theme.outlineWidth) ||
-						!!configs.shape?.outlineWidthField),
+						!!configs.shape?.outlineWidthField ||
+						!!configs.shape?.outlineWidthMeasureSource),
 			},
 			// A per-level thickness ("Vary by") is a real change too — where
 			// the chart's lines can take one.
@@ -1153,6 +1165,12 @@ const CHANNEL_DOT_CONTROLS: Record<string, (ctx: DotCtx) => DotControl[]> = {
 					((configs.length?.segmentThickness ?? DEFAULT_SEGMENT_THICKNESS) !==
 						DEFAULT_SEGMENT_THICKNESS ||
 						!!configs.length?.segmentThicknessField),
+			},
+			// Untouched it follows its Draw as (`intervalLineDefaultWidth`);
+			// any value of its own is an edit.
+			{
+				label: "interval line thickness",
+				changed: shown("intervalLine") && configs.shape?.intervalLineWidth != null,
 			},
 			{
 				label: "violin / box outline thickness",

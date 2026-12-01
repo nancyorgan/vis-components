@@ -42,6 +42,15 @@ import {
 	topLevelGroupNames,
 } from "../../../lib/packedMeasure"
 import { useChartModeDef } from "../../../store/useChartModeDef"
+import { useIntervalEnds } from "../../../store/useIntervalEnds"
+import {
+	INTERVAL_ENDS_LABEL,
+	INTERVAL_ENDS_OPTION_VALUE,
+	intervalEndsLapsedHelp,
+	intervalEndsSourceForOptionValue,
+	intervalEndsSourceOf,
+	withIntervalEndsPicked,
+} from "../../../lib/intervalEnds"
 import {
 	buildQuantHueConfigFromTheme,
 	resolveGradientToConfig,
@@ -263,6 +272,14 @@ export const ColorOptionsPanel = ({
 		encodings,
 		dataset ? (n) => effectiveType(dataset, n, overrides) : undefined
 	)
+	// "Interval ends" — the ends of intervals drawn as Segment, one color per
+	// variable at an end (lib/intervalEnds). Kept while no Segment draws, as a
+	// selection that changes nothing.
+	const intervalEnds = useIntervalEnds()
+	const endsSource = intervalEndsSourceOf(encodings.hue)
+	const endsOptions = intervalEnds.options("hue")
+	const endsActive = intervalEnds.active("hue")
+	const endsLapsed = intervalEnds.lapsed("hue")
 	const field = dataset?.fields.find((f) => f.name === hueFieldName)
 	const type = hueFieldName
 		? effectiveFieldType(field?.inferredType, overrides[hueFieldName])
@@ -352,8 +369,19 @@ export const ColorOptionsPanel = ({
 		...(hexSource && hexbinOptions.length === 0
 			? [{ value: HEXBIN_MEASURE_OPTION_VALUE, label: "Point count" }]
 			: []),
+		// Interval ends, as the shelf offers it — kept listed after it lapses.
+		...endsOptions,
+		...(endsSource && endsOptions.length === 0
+			? [{ value: INTERVAL_ENDS_OPTION_VALUE, label: INTERVAL_ENDS_LABEL }]
+			: []),
 	]
 	const setHueField = (value: string) => {
+		if (intervalEndsSourceForOptionValue(value)) {
+			const next = withIntervalEndsPicked({ encodings, configs }, "hue", theme)
+			setEncodings(next.encodings)
+			setRawConfigs(next.configs)
+			return
+		}
 		// A derived source picked → clear the field (mutually exclusive).
 		if (
 			value === MEASURE_OPTION_VALUE.count ||
@@ -409,7 +437,9 @@ export const ColorOptionsPanel = ({
 			? PACKED_MEASURE_OPTION_VALUE[packedSource]
 			: hexSource
 				? HEXBIN_MEASURE_OPTION_VALUE
-				: (hueFieldName ?? "")
+				: endsSource
+					? INTERVAL_ENDS_OPTION_VALUE
+					: (hueFieldName ?? "")
 	const varyBy = (
 		<SelectInput
 			label="Vary by"
@@ -451,7 +481,9 @@ export const ColorOptionsPanel = ({
 		) : null
 
 	// --- SINGLE COLOR (no field and no measure source mapped) ---
-	if (!dataset || (!hueFieldName && !measureSource)) {
+	// An Interval ends pick with no Segment drawing changes nothing: the
+	// marks take the single color, which is what this shows, and says why.
+	if (!dataset || (!hueFieldName && (!measureSource || endsLapsed))) {
 		const currentFill = configs.defaultFill ?? theme.defaultFill
 		// An area chart's body, left on the theme's color, draws the theme's
 		// FILL color for it (a pale body under the line): the swatch shows
@@ -470,6 +502,7 @@ export const ColorOptionsPanel = ({
 		return (
 			<div className="flex flex-col gap-2">
 				{!hideVaryBy && varyBy}
+				{endsLapsed && <p className="vc-help">{intervalEndsLapsedHelp("hue")}</p>}
 				<div className="flex flex-wrap items-center gap-2">
 					<ColorInput
 						label="Color"
@@ -581,6 +614,23 @@ export const ColorOptionsPanel = ({
 					<p className="vc-help">
 						Circles are colored by nesting level (1 = outermost), derived
 						from the hierarchy, no extra column needed.
+					</p>
+				</>
+			) : endsActive ? (
+				<>
+					<CategoricalPanel
+						dataset={dataset}
+						hueFieldName={null}
+						valuesOverride={intervalEnds.levels}
+						type="categorical"
+						configs={configs}
+						theme={theme}
+						setConfigs={setConfigs}
+						update={update}
+					/>
+					<p className="vc-help">
+						Each end of a segment takes the color of the variable it shows. The
+						segment&apos;s line is the Interval line.
 					</p>
 				</>
 			) : rootGroupActive ? (

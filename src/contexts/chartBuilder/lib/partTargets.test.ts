@@ -10,7 +10,7 @@ import { MODE_REGISTRY } from "./chartModes"
 import { COLOR_SLOT_REGISTRY } from "./colorSlots"
 import { MODULATION_SLOT_REGISTRY } from "./modulationSlots"
 import { OPACITY_SLOT_REGISTRY } from "./opacitySlots"
-import { intervalBoxOn, menuTargets, PART_TARGETS, type TargetMenu } from "./partTargets"
+import { intervalDrawAsIn, menuTargets, PART_TARGETS, type TargetMenu } from "./partTargets"
 import type { Encodings } from "./types"
 
 /** The per-part targets are ONE table; Color, Opacity and Saturation /
@@ -39,6 +39,8 @@ const COLOR_KEYS: Record<ColorSlotKey, true> = {
 	comboPointFill: true,
 	polygonFill: true,
 	areaPointFill: true,
+	intervalFill: true,
+	intervalLine: true,
 }
 const OPACITY_KEYS: Record<OpacitySlotKey, true> = {
 	border: true,
@@ -61,6 +63,8 @@ const OPACITY_KEYS: Record<OpacitySlotKey, true> = {
 	geoRegionFill: true,
 	geoRegionStroke: true,
 	comboPointFill: true,
+	intervalFill: true,
+	intervalLine: true,
 }
 const MODULATION_KEYS: Record<ModulationSlotKey, true> = {
 	outline: true,
@@ -81,6 +85,8 @@ const MODULATION_KEYS: Record<ModulationSlotKey, true> = {
 	densityCurveFill: true,
 	densityCurveStroke: true,
 	rug: true,
+	intervalFill: true,
+	intervalLine: true,
 }
 const STORED: Record<TargetMenu, string[]> = {
 	color: Object.keys(COLOR_KEYS),
@@ -183,6 +189,9 @@ const SHARED: Record<string, string[]> = {
 	stem: ["combo-x", "combo-y", "scatter"],
 	regressionStroke: ["scatter"],
 	regressionCiFill: ["scatter"],
+	// No interval is mapped here (the intervals' own test is below).
+	intervalFill: [],
+	intervalLine: [],
 	violinFill: ["scatter"],
 	violinStroke: ["scatter"],
 	densityCurveFill: DISTRIBUTIONS,
@@ -215,23 +224,49 @@ describe("PART_TARGETS — offered where the chart draws the part", () => {
 		)
 	})
 
-	it("an interval drawn as a Box brings the Violin / box targets, on the charts that draw intervals", () => {
-		const candle: { encodings: Encodings; configs: ChannelConfigs } = {
-			encodings: { x: { field: "day" } } as never,
+	it("the Interval fill and line follow what the intervals draw, on the charts that draw intervals", () => {
+		const intervals = (drawAs: "errorBars" | "box" | "bars" | "segment" | "ticks", connected = false) => ({
+			encodings: {
+				x: { field: "day" },
+				...(connected ? { connection: { field: "series" } } : {}),
+			} as never as Encodings,
 			configs: {
-				interval: { pairs: [{ from: "open", to: "close" }, { from: "low", to: "high" }], drawAs: "box" },
-			},
-		}
-		for (const menu of MENUS) {
-			const offered = offeredOn(menu, candle)
-			for (const key of ["violinFill", "violinStroke"])
-				if (key in offered) expect(offered[key], `${menu} ${key}`).toEqual(["scatter"])
-		}
-		const bars = { ...candle, configs: { interval: { ...candle.configs.interval, drawAs: "bars" as const } } }
-		expect(offeredOn("color", bars).violinFill).toEqual([])
+				interval: {
+					pairs: [
+						{ from: "open", to: "close" },
+						{ from: "low", to: "high" },
+					],
+					drawAs,
+				},
+			} as ChannelConfigs,
+		})
+		const offered = (ctx: ReturnType<typeof intervals>) =>
+			MENUS.map((menu) => {
+				const o = offeredOn(menu, ctx)
+				return { fill: o.intervalFill, line: o.intervalLine }
+			})
+		const both = { fill: ["scatter"], line: ["scatter"] }
+		// A box and bars have bodies and strokes; error bars, a segment and
+		// ticks only strokes; a band (Connection mapped) only a body. Every
+		// menu that keeps the targets agrees.
+		expect(offered(intervals("box"))).toEqual([both, both, both])
+		expect(offered(intervals("bars"))).toEqual([both, both, both])
+		for (const drawAs of ["errorBars", "segment", "ticks"] as const)
+			expect(offered(intervals(drawAs)), drawAs).toEqual(
+				Array(3).fill({ fill: [], line: ["scatter"] })
+			)
+		expect(offered(intervals("box", true))).toEqual(Array(3).fill({ fill: ["scatter"], line: [] }))
+		// The Violin / box targets style only the computed overlay: an
+		// interval Box no longer brings them.
+		expect(offeredOn("color", intervals("box")).violinFill).toEqual([])
+		expect(offeredOn("color", intervals("box")).violinStroke).toEqual([])
+		// Read off the resolved Draw as where the field types gave one, else
+		// asked of storage alone.
 		const scatter = MODE_REGISTRY.find((m) => m.id === "scatter")!
-		expect(intervalBoxOn({ canvas: scatter.canvas, ...candle })).toBe(true)
-		expect(intervalBoxOn({ canvas: scatter.canvas, ...bars })).toBe(false)
+		const box = intervals("box")
+		expect(intervalDrawAsIn({ canvas: scatter.canvas, ...box })).toBe("box")
+		expect(intervalDrawAsIn({ canvas: scatter.canvas, ...box, intervalDrawAs: "bars" })).toBe("bars")
+		expect(intervalDrawAsIn({ canvas: scatter.canvas, ...box, intervalDrawAs: null })).toBeNull()
 	})
 
 	it("with nothing switched on, only what a chart always draws is offered", () => {

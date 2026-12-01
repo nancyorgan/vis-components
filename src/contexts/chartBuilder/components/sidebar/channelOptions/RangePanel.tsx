@@ -24,13 +24,28 @@ import {
 	makeBrightnessScale,
 	makeSaturationScale,
 	MODULATION_ANCHOR,
+	ordinalAreaCategories,
 	parseValue,
 } from "../../../lib/scales"
+import {
+	INTERVAL_ENDS_LABEL,
+	INTERVAL_ENDS_OPTION_VALUE,
+	intervalEndsLapsedHelp,
+	intervalEndsPartLapsed,
+	intervalEndsPartSourceOf,
+	intervalEndsSourceForOptionValue,
+	intervalEndsSourceOf,
+	withIntervalEndsPartPicked,
+	withIntervalEndsPicked,
+	withoutIntervalEndsPart,
+} from "../../../lib/intervalEnds"
+import { useIntervalPlan } from "../../../store/useIntervalPlan"
 import type { FieldType } from "../../../lib/types"
 import { orderedLevels } from "../../../lib/smartSort"
 import { useChartModeDef } from "../../../store/useChartModeDef"
 import { useCurrentDatasetView } from "../../../store/useCurrentDatasetView"
 import { useCurrentTheme } from "../../../store/useCurrentTheme"
+import { useIntervalEnds } from "../../../store/useIntervalEnds"
 import { LABEL_COL } from "../../../../../components/ui/LabeledField"
 import { NumberInput } from "../../../../../components/ui/NumberInput"
 import { ResetLink } from "../../../../../components/ui/ResetLink"
@@ -114,6 +129,10 @@ const useAreaOrdinalCategories = (): string[] | null => {
 	const encodings = useAtomValue(currentEncodingsAtom)
 	const overrides = useAtomValue(currentFieldOverridesAtom)
 	const dataset = useCurrentDatasetView()
+	// "Interval ends" sizes a Segment's ends by rank over its levels (the
+	// variables at the ends) — the same categories its scale spreads.
+	const intervalEnds = useIntervalEnds()
+	if (intervalEnds.active("area")) return ordinalAreaCategories(intervalEnds.levels)
 	const fieldName = encodings.area?.field ?? null
 	if (!fieldName || !dataset) return null
 	if (effectiveType(dataset, fieldName, overrides) !== "ordinal") return null
@@ -137,7 +156,12 @@ export const AreaOptionsPanel = () => {
 	const encodings = useAtomValue(currentEncodingsAtom)
 	const configs = useAtomValue(currentChannelConfigsAtom)
 	const theme = useCurrentTheme()
-	const fieldMapped = !!encodings.area?.field
+	// "Interval ends" sizes a Segment's ends like a mapped variable; with no
+	// Segment drawing it changes nothing, and the one point size (what
+	// draws) shows with a note.
+	const intervalEnds = useIntervalEnds()
+	const endsLapsed = intervalEnds.lapsed("area")
+	const fieldMapped = !!encodings.area?.field || intervalEnds.active("area")
 	const modeDef = useChartModeDef()
 	const ordinalCategories = useAreaOrdinalCategories()
 	const partsCtx = usePartsContext()
@@ -181,6 +205,7 @@ export const AreaOptionsPanel = () => {
 	if (!sizeControls && !hasThickness && fieldMapped) return null
 	return (
 		<div className="vc-option-panel">
+			{endsLapsed && <p className="vc-help">{intervalEndsLapsedHelp("area")}</p>}
 			{!fieldMapped && !parts.points && (
 				<p className="vc-help">
 					{parts.line
@@ -368,7 +393,7 @@ const ModulationPartsPanel = ({
 		channel,
 		configs,
 		theme,
-		!!encodings[channel]?.field
+		!!encodings[channel]?.field || intervalEndsSourceOf(encodings[channel])
 	).some((label) => label !== `${channel} slots`)
 
 	return (
@@ -424,6 +449,16 @@ const ModulationSlotSubsection = ({
 	const slotCfg = configs[slotsKey]?.[def.key]
 	const field = slotCfg?.field ?? null
 	const range = slotCfg?.range ?? { min: baseMin, max: baseMax }
+	// The point outline can vary a Segment's ends by Interval ends
+	// (lib/intervalEnds); no other part's marks are end glyphs.
+	const { plan: intervalPlan } = useIntervalPlan()
+	const intervalEnds = useIntervalEnds()
+	const endsPart = channel === "saturation" ? "outlineSaturation" : "outlineBrightness"
+	const isOutline = def.key === "outline"
+	const endsSource = isOutline && intervalEndsPartSourceOf(configs, endsPart)
+	const endsActive = endsSource && intervalEnds.levels.length > 0
+	const endsLapsed = isOutline && intervalEndsPartLapsed(configs, endsPart, intervalPlan)
+	const endsOptions = isOutline ? intervalEnds.options(endsPart) : []
 
 	// Merge a partial update, always carrying a concrete `field` and `level`
 	// so the stored slot is well-formed once created.
@@ -454,15 +489,29 @@ const ModulationSlotSubsection = ({
 					canVary(f.name, slotCfg?.field ?? null)
 			)
 			.map((f) => ({ value: f.name, label: f.name })),
+		...endsOptions,
+		...(endsSource && endsOptions.length === 0
+			? [{ value: INTERVAL_ENDS_OPTION_VALUE, label: INTERVAL_ENDS_LABEL }]
+			: []),
 	]
-	const setField = (name: string) =>
+	const setField = (name: string) => {
+		if (intervalEndsSourceForOptionValue(name)) {
+			setConfigs((prev) =>
+				withIntervalEndsPartPicked(prev, endsPart, { levels: intervalEnds.levels, theme })
+			)
+			return
+		}
+		if (endsSource) setConfigs((prev) => withoutIntervalEndsPart(prev, endsPart))
 		updateSlot(
 			name === ""
 				? { field: null }
 				: { field: name, range: { min: baseMin, max: baseMax } }
 		)
+	}
 
-	const discrete = discreteValuesFor(dataset, field, fieldOverrides)
+	const discrete = endsActive
+		? { values: intervalEnds.levels, type: "categorical" as FieldType }
+		: discreteValuesFor(dataset, field, fieldOverrides)
 	const setOverride = (value: string, level: number | null) => {
 		const { [value]: _removed, ...rest } = range.overrides ?? {}
 		updateSlot({
@@ -487,14 +536,15 @@ const ModulationSlotSubsection = ({
 					<SelectInput
 						label="Vary by"
 						labelClassName={LABEL_COL}
-						value={field ?? ""}
+						value={endsSource ? INTERVAL_ENDS_OPTION_VALUE : (field ?? "")}
 						options={fieldOptions}
 						onChange={setField}
 						disabled={!dataset}
 						selectClassName="flex-1"
 					/>
 				)}
-				{field === null || def.acceptsFieldMapping === false ? (
+				{endsLapsed && <p className="vc-help">{intervalEndsLapsedHelp(endsPart)}</p>}
+				{(field === null && !endsActive) || def.acceptsFieldMapping === false ? (
 					<ModulationLevelControl
 						label={label}
 						value={slotCfg?.level ?? null}
@@ -505,7 +555,7 @@ const ModulationSlotSubsection = ({
 					<ModulationCategoryList
 						channel={channel}
 						label={label}
-						fieldName={field}
+						fieldName={endsActive ? null : field}
 						discrete={discrete}
 						min={range.min}
 						max={range.max}
@@ -551,7 +601,14 @@ const ModulationSlotSubsection = ({
 const FillVaryBy = ({ channel }: { channel: ModulationChannel }) => {
 	const overrides = useAtomValue(currentFieldOverridesAtom)
 	const [encodings, setEncodings] = useAtom(currentEncodingsAtom)
+	const [configs, setConfigs] = useAtom(currentChannelConfigsAtom)
+	const theme = useCurrentTheme()
 	const dataset = useCurrentDatasetView()
+	// "Interval ends": each end of a Segment takes its variable's level
+	// (lib/intervalEnds); kept listed after it lapses, with a note.
+	const intervalEnds = useIntervalEnds()
+	const endsSource = intervalEndsSourceOf(encodings[channel])
+	const endsOptions = intervalEnds.options(channel)
 	const fieldName = encodings[channel]?.field ?? null
 	const packedSource = packedSourceOf(encodings[channel])
 	const packedOptions = packedDerivedOptions(
@@ -569,8 +626,18 @@ const FillVaryBy = ({ channel }: { channel: ModulationChannel }) => {
 		{ value: "", label: "— none —" },
 		...eligible.map((f) => ({ value: f.name, label: f.name })),
 		...packedOptions.map(({ value, label }) => ({ value, label })),
+		...endsOptions,
+		...(endsSource && endsOptions.length === 0
+			? [{ value: INTERVAL_ENDS_OPTION_VALUE, label: INTERVAL_ENDS_LABEL }]
+			: []),
 	]
 	const setField = (value: string) => {
+		if (intervalEndsSourceForOptionValue(value)) {
+			const next = withIntervalEndsPicked({ encodings, configs }, channel, theme)
+			setEncodings(next.encodings)
+			setConfigs(next.configs)
+			return
+		}
 		// A derived source picked → store the source, clear the field (mutually
 		// exclusive); a field (or "— none —") clears any derived source.
 		const packed = packedSourceForOptionValue(value)
@@ -586,28 +653,37 @@ const FillVaryBy = ({ channel }: { channel: ModulationChannel }) => {
 		}))
 	}
 	return (
-		<SelectInput
-			label="Vary by"
-			labelClassName={LABEL_COL}
-			value={
-				packedSource
-					? PACKED_MEASURE_OPTION_VALUE[packedSource]
-					: (fieldName ?? "")
-			}
-			options={options}
-			onChange={setField}
-			disabled={!dataset}
-			selectClassName="flex-1"
-		/>
+		<>
+			<SelectInput
+				label="Vary by"
+				labelClassName={LABEL_COL}
+				value={
+					packedSource
+						? PACKED_MEASURE_OPTION_VALUE[packedSource]
+						: endsSource
+							? INTERVAL_ENDS_OPTION_VALUE
+							: (fieldName ?? "")
+				}
+				options={options}
+				onChange={setField}
+				disabled={!dataset}
+				selectClassName="flex-1"
+			/>
+			{intervalEnds.lapsed(channel) && (
+				<p className="vc-help">{intervalEndsLapsedHelp(channel)}</p>
+			)}
+		</>
 	)
 }
 
 const SaturationFillControls = () => {
 	const encodings = useAtomValue(currentEncodingsAtom)
 	const theme = useCurrentTheme()
-	const fieldMapped = !!encodings.saturation?.field
-	const derived = packedSourceOf(encodings.saturation)
 	const discrete = useModulationDiscreteValues("saturation")
+	// Interval ends varies the ends like a mapped variable (its levels are
+	// the `discrete` categories).
+	const fieldMapped = !!encodings.saturation?.field || (intervalEndsSourceOf(encodings.saturation) && !!discrete)
+	const derived = packedSourceOf(encodings.saturation)
 	if (derived)
 		return (
 			<DerivedLevelsPanel
@@ -652,9 +728,11 @@ const SaturationFillControls = () => {
 const BrightnessFillControls = () => {
 	const encodings = useAtomValue(currentEncodingsAtom)
 	const theme = useCurrentTheme()
-	const fieldMapped = !!encodings.brightness?.field
-	const derived = packedSourceOf(encodings.brightness)
 	const discrete = useModulationDiscreteValues("brightness")
+	// Interval ends varies the ends like a mapped variable (its levels are
+	// the `discrete` categories).
+	const fieldMapped = !!encodings.brightness?.field || (intervalEndsSourceOf(encodings.brightness) && !!discrete)
+	const derived = packedSourceOf(encodings.brightness)
 	if (derived)
 		return (
 			<DerivedLevelsPanel
@@ -704,6 +782,9 @@ const useModulationDiscreteValues = (
 	const encodings = useAtomValue(currentEncodingsAtom)
 	const overrides = useAtomValue(currentFieldOverridesAtom)
 	const dataset = useCurrentDatasetView()
+	// Interval ends: the variables at a Segment's ends, while one draws.
+	const intervalEnds = useIntervalEnds()
+	if (intervalEnds.active(channel)) return { values: intervalEnds.levels, type: "categorical" }
 	return discreteValuesFor(
 		dataset,
 		encodings[channel]?.field ?? null,
@@ -817,8 +898,10 @@ const ModulationCategoryList = ({
 	// by value, everything else spreads evenly — the scale knows which).
 	const makeScale =
 		channel === "saturation" ? makeSaturationScale : makeBrightnessScale
+	// With no backing column (Interval ends) the categories themselves are
+	// the domain, as the renderer's scale over them is.
 	const scale = makeScale(
-		dataset && fieldName ? dataset.rows.map((r) => r[fieldName]) : [],
+		dataset && fieldName ? dataset.rows.map((r) => r[fieldName]) : discrete.values,
 		discrete.type,
 		{ min, max, overrides }
 	)

@@ -49,6 +49,14 @@ import { histogramMeasureColorDomain } from "./histogramMeasureColor"
 import { DEFAULT_HEXBIN_BIN_COUNT, resolveHexbinCells } from "./hexbins"
 import { HEXBIN_COUNT_LABEL, hexbinEligible } from "./hexbinMeasure"
 import {
+	INTERVAL_ENDS_KEY,
+	INTERVAL_ENDS_LABEL,
+	intervalEndLevels,
+	intervalEndsType,
+	withIntervalEndsFields,
+} from "./intervalEnds"
+import { resolveIntervalPlan } from "./intervals"
+import {
 	buildLegendFormatter,
 	defaultLegendFormatter,
 	decorateOpenEndLabel,
@@ -217,6 +225,13 @@ export type CombinedSection = {
 	 * shared-field group is split or when only a non-leading channel is
 	 * titled. */
 	titleChannel?: GroupChannel
+	/** Hover-highlight key when it differs from `field` (a derived variable
+	 * no column carries — Interval ends). Absent = `field`. */
+	highlightField?: string
+	/** How the Size channel reads `values` when it differs from `type`:
+	 * Interval ends is categorical for Color and Shape but sizes its levels
+	 * by rank, as an ordinal. Absent = `type`. */
+	areaType?: FieldType
 }
 /** A color slot (e.g. the rug) mapped to a field. Slots live outside the
  * encodings map, so they're built separately and rendered as a categorical
@@ -428,7 +443,7 @@ export type LegendPlan = {
  *  box classes and styles (width budget, column packing, position offsets).
  *  Returns `null` when no section ends up visible. */
 export const planLegendSections = ({
-	encodings,
+	encodings: storedEncodings,
 	configs,
 	dataset,
 	overrides,
@@ -443,6 +458,15 @@ export const planLegendSections = ({
 	themePadding,
 	measureText,
 }: PlanLegendSectionsInput): LegendPlan | null => {
+	// Interval ends (lib/intervalEnds): Color / Shape / Size varying a
+	// Segment's ends by it read as one more variable, keyed on its in-memory
+	// key over the end levels (the variables at the ends), so they combine
+	// like channels sharing a variable. Only while a Segment draws.
+	const intervalPlan = resolveIntervalPlan(modeDef, storedEncodings, configs, (n) =>
+		effectiveType(dataset.fields.find((f) => f.name === n)?.inferredType, overrides[n])
+	)
+	const endLevels = intervalEndLevels(intervalPlan)
+	const encodings = withIntervalEndsFields(storedEncodings, intervalPlan)
 	const hideLength = modeDef.legend.hideLengthInThisMode
 	const hideAngle = modeDef.legend.hideAngleInThisMode
 	// A Shape mapping only draws where marks are point glyphs (`shapeRole`
@@ -532,15 +556,25 @@ export const planLegendSections = ({
 				(c) => !legendCfg.hidden[c as LegendChannel]
 			)
 			if (visibleChannels.length === 0) continue
+			// Interval ends: no column carries it. Its levels are the values,
+			// it titles with its name and hovers on its key, and Size reads
+			// the levels by rank (`intervalEndsType`).
+			const ends = name === INTERVAL_ENDS_KEY
 			const fieldMeta = dataset.fields.find((f) => f.name === name)
-			const fieldType = effectiveType(fieldMeta?.inferredType, overrides[name])
+			const fieldType: FieldType = ends
+				? intervalEndsType("hue")
+				: effectiveType(fieldMeta?.inferredType, overrides[name])
 			// Flow node styling: an endpoint field's section reads the endpoint
 			// UNION (see `flowNodeUnion` above) so the legend's items and
 			// palette / pattern slots match the chart's node scales.
-			const fieldValues =
-				flowNodeUnion && flowNodeUnion.fields.has(name)
+			const fieldValues: unknown[] = ends
+				? endLevels
+				: flowNodeUnion && flowNodeUnion.fields.has(name)
 					? flowNodeUnion.values
 					: dataset.rows.map((r) => r[name])
+			const derived = ends
+				? { field: INTERVAL_ENDS_LABEL, highlightField: INTERVAL_ENDS_KEY }
+				: { field: name }
 			// Solo group channels with a standalone renderer fall through
 			// to that renderer rather than CombinedGroupLegend — its
 			// "composed swatch" output doesn't know how to draw a shape /
@@ -562,8 +596,8 @@ export const planLegendSections = ({
 					sections.push({
 						kind: "single",
 						channel: solo,
-						field: name,
-						type: fieldType,
+						...derived,
+						type: ends && solo === "area" ? intervalEndsType("area") : fieldType,
 						values: fieldValues,
 						titleChannel,
 					})
@@ -571,10 +605,11 @@ export const planLegendSections = ({
 					sections.push({
 						kind: "combined",
 						channels: chans,
-						field: name,
+						...derived,
 						type: fieldType,
 						values: fieldValues,
 						titleChannel,
+						...(ends && chans.includes("area") ? { areaType: intervalEndsType("area") } : {}),
 					})
 				}
 			}

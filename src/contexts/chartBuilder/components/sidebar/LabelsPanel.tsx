@@ -38,6 +38,11 @@ import { defaultAxisTitles } from "../../lib/axisTitleDefaults"
 import { effectiveType } from "../../lib/fieldType"
 import { resolveHistogramMeasure } from "../../lib/histogramMeasure"
 import {
+	INTERVAL_ENDS_LABEL,
+	intervalEndsChannels,
+	withIntervalEndsFields,
+} from "../../lib/intervalEnds"
+import {
 	isHierarchyModeId,
 	PACKED_DERIVED_LABELS,
 	packedSourceOf,
@@ -252,6 +257,13 @@ export const LabelsPanel = () => {
 			}
 		}
 	}
+	// Color / Shape / Size varying a Segment's ends by "Interval ends": one
+	// legend titled with its name, grouped like channels sharing a variable
+	// (the legend reads it as one, keyed on its in-memory key).
+	const legendEncodings = withIntervalEndsFields(encodings, intervalPlan)
+	for (const ch of intervalEndsChannels(encodings, intervalPlan)) {
+		derivedLegendLabels[ch] = INTERVAL_ENDS_LABEL
+	}
 	// Hide legend-title rows for channels the chart mode itself suppresses
 	// (length in bars/areas — redundant with the measure axis; angle in
 	// pies — same), and for legends switched off under "Legends shown" —
@@ -279,7 +291,7 @@ export const LabelsPanel = () => {
 	if (combineLegends) {
 		const byField = new Map<string, number>()
 		for (const ch of activeLegendChannels) {
-			const f = encodings[ch]?.field
+			const f = legendEncodings[ch]?.field
 			const idx = f ? byField.get(f) : undefined
 			if (f && idx !== undefined) {
 				legendTitleGroups[idx].push(ch)

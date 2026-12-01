@@ -31,7 +31,13 @@ import type {
 	OpacitySlotKey,
 } from "./channelConfig"
 import type { ChartModeCanvasTraits } from "./chartModes/types"
-import { intervalDrawn, type IntervalDrawAs } from "./intervals"
+import {
+	intervalDrawn,
+	intervalDrawsFill,
+	intervalDrawsLine,
+	intervalFillDefaultOpacity,
+	type IntervalDrawAs,
+} from "./intervals"
 import type { Encodings, Theme } from "./types"
 
 // ---------------------------------------------------------------------------
@@ -54,6 +60,11 @@ export type PartId =
 	| "pointOutline"
 	/** What is drawn over the marks. */
 	| "stem"
+	/** The intervals (`lib/intervals`): their bodies (a band, a bar, a box)
+	 *  and their strokes (error bars, a segment's line, ticks, a box's
+	 *  outline, whiskers and median, a bar's outline). */
+	| "intervalFill"
+	| "intervalLine"
 	| "regressionLine"
 	| "regressionBand"
 	| "violinFill"
@@ -99,15 +110,14 @@ export const overlayOn = (configs: ChannelConfigs): boolean => {
 	return ov(configs.x) || ov(configs.y)
 }
 
-/** True when the chart's intervals draw as a Box (`lib/intervals`): one
- * body per row, styled by the same Violin / box fill and outline targets
- * as the computed box overlay. Read off the context's `intervalDrawAs`
- * where the field types resolved it, else asked of storage alone
- * (`intervalDrawn`). */
-export const intervalBoxOn = (ctx: TargetContext): boolean =>
-	(ctx.intervalDrawAs !== undefined
+/** How the chart's intervals draw (`lib/intervals`), or null when none do:
+ * read off the context's `intervalDrawAs` where the field types resolved
+ * it, else asked of storage alone (`intervalDrawn`). The gate for the
+ * Interval fill and Interval line targets. */
+export const intervalDrawAsIn = (ctx: TargetContext): IntervalDrawAs | null =>
+	ctx.intervalDrawAs !== undefined
 		? ctx.intervalDrawAs
-		: intervalDrawn(ctx.canvas, ctx.encodings, ctx.configs)) === "box"
+		: intervalDrawn(ctx.canvas, ctx.encodings, ctx.configs)
 
 /** True when a density curve is active on either position axis — the standalone
  * single-variable curve (a Distribution display) OR the histogram overlay.
@@ -200,7 +210,7 @@ export type TargetContext = {
 	configs: ChannelConfigs
 	/** How the chart's intervals draw, resolved with the field types
 	 *  (`resolveIntervalPlan`; null = none draw). Omitted where the types
-	 *  aren't known: `intervalBoxOn` then asks storage alone. */
+	 *  aren't known: `intervalDrawAsIn` then asks storage alone. */
 	intervalDrawAs?: IntervalDrawAs | null
 }
 
@@ -228,6 +238,12 @@ export type OpacityFacet = {
 	 * semi-transparent (a density fill, a confidence band, ribbons) keep that
 	 * look rather than snapping to 1. */
 	defaultLevel: number
+	/** Present where the untouched level depends on what the chart draws
+	 * (the Interval fill: 0.3 on a band, 1 on a bar or a box). It wins over
+	 * `defaultLevel` wherever the chart is known (`opacityDefaultLevel`), and
+	 * the stored entry is dropped when an edit lands back on it, so the
+	 * level keeps following the chart. */
+	defaultLevelIn?: (ctx: TargetContext) => number
 	/** When false, the target offers a single level only — no "Vary by". */
 	acceptsFieldMapping: boolean
 }
@@ -535,6 +551,43 @@ export const PART_TARGETS: readonly PartTarget[] = [
 		opacity: OPAQUE,
 		modulation: {},
 	}),
+	// The intervals' two parts, whatever they draw as (`lib/intervals`): every
+	// Draw as styles its bodies with the Interval fill and its strokes with
+	// the Interval line, so switching Draw as keeps the intervals' colors.
+	// Several intervals share them (a thick and a thin error bar differ only
+	// in width). Untouched, both follow the Color variable, as the Violin /
+	// box parts do (`defaultColorSlot`, lib/colorSlotDefaults): the fill in
+	// the theme's fill palette, the line in Color's own palette.
+	target({
+		key: "intervalFill",
+		label: "Interval fill",
+		part: "intervalFill",
+		drawn: (ctx) => intervalDrawsFill(intervalDrawAsIn(ctx)),
+		color: {
+			themeColor: (t) => t.defaultFill,
+			acceptsFieldMapping: true,
+		},
+		// A band reads as a translucent wash (nested bands darker where they
+		// overlap); a bar or a box body is opaque.
+		opacity: {
+			defaultLevel: 1,
+			acceptsFieldMapping: true,
+			defaultLevelIn: (ctx) => intervalFillDefaultOpacity(intervalDrawAsIn(ctx)),
+		},
+		modulation: {},
+	}),
+	target({
+		key: "intervalLine",
+		label: "Interval line",
+		part: "intervalLine",
+		drawn: (ctx) => intervalDrawsLine(intervalDrawAsIn(ctx)),
+		color: {
+			themeColor: (t) => t.defaultFill,
+			acceptsFieldMapping: true,
+		},
+		opacity: OPAQUE,
+		modulation: {},
+	}),
 	target({
 		key: "regressionStroke",
 		label: "Regression line",
@@ -575,8 +628,7 @@ export const PART_TARGETS: readonly PartTarget[] = [
 		key: "violinFill",
 		label: "Violin / box fill",
 		part: "violinFill",
-		drawn: (ctx) =>
-			ctx.canvas.statOverlays && (overlayOn(ctx.configs) || intervalBoxOn(ctx)),
+		drawn: ({ canvas, configs }) => canvas.statOverlays && overlayOn(configs),
 		color: {
 			themeColor: (t) => t.distributionOverlayFill,
 			acceptsFieldMapping: true,
@@ -591,8 +643,7 @@ export const PART_TARGETS: readonly PartTarget[] = [
 		key: "violinStroke",
 		label: "Violin / box outline",
 		part: "violinOutline",
-		drawn: (ctx) =>
-			ctx.canvas.statOverlays && (overlayOn(ctx.configs) || intervalBoxOn(ctx)),
+		drawn: ({ canvas, configs }) => canvas.statOverlays && overlayOn(configs),
 		color: {
 			themeColor: (t) => t.distributionOverlayStroke,
 			acceptsFieldMapping: true,

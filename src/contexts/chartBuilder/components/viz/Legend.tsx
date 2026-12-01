@@ -338,15 +338,15 @@ export const Legend = ({
 						// highlight matching marks on hover. Quantitative / temporal
 						// (gradient) and slot sections opt out — there are no discrete
 						// category rows to hover, and slots aren't the main marks. A
-						// derived-source section (tree modes' Top-level group / depth)
-						// carries its own sentinel key instead of a column name.
+						// derived-source section (tree modes' Top-level group / depth,
+						// Interval ends) carries its own sentinel key instead of a
+						// column name.
 						const highlightField =
 							legendHighlightEnabled &&
 							(s.kind === "single" || s.kind === "combined") &&
 							s.type !== "quantitative" &&
 							s.type !== "temporal"
-								? ((s.kind === "single" ? s.highlightField : undefined) ??
-									s.field)
+								? (s.highlightField ?? s.field)
 								: undefined
 						const swatchKey = sectionSwatchKey(s)
 						const swatchMembers = sectionSwatchMembers(s)

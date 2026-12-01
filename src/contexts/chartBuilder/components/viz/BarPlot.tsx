@@ -809,12 +809,14 @@ export const BarPlot = (props: BarPlotProps = {}) => {
 		// measureMax (identical for a single-panel chart).
 		const measureColorMax =
 			props.measureColorMaxOverride ?? aggregation.measureMax
-		const hueMeasureSource = aggregation.isHistogram
-			? encodings.hue?.measureSource
-			: undefined
-		const opacityMeasureSource = aggregation.isHistogram
-			? encodings.opacity?.measureSource
-			: undefined
+		// Only the bins' own measures: another derived pick left on the row
+		// (a lapsed Interval ends, say) draws as unmapped here.
+		const binMeasure = (source: string | undefined) =>
+			aggregation.isHistogram && (source === "count" || source === "density")
+				? source
+				: undefined
+		const hueMeasureSource = binMeasure(encodings.hue?.measureSource)
+		const opacityMeasureSource = binMeasure(encodings.opacity?.measureSource)
 		const measureHueScale = hueMeasureSource
 			? makeHueScale(
 					[0, measureColorMax],

@@ -330,6 +330,7 @@ export const LegendSection = ({
 						channels={section.channels}
 						rampStyle={rampStyle}
 						type={type}
+						areaType={section.areaType}
 						values={values}
 						configs={configs}
 						themeInkFallback={themeInkFallback}

@@ -50,6 +50,14 @@ import { facetAxisMapping } from "./facetAxisMapping"
 import { facetGridPatch, facetSizingPatch, type FacetSizing } from "./facetEdits"
 import { levelDefaultViewport, focusRegionPatch } from "./geo/focusRegion"
 import { buildQuantHueConfigFromTheme } from "./hueDefaults"
+import {
+	INTERVAL_ENDS_PARTS,
+	INTERVAL_ENDS_SOURCE,
+	intervalEndLevels,
+	withIntervalEndsPartPicked,
+	withoutIntervalEndsPart,
+	type IntervalEndsPart,
+} from "./intervalEnds"
 import { intervalSettingsEffects } from "./intervalEncoding"
 import { resolveIntervalPlan } from "./intervals"
 import {
@@ -81,7 +89,12 @@ import {
 import { partPaletteKind } from "./markParts"
 import { MODULATION_SLOT_REGISTRY, MODULATION_SLOTS_KEY } from "./modulationSlots"
 import { UNTITLED_VISUAL_NAME } from "./nameUniqueness"
-import { OPACITY_SLOT_DEFS, OPACITY_SLOT_REGISTRY } from "./opacitySlots"
+import {
+	normalizedOpacitySlot,
+	opacityDefaultLevel,
+	OPACITY_SLOT_DEFS,
+	OPACITY_SLOT_REGISTRY,
+} from "./opacitySlots"
 import { levelOrderFromSpec, withoutSelfScope } from "./orderLevelsByField"
 import { paletteIdsOf, pickHuePalette, pickLabelPalette, pickSlotPalette } from "./paletteEdits"
 import { seedColorSlot, seedQuantHue } from "./seedColorSlot"
@@ -101,6 +114,16 @@ export type SettingsDeps = {
 	/** The data set's rows, for the settings that read the data (levels of
 	 *  a field, computed orders, facet counts). */
 	rows?: ReadonlyArray<Record<string, string>>
+}
+
+/** Where each point-outline part keeps its Interval ends marker and its
+ * field, under `channelConfigs`: slice, slot key (none for the shape
+ * config), marker key, field key. */
+const INTERVAL_ENDS_PART_PATHS: Record<IntervalEndsPart, readonly [string, string | null, string, string]> = {
+	outlineOpacity: ["opacitySlots", "border", "measureSource", "field"],
+	outlineSaturation: ["saturationSlots", "outline", "measureSource", "field"],
+	outlineBrightness: ["brightnessSlots", "outline", "measureSource", "field"],
+	outlineWidth: ["shape", null, "outlineWidthMeasureSource", "outlineWidthField"],
 }
 
 /** The settings paths whose effects read the data set rows. */
@@ -262,6 +285,7 @@ Object.assign(CLAMPS, {
 	"channelConfigs.shape.distributionOutlineWidth": outlineThickness,
 	"channelConfigs.shape.regionOutlineWidth": outlineThickness,
 	"channelConfigs.shape.densityCurveOutlineWidth": overlayLineThickness,
+	"channelConfigs.shape.intervalLineWidth": overlayLineThickness,
 	"channelConfigs.x.regression.strokeWidth": overlayLineThickness,
 	"channelConfigs.connection.smoothing": unit,
 	"channelConfigs.defaultOpacity": unit,
@@ -286,14 +310,15 @@ const freshField = (entry: unknown, before: string | null | undefined): string |
 	isObj(entry) && typeof entry.field === "string" && entry.field !== (before ?? null) ? entry.field : null
 
 /** Walk the sent paths of `patch` and clamp the stored number at each one
- * the table names. */
+ * the table names — where a number is still stored there: an effect may
+ * have dropped the entry (a part's opacity that says only its default). */
 const applyClamps = (root: Record<string, unknown>, patch: unknown, at: string[]): void => {
 	if (!isObj(patch)) return
 	for (const [key, v] of Object.entries(patch)) {
 		const path = [...at, key]
 		if (typeof v === "number") {
 			const rule = CLAMPS[path.join(".")] ?? CLAMPS[[...at, "*"].join(".")]
-			if (rule) setAt(root, path, rule(v))
+			if (rule && typeof sent(root, ...path) === "number") setAt(root, path, rule(v))
 		} else if (isObj(v)) applyClamps(root, v, path)
 	}
 }
@@ -491,6 +516,37 @@ export const applySettingEffects = (
 			length: { ...l, segmentThicknessByValue: field ? thicknessByLevel(levelsOf(field), thickness) : {} },
 		})
 	}
+	// Interval ends on a point-outline part's own "Vary by"
+	// (lib/intervalEnds): a sent marker is the pick the panel makes (the
+	// field cleared, the menu's seeds); a field (or none) sent to a part
+	// holding it replaces it, as on the panel.
+	{
+		// The slots share one type, but only the point outline's are end
+		// glyphs: the marker anywhere else is refused.
+		for (const [map, own] of [
+			["opacitySlots", "border"],
+			["saturationSlots", "outline"],
+			["brightnessSlots", "outline"],
+		] as const) {
+			const slots = sent(patch, "channelConfigs", map)
+			for (const key of isObj(slots) ? Object.keys(slots) : [])
+				if (key !== own && sent(slots, key, "measureSource") !== undefined)
+					bad(
+						`channelConfigs.${map}.${key}.measureSource`,
+						`only the point outline ("${map}.${own}") can vary by "${INTERVAL_ENDS_SOURCE}"`
+					)
+		}
+		const chartMode = modeOf(v, typeOf)
+		const levels = intervalEndLevels(resolveIntervalPlan(chartMode, v.encodings, configs(), typeOf))
+		for (const part of INTERVAL_ENDS_PARTS) {
+			const [slice, key, marker, fieldKey] = INTERVAL_ENDS_PART_PATHS[part]
+			const at = key ? [slice, key] : [slice]
+			if (sent(patch, "channelConfigs", ...at, marker) === INTERVAL_ENDS_SOURCE)
+				setConfigs(withIntervalEndsPartPicked(configs(), part, { levels, theme }))
+			else if (sent(patch, "channelConfigs", ...at, fieldKey) !== undefined)
+				setConfigs(withoutIntervalEndsPart(configs(), part))
+		}
+	}
 	const outlined = configs().shape
 	if (
 		outlined &&
@@ -531,22 +587,35 @@ export const applySettingEffects = (
 	const opacitySent = sent(patch, "channelConfigs", "opacitySlots")
 	if (isObj(opacitySent)) {
 		// A patch can name a part with only some of its members: the stored
-		// entry always carries a field and a level.
+		// entry always carries a field and a level — the level the Opacity
+		// menu shows for the part on this chart (the Interval fill's depends
+		// on what the intervals draw), and an entry that says only that
+		// level is dropped, as the menu drops it (`normalizedOpacitySlot`).
+		const chartMode = modeOf(v, typeOf)
+		const chart = {
+			canvas: chartMode.canvas,
+			encodings: v.encodings,
+			configs: configs(),
+			intervalDrawAs: resolveIntervalPlan(chartMode, v.encodings, configs(), typeOf)?.drawAs ?? null,
+		}
 		const slots = { ...configs().opacitySlots } as Record<string, Partial<OpacitySlotConfig> | undefined>
 		for (const [key, entry] of Object.entries(opacitySent)) {
 			const stored = slots[key]
 			if (!stored || !(key in OPACITY_SLOT_DEFS)) continue
 			const def = OPACITY_SLOT_DEFS[key as keyof typeof OPACITY_SLOT_DEFS]
+			const defaultLevel = opacityDefaultLevel(def, chart)
 			let slot: OpacitySlotConfig = {
 				...stored,
 				field: stored.field ?? null,
-				level: stored.level ?? def.defaultLevel,
+				level: stored.level ?? defaultLevel,
 			}
 			const field = freshField(entry, prev.channelConfigs?.opacitySlots?.[key as keyof typeof OPACITY_SLOT_DEFS]?.field)
 			const type = field !== null && !has(entry, "opacity") ? typeOf(field) : undefined
 			if (type)
 				slot = { ...slot, opacity: continuous(type) ? DEFAULT_OPACITY_QUANTITATIVE : DEFAULT_OPACITY_CATEGORICAL }
-			slots[key] = slot
+			const kept = normalizedOpacitySlot(def, slot, defaultLevel)
+			if (kept) slots[key] = kept
+			else delete slots[key]
 		}
 		setConfigs({ ...configs(), opacitySlots: slots as ChannelConfigs["opacitySlots"] })
 	}

@@ -12,10 +12,11 @@ import { currentChannelConfigsAtom } from "../../../store/atoms"
 
 import { IntervalOptionsPanel } from "./IntervalOptionsPanel"
 
-/** The Interval panel: Draw as (only what fits; hidden under Connection),
- *  Width (the measure axis's box width scale, for the kinds that have one),
- *  one From / To group per pair with "+ Add interval" up to three, and help
- *  saying what the intervals span — or, while they draw nothing, why. */
+/** The Interval panel: Draw as (a toggle over only what fits; hidden under
+ *  Connection), Width (the measure axis's box width scale, for the kinds
+ *  that have one), one From / To group per pair with "+ Add interval" up to
+ *  three, and help saying what the intervals span and which menu items
+ *  style them — or, while they draw nothing, why. */
 
 const DATASET_ID = "ds-interval-panel"
 
@@ -99,8 +100,18 @@ const mount = async () => {
 
 type Q = Awaited<ReturnType<typeof mount>>
 const stored = (q: Q) => JSON.parse(q.getByTestId("interval").textContent ?? "null")
-const labelsOf = (select: HTMLElement) =>
+/** A select's options. */
+const optionsOf = (select: HTMLElement) =>
 	Array.from((select as HTMLSelectElement).options).map((o) => o.textContent)
+/** The Draw as toggle's options, and the one picked. */
+const labelsOf = (toggle: HTMLElement) =>
+	within(toggle)
+		.getAllByRole("radio")
+		.map((o) => o.textContent)
+const pickedOf = (toggle: HTMLElement) =>
+	within(toggle)
+		.getAllByRole("radio")
+		.find((o) => o.getAttribute("aria-checked") === "true")?.textContent
 
 afterEach(cleanup)
 
@@ -121,6 +132,8 @@ describe("IntervalOptionsPanel — Draw as", () => {
 	it("offers only what fits: Segment with one complete pair, Ticks with two", async () => {
 		seed(CAT_Y, withPairs([["open", "close"]]))
 		const q = await mount()
+		// A toggle (one line of buttons across the panel, under its label).
+		expect(q.getByRole("radiogroup", { name: "Draw as" })).toBeTruthy()
 		expect(labelsOf(q.getByLabelText("Draw as"))).toEqual(["Error bars", "Box", "Bars", "Segment"])
 		cleanup()
 		seed(CAT_Y, withPairs([["open", "close"], ["low", "high"]]))
@@ -137,12 +150,13 @@ describe("IntervalOptionsPanel — Draw as", () => {
 	it("a pick is stored and marks the label changed; the auto value does not", async () => {
 		seed(CAT_Y, withPairs([["open", "close"]]))
 		const q = await mount()
-		const select = q.getByLabelText("Draw as") as HTMLSelectElement
-		expect(select.value).toBe("errorBars")
+		const toggle = q.getByLabelText("Draw as")
+		expect(pickedOf(toggle)).toBe("Error bars")
 		const label = () => q.getByText("Draw as")
 		expect(label().className).not.toContain("font-semibold")
-		fireEvent.change(select, { target: { value: "box" } })
+		fireEvent.click(within(toggle).getByRole("radio", { name: "Box" }))
 		expect(stored(q).drawAs).toBe("box")
+		expect(pickedOf(q.getByLabelText("Draw as"))).toBe("Box")
 		expect(label().className).toContain("font-semibold")
 	})
 
@@ -151,7 +165,7 @@ describe("IntervalOptionsPanel — Draw as", () => {
 		const q = await mount()
 		expect(q.queryByLabelText("Draw as")).toBeNull()
 		expect(q.queryByLabelText("Width")).toBeNull()
-		expect(q.getByText(/A band takes its points/)).toBeTruthy()
+		expect(q.getByText(/Style the bands under/)).toBeTruthy()
 	})
 })
 
@@ -190,10 +204,10 @@ describe("IntervalOptionsPanel — the pairs", () => {
 		fireEvent.change(q.getByLabelText("From"), { target: { value: "high" } })
 		fireEvent.change(q.getByLabelText("To"), { target: { value: "low" } })
 		expect(stored(q).pairs).toEqual([{ from: "high", to: "low" }])
-		expect(labelsOf(q.getByLabelText("From"))).not.toContain("low")
-		expect(labelsOf(q.getByLabelText("To"))).not.toContain("high")
+		expect(optionsOf(q.getByLabelText("From"))).not.toContain("low")
+		expect(optionsOf(q.getByLabelText("To"))).not.toContain("high")
 		// Only quantitative variables are offered.
-		expect(labelsOf(q.getByLabelText("From"))).toEqual(["— none —", "rate", "margin", "open", "close", "high"])
+		expect(optionsOf(q.getByLabelText("From"))).toEqual(["— none —", "rate", "margin", "open", "close", "high"])
 		expect(q.getByText(/along the Y axis/)).toBeTruthy()
 	})
 
@@ -222,7 +236,9 @@ describe("IntervalOptionsPanel — Width", () => {
 		seed(CAT_ONLY, withPairs([["open", "close"]], { drawAs: "segment" }))
 		const q = await mount()
 		expect(q.queryByLabelText("Width")).toBeNull()
-		expect(q.getByText(/hollow at From, filled at To/)).toBeTruthy()
+		// Its ends are points: styled under Color, Shape and Size, where
+		// Interval ends gives each end its own look.
+		expect(q.getByText(/by Interval ends there/)).toBeTruthy()
 	})
 
 	it("a horizontal chart calls it Height", async () => {
@@ -270,5 +286,50 @@ describe("IntervalOptionsPanel — one variable, and inert intervals", () => {
 		const q = await mount()
 		expect(q.getByText(INTERVAL_INERT_HELP.singleNeedsMeasure)).toBeTruthy()
 		expect(q.queryByLabelText("Draw as")).toBeNull()
+	})
+})
+
+describe("IntervalOptionsPanel — where the intervals are styled", () => {
+	/** The help's jump links, by their text. */
+	const links = (q: Q) =>
+		q
+			.getAllByRole("button")
+			.map((b) => b.textContent ?? "")
+			.filter((t) => t.includes("→"))
+
+	it("error bars: the Interval line's items", async () => {
+		seed(CAT_Y, withPairs([["open", "close"]]))
+		const q = await mount()
+		expect(links(q)).toEqual([
+			"Color → Interval line",
+			"Opacity → Interval line",
+			"Size → Interval line",
+		])
+		expect(q.queryByText(/Violin/)).toBeNull()
+	})
+
+	it("a band: the Interval fill's", async () => {
+		seed({ ...CAT_Y, connection: { field: "series" } }, withPairs([["open", "close"]]))
+		const q = await mount()
+		expect(links(q)).toEqual([
+			"Color → Interval fill",
+			"Opacity → Interval fill",
+			"Pattern → Interval fill",
+		])
+	})
+
+	it("a Box: both, never the Violin / box items", async () => {
+		seed(CAT_Y, withPairs([["open", "close"]], { drawAs: "box" }))
+		const q = await mount()
+		expect(links(q)).toEqual([
+			"Color → Interval fill",
+			"Opacity → Interval fill",
+			"Pattern → Interval fill",
+			"Color → Interval line",
+			"Opacity → Interval line",
+			"Size → Interval line",
+		])
+		expect(q.getByText(/rate draws as each box's median line/)).toBeTruthy()
+		expect(q.queryByText(/Violin/)).toBeNull()
 	})
 })

@@ -61,7 +61,8 @@ export const MODULATION_SLOT_REGISTRY: readonly ModulationSlotDef[] = menuTarget
  * row dot so the two can't drift. */
 export const modulationSlotEdited = (
 	slotCfg: ModulationSlotConfig | undefined
-): boolean => !!slotCfg && (slotCfg.field != null || slotCfg.level != null)
+): boolean =>
+	!!slotCfg && (slotCfg.field != null || slotCfg.level != null || !!slotCfg.measureSource)
 
 /** The saturation / brightness targets a chart offers: those whose part it
  * draws. */

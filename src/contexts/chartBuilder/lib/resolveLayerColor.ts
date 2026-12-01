@@ -291,22 +291,35 @@ export const resolvePatternDefForItem = (
 }
 
 /** Which `PatternConfig` fields hold a fill target's SEPARATE pattern
- *  state — the radar polygon body or the violin / box body — stored beside
- *  the point fill's `overrides` / `inkColors` / `scales` / `defaultPattern`
- *  so no two targets ever share an index. */
+ *  state — the radar polygon body, the violin / box body, an area chart's
+ *  points or the intervals' bodies — stored beside the point fill's
+ *  `overrides` / `inkColors` / `scales` / `defaultPattern` so no two
+ *  targets ever share an index. */
 export type FillTargetPatternKeys = {
-	overrides: "polygonOverrides" | "violinOverrides" | "areaPointOverrides"
-	inkColors: "polygonInkColors" | "violinInkColors" | "areaPointInkColors"
-	scales: "polygonScales" | "violinScales" | "areaPointScales"
-	rotations: "polygonRotations" | "violinRotations" | "areaPointRotations"
-	defaultPattern: "defaultPolygonPattern" | "defaultViolinPattern" | "defaultAreaPointPattern"
-	defaultInk: "defaultPolygonPatternInk"
+	overrides: "polygonOverrides" | "violinOverrides" | "areaPointOverrides" | "intervalOverrides"
+	inkColors: "polygonInkColors" | "violinInkColors" | "areaPointInkColors" | "intervalInkColors"
+	scales: "polygonScales" | "violinScales" | "areaPointScales" | "intervalScales"
+	rotations: "polygonRotations" | "violinRotations" | "areaPointRotations" | "intervalRotations"
+	defaultPattern:
+		| "defaultPolygonPattern"
+		| "defaultViolinPattern"
+		| "defaultAreaPointPattern"
+		| "defaultIntervalPattern"
+	defaultInk:
+		| "defaultPolygonPatternInk"
 		| "defaultViolinPatternInk"
 		| "defaultAreaPointPatternInk"
-	defaultScale: "defaultPolygonScale" | "defaultViolinScale" | "defaultAreaPointScale"
-	defaultRotation: "defaultPolygonRotation"
+		| "defaultIntervalPatternInk"
+	defaultScale:
+		| "defaultPolygonScale"
+		| "defaultViolinScale"
+		| "defaultAreaPointScale"
+		| "defaultIntervalScale"
+	defaultRotation:
+		| "defaultPolygonRotation"
 		| "defaultViolinRotation"
 		| "defaultAreaPointRotation"
+		| "defaultIntervalRotation"
 }
 export const POLYGON_PATTERN_KEYS: FillTargetPatternKeys = {
 	overrides: "polygonOverrides",
@@ -327,6 +340,16 @@ export const VIOLIN_PATTERN_KEYS: FillTargetPatternKeys = {
 	defaultInk: "defaultViolinPatternInk",
 	defaultScale: "defaultViolinScale",
 	defaultRotation: "defaultViolinRotation",
+}
+export const INTERVAL_PATTERN_KEYS: FillTargetPatternKeys = {
+	overrides: "intervalOverrides",
+	inkColors: "intervalInkColors",
+	scales: "intervalScales",
+	rotations: "intervalRotations",
+	defaultPattern: "defaultIntervalPattern",
+	defaultInk: "defaultIntervalPatternInk",
+	defaultScale: "defaultIntervalScale",
+	defaultRotation: "defaultIntervalRotation",
 }
 export const AREA_POINT_PATTERN_KEYS: FillTargetPatternKeys = {
 	overrides: "areaPointOverrides",
@@ -434,6 +457,23 @@ export const resolveViolinPatternDef = (
 		channelConfigs,
 		patternBgOverride,
 		VIOLIN_PATTERN_KEYS
+	)
+
+/** The def for an INTERVAL body — a band, a bar, a box (the Pattern menu's
+ *  "Interval fill" subsection). Callers gate on the intervals drawing a
+ *  body (`intervalDrawsFill`). */
+export const resolveIntervalPatternDef = (
+	item: PatternDefItem,
+	aestheticScales: AestheticScales,
+	channelConfigs: ChannelConfigs,
+	patternBgOverride: string | null
+): PatternDefSpec | null =>
+	resolveFillTargetPatternDef(
+		item,
+		aestheticScales,
+		channelConfigs,
+		patternBgOverride,
+		INTERVAL_PATTERN_KEYS
 	)
 
 /** The def for an AREA-CHART POINT marker (the Pattern menu's "Point

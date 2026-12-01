@@ -1,4 +1,4 @@
-import { cleanup, render } from "@testing-library/react"
+import { cleanup, fireEvent, render, within } from "@testing-library/react"
 import { createElement } from "react"
 import { afterEach, describe, expect, it } from "vitest"
 
@@ -23,16 +23,26 @@ import {
 
 import { CHANNEL_PANELS } from "./channelPanels"
 
-/** Intervals drawn as a Box hide the points (each box's median line stands
- *  in for them), so the menus that style points offer nothing for them —
- *  only the Violin / box parts that style the boxes. Every other Draw as
- *  keeps the points, and their sections. */
+/** The intervals' own parts, Interval fill and Interval line, in the menus
+ *  that style parts — each only while what it styles is drawn. Intervals
+ *  drawn as a Box hide the points (each box's median line stands in for
+ *  them), so the menus that style points offer nothing for them — only the
+ *  Interval parts that style the boxes. Every other Draw as keeps the
+ *  points, and their sections. */
 
 const ID = "ds-interval-box-parts"
 
 const ENC: Encodings = { ...emptyEncodings(), x: { field: "svc" }, y: { field: "median" } }
 
-const mount = (channel: EncodingChannel, drawAs: StoredIntervalDrawAs) => {
+/** The store of the last mount, to read what a control stored. */
+let store: TestStore | null = null
+
+const mount = (
+	channel: EncodingChannel,
+	drawAs: StoredIntervalDrawAs,
+	more: Partial<ChannelConfigs> = {},
+	encodings: Encodings = ENC
+) => {
 	installInMemoryLocalStorage()
 	const dataset = buildDatasetFixture({
 		id: ID,
@@ -43,21 +53,24 @@ const mount = (channel: EncodingChannel, drawAs: StoredIntervalDrawAs) => {
 			{ name: "median", inferredType: "quantitative" },
 			{ name: "q1", inferredType: "quantitative" },
 			{ name: "q3", inferredType: "quantitative" },
+			{ name: "series", inferredType: "categorical" },
 		],
 		rows: [
-			{ svc: "A", median: "4", q1: "3", q3: "6" },
-			{ svc: "B", median: "3", q1: "2", q3: "4" },
+			{ svc: "A", median: "4", q1: "3", q3: "6", series: "s" },
+			{ svc: "B", median: "3", q1: "2", q3: "4", series: "s" },
 		],
 	})
 	const configs: ChannelConfigs = {
 		...EMPTY_CHANNEL_CONFIGS,
+		...more,
 		interval: { pairs: [{ from: "q1", to: "q3" }], drawAs },
 	}
 	const init = (snap: TestStore) => {
+		store = snap
 		snap.set(loadedDatasetsAtom, { [ID]: dataset })
 		snap.set(currentDatasetIdAtom, ID)
 		snap.set(previewVersionIdAtom, null)
-		snap.set(currentEncodingsAtom, ENC)
+		snap.set(currentEncodingsAtom, encodings)
 		snap.set(currentChannelConfigsAtom, configs)
 		snap.set(currentFieldOverridesAtom, {})
 		snap.set(currentFieldLevelOrdersAtom, {})
@@ -77,19 +90,23 @@ const sections = (c: HTMLElement): string[] =>
 afterEach(cleanup)
 
 describe("menus while intervals draw as a Box", () => {
-	const BOX_PARTS = ["Violin / box fill", "Violin / box outline"]
+	const BOX_PARTS = ["Interval fill", "Interval line"]
 
-	it("Color, Opacity and Saturation list only the Violin / box parts", () => {
+	it("Color, Opacity and Saturation list only the Interval parts", () => {
 		for (const channel of ["hue", "opacity", "saturation"] as const) {
 			expect(sections(mount(channel, "box")), channel).toEqual(BOX_PARTS)
 			cleanup()
 		}
 	})
 
-	it("Size has no point size and no point outline, only the box's outline", () => {
+	it("Size has no point size and no point outline, only the Interval line", () => {
 		const c = mount("area", "box")
-		expect(sections(c)).toEqual(["Violin / box outline"])
+		expect(sections(c)).toEqual(["Interval line"])
 		expect(c.textContent).toContain("This chart draws no points")
+	})
+
+	it("Pattern lists only the Interval fill", () => {
+		expect(sections(mount("pattern", "box"))).toEqual(["Interval fill"])
 	})
 
 	it("Shape has no glyph to pick", () => {
@@ -101,10 +118,81 @@ describe("menus while intervals draw as a Box", () => {
 		expect(sections(c)).not.toContain("Connect points to axis")
 		expect(c.textContent).toContain("Map a variable to Connection")
 	})
+})
 
-	it("Bars keep the points' parts", () => {
-		expect(sections(mount("hue", "bars"))).toEqual(["Point fill", "Point outline"])
+describe("menus by Draw as", () => {
+	it("Bars keep the points' parts beside both Interval parts", () => {
+		expect(sections(mount("hue", "bars"))).toEqual(["Point fill", "Point outline", "Interval fill", "Interval line"])
 		cleanup()
-		expect(sections(mount("area", "bars"))).toContain("Point")
+		expect(sections(mount("area", "bars"))).toEqual(expect.arrayContaining(["Point outline", "Interval line"]))
+	})
+
+	it("error bars, a segment and ticks have no body: only the Interval line", () => {
+		for (const drawAs of ["errorBars", "segment"] as const) {
+			expect(sections(mount("hue", drawAs)), drawAs).toEqual(["Point fill", "Point outline", "Interval line"])
+			cleanup()
+			expect(sections(mount("pattern", drawAs)), drawAs).not.toContain("Interval fill")
+			cleanup()
+		}
+	})
+})
+
+describe("the Interval items' changed dots and defaults", () => {
+	/** Whether the subsection titled `title` lights its changed dot. */
+	const dotted = (c: HTMLElement, title: string): boolean => {
+		const header = [...c.querySelectorAll("button[aria-expanded]")].find(
+			(b) => b.textContent?.trim() === title
+		)
+		return !!header?.querySelector('[data-tip="customized-dot"]')
+	}
+
+	it("untouched: no dot; a stored edit: the item's dot", () => {
+		const plain = mount("hue", "box")
+		expect(dotted(plain, "Interval line")).toBe(false)
+		cleanup()
+		const edited = mount("hue", "box", {
+			colorSlots: { intervalLine: { field: null, singleColor: "#123456" } },
+		})
+		expect(dotted(edited, "Interval line")).toBe(true)
+		expect(dotted(edited, "Interval fill")).toBe(false)
+	})
+})
+
+describe("Opacity → Interval fill: its untouched level follows the Draw as", () => {
+	const BAND: Encodings = { ...ENC, connection: { field: "series" } }
+	/** Open the Interval fill subsection; its slider and value box. */
+	const intervalFill = (c: HTMLElement) => {
+		const header = [...c.querySelectorAll("button[aria-expanded]")].find(
+			(b) => b.textContent?.trim() === "Interval fill"
+		) as HTMLButtonElement
+		if (header.getAttribute("aria-expanded") === "false") fireEvent.click(header)
+		const card = header.closest(".vc-jump-target") as HTMLElement
+		return {
+			slider: within(card).getByLabelText("Opacity") as HTMLInputElement,
+			value: () => Number((within(card).getByLabelText("Opacity value") as HTMLInputElement).value),
+			dotted: () => !!header.querySelector('[data-tip="customized-dot"]'),
+		}
+	}
+	const stored = () => store?.get(currentChannelConfigsAtom).opacitySlots?.intervalFill
+
+	it("a band reads 0.3 untouched, a box 1; neither stored", () => {
+		const band = mount("opacity", "box", {}, BAND)
+		expect(sections(band)).toEqual(["Line", "Point fill", "Point outline", "Interval fill"])
+		expect(intervalFill(band).value()).toBeCloseTo(0.3, 5)
+		expect(intervalFill(band).dotted()).toBe(false)
+		expect(stored()).toBeUndefined()
+		cleanup()
+		const box = mount("opacity", "box")
+		expect(intervalFill(box).value()).toBe(1)
+	})
+
+	it("a level of its own is stored and dotted; setting it back to the default stores nothing", () => {
+		const c = mount("opacity", "box", {}, BAND)
+		fireEvent.change(intervalFill(c).slider, { target: { value: "0.5" } })
+		expect(stored()).toEqual({ field: null, level: 0.5 })
+		expect(intervalFill(c).dotted()).toBe(true)
+		fireEvent.change(intervalFill(c).slider, { target: { value: "0.3" } })
+		expect(stored()).toBeUndefined()
+		expect(intervalFill(c).dotted()).toBe(false)
 	})
 })

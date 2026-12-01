@@ -28,6 +28,7 @@ import {
 	type PlanLegendSectionsInput,
 	type SectionInfo,
 } from "./legendSections"
+import { INTERVAL_ENDS_KEY, INTERVAL_ENDS_LABEL } from "./intervalEnds"
 import { hierarchyHighlightField } from "./packedMeasure"
 import { makeHueScale, symbolExtent } from "./scales"
 import {
@@ -417,6 +418,113 @@ describe("planLegendSections — hierarchy-derived Color", () => {
 				legendCfg: legendCfg({ hidden: { area: true } }),
 			}),
 		).toBeNull()
+	})
+})
+
+describe("planLegendSections — Interval ends", () => {
+	// x + a From / To pair drawn as Segment: a dumbbell from two columns.
+	const DUMBBELL_FIELDS: Field[] = [
+		{ name: "clinic", inferredType: "categorical" },
+		{ name: "wait_2019", inferredType: "quantitative" },
+		{ name: "wait_2024", inferredType: "quantitative" },
+		{ name: "region", inferredType: "categorical" },
+	]
+	const DUMBBELL_ROWS = [
+		{ clinic: "A", wait_2019: "20", wait_2024: "30", region: "N" },
+		{ clinic: "B", wait_2019: "25", wait_2024: "15", region: "S" },
+	]
+	const ENDS = { field: null, measureSource: "intervalEnds" as const }
+	const dumbbell = (
+		derived: Partial<Encodings>,
+		configs: ChannelConfigs = {},
+		patch: Partial<PlanLegendSectionsInput> = {}
+	) =>
+		sectionsOf({
+			encodings: { ...enc({ x: "clinic" }), ...derived },
+			configs: {
+				interval: { pairs: [{ from: "wait_2019", to: "wait_2024" }], drawAs: "segment" },
+				...configs,
+			},
+			dataset: view(DUMBBELL_FIELDS, DUMBBELL_ROWS),
+			...patch,
+		})
+
+	it("lists the variables at the ends, From then To, titled Interval ends", () => {
+		const [s] = dumbbell({ hue: ENDS })
+		expect(s).toMatchObject({
+			kind: "combined",
+			channels: ["hue"],
+			field: INTERVAL_ENDS_LABEL,
+			type: "categorical",
+			values: ["wait_2019", "wait_2024"],
+			highlightField: INTERVAL_ENDS_KEY,
+		})
+	})
+
+	it("combines Color, Shape and Size on it like channels sharing a variable", () => {
+		const sections = dumbbell({ hue: ENDS, shape: ENDS, area: ENDS })
+		expect(sections).toHaveLength(1)
+		expect(sections[0]).toMatchObject({
+			kind: "combined",
+			channels: ["hue", "shape", "area"],
+			field: INTERVAL_ENDS_LABEL,
+			// Size reads the levels by rank.
+			areaType: "ordinal",
+		})
+		// Combining off: one legend per channel; Size alone reads ranks.
+		const apart = dumbbell(
+			{ hue: ENDS, area: ENDS },
+			{},
+			{ legendCfg: legendCfg({ combineSameVariable: false }) }
+		)
+		expect(apart.map(describeSection)).toEqual([
+			{ kind: "combined", channels: ["hue"], field: INTERVAL_ENDS_LABEL, type: "categorical" },
+			{ kind: "single", channel: "area", field: INTERVAL_ENDS_LABEL, type: "ordinal" },
+		])
+	})
+
+	it("the fill and the Point outline's color on it: one legend, both drawn in its swatches", () => {
+		const sections = dumbbell({ hue: ENDS, outlineHue: ENDS, opacity: ENDS })
+		expect(sections.map(describeSection)).toEqual([
+			{
+				kind: "combined",
+				channels: ["hue", "outlineHue", "opacity"],
+				field: INTERVAL_ENDS_LABEL,
+				type: "categorical",
+			},
+		])
+	})
+
+	it("never merges with a real variable, which keeps its own legend", () => {
+		const sections = dumbbell({ hue: { field: "region" }, shape: ENDS })
+		expect(sections.map(describeSection)).toEqual([
+			{ kind: "combined", channels: ["hue"], field: "region", type: "categorical" },
+			{ kind: "single", channel: "shape", field: INTERVAL_ENDS_LABEL, type: "categorical" },
+		])
+	})
+
+	it("two pairs: every distinct variable, in pair order", () => {
+		const [s] = dumbbell(
+			{ hue: ENDS },
+			{
+				interval: {
+					pairs: [
+						{ from: "wait_2019", to: "wait_2024" },
+						{ from: "wait_2024", to: "region" },
+					],
+					drawAs: "segment",
+				},
+			}
+		)
+		// `region` is not quantitative, so its pair draws nothing.
+		expect(s?.values).toEqual(["wait_2019", "wait_2024"])
+	})
+
+	it("draws no legend while no Segment draws, or when hidden", () => {
+		expect(
+			dumbbell({ hue: ENDS }, { interval: { pairs: [{ from: "wait_2019", to: "wait_2024" }], drawAs: "bars" } })
+		).toEqual([])
+		expect(dumbbell({ hue: ENDS }, {}, { legendCfg: legendCfg({ hidden: { hue: true } }) })).toEqual([])
 	})
 })
 

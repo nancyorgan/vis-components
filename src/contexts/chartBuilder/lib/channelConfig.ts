@@ -830,6 +830,8 @@ export type ColorSlotKey =
 	| "comboPointFill" // bar + marks combo: the marks-layer point FILL (unconfigured = the line color)
 	| "polygonFill" // filled radar: the series polygon BODY (unconfigured = the series' point color)
 	| "areaPointFill" // area / line-mode area charts: the point markers' FILL (unconfigured = the line color)
+	| "intervalFill" // intervals: a band's, a bar's or a box's BODY (unconfigured = the Color variable, fill palette)
+	| "intervalLine" // intervals: error bars, a segment's line, ticks, a box's strokes, a bar's outline (unconfigured = the Color variable)
 
 /** One color target's full state. Mirrors how `hue`/`outlineHue` work: an
  * optional field mapping with a palette + per-level overrides, or — when
@@ -881,6 +883,8 @@ export type OpacitySlotKey =
 	| "geoRegionFill" // dot map: the regions' fill
 	| "geoRegionStroke" // dot map: the regions' outline
 	| "comboPointFill" // bar + marks combo: the marks-layer points' fill
+	| "intervalFill" // intervals: the band / bar / box body (unconfigured = 0.3 for a band, else 1)
+	| "intervalLine" // intervals: the error bars, segment line, ticks and box / bar strokes
 
 /** One opacity target's state: a static `level` in [0,1], or — when `field`
  * is set — a field mapping reusing `OpacityConfig` (categorical per-value /
@@ -890,6 +894,11 @@ export type OpacitySlotConfig = {
 	field: string | null
 	level: number
 	opacity?: OpacityConfig
+	/** A derived "Vary by" in place of `field` (which is then null): only
+	 * "intervalEnds", on the point outline (`border`) — each end of a Segment
+	 * takes its variable's opacity (`lib/intervalEnds.ts`). Optional so saved
+	 * configs load unchanged. */
+	measureSource?: "intervalEnds"
 }
 
 export type OpacitySlots = Partial<Record<OpacitySlotKey, OpacitySlotConfig>>
@@ -911,6 +920,8 @@ export type ModulationSlotKey =
 	| "geoRegionFill" // dot map: the regions' fill
 	| "geoRegionStroke" // dot map: the regions' outline
 	| "comboPointFill" // bar + marks combo: the marks-layer points' fill
+	| "intervalFill" // intervals: the band / bar / box body
+	| "intervalLine" // intervals: the error bars, segment line, ticks and box / bar strokes
 	// The overlays, keyed as their color targets are:
 	| "stem"
 	| "regressionStroke"
@@ -929,6 +940,11 @@ export type ModulationSlotConfig = {
 	field: string | null
 	level: number | null
 	range?: SaturationConfig
+	/** A derived "Vary by" in place of `field` (which is then null): only
+	 * "intervalEnds", on the point outline (`outline`) — each end of a Segment
+	 * takes its variable's level (`lib/intervalEnds.ts`). Optional so saved
+	 * configs load unchanged. */
+	measureSource?: "intervalEnds"
 }
 
 export type ModulationSlots = Partial<
@@ -971,6 +987,12 @@ export type ShapeConfig = {
 	 * `outlineWidth`. A mark built from many rows (a bar segment, a slice,
 	 * a cell) reads its first row. Absent / null = one thickness. */
 	outlineWidthField?: string | null
+	/** A derived "Vary by" for the outline's thickness in place of
+	 * `outlineWidthField` (which is then null): only "intervalEnds" — each end
+	 * of a Segment takes its variable's thickness, keyed in
+	 * `outlineWidthByValue` by the variable's name (`lib/intervalEnds.ts`).
+	 * Absent = none. */
+	outlineWidthMeasureSource?: "intervalEnds"
 	/** Per-level outline thickness (px) for `outlineWidthField`, keyed by
 	 * the stringified cell. A level with no entry takes `outlineWidth`. */
 	outlineWidthByValue?: Record<string, number>
@@ -985,6 +1007,14 @@ export type ShapeConfig = {
 	 * "Density" display and the curve over a histogram (Size → Density
 	 * curve outline). Absent = 2, the width it was always drawn at. */
 	densityCurveOutlineWidth?: number
+	/** Stroke width (px) of the intervals' Interval line (Size → Interval
+	 * line): the error bars (a thick bar draws at 2.5× it), a Segment's line,
+	 * the Ticks, a Box's outline, whiskers and median (the median at 1.5×),
+	 * and a Bar's outline. Absent = auto by Draw as
+	 * (`intervalLineDefaultWidth`): 3 for error bars, segments and ticks, 1
+	 * for a box's or a bar's strokes — what each drew at before it could be
+	 * set. 0 hides the strokes. */
+	intervalLineWidth?: number
 	/** Outline thickness (px) of a DOT MAP's regions — the geography behind
 	 * its points (Size → Region outline). Absent = the points' own
 	 * `outlineWidth`, which is what the regions drew at before they could be
@@ -1154,6 +1184,29 @@ export type PatternConfig = {
 	 * whatever the points vary by. A name = that variable's levels drive the
 	 * per-level picks, independent of the points. */
 	violinField?: string | null
+	/** INTERVAL FILL — the intervals' bodies (a band, a bar, a box: what the
+	 * Color panel's "Interval fill" slot colors) take their own pattern pick,
+	 * separate from the points', the way the violin / box body does. Read only
+	 * while the intervals draw a body (`intervalDrawsFill`). The Pattern
+	 * menu's "Interval fill" subsection writes these; all sparse: absent = the
+	 * body draws its plain fill. Same semantics as the violin fields above:
+	 * per pattern-category picks (opt-in per category), ink, tile scale and
+	 * rotation, and the no-variable default quartet. */
+	intervalOverrides?: Record<string, PatternOverride>
+	intervalInkColors?: Record<string, string>
+	intervalScales?: Record<string, number>
+	intervalRotations?: Record<string, number>
+	defaultIntervalPattern?: number | null
+	defaultIntervalPatternInk?: string | null
+	defaultIntervalScale?: number | null
+	defaultIntervalRotation?: number | null
+	/** What the interval body's pattern VARIES BY — the Interval fill
+	 * subsection's "Vary by", like `violinField`. Absent = Auto: the Pattern
+	 * variable (per-level picks in `intervalOverrides` keyed by its levels,
+	 * none mapped = the default pattern). `null` = none: one
+	 * `defaultIntervalPattern` fills every body. A name = that variable's
+	 * levels drive the per-level picks, independent of the points. */
+	intervalField?: string | null
 	/** POINT OUTLINE DASH (polygon mode / radar): the dash the point glyphs'
 	 * outline ring draws with — the Pattern menu's "Point outline"
 	 * subsection, the fourth radar target beside Point fill, Connection

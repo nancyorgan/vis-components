@@ -6,16 +6,16 @@
  *  pattern on marks that are bodies, a dash on a line, both on a line with
  *  points. Pure: no store, no React. */
 
+import { intervalDrawsFill } from "./intervals"
 import {
 	inPartOrder,
 	isLayered,
 	ownParts,
-	targetContext,
 	type PartId,
 	type PartsContext,
 } from "./markParts"
 import { LINE_TITLE, markPartTitles, partTitle } from "./markPartTitles"
-import { intervalBoxOn, overlayOn, regressionOn } from "./partTargets"
+import { overlayOn, regressionOn } from "./partTargets"
 import { resolveSegmentPatternContext, type SegmentPatternContext } from "./segmentPattern"
 
 /** How the Pattern menu reads the chart — what a "pattern" IS there:
@@ -38,9 +38,9 @@ export type PatternSection = {
 	 *  - `lineDash`: the Line's dash, with its range and gap fill;
 	 *  - `segmentDash`: the dash of thin line segments;
 	 *  - `pointOutlineDash`: the dash of the ring around a radar's points;
-	 *  - `polygonFill`, `areaPointFill`, `violinFill`: a second filled
-	 *    part with picks of its own (`pattern.polygon*` / `areaPoint*` /
-	 *    `violin*`);
+	 *  - `polygonFill`, `areaPointFill`, `intervalFill`, `violinFill`: a
+	 *    second filled part with picks of its own (`pattern.polygon*` /
+	 *    `areaPoint*` / `interval*` / `violin*`);
 	 *  - `regressionDash`: the regression line's dash. */
 	kind:
 		| "fill"
@@ -49,6 +49,7 @@ export type PatternSection = {
 		| "pointOutlineDash"
 		| "polygonFill"
 		| "areaPointFill"
+		| "intervalFill"
 		| "violinFill"
 		| "regressionDash"
 	title: string
@@ -73,6 +74,7 @@ const POINT_FILL_TITLE = partTitle("point", "fill")
 const POINT_OUTLINE_TITLE = partTitle("point", "outline")
 const POLYGON_FILL_TITLE = "Polygon fill"
 const VIOLIN_FILL_TITLE = "Violin / box fill"
+const INTERVAL_FILL_TITLE = "Interval fill"
 const REGRESSION_LINE_TITLE = "Regression line"
 
 /** The Pattern menu's sections. The panel renders what this returns; like
@@ -100,7 +102,7 @@ export const patternMenu = (ctx: PartsContext, patternMapped: boolean): PatternM
 	// Intervals drawn as a Box hide the marks — points or segments — and
 	// draw a box per row in their place (each box's median line stands in
 	// for them): the marks' own fill or dash picks have nothing to pattern,
-	// and the boxes take Violin / box fill's.
+	// and the boxes take the Interval fill's.
 	const marksHiddenByBox = ctx.interval?.hidesPoints === true
 	// With a line drawn the line owns the dash; segments are asked about
 	// only without one (and only while they draw).
@@ -133,10 +135,10 @@ export const patternMenu = (ctx: PartsContext, patternMapped: boolean): PatternM
 	// The violin / box body: listed exactly when the chart draws one — the
 	// overlay is switched on, on a chart that draws overlays. (A switch left
 	// on from when the chart was a scatter draws nothing on a bar chart.)
-	// An interval drawn as a Box is one too (its bodies take the same
-	// pattern).
-	const violin =
-		canvas.statOverlays && (overlayOn(configs) || intervalBoxOn(targetContext(ctx)))
+	const violin = canvas.statOverlays && overlayOn(configs)
+	// The intervals' bodies — a band, bars, boxes — whatever they draw as,
+	// with picks of their own.
+	const intervalFill = intervalDrawsFill(ctx.interval?.drawAs)
 	const baseFillTitle = layered ? partTitle("area", "fill") : titles.fill
 
 	const out: PatternSection[] = []
@@ -148,7 +150,10 @@ export const patternMenu = (ctx: PartsContext, patternMapped: boolean): PatternM
 	): void => {
 		out.push({ part, kind, title, titled })
 	}
-	const addViolin = (): void => {
+	/** The bodies with picks of their own beside the marks', in the menus'
+	 *  order (`inPartOrder` sorts them among the rest). */
+	const addBodies = (): void => {
+		if (intervalFill) add("intervalFill", "intervalFill", INTERVAL_FILL_TITLE)
 		if (violin) add("violinFill", "violinFill", VIOLIN_FILL_TITLE)
 	}
 	switch (mode) {
@@ -158,7 +163,7 @@ export const patternMenu = (ctx: PartsContext, patternMapped: boolean): PatternM
 			if (isPolygon) add("pointOutline", "pointOutlineDash", POINT_OUTLINE_TITLE)
 			if (polygonFilled) add("body", "polygonFill", POLYGON_FILL_TITLE)
 			if (areaPoints) add("pointFill", "areaPointFill", POINT_FILL_TITLE)
-			addViolin()
+			addBodies()
 			break
 		case "dashOnly":
 			// One kind of control once a variable is mapped (a dash per
@@ -167,17 +172,18 @@ export const patternMenu = (ctx: PartsContext, patternMapped: boolean): PatternM
 			if (polygonFilled) add("body", "polygonFill", POLYGON_FILL_TITLE)
 			// No points, but a filled area still has a body to pattern.
 			if (areaFilled) add("body", "fill", baseFillTitle)
-			addViolin()
+			addBodies()
 			break
 		case "segmentDash":
 			add(own.fill, "segmentDash", titles.fill, false)
-			addViolin()
+			addBodies()
 			break
 		case "fill":
-			// Beside the Violin / box fill the marks' own picks get a header
-			// too, so the two read as peers; alone they are listed bare.
-			if (!marksHiddenByBox) add(own.fill, "fill", titles.fill, violin)
-			addViolin()
+			// Beside the Interval fill or the Violin / box fill the marks' own
+			// picks get a header too, so they read as peers; alone they are
+			// listed bare.
+			if (!marksHiddenByBox) add(own.fill, "fill", titles.fill, violin || intervalFill)
+			addBodies()
 			break
 	}
 	// The regression line's dash, where the other menus list the line.

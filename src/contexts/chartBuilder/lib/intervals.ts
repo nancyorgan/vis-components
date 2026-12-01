@@ -132,12 +132,58 @@ export type IntervalTooltipField = {
 	shownWith?: string
 }
 
-/** How much thicker a thick error bar is than the segment thickness. */
+/** How much thicker a thick error bar is than the Interval line thickness. */
 export const INTERVAL_THICK_STROKE_FACTOR = 2.5
 
-/** Bands are translucent so nested bands read darker where they overlap:
- * a band's opacity is the resolved Fill opacity times this. */
-export const INTERVAL_BAND_OPACITY_FACTOR = 0.3
+/** The Interval fill's untouched opacity on a BAND: translucent, so nested
+ * bands read darker where they overlap. The Opacity menu shows it as the
+ * Interval fill's level (`intervalFillDefaultOpacity`). */
+export const INTERVAL_BAND_OPACITY = 0.3
+
+/** The Interval line's untouched thickness for the kinds that are strokes
+ * (error bars, a segment, ticks) — the line segments' default, what they
+ * drew at before the Interval line had a thickness of its own. */
+export const INTERVAL_STROKE_DEFAULT_WIDTH = 3
+
+/** The Interval line's untouched thickness where it outlines a body (a
+ * box's strokes, a bar's outline). */
+export const INTERVAL_OUTLINE_DEFAULT_WIDTH = 1
+
+/** The Draw-as kinds that draw a BODY — what the Interval fill styles: a
+ * band, a bar, a box. */
+export const intervalDrawsFill = (drawAs: IntervalDrawAs | null | undefined): boolean =>
+	drawAs === "band" || drawAs === "bars" || drawAs === "box"
+
+/** The Draw-as kinds that draw a STROKE — what the Interval line styles:
+ * error bars, a segment's line, ticks, a box's outline, whiskers and median,
+ * a bar's outline. A band draws none. */
+export const intervalDrawsLine = (drawAs: IntervalDrawAs | null | undefined): boolean =>
+	drawAs === "errorBars" ||
+	drawAs === "segment" ||
+	drawAs === "ticks" ||
+	drawAs === "box" ||
+	drawAs === "bars"
+
+/** The Interval fill's opacity when it has none of its own: a band's
+ * `INTERVAL_BAND_OPACITY`, any other body's 1. One stored default could not
+ * say both, so it is resolved here, from what draws, and the Opacity menu
+ * shows the answer as the level. */
+export const intervalFillDefaultOpacity = (drawAs: IntervalDrawAs | null | undefined): number =>
+	drawAs === "band" ? INTERVAL_BAND_OPACITY : 1
+
+/** The Interval line's thickness when it has none of its own
+ * (`ShapeConfig.intervalLineWidth` absent): 3 px for the kinds that are
+ * strokes, 1 px where it outlines a box or a bar. */
+export const intervalLineDefaultWidth = (drawAs: IntervalDrawAs | null | undefined): number =>
+	drawAs === "box" || drawAs === "bars"
+		? INTERVAL_OUTLINE_DEFAULT_WIDTH
+		: INTERVAL_STROKE_DEFAULT_WIDTH
+
+/** The Interval line's thickness: its own, else the Draw-as default. */
+export const resolveIntervalLineWidth = (
+	shape: { intervalLineWidth?: number } | undefined,
+	drawAs: IntervalDrawAs | null | undefined
+): number => shape?.intervalLineWidth ?? intervalLineDefaultWidth(drawAs)
 
 export const INTERVAL_DRAW_AS_LABELS: Record<IntervalDrawAs, string> = {
 	band: "Band",
@@ -320,9 +366,10 @@ export const resolveIntervalDrawAs = (enc: IntervalEncodings, cfg: IntervalConfi
 	return pickDrawAs(enc, cfg, intervalDrawAsOptions(enc, cfg))
 }
 
-/** The menus' gate (Color, Size, Pattern): what the chart's intervals draw
- * as, or null when none draw. Type-free, so it can't see a missing
- * quantitative axis; a mode that doesn't draw intervals never does. */
+/** The menus' gate (the Interval fill / line targets, where the field types
+ * aren't known): what the chart's intervals draw as, or null when none draw.
+ * Type-free, so it can't see a missing quantitative axis; a mode that
+ * doesn't draw intervals never does. */
 export const intervalDrawn = (
 	canvas: Pick<ChartModeCanvasTraits, "intervals">,
 	enc: IntervalEncodings,

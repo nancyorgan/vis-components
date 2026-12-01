@@ -31,6 +31,7 @@ import {
 	type LegendConfig,
 } from "../../lib/labelsConfig"
 import { CUSTOM_GLYPH_BASE } from "../../lib/customGlyphs"
+import { INTERVAL_ENDS_KEY } from "../../lib/intervalEnds"
 import { ptToPx } from "../../lib/fontUnit"
 import { applyHueScale, makeHueScale, symbolExtent } from "../../lib/scales"
 import { SYSTEM_LIGHT_THEME, themeOf } from "../../lib/systemThemes"
@@ -1401,6 +1402,86 @@ describe("Legend — hexbin Point count section", () => {
 	it("shows nothing hexbin-flavored when the gating is lost (y unmapped)", () => {
 		const { container } = mountLegend({ dropY: true })
 		expect(container.textContent ?? "").not.toContain("Point count")
+	})
+})
+
+describe("Legend — Interval ends", () => {
+	// A dumbbell from two columns (x + a From / To pair drawn as Segment)
+	// with Color and Shape varying its ends by Interval ends: one legend,
+	// titled with the derived variable's name, listing the variables at the
+	// ends From then To; hovering an entry publishes the derived key.
+	const DATASET_ID = "ds-interval-ends-legend-test"
+	const buildDataset = (): Dataset =>
+		buildDatasetFixture({
+			id: DATASET_ID,
+			name: "waits",
+			filename: "waits.csv",
+			fields: [
+				{ name: "clinic", inferredType: "categorical" },
+				{ name: "wait_2019", inferredType: "quantitative" },
+				{ name: "wait_2024", inferredType: "quantitative" },
+			],
+			rows: [
+				{ clinic: "A", wait_2019: "20", wait_2024: "30" },
+				{ clinic: "B", wait_2019: "25", wait_2024: "15" },
+			],
+		})
+	const ENDS = { field: null, measureSource: "intervalEnds" as const }
+	const mountLegend = (drawAs: "segment" | "bars") => {
+		const store = installInMemoryLocalStorage()
+		const encodings = { ...emptyEncodings(), x: { field: "clinic" }, hue: ENDS, shape: ENDS }
+		const configs = {
+			...EMPTY_CHANNEL_CONFIGS,
+			interval: { pairs: [{ from: "wait_2019", to: "wait_2024" }], drawAs },
+		}
+		/* eslint-disable @vc/use-wrapped-json-functions */
+		store.set("vis-components:datasets", JSON.stringify({ [DATASET_ID]: buildDataset() }))
+		store.set("vis-components:currentDatasetId", JSON.stringify(DATASET_ID))
+		store.set("vis-components:previewVersionId", JSON.stringify(null))
+		store.set("vis-components:currentEncodings", JSON.stringify(encodings))
+		store.set("vis-components:currentChannelConfigs", JSON.stringify(configs))
+		/* eslint-enable @vc/use-wrapped-json-functions */
+		let jotai: TestStore | null = null
+		const init = (snap: TestStore) => {
+			jotai = snap
+			snap.set(loadedDatasetsAtom, { [DATASET_ID]: buildDataset() })
+			snap.set(currentDatasetIdAtom, DATASET_ID)
+			snap.set(previewVersionIdAtom, null)
+			snap.set(currentEncodingsAtom, encodings)
+			snap.set(currentChannelConfigsAtom, configs)
+			snap.set(currentLabelsAtom, DEFAULT_LABELS_CONFIG)
+			snap.set(currentFieldOverridesAtom, {})
+			snap.set(currentFieldLevelOrdersAtom, {})
+		}
+		const view = render(
+			<TestProvider initializeState={init}>
+				<Legend />
+			</TestProvider>
+		)
+		return { ...view, hovered: () => jotai?.get(hoveredLegendEntryAtom) ?? null }
+	}
+	const labels = (container: HTMLElement) =>
+		[...container.querySelectorAll<HTMLElement>("span[data-legend-label]")].map((el) =>
+			el.getAttribute("data-legend-label")
+		)
+
+	it("one legend over the variables at the ends, titled Interval ends", () => {
+		const { container } = mountLegend("segment")
+		expect(container.querySelectorAll("[data-legend-title]")).toHaveLength(1)
+		expect(container.querySelector("[data-legend-title]")?.textContent).toBe("Interval ends")
+		expect(labels(container)).toEqual(["wait_2019", "wait_2024"])
+	})
+
+	it("hovering an entry publishes the derived key, never a column name", () => {
+		const { container, hovered } = mountLegend("segment")
+		const entry = container.querySelector<HTMLElement>('span[data-legend-label="wait_2024"]')
+		fireEvent.mouseEnter(entry ?? document.body)
+		expect(hovered()).toMatchObject({ field: INTERVAL_ENDS_KEY, value: "wait_2024" })
+	})
+
+	it("no legend while no Segment draws", () => {
+		const { container } = mountLegend("bars")
+		expect(labels(container)).toEqual([])
 	})
 })
 
