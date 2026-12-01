@@ -22,9 +22,8 @@
 //    order (Fields panel) or an ordinal field's smart sort — on the shown
 //    columns in column order; otherwise data order.
 
-import { unparse as papaUnparse } from "papaparse"
-
 import type { EncodingChannel } from "./channelNames"
+import { downloadCsvText } from "./csvDownload"
 import type { DataTableColumns } from "./dataTableConfig"
 import { effectiveType } from "./fieldType"
 import { hintedFormats } from "./formatHintDefaults"
@@ -272,12 +271,10 @@ export const buildDataTable = (
 }
 
 /** The table as CSV: headers + RAW cells (machine-readable, unformatted),
- *  every row regardless of the "Max rows" cut. Quoted by papaparse. */
+ *  every row regardless of the "Max rows" cut. Quoted by papaparse; formula
+ *  cells quote-prefixed (`csvDownload.ts`). */
 export const dataTableToCsv = (model: DataTableModel): string =>
-	papaUnparse(
-		{
-			fields: model.columns.map((c) => c.name),
-			data: model.rows.map((r) => r.cells.map((cell) => cell.raw)),
-		},
-		{ newline: "\n" }
+	downloadCsvText(
+		model.columns.map((c) => c.name),
+		model.rows.map((r) => r.cells.map((cell) => cell.raw))
 	)

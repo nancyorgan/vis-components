@@ -146,7 +146,15 @@ the data now; only an older visual's live reshape and derived columns
 are left out, since they are per-visual and wouldn't survive a
 re-upload.
 Headers are the fields' CURRENT names; a renamed variable re-imports
-through its `sourceNames` alias. An imported version downloads under
+through its `sourceNames` alias. Formula cells are neutralized in this
+and every other CSV the app downloads (the library's Download, the data
+table's Download CSV, the versions' "Export list of changes"): a header
+or cell starting with "=", "+", "-", "@", a tab or a carriage return
+goes out with a single quote in front ("=SUM(A1)" → "'=SUM(A1)"), so a
+spreadsheet opens it as text, unless the upload would read the cell as
+a number, a date or a blank ("-12", "-$5", "-12%" stay as they are and
+re-import as numbers; `lib/csvDownload.ts`). An escaped cell re-imports
+with its quote. An imported version downloads under
 its own file name (`2024.csv`); a pasted one, and a version a hand
 edit, a reshape or a derived variable made, under the dataset name
 (slugified, `.csv`).

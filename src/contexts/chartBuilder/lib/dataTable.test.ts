@@ -231,6 +231,22 @@ describe("dataTableToCsv", () => {
 			'region,note\nWest,"a, b"\nEast,"say ""hi"""\nNorth,'
 		)
 	})
+
+	it("quote-prefixes formula cells but leaves negative numbers alone", () => {
+		const t = buildDataTable({
+			view: view({
+				rows: [
+					{ region: "=SUM(A1)", size: "L", sales: "-12.5", share: "0.25", note: "" },
+				],
+			}),
+			encodings: enc({ x: "region", y: "sales" }),
+			columns: "encoded",
+			overrides: {},
+			fieldLevelOrders: {},
+			formats: new Map(),
+		})
+		expect(dataTableToCsv(t)).toBe("region,sales\n'=SUM(A1),-12.5")
+	})
 })
 
 describe("migrateDataTableConfig", () => {

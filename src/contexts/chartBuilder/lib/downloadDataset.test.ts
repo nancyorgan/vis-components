@@ -5,6 +5,7 @@ import {
 	datasetViewToCsv,
 	downloadDatasetCsv,
 } from "./downloadDataset"
+import { inferFields } from "./datasetFromRows"
 import { parseCsvText } from "./parseCsv"
 import type { DatasetView } from "./types"
 
@@ -65,6 +66,39 @@ describe("datasetViewToCsv", () => {
 		const parsed = parseCsvText(datasetViewToCsv(source))
 		expect(parsed.fieldNames).toEqual(["region", "revenue"])
 		expect(parsed.rows).toEqual(source.rows)
+	})
+
+	it("quote-prefixes formula cells but leaves negative numbers alone", () => {
+		const csv = datasetViewToCsv(
+			view({
+				rows: [
+					{ region: "=HYPERLINK(1)", revenue: "-12" },
+					{ region: "@East", revenue: "-$1,200" },
+				],
+			})
+		)
+		expect(csv).toBe(`region,revenue\n'=HYPERLINK(1),-12\n'@East,"-$1,200"`)
+	})
+
+	it("re-imports a downloaded column of negative numbers as numbers", () => {
+		const source = view({
+			fields: [
+				{ name: "region", inferredType: "categorical" },
+				{ name: "change", inferredType: "quantitative" },
+			],
+			rows: [
+				{ region: "East", change: "-12" },
+				{ region: "West", change: "-3.5" },
+				{ region: "North", change: "+4" },
+				{ region: "South", change: "-1,234.5" },
+				{ region: "Central", change: "" },
+				{ region: "Islands", change: "-.5" },
+			],
+		})
+		// Through the upload's own path: parse, then type each column.
+		const parsed = parseCsvText(datasetViewToCsv(source))
+		expect(parsed.rows).toEqual(source.rows)
+		expect(inferFields(parsed.fieldNames, parsed.rows)).toEqual(source.fields)
 	})
 })
 

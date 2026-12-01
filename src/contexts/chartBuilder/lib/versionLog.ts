@@ -3,8 +3,8 @@
  *  shared outside the app. Built from metadata only (no rows needed), the
  *  same index the popover's list reads. */
 
-import { unparse as papaUnparse } from "papaparse"
 import { CSV_BOM } from "./csvBom"
+import { downloadCsvText } from "./csvDownload"
 import type { DatasetMeta } from "./types"
 import { DATASET_FILE_TYPE, DATASET_SAVE_KEY } from "./downloadDataset"
 import { sanitizeVisualFilename } from "./downloadVisuals"
@@ -71,9 +71,11 @@ export const versionLogRows = (dataset: VersionLogSource): string[][] => {
 	return [[...VERSION_LOG_COLUMNS], ...rows]
 }
 
+/** The change list as CSV text; formula cells (a data set name, file name
+ *  or note) quote-prefixed (`csvDownload.ts`). */
 export const versionLogToCsv = (dataset: VersionLogSource): string => {
 	const [fields, ...data] = versionLogRows(dataset)
-	return papaUnparse({ fields: fields ?? [], data }, { newline: "\n" })
+	return downloadCsvText(fields ?? [], data)
 }
 
 /** "<data set slug>-versions.csv". */

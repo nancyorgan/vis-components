@@ -87,6 +87,15 @@ describe("versionLogToCsv", () => {
 		expect(parsed.rows).toHaveLength(4)
 		expect(parsed.rows[0]?.Note).toBe("First pull, from finance")
 	})
+
+	it("quote-prefixes a formula in a name or note", () => {
+		const source = meta()
+		source.name = "=HYPERLINK(1)"
+		source.versions[0]!.note = "@SUM(1)"
+		const parsed = parseCsvText(versionLogToCsv(source))
+		expect(parsed.rows[0]?.["Data set"]).toBe("'=HYPERLINK(1)")
+		expect(parsed.rows[0]?.Note).toBe("'@SUM(1)")
+	})
 })
 
 describe("names and dates", () => {

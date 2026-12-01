@@ -4,8 +4,18 @@ import type { FieldType } from "./types"
 
 const SAMPLE_SIZE = 50
 
-const isNumeric = (value: string): boolean => {
-	if (value.trim() === "") return false
+// The per-cell readings (blank, number, date) are exported for the CSV
+// downloads' formula escaping (`csvDownload.ts`): a cell the upload reads
+// as one of them is written as is, so a downloaded file re-imports with the
+// same column types. Change what the upload accepts HERE and the escaping
+// follows.
+
+/** A blank cell, which the upload treats as a missing value. */
+export const isBlankCell = (value: string): boolean => value.trim() === ""
+
+/** A cell the upload reads as a number. */
+export const isNumericCell = (value: string): boolean => {
+	if (isBlankCell(value)) return false
 	const n = Number(value)
 	if (Number.isFinite(n)) return true
 	// Dollar/comma-formatted ("$1,234.56", "1,234") and percent-formatted
@@ -36,11 +46,12 @@ const DATE_PATTERNS: RegExp[] = [
 	new RegExp(`^\\d{1,2}\\s+(${MONTHS})[a-z]*\\.?\\s+\\d{4}$`, "i"),
 ]
 
-const isTemporal = (value: string): boolean => {
+/** A cell the upload reads as a date. */
+export const isTemporalCell = (value: string): boolean => {
 	const v = value.trim()
 	if (v === "") return false
 	// Reject pure numbers — they'd otherwise parse as timestamps via Date.
-	if (isNumeric(v)) return false
+	if (isNumericCell(v)) return false
 	// Require a recognized date shape before trusting Date parsing — JS's Date
 	// string parser is far too permissive on arbitrary text.
 	if (!DATE_PATTERNS.some((re) => re.test(v))) return false
@@ -49,12 +60,12 @@ const isTemporal = (value: string): boolean => {
 
 export const inferFieldType = (values: string[]): FieldType => {
 	const sample = values
-		.filter((v) => v !== null && v !== undefined && String(v).trim() !== "")
+		.filter((v) => v !== null && v !== undefined && !isBlankCell(String(v)))
 		.slice(0, SAMPLE_SIZE)
 
 	if (sample.length === 0) return "categorical"
 
-	if (sample.every(isTemporal)) return "temporal"
-	if (sample.every(isNumeric)) return "quantitative"
+	if (sample.every(isTemporalCell)) return "temporal"
+	if (sample.every(isNumericCell)) return "quantitative"
 	return "categorical"
 }

@@ -23,7 +23,7 @@
  *  the file and pick the folder; elsewhere it is a plain download. */
 
 import { CSV_BOM } from "./csvBom"
-import { unparse as papaUnparse } from "papaparse"
+import { downloadCsvText } from "./csvDownload"
 import type { DatasetView } from "./types"
 import { sanitizeVisualFilename } from "./downloadVisuals"
 import { pickSaveTarget, writeSaveTarget } from "./saveFile"
@@ -31,16 +31,13 @@ import type { SaveFileType } from "./saveFile"
 
 /** Serialize a view to CSV text: one column per field, in field order, so a
  *  column every row happens to leave blank still gets its header. Cells are
- *  quoted where needed by papaparse (commas, quotes, newlines). */
+ *  quoted where needed by papaparse (commas, quotes, newlines), and a cell
+ *  that would start a spreadsheet formula is quote-prefixed unless the
+ *  upload reads it as a number, a date or a blank (`csvDownload.ts`). */
 export const datasetViewToCsv = (view: DatasetView): string =>
-	papaUnparse(
-		{
-			fields: view.fields.map((f) => f.name),
-			data: view.rows.map((row) =>
-				view.fields.map((f) => row[f.name] ?? "")
-			),
-		},
-		{ newline: "\n" }
+	downloadCsvText(
+		view.fields.map((f) => f.name),
+		view.rows.map((row) => view.fields.map((f) => row[f.name] ?? ""))
 	)
 
 /** The file's suggested name. A version that was IMPORTED (an upload or a
