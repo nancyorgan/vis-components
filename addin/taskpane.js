@@ -65,6 +65,19 @@
 //   the editor's uploads land) and "no longer published" once the page is
 //   gone too. Chart names are other people's text: textContent only.
 //
+//   NEVER TWO COPIES OF ONE FIGURE: "insert the new picture, then delete the
+//   old one" is two steps, and more than one copy of this add-in can be
+//   working on a deck at once (two people with the deck open, or the add-in
+//   installed twice), each replacing the same stale figure. So:
+//   - a figure is re-read just before it is replaced: already replaced by
+//     someone else → nothing is inserted;
+//   - every refresh first removes stacked copies (same slide, same chart,
+//     same place and width), keeping the copy that holds the current
+//     picture — which also heals decks that already have a stack;
+//   - a coercion insert that can't be found and tagged is taken back off
+//     the slide rather than left behind untracked (an untracked picture
+//     would be added again at every refresh).
+//
 //   Other sets used: tags add/getItemOrNullObject/delete 1.3; shape
 //   left/top/width/height/name/type/lineFormat/textFrame 1.4; delete() 1.3;
 //   getSelectedSlides/getSelectedShapes 1.5; Office.addin.setStartupBehavior
@@ -95,7 +108,7 @@
 	}
 
 	// Shown under Details, so a screenshot says which panel build it was.
-	const BUILD = "2026-11-18"
+	const BUILD = "2026-12-01"
 
 	const PREFS = {
 		autoRefresh: "zafiro.autoRefresh",
@@ -331,32 +344,90 @@
 			return shapes.items.map((shape) => shape.id)
 		})
 
+	const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+
+	const deleteShape = (slideId, shapeId) =>
+		PowerPoint.run(async (context) => {
+			const shape = context.presentation.slides.getItem(slideId).shapes.getItemOrNullObject(shapeId)
+			shape.load("id")
+			await context.sync()
+			if (shape.isNullObject) return
+			shape.delete()
+			await context.sync()
+		})
+
+	/** Best effort, after a coercion insert that couldn't be found on its
+	 *  slide: the picture just inserted is the selection, wherever it landed.
+	 *  Take it back off — but only a lone, untagged shape sitting exactly
+	 *  where the picture was asked for. */
+	const removeStrayInsert = async (geometry) => {
+		try {
+			await PowerPoint.run(async (context) => {
+				const selected = context.presentation.getSelectedShapes()
+				selected.load("items/id,items/left,items/top")
+				await context.sync()
+				if (selected.items.length !== 1) return
+				const shape = selected.items[0]
+				if (Math.abs(shape.left - geometry.left) > 1 || Math.abs(shape.top - geometry.top) > 1) return
+				const tag = shape.tags.getItemOrNullObject(Zafiro.TAG_KEY)
+				tag.load("value")
+				await context.sync()
+				if (!tag.isNullObject) return
+				shape.delete()
+				await context.sync()
+				log("removed a picture that landed on the wrong slide")
+			})
+		} catch (error) {
+			log(`couldn't remove a stray picture: ${errorText(error)}`)
+		}
+	}
+
 	/** Coercion insert on the CURRENT slide (the caller has made `slideId`
 	 *  current when it names one): coerce the picture in, then tag the shape
 	 *  that wasn't on the slide before. Never the selection — see the header.
-	 *  Throws, leaving any old figure in place, when no new shape turned up
-	 *  on that slide. */
+	 *  Throws, leaving any old figure in place and no untracked picture
+	 *  behind, when the new shape can't be found and tagged. */
 	const insertViaCoercion = async (id, picture, geometry, slideId) => {
-		const target = slideId || (await currentSlideId())
+		const target = await currentSlideId()
+		// The switch to the figure's slide didn't take (a slide show, another
+		// view): inserting now would drop the picture on whatever is showing.
+		if (slideId && target !== slideId) {
+			throw new Error("couldn't switch to the figure's slide; the figure was left as it was")
+		}
 		const before = new Set(await shapeIdsOn(target))
 		await setSelectedPicture(picture, geometry)
-		await PowerPoint.run(async (context) => {
-			const shapes = context.presentation.slides.getItem(target).shapes
-			shapes.load("items/id,items/left,items/top")
-			await context.sync()
-			const added = shapes.items.filter((shape) => !before.has(shape.id))
-			if (added.length === 0) {
-				throw new Error(
-					"the new picture didn't land on its slide (another slide was selected mid-insert?); the figure was left as it was",
-				)
-			}
-			// Normally exactly one; should the user have added a shape in the
-			// same instant, the picture is the one at the geometry asked for.
-			const offBy = (shape) => Math.abs(shape.left - geometry.left) + Math.abs(shape.top - geometry.top)
-			const shape = added.reduce((best, next) => (offBy(next) < offBy(best) ? next : best))
-			tagFigure(shape, id, picture)
-			await context.sync()
-		})
+		// Normally exactly one new shape; should the user have added a shape in
+		// the same instant, the picture is the one at the geometry asked for.
+		const offBy = (shape) => Math.abs(shape.left - geometry.left) + Math.abs(shape.top - geometry.top)
+		// The new shape can take a moment to show up in the slide's shapes.
+		let addedId = null
+		for (let attempt = 0; attempt < 5 && !addedId; attempt += 1) {
+			if (attempt > 0) await wait(250)
+			addedId = await PowerPoint.run(async (context) => {
+				const shapes = context.presentation.slides.getItem(target).shapes
+				shapes.load("items/id,items/left,items/top")
+				await context.sync()
+				const added = shapes.items.filter((shape) => !before.has(shape.id))
+				if (added.length === 0) return null
+				return added.reduce((best, next) => (offBy(next) < offBy(best) ? next : best)).id
+			})
+		}
+		if (!addedId) {
+			await removeStrayInsert(geometry)
+			throw new Error(
+				"the new picture didn't land on its slide (another slide was selected mid-insert?); the figure was left as it was",
+			)
+		}
+		try {
+			await PowerPoint.run(async (context) => {
+				tagFigure(context.presentation.slides.getItem(target).shapes.getItem(addedId), id, picture)
+				await context.sync()
+			})
+		} catch (error) {
+			// Untagged, it would never be refreshed or replaced: take it back.
+			await deleteShape(target, addedId).catch(() => {})
+			throw error
+		}
 	}
 
 	/** Place `picture` for `id` on the current slide by whichever path fits
@@ -423,6 +494,35 @@
 	 *  figure's picture format tag, "png"
 	 *  when the figure predates it; `hash` its picture fingerprint, null when
 	 *  it predates that. */
+	const figuresOnSlide = async (context, slide, slideNumber) => {
+		const shapes = slide.shapes
+		shapes.load("items/id,items/left,items/top,items/width,items/height")
+		await context.sync()
+		const tags = shapes.items.map((shape) => shape.tags.getItemOrNullObject(Zafiro.TAG_KEY))
+		const formats = shapes.items.map((shape) => shape.tags.getItemOrNullObject(FORMAT_TAG))
+		const hashes = shapes.items.map((shape) => shape.tags.getItemOrNullObject(HASH_TAG))
+		for (const tag of [...tags, ...formats, ...hashes]) tag.load("value")
+		await context.sync()
+		const figures = []
+		shapes.items.forEach((shape, i) => {
+			const tag = tags[i]
+			if (tag.isNullObject) return
+			const id = Zafiro.parseEmbedId(tag.value)
+			if (!id) return
+			const format = !formats[i].isNullObject && formats[i].value === "svg" ? "svg" : "png"
+			figures.push({
+				slideId: slide.id,
+				slideNumber,
+				shapeId: shape.id,
+				id,
+				format,
+				hash: hashes[i].isNullObject ? null : hashes[i].value,
+				geometry: { left: shape.left, top: shape.top, width: shape.width, height: shape.height },
+			})
+		})
+		return figures
+	}
+
 	const collectFigures = () =>
 		PowerPoint.run(async (context) => {
 			const slides = context.presentation.slides
@@ -430,32 +530,70 @@
 			await context.sync()
 			const figures = []
 			for (const [slideIndex, slide] of slides.items.entries()) {
-				const shapes = slide.shapes
-				shapes.load("items/id,items/left,items/top,items/width,items/height")
-				await context.sync()
-				const tags = shapes.items.map((shape) => shape.tags.getItemOrNullObject(Zafiro.TAG_KEY))
-				const formats = shapes.items.map((shape) => shape.tags.getItemOrNullObject(FORMAT_TAG))
-				const hashes = shapes.items.map((shape) => shape.tags.getItemOrNullObject(HASH_TAG))
-				for (const tag of [...tags, ...formats, ...hashes]) tag.load("value")
-				await context.sync()
-				shapes.items.forEach((shape, i) => {
-					const tag = tags[i]
-					if (tag.isNullObject) return
-					const id = Zafiro.parseEmbedId(tag.value)
-					if (!id) return
-					const format = !formats[i].isNullObject && formats[i].value === "svg" ? "svg" : "png"
-					figures.push({
-						slideId: slide.id,
-						slideNumber: slideIndex + 1,
-						shapeId: shape.id,
-						id,
-						format,
-						hash: hashes[i].isNullObject ? null : hashes[i].value,
-						geometry: { left: shape.left, top: shape.top, width: shape.width, height: shape.height },
-					})
-				})
+				for (const figure of await figuresOnSlide(context, slide, slideIndex + 1)) figures.push(figure)
 			}
 			return figures
+		})
+
+	// ---- stacked copies ------------------------------------------------------
+
+	/** Two figures of one chart in the same place at the same width: one is
+	 *  a leftover copy (see the header). Height is left out — a republish
+	 *  with a new aspect ratio changes it. */
+	const STACK_TOLERANCE_PT = 1
+	const stacked = (a, b) =>
+		a.slideId === b.slideId &&
+		a.id === b.id &&
+		["left", "top", "width"].every((side) => Math.abs(a.geometry[side] - b.geometry[side]) <= STACK_TOLERANCE_PT)
+
+	/** Split `figures` (slide order, back to front within a slide) into the
+	 *  ones to keep and the stacked copies to remove. Of a stack, the copy
+	 *  holding the current picture stays (`currentHash(figure)`), the
+	 *  front-most when several or none do — the same pick whoever runs it. */
+	const splitStacks = (figures, currentHash) => {
+		const stacks = []
+		for (const figure of figures) {
+			const stack = stacks.find((members) => stacked(members[0], figure))
+			if (stack) stack.push(figure)
+			else stacks.push([figure])
+		}
+		const keep = new Set()
+		for (const members of stacks) {
+			const fresh = members.filter((figure) => figure.hash && figure.hash === currentHash(figure))
+			const pool = fresh.length > 0 ? fresh : members
+			keep.add(pool[pool.length - 1])
+		}
+		return { kept: figures.filter((figure) => keep.has(figure)), extras: figures.filter((figure) => !keep.has(figure)) }
+	}
+
+	/** Remove the stacked copies among `figures`; → the figures that stay. */
+	const removeStackedCopies = async (figures, currentHash) => {
+		const { kept, extras } = splitStacks(figures, currentHash)
+		for (const extra of extras) {
+			try {
+				await deleteShape(extra.slideId, extra.shapeId)
+				log(`slide ${extra.slideNumber}, ${extra.id}: removed a stacked copy`)
+			} catch (error) {
+				log(`slide ${extra.slideNumber}, ${extra.id}: couldn't remove a stacked copy: ${errorText(error)}`)
+			}
+		}
+		return kept
+	}
+
+	/** Just before a figure is replaced: is it still on its slide, and has
+	 *  someone else's copy of the add-in already put the new picture there?
+	 *  → "gone" | "replaced" | "stale". */
+	const recheck = (figure, picture) =>
+		PowerPoint.run(async (context) => {
+			const slide = context.presentation.slides.getItem(figure.slideId)
+			slide.load("id")
+			const onSlide = await figuresOnSlide(context, slide, figure.slideNumber)
+			if (!onSlide.some((other) => other.shapeId === figure.shapeId)) return "gone"
+			const replaced = onSlide.some(
+				(other) =>
+					other.shapeId !== figure.shapeId && stacked(other, figure) && picture.hash && other.hash === picture.hash,
+			)
+			return replaced ? "replaced" : "stale"
 		})
 
 	/** Bring one figure up to date with `picture`. → "current" (same
@@ -481,6 +619,14 @@
 			})
 			return "swapped"
 		}
+		// Someone else's copy of the add-in may have replaced it since the
+		// figures were listed (see the header): then nothing is inserted.
+		const state = await recheck(figure, picture)
+		if (state === "gone") return "current"
+		if (state === "replaced") {
+			await deleteShape(figure.slideId, figure.shapeId)
+			return "swapped"
+		}
 		// placePicture throws if the new picture can't be placed AND tagged,
 		// so the old figure is only deleted once its replacement is tracked.
 		await placePicture(
@@ -489,10 +635,7 @@
 			{ ...geometry, height: aspectChanged ? wantHeight : geometry.height },
 			figure.slideId,
 		)
-		await PowerPoint.run(async (context) => {
-			context.presentation.slides.getItem(figure.slideId).shapes.getItem(figure.shapeId).delete()
-			await context.sync()
-		})
+		await deleteShape(figure.slideId, figure.shapeId)
 		return "reinserted"
 	}
 
@@ -671,7 +814,8 @@
 
 	const refreshFigures = async (trigger) => {
 		try {
-			const figures = await collectFigures()
+			const listed = await collectFigures()
+			let figures = listed
 			if (figures.length === 0) {
 				lastChecked = new Date()
 				await showFigures(figures)
@@ -691,6 +835,8 @@
 					problems.set(key, await fetchProblem(id, error))
 				}
 			}
+			const currentHash = (figure) => (pictures.get(`${figure.format}:${figure.id}`) || {}).hash
+			figures = await removeStackedCopies(listed, currentHash)
 			// Where the user is, so a re-insert (which selects the figure's
 			// slide) can hand the slide back afterwards.
 			const home = await currentSlideId().catch(() => null)
