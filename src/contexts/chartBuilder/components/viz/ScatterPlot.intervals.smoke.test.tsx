@@ -241,7 +241,7 @@ describe("interval layer — error bars", () => {
 		expect(marksOf(c, "errorBars")).toHaveLength(1)
 	})
 
-	it("a ± variable: the measure position plus and minus it, with Low / High in the tooltip", () => {
+	it("a ± variable: the measure position plus and minus it, its bounds in the tooltip named from the measure", () => {
 		const c = mount({
 			fields: { clinic: "categorical", score: "quantitative", margin: "quantitative" },
 			rows: [
@@ -252,15 +252,16 @@ describe("interval layer — error bars", () => {
 		})
 		const bars = marksOf(c, "errorBars")
 		expect(bars).toHaveLength(2)
-		// Hovering the bar shows the row, then its Low and High.
+		// Hovering the bar shows the row, then its two bounds — "score low"
+		// and "score high", the names the data labels offer them under.
 		fireEvent.mouseEnter(bars[1] as Element, { clientX: 10, clientY: 10 })
 		const rows = tooltipRows()
-		expect(rows).toContain("Low: 81")
-		expect(rows).toContain("High: 87")
-		expect(rows.indexOf("Low: 81")).toBeGreaterThan(rows.indexOf("margin: -3"))
+		expect(rows).toContain("score low: 81")
+		expect(rows).toContain("score high: 87")
+		expect(rows.indexOf("score low: 81")).toBeGreaterThan(rows.indexOf("margin: -3"))
 	})
 
-	it("hides Low / High with the ± variable unchecked in Fields shown", () => {
+	it("hides the bounds with the ± variable unchecked in Fields shown", () => {
 		const c = mount({
 			fields: { clinic: "categorical", score: "quantitative", margin: "quantitative" },
 			rows: [{ clinic: "Eastgate", score: "78", margin: "4" }],
@@ -271,14 +272,14 @@ describe("interval layer — error bars", () => {
 		expect(tooltipRows()).toEqual(["clinic: Eastgate", "score: 78"])
 	})
 
-	it("a point hover lists Low / High too", () => {
+	it("a point hover lists the bounds too", () => {
 		const c = mount({
 			fields: { clinic: "categorical", score: "quantitative", margin: "quantitative" },
 			rows: [{ clinic: "Eastgate", score: "78", margin: "4" }],
 			encodings: { x: "clinic", y: "score", interval: "margin" },
 		})
 		fireEvent.mouseEnter(points(c)[0] as Element, { clientX: 10, clientY: 10 })
-		expect(tooltipRows()).toEqual(expect.arrayContaining(["Low: 74", "High: 82"]))
+		expect(tooltipRows()).toEqual(expect.arrayContaining(["score low: 74", "score high: 82"]))
 	})
 
 	it("draws nothing for a pair whose variable is no longer quantitative; the points stay", () => {

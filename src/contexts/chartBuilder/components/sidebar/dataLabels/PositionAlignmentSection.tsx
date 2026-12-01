@@ -28,7 +28,7 @@ export const PositionAlignmentSection = ({ m }: { m: DataLabelsPanelModel }) => 
 		modeDef,
 		isRingLabels,
 		isPolarMode,
-		isBarMode,
+		placementApplies,
 		isComboMode,
 		isAreaMode,
 		selection,
@@ -63,7 +63,7 @@ export const PositionAlignmentSection = ({ m }: { m: DataLabelsPanelModel }) => 
 		anyOwn(merged.fieldAlignments) ||
 		anyOwn(merged.fieldLayouts) ||
 		anyOwn(merged.fieldOffsets) ||
-		(isBarMode && anyOwn(merged.fieldBarPlacements)) ||
+		(placementApplies && anyOwn(merged.fieldBarPlacements)) ||
 		(isComboMode &&
 			(anyOwn(merged.fieldLayers) ||
 				(primaryLabel &&
@@ -76,8 +76,8 @@ export const PositionAlignmentSection = ({ m }: { m: DataLabelsPanelModel }) => 
 				merged.avoidOverlaps === true ||
 				merged.xOffset !== 0 ||
 				merged.yOffset !== 0 ||
-				(isBarMode && !primaryOnMarks && primaryPosition !== "center") ||
-				(isBarMode && !primaryOnMarks && primarySide !== "center"))) ||
+				(placementApplies && !primaryOnMarks && primaryPosition !== "center") ||
+				(placementApplies && !primaryOnMarks && primarySide !== "center"))) ||
 		ownLabelKeys.some(
 			(k) => (merged.fieldPositionRules?.[k]?.length ?? 0) > 0
 		) ||

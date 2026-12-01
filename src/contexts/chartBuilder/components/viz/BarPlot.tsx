@@ -78,6 +78,7 @@ import {
 	barTotalsByLedger,
 } from "../../lib/barTotalLabel"
 import { BAR_LABEL_EDGE_PAD_PX } from "../../lib/dataLabelsLayout"
+import { measureRunDirection, placeLabel } from "../../lib/labelPlacement"
 import { formatSingleLabel } from "../../lib/dataLabelsStyle"
 import { formatTextValue } from "../../lib/textEncoding"
 import type { Encodings, FieldType } from "../../lib/types"
@@ -1804,7 +1805,12 @@ export const buildBarAnchors = ({
 	/** The mapped value field's Label format spec (from
 	 *  `DataLabelsConfig.fieldFormats`); wins over `decimals` when set. */
 	formatSpec?: string | null
-	/** Where the label sits on the slice's measure axis. Defaults to "center". */
+	/** Where the label sits on the slice's measure axis. Defaults to
+	 *  "center". "outside-end" also hangs the label clear of the slice's tip
+	 *  the way the bar grows (`labelHang`): on vertical bars the block's
+	 *  bottom (top, below a negative bar) sits on the point, on horizontal
+	 *  bars the text starts (ends, left of a negative bar) there — the
+	 *  anchor's `vAlign` / `hAlign`. */
 	position?: "center" | "inside-base" | "inside-end" | "outside-end"
 	/** Which side of the slice the label sits on across the CATEGORY axis
 	 *  (`DataLabelsConfig.barLabelSide`). "before" / "after" anchor the label
@@ -1873,27 +1879,7 @@ export const buildBarAnchors = ({
 	const pos = position ?? "center"
 	const pad = outsideOffsetPx ?? BAR_LABEL_EDGE_PAD_PX
 	const catSide = side ?? "center"
-	// Beside the bar: the block hangs away from the slice. Vertical bars fix
-	// the text alignment (left of the bar → text ends at the anchor; right →
-	// starts there); horizontal bars fix which vertical edge of the block
-	// meets the anchor (above → block bottom; below → block top).
-	const hangFor = (
-		s: NonNullable<typeof side>
-	): Pick<DataLabelAnchor, "hAlign" | "vAlign"> => ({
-		hAlign:
-			aggregation.isVertical && s !== "center"
-				? s === "after"
-					? "left"
-					: "right"
-				: undefined,
-		vAlign:
-			!aggregation.isVertical && s !== "center"
-				? s === "after"
-					? "top"
-					: "bottom"
-				: undefined,
-	})
-	const { hAlign, vAlign } = hangFor(catSide)
+	const measureAxis = aggregation.isVertical ? "y" : "x"
 	// Per-variable placements resolve against the layer-wide pair; only
 	// fields with an entry get a resolved point on the anchor.
 	const ownPlacements = Object.entries(fieldPlacements ?? {}).map(
@@ -1962,45 +1948,31 @@ export const buildBarAnchors = ({
 			// Anchors use raw geometry (no clamp), matching prior behavior.
 			const sliceStart = g.measureStart
 			const sliceEnd = g.measureEnd
-			const catCenter = sliceCatPos + sliceCatSize / 2
-			// Category-axis point: the slice's center, or — beside the bar —
-			// its leading / trailing edge pushed off by the pad. The band
-			// runs left→right (vertical bars) or top→bottom (horizontal), so
-			// "before" is left / above and "after" is right / below.
-			const catPointFor = (s: NonNullable<typeof side>) =>
-				s === "before"
-					? sliceCatPos - pad
-					: s === "after"
-						? sliceCatPos + sliceCatSize + pad
-						: catCenter
-			const catPoint = catPointFor(catSide)
-
-			// Pixel positions of the slice's start/end on the measure axis. For
-			// vertical bars, end is "up" (smaller y); for horizontal, end is
-			// "right" (larger x). The scale already encodes that orientation.
+			// The slice on both axes, placed by the shared Placement math
+			// (`lib/labelPlacement.ts`, which interval labels use too). The
+			// band runs left→right (vertical bars) or top→bottom (horizontal),
+			// so "before" is left / above and "after" is right / below. On
+			// the measure axis the slice runs from its start to its end — for
+			// vertical bars the end is "up" (smaller y), for horizontal ones
+			// "right" (larger x); the scale already encodes that orientation —
+			// and "past the end" points the way it grows.
 			const startPx = measureScale(sliceStart)
 			const endPx = measureScale(sliceEnd)
-			const measurePointFor = (p: NonNullable<typeof position>) => {
-				if (p === "center") return (startPx + endPx) / 2
-				const direction = endPx >= startPx ? 1 : -1
-				if (p === "inside-base") return startPx + direction * pad
-				if (p === "inside-end") return endPx - direction * pad
-				// outside-end: just past the slice end
-				return endPx + direction * pad
+			const run = {
+				startPx,
+				endPx,
+				direction: measureRunDirection(startPx, endPx),
 			}
-			const measurePoint = measurePointFor(pos)
+			const span = { startPx: sliceCatPos, endPx: sliceCatPos + sliceCatSize }
+			const placeAt = (
+				p: NonNullable<typeof position>,
+				s: NonNullable<typeof side>
+			) => placeLabel({ measureAxis, run, span, position: p, side: s, pad })
+			const base = placeAt(pos, catSide)
 			let fieldPoints: DataLabelAnchor["fieldPlacements"]
 			if (ownPlacements.length > 0) {
 				fieldPoints = {}
-				for (const [field, p, s] of ownPlacements) {
-					const m = measurePointFor(p)
-					const c = catPointFor(s)
-					fieldPoints[field] = {
-						cx: aggregation.isVertical ? c : m,
-						cy: aggregation.isVertical ? m : c,
-						...hangFor(s),
-					}
-				}
+				for (const [field, p, s] of ownPlacements) fieldPoints[field] = placeAt(p, s)
 			}
 
 			// A mirrored bar's sign is render-time only — label the magnitude.
@@ -2063,10 +2035,10 @@ export const buildBarAnchors = ({
 			anchors.push({
 				row,
 				sourceRows: slice.rows,
-				cx: aggregation.isVertical ? catPoint : measurePoint,
-				cy: aggregation.isVertical ? measurePoint : catPoint,
-				hAlign,
-				vAlign,
+				cx: base.cx,
+				cy: base.cy,
+				hAlign: base.hAlign,
+				vAlign: base.vAlign,
 				fieldPlacements: fieldPoints,
 				key: `${stack.category}|${slice.key}`,
 				series,

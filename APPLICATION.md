@@ -1375,6 +1375,13 @@ pairs drawn as Box, with a direction variable on Color, is a
 candlestick, and Ticks makes it OHLC; `x` + one pair drawn as Segment
 is a dumbbell from two columns.
 
+Data labels on intervals are ordinary data labels (§6.5): a label
+showing an interval variable — or one of the ± variable's bounds,
+offered as "<measure> low" / "<measure> high" — sits at that value,
+placed against its own end by the bars' Placement pair; every other
+label stays on the point; on `x + interval` labels need only the
+category row.
+
 **A Segment's ends.** Each end of a segment is a point, drawn exactly as
 the chart's points are (glyph, size, fill, outline, every variable the
 row's point reads), so untouched the two ends look alike; the segment's
@@ -1400,8 +1407,9 @@ variable gets, and draws the usual legend: one section titled
 "Interval ends" listing the variables, combined across Color, the
 outline's color, Opacity, Shape, Size, Saturation and Brightness like
 any shared variable, its entries hovering the ends of their variable
-(the outline's own opacity, saturation, brightness and thickness draw
-no legend, as for a real variable). It styles ONLY the end glyphs: the
+— and the data labels sitting at those ends (§6.5) — (the outline's own
+opacity, saturation, brightness and thickness draw no legend, as for a
+real variable). It styles ONLY the end glyphs: the
 line stays the Interval line, the chart's other points draw as if it
 were unmapped, and a row or part mapped to a real variable keeps
 styling both ends by the row (Color on a variable with Shape on
@@ -4290,6 +4298,47 @@ turns labels on this way gets a note naming the position and
 `dataLabelsConfig.barLabelPosition`, the setting that moves them along
 the bar.
 
+On a point or line chart whose intervals draw (§3.2, §3.3 "Intervals"),
+an interval label is an ordinary data label: every control below applies
+to it as it does to a point label, and only where it sits differs
+(`lib/intervalLabels.ts`). A label that shows a PLOTTED interval value —
+a drawn pair's From or To variable (not a Box's or the Ticks' undrawn
+third), or one of the ± variable's two bounds — sits at that value on the
+measure axis, row by row, at the row's category; a label showing several
+of them is placed against the span from the lowest to the highest value
+it shows. A label that shows the measure (alone, or among other
+variables: `{rate} ({lo}–{hi})`), or nothing plotted, stays on the point
+as it does today. The measure-axis row (Y on a vertical chart, X on a
+horizontal one) reads **Its own value** while untouched — unset, or
+naming the chart's measure, inherited or stored by a settings patch —
+and stores nothing (picking it clears the row); the chart's measure is
+not listed there, since a label showing it sits at it either way. Naming
+any OTHER variable there moves every label to it, as on any chart, and
+**— none —** hides every label, as on any chart. With nothing on the
+measure axis (`x + interval`) labels need only the category row: a
+label at an interval value draws (such charts used to draw no labels at
+all), and one showing nothing plotted — a city name — has no position
+and draws nothing, exactly as an ordinary label with no Y. The panel
+says so in one line under the measure row ("Labels sit at the interval
+values they show. One that shows none of them draws only once Y position
+names a variable.") until the row names a variable, which positions every
+label as today. The single ± variable's two bounds have no column, so
+they are offered under Value and in the "Multiple variables…" checklist
+the way Bar total is, NAMED FROM THE DATA: "<measure> low" and
+"<measure> high" (`score low`, `score high`) — the same names the tooltip
+rows use (§10). The name is the dropdown entry, the `{score low}` token
+and the key in every per-label map; a data set column of that exact name
+wins and the computed bound isn't offered; a rename of the measure (or a
+template rebind) renames them wherever they are stored (values, composed
+labels, per-label maps). They print in the measure's label format unless
+given their own (a read-time fold, like the dollar / percent hints: the
+Label format box still reads Auto). Labels on the intervals take the
+bars' **Placement** pair (below), worded for marks. A label at one
+Segment end fades with that end when an "Interval ends" legend entry is
+hovered, as the end's glyph does; labels take no "Interval ends" color
+of their own — their color is the Data Labels Color controls', as for
+every label.
+
 The layer also has these controls:
 
 In the TREE layouts (packed circles / treemap / sunburst) labels are
@@ -4517,7 +4566,12 @@ check (`arcWrapLevels` in `DataLabelsConfig`).
   the chart's primary axis (rightmost = last for vertical charts,
   bottom-most for horizontal), not row-order-ranked; "series" is the hue
   field (areas) or connection field (line charts), with no mapped
-  series treated as one implicit group. A one-point series counts as
+  series treated as one implicit group. On a chart whose intervals draw,
+  the ends run along the intervals' category axis whatever its type, so
+  a horizontal chart whose categories are dates ranks down Y rather than
+  along the measure (the layer and the reserve alike); a point chart
+  without intervals still reads a temporal or numeric Y as no category
+  axis. A one-point series counts as
   "last". Legacy saves with the old "Only show last label per series"
   toggle read as "Last per series".
   **Bars, stacked areas and multiple pies** hand the layer an explicit
@@ -4731,15 +4785,37 @@ check (`arcWrapLevels` in `DataLabelsConfig`).
   The selection is ignored
   — every label draws — when the chart stops being faceted, so a stored
   selection never blanks an unfaceted chart.
-- Bar charts get a **Placement** group (a hairline-topped group header,
-  styled like Adjust position) holding two dropdowns, **Vertical** and
+- Bar charts — and point or line charts whose intervals draw — get a
+  **Placement** group (a hairline-topped group header, styled like
+  Adjust position) holding two dropdowns, **Vertical** and
   **Horizontal**, named by the screen direction they move labels in —
   so which one is the measure-axis placement swaps with orientation:
   on vertical bars Vertical is the measure-axis placement and
   Horizontal the category-axis side; on horizontal bars the reverse.
-- **Measure-axis placement** (bars only; "Vertical" on vertical bars)
-  — center (default) / inside, near base / inside, near end / outside
-  the end of the bar, along each slice's measure extent.
+  The math is one implementation for both (`lib/labelPlacement.ts`).
+- **Measure-axis placement** ("Vertical" on vertical bars) — center
+  (default) / inside, near base / inside, near end / outside the end of
+  the bar, along each slice's measure extent. On intervals the choices
+  read **On its value** (default) / **Inside the end** / **Outside the
+  end** — an interval has no base, so a stored "inside, near base" reads
+  and draws as on its value. A label at one interval end is placed
+  against ITS end, which points away from the other end of its own
+  interval in each row (so a dumbbell that rises in one row and falls in
+  the next puts each label outside its own end; ends that meet: From
+  down, To up); a label showing several values against the span from the
+  lowest to the highest it shows, like a bar from base to tip (On its
+  value is then the middle of the span — a `{min}–{max}` range label
+  centers in its bar); a label on the point against the point. **Outside
+  the end hangs the label clear of the end**, on bars and intervals
+  alike: the block's near edge, not its middle, sits the 4px pad past it
+  — on a vertical chart the block's bottom above an end that points up
+  (its top below one that points down), on a horizontal one the text
+  starting right of an end that points right (ending left of one that
+  points left). Bar labels set to Outside the end moved out by half a
+  line when this arrived (on horizontal bars, by half their width). On a
+  horizontal chart that fixes the text alignment, so the Align controls
+  hide while a label sits outside the end there, as they do beside a
+  vertical bar.
 - With separate variables (Combine variables unchecked) the whole
   Position and alignment section becomes one collapsible
   subsection PER VARIABLE (titled by field, like the Color / Size /
@@ -4769,10 +4845,17 @@ check (`arcWrapLevels` in `DataLabelsConfig`).
   variable with it off never moves. So e.g. the category name sits
   beside the bar while the value stays centered inside it. A variable
   beside a vertical bar loses only its own Align row.
-- **Side placement** (bars only; "Horizontal" on vertical bars) —
+- **Side placement** ("Horizontal" on vertical bars) —
   which side of the bar labels sit on,
   across the category axis: centered on the bar (default), or beside
   it — left / right of a vertical bar, above / below a horizontal one.
+  On intervals it reads **Centered on the mark** / **Left of the mark**
+  / **Right of the mark** (above / below on a horizontal chart), and the
+  mark is the row's whole interval drawing — a box (whiskers included),
+  a bar or the ticks reach their half-width, error bars their caps (a
+  thick bar alone its stroke), a Segment end its own dot's radius, a band
+  nothing — so labels set beside a box line up in a column; a label on
+  the point sits beside the point (under Box, beside the box).
   Beside the bar, the anchor is the bar's EDGE plus a 4px pad, not its
   center, so the Adjust-position nudges measure from the edge and a
   label placed beside a bar keeps that distance however wide the bar
@@ -4784,7 +4867,8 @@ check (`arcWrapLevels` in `DataLabelsConfig`).
   is set, series-end and per-variable alignments included. On a
   horizontal bar the side picks which edge of the label block meets
   the anchor (above → block bottom, below → block top) and Align
-  stays the user's. The layout reserve for vertical bars follows the
+  stays the user's (unless the label also sits outside the end, which
+  fixes it). The layout reserve for vertical bars follows the
   forced alignment and the pad so a label beside the last bar stays
   in the viewport.
 - **Layer position** (areas only) — the same four placements along each
@@ -4928,7 +5012,9 @@ check (`arcWrapLevels` in `DataLabelsConfig`).
 When data labels are mapped — position field(s) AND a value, the same
 gate that renders them; a chart drawing no labels reserves nothing —
 the solver reserves extra right-margin
-space if the rightmost label would extend past the plot edge. The
+space if the rightmost label would extend past the plot edge (labels on
+a chart's intervals included, `x + interval` too, a ± bound measured as
+though it were a column). The
 amount is estimated from the longest formatted value × font size ×
 0.55 × alignment fraction (full width for left-anchored, half for
 center, none for right-anchored), minus the existing default right
@@ -4940,7 +5026,11 @@ room it actually needs. Position rules contribute one extra profile per
 rule (its X offset over the base template / alignment), so a rule that
 pushes matching labels past an edge still gets margin — a per-variable
 rule over that variable's own profile, so its template and bar side
-still drive the width.
+still drive the width. A Placement that hangs the text sideways is
+mirrored: beside a vertical mark the label takes the forced alignment
+and the pad; outside the end on a horizontal chart it reserves the full
+width plus the pad on the side its ends point — a bar's sign (both on a
+mirrored axis), an interval label's ends row by row.
 
 ---
 
@@ -5707,10 +5797,13 @@ template reaches them by name (`{{Median}}`).
 
 **A ± interval shows its ends.** With a single Interval variable
 (§3.2) a point's or a line's hover adds two rows after the row's own
-fields: **Low** and **High**, the measure minus and plus the variable
-(`intervalTooltipFields`). They print in the MEASURE's format and appear
+fields, named from the data: **"<measure> low"** and **"<measure>
+high"** ("score low", "score high" — the measure minus and plus the
+variable, `intervalTooltipFields`), the names the data labels offer them
+under (§6.5). They print in the MEASURE's format and appear
 while the Interval variable's "Fields shown" checkbox is on, as the box
-statistics follow theirs; a row with a blank end shows neither. From /
+statistics follow theirs; a row with a blank end shows neither, and a
+data set column already named so shows instead of the computed row. From /
 To pairs add nothing: their variables are the row's own columns and
 show like any other field. Hovering an interval mark shows its row.
 

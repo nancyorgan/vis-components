@@ -13,9 +13,8 @@ import { Checkbox } from "../../../../../components/ui/Checkbox"
 import { AlignmentControl } from "../LabelsPanel"
 import { PositionRulesEditor } from "./PositionRulesEditor"
 import {
-	BAR_POSITION_OPTIONS,
 	DEFAULT_WRAP_CHARS,
-	barSideOptions,
+	placementOptions,
 } from "./panelOptions"
 import type { DataLabelsPanelModel } from "./useDataLabelsPanelModel"
 import {
@@ -39,7 +38,9 @@ export const OwnLabelPositionSection = ({
 		isRingLabels,
 		isPolarMode,
 		isBarMode,
-		isVerticalBars,
+		placementApplies,
+		placementVertical,
+		shownPosition,
 		isComboMode,
 		layerFor,
 		sideLocksAlignmentFor,
@@ -102,25 +103,26 @@ export const OwnLabelPositionSection = ({
 		ownOffsets.yOffset != null ||
 		ownRules.length > 0 ||
 		(isComboMode && merged.fieldLayers?.[name] != null) ||
-		(isBarMode && !ownOnMarks && Object.keys(ownPlacement).length > 0) ||
+		(placementApplies && !ownOnMarks && Object.keys(ownPlacement).length > 0) ||
 		(isPolarMode && Object.keys(ownPolar).length > 0)
+	const options = placementOptions(isBarMode, placementVertical)
 	const measureSelect = (
 		<SelectInput
-			label={isVerticalBars ? "Vertical" : "Horizontal"}
+			label={placementVertical ? "Vertical" : "Horizontal"}
 			labelClassName={LABEL_COL}
-			value={
+			value={shownPosition(
 				ownPlacement.position ?? merged.barLabelPosition ?? "center"
-			}
-			options={BAR_POSITION_OPTIONS}
+			)}
+			options={options.positions}
 			onChange={(position) => patchPlacement({ position })}
 		/>
 	)
 	const sideSelect = (
 		<SelectInput
-			label={isVerticalBars ? "Horizontal" : "Vertical"}
+			label={placementVertical ? "Horizontal" : "Vertical"}
 			labelClassName={LABEL_COL}
 			value={ownPlacement.side ?? merged.barLabelSide ?? "center"}
-			options={barSideOptions(isVerticalBars)}
+			options={options.sides}
 			onChange={(side) => patchPlacement({ side })}
 		/>
 	)
@@ -130,7 +132,8 @@ export const OwnLabelPositionSection = ({
 			changed={changed}
 		>
 			{isComboMode && layerControl(m, name, labelKeys.pieces[name] ?? [])}
-			{/* Beside a vertical bar the side sets the alignment. */}
+			{/* Beside a vertical mark, or past a horizontal end, the
+			 *  placement sets the alignment. */}
 			{!sideLocksAlignmentFor(name) && (
 				<div className="flex items-center gap-2 text-sm">
 					<span className={LABEL_COL}>Align</span>
@@ -194,11 +197,11 @@ export const OwnLabelPositionSection = ({
 				checked={avoid}
 				onChange={(avoidOverlaps) => patchLayout({ avoidOverlaps })}
 			/>
-			{isBarMode && !ownOnMarks && (
+			{placementApplies && !ownOnMarks && (
 				<div className="vc-divider-group">
 					<span className="vc-group-header">Placement</span>
-					{isVerticalBars ? measureSelect : sideSelect}
-					{isVerticalBars ? sideSelect : measureSelect}
+					{placementVertical ? measureSelect : sideSelect}
+					{placementVertical ? sideSelect : measureSelect}
 				</div>
 			)}
 			<div className="vc-divider-group">

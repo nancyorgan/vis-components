@@ -19,13 +19,15 @@ export const primaryLabelPlacement = (m: DataLabelsPanelModel) => {
 		sideLocksAlignmentFor,
 		labelKeys,
 		loneLabelKey,
+		shownPosition,
 	} = m
 	const primaryPlacement: FieldBarPlacement =
 		loneLabelKey === null
 			? {}
 			: (merged.fieldBarPlacements?.[loneLabelKey] ?? {})
-	const primaryPosition =
+	const primaryPosition = shownPosition(
 		primaryPlacement.position ?? merged.barLabelPosition ?? "center"
+	)
 	const primarySide = primaryPlacement.side ?? merged.barLabelSide ?? "center"
 	const setPrimaryPlacement = (p: FieldBarPlacement) =>
 		loneLabelKey === null

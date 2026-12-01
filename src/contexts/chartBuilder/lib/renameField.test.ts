@@ -301,6 +301,57 @@ describe("renameFieldInConfigs — standard (view-field) rewrite", () => {
 		expect(swapped.channelConfigs.interval?.pairs?.[0]).toEqual({ from: "region", to: "sales" })
 	})
 
+	it("renames a ± variable's bound labels ('sales low' / 'sales high') with their measure", () => {
+		const state = baseState()
+		state.encodings = { ...state.encodings, x: { field: "region" }, y: { field: "sales" }, interval: { field: "margin" } }
+		state.dataLabelsEncodings = {
+			...state.dataLabelsEncodings,
+			value: { field: null, multiField: true, fields: ["sales low", "sales high"] },
+		}
+		state.dataLabelsConfig = {
+			...DEFAULT_DATA_LABELS_CONFIG,
+			composedLabels: [
+				{ id: "sales low", template: "{sales low}" },
+				{ id: "lbl-1", template: "{sales low}–{sales high}" },
+			],
+			fieldFormats: { "sales high": ".1f" },
+			fieldBarPlacements: { "sales low": { position: "outside-end" } },
+			fieldColors: { "sales low": { field: null, singleColor: "#ff0000" } },
+		}
+		const withMargin = [...fields, q("margin")]
+		const next = renameFieldInConfigs(state, withMargin, "sales", "revenue")
+		expect(next.encodings.y?.field).toBe("revenue")
+		expect(next.dataLabelsEncodings?.value.fields).toEqual(["revenue low", "revenue high"])
+		expect(next.dataLabelsConfig?.composedLabels).toEqual([
+			{ id: "revenue low", template: "{revenue low}" },
+			{ id: "lbl-1", template: "{revenue low}–{revenue high}" },
+		])
+		expect(next.dataLabelsConfig?.fieldFormats).toEqual({ "revenue high": ".1f" })
+		expect(next.dataLabelsConfig?.fieldBarPlacements).toEqual({ "revenue low": { position: "outside-end" } })
+		expect(next.dataLabelsConfig?.fieldColors?.["revenue low"]?.singleColor).toBe("#ff0000")
+		// A template rebind (two names at once) carries them too.
+		const rebound = remapFieldsInConfigs(state, withMargin, { sales: "rate", region: "clinic" })
+		expect(rebound.dataLabelsEncodings?.value.fields).toEqual(["rate low", "rate high"])
+	})
+
+	it("leaves a real column of a bound's name alone, and pairs' labels alone", () => {
+		const state = baseState()
+		state.encodings = { ...state.encodings, x: { field: "region" }, y: { field: "sales" }, interval: { field: "margin" } }
+		state.dataLabelsEncodings = {
+			...state.dataLabelsEncodings,
+			value: { field: "sales low" },
+		}
+		const withColumn = [...fields, q("margin"), q("sales low")]
+		expect(renameFieldInConfigs(state, withColumn, "sales", "revenue").dataLabelsEncodings?.value.field).toBe(
+			"sales low"
+		)
+		const pairsState = { ...state, channelConfigs: { interval: { pairs: [{ from: "lo", to: "hi" }] } } }
+		expect(
+			renameFieldInConfigs(pairsState, [...fields, q("margin")], "sales", "revenue").dataLabelsEncodings?.value
+				.field
+		).toBe("sales low")
+	})
+
 	it("carries a From / To variable's Interval ends picks along — its color, glyph and size", () => {
 		const ends = { field: null, measureSource: "intervalEnds" as const }
 		const state = baseState()

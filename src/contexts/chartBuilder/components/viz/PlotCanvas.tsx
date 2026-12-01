@@ -236,9 +236,19 @@ export const PlotCanvas = ({
 			dataLabels.wrapText,
 			dataLabels.wrapMaxChars,
 			dataLabels.fieldLayouts,
-			// The render gate reads the (inherited or picked) position fields.
+			// The Placement pair forces the alignment of a label hung beside a
+			// vertical mark or past a horizontal end; the label list keys the
+			// per-label maps.
+			dataLabels.barLabelPosition,
+			dataLabels.barLabelSide,
+			dataLabels.fieldBarPlacements,
+			dataLabels.composedLabels,
+			// The render gate reads the (inherited or picked) position fields —
+			// and, on a chart's intervals, a measure row set to "— none —".
 			dataLabelsEncodings.x?.field,
 			dataLabelsEncodings.y?.field,
+			dataLabelsEncodings.x?.none,
+			dataLabelsEncodings.y?.none,
 			dataLabelsEncodings.angle?.field,
 			dataLabelsEncodings.value?.field,
 			dataLabelsEncodings.value?.multiField,

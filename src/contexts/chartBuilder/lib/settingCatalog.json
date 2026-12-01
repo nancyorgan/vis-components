@@ -13304,7 +13304,7 @@
 			]
 		},
 		"dataLabelsConfig.barLabelPosition": {
-			"doc": "Where labels sit along a bar's measure axis, when the chart is a bar chart and Data Labels' position-axis isn't mapped to a field. - `\"center\"` (default): slice midpoint — current behavior. - `\"inside-base\"`: just inside the bar near the zero baseline / stack-bottom for stacked bars.",
+			"doc": "Where labels sit along the measure axis on a bar chart (each slice) or on a point / line chart whose intervals draw (each label's own interval end, `lib/intervalLabels.ts`).",
 			"kinds": [
 				"string"
 			],
@@ -13316,7 +13316,7 @@
 			]
 		},
 		"dataLabelsConfig.barLabelSide": {
-			"doc": "Which side of the bar labels sit on, ACROSS the category axis (bars only). Sparse — absent = `\"center\"`. - `\"center\"` (default): on the bar's category center. - `\"before\"`: just past the bar's leading edge — LEFT of a vertical bar, ABOVE a horizontal one.",
+			"doc": "Which side of the mark labels sit on, ACROSS the category axis (bars, and labels on a chart's intervals — beside the error bar, box, bar, ticks or dot). Sparse — absent = `\"center\"`. - `\"center\"` (default): on the mark's category center.",
 			"kinds": [
 				"string"
 			],
@@ -13474,7 +13474,7 @@
 			]
 		},
 		"dataLabelsConfig.fieldBarPlacements": {
-			"doc": "Separate-variables mode only (`combineVariables === false`, where each variable is its own label on a bar): per-variable bar placement, keyed by field name — each variable's own measure-axis position and / or side, so e.g.",
+			"doc": "Separate-variables mode only (`combineVariables === false`, where each variable is its own label on a bar or an interval chart): per-label placement, keyed by the label's key — each label's own measure-axis position and / or side, so e.g.",
 			"kinds": [
 				"object"
 			]

@@ -8,6 +8,8 @@ import { SingleValuePanel, ValuePanel } from "./ValuePanel"
 import {
 	CHANNEL_LABEL,
 	DATA_LABELS_MULTI_VALUE,
+	DATA_LABELS_OWN_VALUE,
+	DATA_LABELS_OWN_VALUE_LABEL,
 } from "./panelOptions"
 import type { DataLabelsPanelModel } from "./useDataLabelsPanelModel"
 import { useLabelFieldOptions } from "./useLabelFieldOptions"
@@ -32,6 +34,9 @@ export const ChannelMappingRows = ({ m }: { m: DataLabelsPanelModel }) => {
 		isFlowMode,
 		isPolarMode,
 		barTotalOptions,
+		intervalPlan,
+		positionlessIntervalLabels,
+		intervalBoundValueOptions,
 		countryNameFormats,
 		multiFields,
 		labelTitles,
@@ -49,6 +54,7 @@ export const ChannelMappingRows = ({ m }: { m: DataLabelsPanelModel }) => {
 		flowFieldOptions,
 		xEligible,
 		yEligible,
+		positionShown,
 		labelDerivedHueOptions,
 		labelDerivedSizeOptions,
 		derivedHueValues,
@@ -88,23 +94,34 @@ export const ChannelMappingRows = ({ m }: { m: DataLabelsPanelModel }) => {
 				/>
 			) : (
 				<>
-					<DataLabelChannelRow
-						channel="x"
-						label={CHANNEL_LABEL.x}
-						value={encodings.x.field}
-						onChange={(v) => setField("x", v)}
-						eligible={xEligible}
-						disabled={isFlowMode}
-					/>
-
-					<DataLabelChannelRow
-						channel="y"
-						label={CHANNEL_LABEL.y}
-						value={encodings.y.field}
-						onChange={(v) => setField("y", v)}
-						eligible={yEligible}
-						disabled={isFlowMode}
-					/>
+					{(["x", "y"] as const).map((ch) => (
+						<DataLabelChannelRow
+							key={ch}
+							channel={ch}
+							label={CHANNEL_LABEL[ch]}
+							value={positionShown(ch)}
+							onChange={(v) => setField(ch, v)}
+							eligible={ch === "x" ? xEligible : yEligible}
+							disabled={isFlowMode}
+							// The intervals' measure row: untouched, each label sits
+							// at the value it shows (nothing stored).
+							derivedOptions={
+								intervalPlan?.axis === ch
+									? [{ value: DATA_LABELS_OWN_VALUE, label: DATA_LABELS_OWN_VALUE_LABEL }]
+									: undefined
+							}
+						/>
+					))}
+					{/* With nothing on the chart's measure axis, a label showing
+					 *  no interval value has no position — said here rather than
+					 *  the label silently drawing nothing. */}
+					{intervalPlan && positionlessIntervalLabels && (
+						<p className="vc-help px-2">
+							Labels sit at the interval values they show. One that shows
+							none of them draws only once {CHANNEL_LABEL[intervalPlan.axis]}{" "}
+							names a variable.
+						</p>
+					)}
 				</>
 			)}
 
@@ -116,7 +133,11 @@ export const ChannelMappingRows = ({ m }: { m: DataLabelsPanelModel }) => {
 				}
 				onChange={setValueField}
 				eligible={labelTextEligible}
-				derivedOptions={[...flowFieldOptions, ...barTotalOptions]}
+				derivedOptions={[
+					...flowFieldOptions,
+					...barTotalOptions,
+					...intervalBoundValueOptions,
+				]}
 				extraOptions={[
 					{ value: DATA_LABELS_MULTI_VALUE, label: "Multiple variables…" },
 				]}
@@ -135,6 +156,7 @@ export const ChannelMappingRows = ({ m }: { m: DataLabelsPanelModel }) => {
 							...labelTextEligible.map((f) => f.name),
 							...flowFieldOptions.map((o) => o.value),
 							...barTotalOptions.map((o) => o.value),
+							...intervalBoundValueOptions.map((o) => o.value),
 						]}
 						onFieldsChange={setValueFields}
 						countryNames={countryNameFormats}

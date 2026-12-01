@@ -12,9 +12,8 @@ import { SelectInput } from "../../../../../components/ui/SelectInput"
 import { Checkbox } from "../../../../../components/ui/Checkbox"
 import { AlignmentControl } from "../LabelsPanel"
 import {
-	BAR_POSITION_OPTIONS,
 	DEFAULT_WRAP_CHARS,
-	barSideOptions,
+	placementOptions,
 } from "./panelOptions"
 import type { DataLabelsPanelModel } from "./useDataLabelsPanelModel"
 import {
@@ -25,8 +24,8 @@ import {
 /** The layer-wide placement controls of "Position and alignment" (a single
  *  label, or a lone composed one): alignment — one row per label population
  *  when the series ends are split out — angle, wrapping, overlap avoidance,
- *  the combo's "Show on", the bar Placement pair and the area Layer
- *  position. */
+ *  the combo's "Show on", the Placement pair (bars, and labels on a chart's
+ *  intervals) and the area Layer position. */
 export const PrimaryPositionControls = ({
 	m,
 	p,
@@ -40,7 +39,8 @@ export const PrimaryPositionControls = ({
 		isRingLabels,
 		isPolarMode,
 		isBarMode,
-		isVerticalBars,
+		placementApplies,
+		placementVertical,
 		isComboMode,
 		marksLayerName,
 		isAreaMode,
@@ -161,21 +161,21 @@ export const PrimaryPositionControls = ({
 					</p>
 				</div>
 			)}
-			{isBarMode && primaryLabel && !primaryOnMarks && (
+			{placementApplies && primaryLabel && !primaryOnMarks && (
 				<div className="vc-divider-group">
 					<span className="vc-group-header">Placement</span>
 					<SelectInput
-						label={isVerticalBars ? "Vertical" : "Horizontal"}
+						label={placementVertical ? "Vertical" : "Horizontal"}
 						labelClassName={LABEL_COL}
 						value={primaryPosition}
-						options={BAR_POSITION_OPTIONS}
+						options={placementOptions(isBarMode, placementVertical).positions}
 						onChange={(position) => setPrimaryPlacement({ position })}
 					/>
 					<SelectInput
-						label={isVerticalBars ? "Horizontal" : "Vertical"}
+						label={placementVertical ? "Horizontal" : "Vertical"}
 						labelClassName={LABEL_COL}
 						value={primarySide}
-						options={barSideOptions(isVerticalBars)}
+						options={placementOptions(isBarMode, placementVertical).sides}
 						onChange={(side) => setPrimaryPlacement({ side })}
 					/>
 				</div>

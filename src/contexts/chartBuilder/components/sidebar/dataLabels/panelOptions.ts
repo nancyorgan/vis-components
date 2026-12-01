@@ -77,23 +77,60 @@ export const CHANNEL_LABEL: Record<DataLabelsChannel, string> = {
 	size: "Size",
 }
 
-/** Measure-axis placement options ("Vertical" on vertical bars). */
-export const BAR_POSITION_OPTIONS: {
+type PositionOption = {
 	value: NonNullable<DataLabelsConfig["barLabelPosition"]>
 	label: string
-}[] = [
+}
+type SideOption = {
+	value: NonNullable<DataLabelsConfig["barLabelSide"]>
+	label: string
+}
+
+/** Measure-axis placement options ("Vertical" on vertical bars). */
+export const BAR_POSITION_OPTIONS: PositionOption[] = [
 	{ value: "center", label: "Center of bar (default)" },
 	{ value: "inside-base", label: "Inside, near base" },
 	{ value: "inside-end", label: "Inside, near end" },
 	{ value: "outside-end", label: "Outside the end of the bar" },
 ]
 
+/** The same placements for a label on a chart's intervals: on the value it
+ *  shows (the middle of the values, when it shows several), or inside or
+ *  past its end. An interval has no base to sit inside. */
+export const INTERVAL_POSITION_OPTIONS: PositionOption[] = [
+	{ value: "center", label: "On its value (default)" },
+	{ value: "inside-end", label: "Inside the end" },
+	{ value: "outside-end", label: "Outside the end" },
+]
+
 /** Side options, named by orientation: left / right of a vertical bar,
  *  above / below a horizontal one. */
-export const barSideOptions = (
-	isVerticalBars: boolean
-): { value: NonNullable<DataLabelsConfig["barLabelSide"]>; label: string }[] => [
+export const barSideOptions = (isVerticalBars: boolean): SideOption[] => [
 	{ value: "center", label: "Centered on the bar (default)" },
 	{ value: "before", label: isVerticalBars ? "Left of the bar" : "Above the bar" },
 	{ value: "after", label: isVerticalBars ? "Right of the bar" : "Below the bar" },
 ]
+
+/** The side options for a label on a chart's intervals: beside its mark —
+ *  the error bar, box, bar, ticks or dot it sits at. */
+export const intervalSideOptions = (vertical: boolean): SideOption[] => [
+	{ value: "center", label: "Centered on the mark (default)" },
+	{ value: "before", label: vertical ? "Left of the mark" : "Above the mark" },
+	{ value: "after", label: vertical ? "Right of the mark" : "Below the mark" },
+]
+
+/** The Placement pair's two option lists for the chart: the bars' wording
+ *  on a bar chart, the marks' on a chart's intervals. */
+export const placementOptions = (
+	isBarMode: boolean,
+	vertical: boolean
+): { positions: PositionOption[]; sides: SideOption[] } =>
+	isBarMode
+		? { positions: BAR_POSITION_OPTIONS, sides: barSideOptions(vertical) }
+		: { positions: INTERVAL_POSITION_OPTIONS, sides: intervalSideOptions(vertical) }
+
+/** The Value list's entry for the intervals' measure-axis row left
+ *  untouched: each label sits at the value it shows. Never stored — picking
+ *  it clears the row. */
+export const DATA_LABELS_OWN_VALUE = "__own_value__"
+export const DATA_LABELS_OWN_VALUE_LABEL = "Its own value"

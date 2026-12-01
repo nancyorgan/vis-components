@@ -23,6 +23,18 @@ import { BAR_LABEL_EDGE_PAD_PX } from "../../../lib/dataLabelsLayout"
 import { buildLabelText } from "../../../lib/dataLabelsStyle"
 import { effectiveType } from "../../../lib/fieldType"
 import { ptToPx } from "../../../lib/fontUnit"
+import {
+	intervalBoundNames,
+	intervalLabelAnchor,
+	intervalLabelRun,
+	intervalLabelsPositioned,
+	intervalMeasureRowOverride,
+	intervalPlottedEnds,
+	usesIntervalBounds,
+	withIntervalBounds,
+} from "../../../lib/intervalLabels"
+import { resolveIntervalPlan, type IntervalPlan } from "../../../lib/intervals"
+import { parseNumericCell } from "../../../lib/scales"
 import type { MapConfig } from "../../../lib/mapConfig"
 import { wrapByCharCount } from "../../../lib/multilineText"
 import { BASE_MARGIN } from "../../../lib/plotLayout"
@@ -73,11 +85,16 @@ const MAX_MEASURED_CANDIDATES = 2000
 const labelsRender = (
 	mode: NonNullable<ReturnType<typeof getChartModeDef>>,
 	enc: DataLabelsEncodings,
+	plan: IntervalPlan | null,
 ): boolean => {
 	const { coordFamily, cartesianAxes } = mode.canvas
 	if (coordFamily === "cartesian" && !cartesianAxes.x && !cartesianAxes.y)
 		return true
-	const xy = Boolean(enc.x?.field) && Boolean(enc.y?.field)
+	// On a chart's intervals the category row alone can do (labels at
+	// interval values on `x + interval` — `intervalLabelsPositioned`).
+	const xy = plan
+		? intervalLabelsPositioned(plan, enc)
+		: Boolean(enc.x?.field) && Boolean(enc.y?.field)
 	const positionMapped =
 		coordFamily === "polar" ? Boolean(enc.angle?.field) || xy : xy
 	const valueMapped =
@@ -115,13 +132,22 @@ export const computeDataLabelOverflow = ({
 		mapConfig
 	)
 	if (memoMode.canvas.coordFamily === "geo") return empty
+	// The chart's intervals, when they draw: labels at interval values,
+	// placed by the Placement pair like bar labels (`lib/intervalLabels.ts`).
+	const getType = (name: string) => effectiveType(dataset, name, overrides)
+	const plan = resolveIntervalPlan(memoMode, encodings, channelConfigs, getType)
+	// Its ± bounds, offered as label values ("score low" / "score high"):
+	// no column, so a row carries its own while a label shows one.
+	const boundNames = plan
+		? intervalBoundNames(plan, dataset.fields.map((f) => f.name))
+		: null
 	// A chart that draws no labels reserves nothing. The y / length fallback
 	// below only composes the TEXT once labels exist; it used to double as
 	// the "labels exist" test, so an unlabeled chart with long category
 	// names reserved for the widest name on BOTH sides — on a row-faceted
 	// dumbbell of hospital names that squeezed the plot to a 33px sliver
 	// at export size and left a blank strip beside the row titles.
-	if (!labelsRender(memoMode, dataLabelsEncodings)) return empty
+	if (!labelsRender(memoMode, dataLabelsEncodings, plan)) return empty
 	// Data labels have their own encoding atom; the rendered text comes
 	// from that `value` mapping. Fall back to the chart's measure encoding
 	// when the data-labels value isn't explicitly mapped (mirrors
@@ -159,6 +185,10 @@ export const computeDataLabelOverflow = ({
 		/** A separate variable's own bar side (`fieldBarPlacements`), when
 		 *  it has one; the layer-wide side otherwise. */
 		side?: DataLabelsConfig["barLabelSide"]
+		/** Its own measure-axis placement, likewise. */
+		position?: DataLabelsConfig["barLabelPosition"]
+		/** The variables the label shows — which way its interval ends point. */
+		fields: readonly string[]
 		/** "Wrap text" target (characters per line) when the label wraps,
 		 *  null when it renders on one line. Mirrors the layer's
 		 *  `resolveFieldLayout`: a separate variable's own `fieldLayouts`
@@ -182,12 +212,16 @@ export const computeDataLabelOverflow = ({
 		a: DataLabelAlignment | null | undefined
 	): "left" | "center" | "right" | undefined =>
 		a === "outward" ? "center" : (a ?? undefined)
+	const singleLabelFields = [
+		value.field ?? dataLabelsEncodings.x?.field ?? dataLabelsEncodings.y?.field,
+	].filter((f): f is string => !!f)
 	const baseProfile: ReserveProfile = {
 		template: dataLabels.labelTemplate,
 		xOffset: dataLabels.xOffset ?? 0,
 		alignment: reserveAlignment(dataLabels.alignment) ?? "center",
 		edges: "both",
 		wrapMaxChars: wrapFor(null),
+		fields: singleLabelFields,
 	}
 	// Series-end populations only touch ONE horizontal edge when the series
 	// run along x: "first" anchors are the leftmost points, "last" the
@@ -201,7 +235,11 @@ export const computeDataLabelOverflow = ({
 	// at once, so a lone x value keeps both edges.
 	const { xField, yField } = axisFieldsFor(memoMode, encodings)
 	const yType = yField ? effectiveType(dataset, yField, overrides) : null
-	const endpointAxisIsX = !(yType === "categorical" || yType === "ordinal")
+	// On a chart's intervals the ends run along the intervals' category axis,
+	// as the layer ranks them.
+	const endpointAxisIsX = plan
+		? plan.categoryAxis === "x"
+		: !(yType === "categorical" || yType === "ordinal")
 	// Counted PER FACET PANEL: a faceted chart with one bar per panel has a
 	// single x value in every panel even though the dataset holds many, and
 	// each panel's series end is then both first and last — dropping an
@@ -253,9 +291,6 @@ export const computeDataLabelOverflow = ({
 	const marksFields = comboMarksFields(memoMode.id, encodings, channelConfigs)
 	const onMarks = (key: string | null, fields: ReadonlyArray<string>) =>
 		dataLabelLayerFor(dataLabels, key, fields, marksFields) === "marks"
-	const singleLabelFields = [
-		value.field ?? dataLabelsEncodings.x?.field ?? dataLabelsEncodings.y?.field,
-	].filter((f): f is string => !!f)
 	const ownProfile = (key: string, pop: "all" | "first" | "last"): ReserveProfile => ({
 		edges: edgesFor(pop),
 		xOffset: dataLabels.fieldOffsets?.[key]?.xOffset ?? baseProfile.xOffset,
@@ -265,8 +300,12 @@ export const computeDataLabelOverflow = ({
 		side: onMarks(key, labelKeys.pieces[key] ?? [])
 			? "center"
 			: dataLabels.fieldBarPlacements?.[key]?.side,
+		position: onMarks(key, labelKeys.pieces[key] ?? [])
+			? "center"
+			: dataLabels.fieldBarPlacements?.[key]?.position,
 		template: labelTemplates.get(key) ?? "",
 		wrapMaxChars: wrapFor(key),
+		fields: labelKeys.pieces[key] ?? [],
 	})
 	const profiles: ReserveProfile[] = presentPopulations(selection).flatMap(
 		(pop) => {
@@ -283,7 +322,10 @@ export const computeDataLabelOverflow = ({
 					edges: edgesFor(pop),
 					template: baseProfile.template,
 					wrapMaxChars: baseProfile.wrapMaxChars,
-					...(onMarks(null, singleLabelFields) ? { side: "center" as const } : {}),
+					fields: singleLabelFields,
+					...(onMarks(null, singleLabelFields)
+						? { side: "center" as const, position: "center" as const }
+						: {}),
 				},
 			]
 		}
@@ -309,15 +351,65 @@ export const computeDataLabelOverflow = ({
 			}
 		}
 	}
-	// Beside a VERTICAL bar (`barLabelSide`): the anchor is the bar's edge
-	// plus the pad and the text is forced to hang away from the bar, whatever
-	// alignment the profile carried — mirror both so the reserve covers the
-	// label where it draws. The edge itself sits no further out than the
-	// outermost category center the formula below already treats as the
-	// plot edge, so only the pad moves. Horizontal bars shift labels
-	// vertically, which this (left / right) reserve never models.
+	// The Placement pair (bars, and labels on a chart's intervals) forces the
+	// text alignment where it hangs a label sideways (`labelHang`); mirror it
+	// so the reserve covers the label where it draws.
+	//  - Beside the mark on a VERTICAL chart (`barLabelSide`): the anchor is
+	//    the mark's edge plus the pad and the text hangs away from it. The
+	//    edge itself sits no further out than the outermost category center
+	//    the formula below already treats as the plot edge, so only the pad
+	//    moves.
+	//  - Past the end on a HORIZONTAL chart (`barLabelPosition`
+	//    "outside-end"): the text starts a pad past an end that points right
+	//    (ends a pad short of one that points left), and the outermost end is
+	//    the plot edge — one profile per way the label's ends point: a bar's
+	//    sign (both on a mirrored axis), an interval label's per row.
+	// Horizontal sides and vertical ends shift labels up or down, which this
+	// (left / right) reserve never models.
 	const barSide = dataLabels.barLabelSide ?? "center"
-	if (isBarModeId(memoMode.id) && memoMode.canvas.measureAxis === "y") {
+	const barPosition = dataLabels.barLabelPosition ?? "center"
+	const placementAxis = isBarModeId(memoMode.id)
+		? (memoMode.canvas.measureAxis ?? null)
+		: (plan?.axis ?? null)
+	// Which ways a label's ends point along a horizontal measure axis.
+	const plotted = plan ? intervalPlottedEnds(plan, boundNames) : null
+	const overridden = plan
+		? intervalMeasureRowOverride(dataLabelsEncodings[plan.axis]?.field, plan) !== null
+		: false
+	const pointsOf = (fields: readonly string[]): { right: boolean; left: boolean } => {
+		if (!plan || !plotted) {
+			const lengthField = encodings.length?.field ?? null
+			const mirrored =
+				!!channelConfigs.x?.mirror?.directionField ||
+				!!channelConfigs.y?.mirror?.directionField
+			let left = mirrored
+			let right = lengthField === null
+			if (lengthField)
+				for (const row of dataset.rows) {
+					const v = parseNumericCell(row[lengthField])
+					if (v === null) continue
+					if (v < 0) left = true
+					else right = true
+					if (left && right) break
+				}
+			return { right, left }
+		}
+		const anchor = overridden
+			? ({ kind: "point" } as const)
+			: intervalLabelAnchor(fields, plan, plotted)
+		if (anchor.kind === "point") return { right: true, left: false }
+		let right = false
+		let left = false
+		for (const row of dataset.rows) {
+			const run = intervalLabelRun(row, plan, anchor.ends)
+			if (!run) continue
+			if (run.outward > 0) right = true
+			else left = true
+			if (left && right) break
+		}
+		return { right, left }
+	}
+	if (placementAxis === "y") {
 		for (let i = 0; i < profiles.length; i++) {
 			const p = profiles[i]
 			const side = p.side ?? barSide
@@ -329,6 +421,21 @@ export const computeDataLabelOverflow = ({
 				xOffset: p.xOffset + (after ? BAR_LABEL_EDGE_PAD_PX : -BAR_LABEL_EDGE_PAD_PX),
 			}
 		}
+	} else if (placementAxis === "x") {
+		const hung: ReserveProfile[] = []
+		for (const p of profiles) {
+			if ((p.position ?? barPosition) !== "outside-end") {
+				hung.push(p)
+				continue
+			}
+			const ways = pointsOf(p.fields)
+			if (ways.right)
+				hung.push({ ...p, alignment: "left", xOffset: p.xOffset + BAR_LABEL_EDGE_PAD_PX })
+			if (ways.left)
+				hung.push({ ...p, alignment: "right", xOffset: p.xOffset - BAR_LABEL_EDGE_PAD_PX })
+		}
+		profiles.length = 0
+		for (const p of hung) profiles.push(p)
 	}
 	// Candidate RENDERED labels per distinct template, composed identically
 	// to the layer via `buildLabelText`. In multi-field mode that's the full
@@ -356,21 +463,29 @@ export const computeDataLabelOverflow = ({
 		(isMulti
 			? (value.fields ?? []).includes(barTotalField)
 			: value.field === barTotalField)
+	// Interval charts: the ± bounds are no column either, so each row
+	// carries its own while a label shows one (`withIntervalBounds`).
+	const usesBounds = usesIntervalBounds(boundNames, [
+		value.field,
+		...(isMulti ? (value.fields ?? []) : []),
+	])
 	const candidateRows =
-		barTotalField !== null && usesBarTotal
-			? withBarTotals(dataset.rows, barTotalField, {
-					keyFields: [
-						memoMode.canvas.measureAxis === "y" ? xField : yField,
-						encodings.facet?.field,
-						encodings.facetRow?.field,
-						encodings.facetCol?.field,
-						...resolveStackModes(channelConfigs, encodings)
-							.filter((m) => m.mode === "group")
-							.map((m) => encodings[m.channel]?.field),
-					].filter((f): f is string => !!f),
-					lengthField: encodings.length?.field ?? null,
-				})
-			: dataset.rows
+		plan && usesBounds
+			? withIntervalBounds(dataset.rows, plan, boundNames)
+			: barTotalField !== null && usesBarTotal
+				? withBarTotals(dataset.rows, barTotalField, {
+						keyFields: [
+							memoMode.canvas.measureAxis === "y" ? xField : yField,
+							encodings.facet?.field,
+							encodings.facetRow?.field,
+							encodings.facetCol?.field,
+							...resolveStackModes(channelConfigs, encodings)
+								.filter((m) => m.mode === "group")
+								.map((m) => encodings[m.channel]?.field),
+						].filter((f): f is string => !!f),
+						lengthField: encodings.length?.field ?? null,
+					})
+				: dataset.rows
 	// A label that WRAPS ("Wrap text") draws its lines stacked, so only its
 	// widest LINE can reach the edge: each candidate is split exactly as the
 	// layer splits it (`wrapByCharCount`) and the lines are the candidates.

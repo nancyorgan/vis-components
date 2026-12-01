@@ -34,6 +34,23 @@ import {
 	type LabelSelection,
 } from "../../lib/dataLabelsSelection"
 import { labelEntries, labelEntry } from "../../lib/labelPieces"
+import { BAR_LABEL_EDGE_PAD_PX } from "../../lib/dataLabelsLayout"
+import {
+	INTERVAL_ENDS_KEY,
+	intervalEndLevels,
+	intervalEndRow,
+} from "../../lib/intervalEnds"
+import {
+	intervalLabelAnchor,
+	intervalLabelRun,
+	intervalLabelsPositioned,
+	intervalMeasureRowOverride,
+	intervalPlottedEnds,
+	type IntervalBoundNames,
+	type IntervalEnd,
+} from "../../lib/intervalLabels"
+import type { IntervalPlan } from "../../lib/intervals"
+import { placeLabel, type LabelHang } from "../../lib/labelPlacement"
 import {
 	buildLabelSegments,
 	labelHueScaleParts,
@@ -203,6 +220,21 @@ export type DataLabelAnchor = {
 	>
 }
 
+/** What the row path needs to place labels on a chart's intervals. */
+export type IntervalLabelContext = {
+	plan: IntervalPlan
+	/** The ± bounds' names (`intervalBoundNames`); the rows carry their
+	 *  values (`withIntervalBounds`). Null for pairs. */
+	boundNames: IntervalBoundNames | null
+	/** How far a row's mark reaches across the category axis from its center
+	 *  (px) — what "beside the mark" clears: the interval drawn at `ends`, or
+	 *  the point (`ends` null). */
+	halfExtent: (
+		row: Record<string, unknown>,
+		ends: readonly IntervalEnd[] | null
+	) => number
+}
+
 type Props = {
 	/** Raw dataset rows. Used when `anchors` is omitted — one label per
 	 * row at (xScale(row[xField]), yScale(row[yField])). */
@@ -244,6 +276,13 @@ type Props = {
 	 * sit at the points whatever the mapping says — the bars' layer never
 	 * read the mapping either. Omitted = the mapping. */
 	positionFields?: { x: string | null; y: string | null }
+	/** Point and line charts whose intervals draw (`lib/intervalLabels.ts`):
+	 *  on the row path, a label showing a plotted interval value sits at that
+	 *  value in each row, every other label on the point, and the Placement
+	 *  pair (`barLabelPosition` / `barLabelSide` / `fieldBarPlacements`)
+	 *  places each against its mark. First / last then run along the
+	 *  intervals' category axis. Omitted = no intervals. */
+	intervals?: IntervalLabelContext
 	/** Geo only: "is this pixel open map space?" (ocean / no-data regions).
 	 * Handed to the 2-D overlap spread so displaced labels prefer landing
 	 * there over covering data-carrying regions. Unset → no preference. */
@@ -752,6 +791,7 @@ export const DataLabelsLayer = ({
 	positionGate = "xy",
 	labelFilter,
 	positionFields,
+	intervals,
 	preferOpenSpace,
 }: Props) => {
 	const encodings: DataLabelsEncodings = {
@@ -869,6 +909,10 @@ export const DataLabelsLayer = ({
 	// Layout-placed anchors (`"layout"`) skip both gates: the renderer has
 	// already chosen the labeled nodes and their text (names by default, the
 	// Value field when mapped), so an unmapped Value must not blank them.
+	// On a chart's intervals the category row alone can do: with nothing on
+	// the measure axis (`x + interval`) a label sits at the interval value it
+	// shows (`intervalLabelsPositioned`; "— none —" on the measure row still
+	// hides every label).
 	const positionMapped =
 		positionGate === "layout"
 			? true
@@ -876,7 +920,9 @@ export const DataLabelsLayer = ({
 				? Boolean(angleField) || (Boolean(xField) && Boolean(yField))
 				: positionGate === "geo"
 					? Boolean(encodings.geography?.field)
-					: Boolean(xField) && Boolean(yField)
+					: intervals && !positionFields
+						? intervalLabelsPositioned(intervals.plan, encodings)
+						: Boolean(xField) && Boolean(yField)
 	// "Value" is satisfied by a single mapped field OR multi-field mode with
 	// at least one field checked (multi-field mode leaves `value.field` null).
 	const valueMapped =
@@ -915,8 +961,14 @@ export const DataLabelsLayer = ({
 	// is the rightmost (largest cx). When it's y (horizontal bars/areas), use
 	// cy. xType/yType arrive from the caller via props so we don't need to
 	// know the chart mode here.
-	const lastAxis: "x" | "y" =
-		yType === "categorical" || yType === "ordinal" ? "y" : "x"
+	// On a chart's intervals the ends run along the intervals' category axis
+	// whatever its type — a horizontal chart whose categories are dates or
+	// numbers on Y ranks down Y, not along the measure.
+	const lastAxis: "x" | "y" = intervals
+		? intervals.plan.categoryAxis
+		: yType === "categorical" || yType === "ordinal"
+			? "y"
+			: "x"
 	const candidateRows = rowFilter ? rows.filter(rowFilter) : rows
 
 	// Per-variable label color (multi-field): one color slot per shown field
@@ -1164,7 +1216,8 @@ export const DataLabelsLayer = ({
 		/** The mark's dataset rows (`DataLabelAnchor.sourceRows`; the one row
 		 *  on the row path), so a re-compose keeps `{Variable}` rules. */
 		ruleRows?: RuleRows
-		/** See `DataLabelAnchor.vAlign`; row-based boxes never carry one. */
+		/** See `DataLabelAnchor.vAlign`; row-based boxes carry one only on a
+		 *  chart's intervals (a placement against the mark). */
 		vAlign?: LabelVAlign
 		/** See `DataLabelAnchor.hAlign`; re-applied after the series-end
 		 *  expansion so an endpoint's own alignment can't undo it. */
@@ -1510,6 +1563,108 @@ export const DataLabelsLayer = ({
 				.filter((n) => Number.isFinite(n))
 		: []
 
+	// A chart's intervals (`lib/intervalLabels.ts`): each label's point per
+	// row — at the plotted interval values it shows, else on the point — and
+	// the Placement pair against its mark (`lib/labelPlacement.ts`, the bars'
+	// math). Null when the chart draws no intervals; `place` returns null
+	// where a label has no position in a row (it draws nothing there).
+	const intervalPlacer = (() => {
+		if (!intervals) return null
+		const { plan, boundNames, halfExtent } = intervals
+		const measureScale = plan.axis === "x" ? xScale : yScale
+		if (!measureScale) return null
+		const plotted = intervalPlottedEnds(plan, boundNames)
+		// The measure-axis row moves every label only when it names a field
+		// other than the chart's measure.
+		const override = intervalMeasureRowOverride(encodings[plan.axis]?.field, plan)
+		const toPx = (v: number) => applyPositionScale(measureScale, v, "quantitative")
+		// Which way larger values run on screen (+1 = toward larger px): up a
+		// vertical axis, right along a horizontal one, unless reversed.
+		const measureSign: 1 | -1 = (() => {
+			const dom = (measureScale as { domain?: () => unknown[] }).domain?.() ?? []
+			const d0 = Number(dom[0])
+			const d1 = Number(dom[dom.length - 1])
+			const p0 = toPx(d0)
+			const p1 = toPx(d1)
+			if (p0 !== null && p1 !== null && d1 !== d0 && p1 !== p0)
+				return Math.sign(d1 - d0) * Math.sign(p1 - p0) > 0 ? 1 : -1
+			return plan.axis === "y" ? -1 : 1
+		})()
+		// Segment ends hover by their variable ("Interval ends"): a label at one
+		// end fades with that end, as the end's glyph does.
+		const endLevels = new Set(intervalEndLevels(plan))
+		const placementFor = (own: string | null) => {
+			const p = own === null ? undefined : cfg.fieldBarPlacements?.[own]
+			const position = p?.position ?? cfg.barLabelPosition ?? "center"
+			return {
+				// Intervals have no base to sit inside: a leftover "inside, near
+				// base" reads as on the value.
+				position: position === "inside-base" ? ("center" as const) : position,
+				side: p?.side ?? cfg.barLabelSide ?? "center",
+			}
+		}
+		// Each label's anchor rule and placement, once per label key: the
+		// variables it shows (the single-field label's are its Value).
+		const perKey = new Map(
+			ownKeys.map((own) => {
+				const fields =
+					own === null
+						? [valueField ?? xField ?? yField].filter((f): f is string => !!f)
+						: (labelKeys.pieces[own] ?? [])
+				const anchor = override
+					? ({ kind: "point" } as const)
+					: intervalLabelAnchor(fields, plan, plotted)
+				const lone =
+					anchor.kind === "ends" && anchor.ends.length === 1 ? anchor.ends[0] : undefined
+				return [
+					own,
+					{
+						anchor,
+						...placementFor(own),
+						endLevel: lone && endLevels.has(lone.field) ? lone.field : null,
+					},
+				] as const
+			})
+		)
+		const place = (
+			own: string | null,
+			row: Record<string, unknown>,
+			catPx: number,
+			pointPx: number | null
+		): ({ cx: number; cy: number; endLevel: string | null } & LabelHang) | null => {
+			const key = perKey.get(own)
+			if (!key) return null
+			const { anchor, position, side, endLevel } = key
+			let run: { startPx: number; endPx: number; direction: 1 | -1 }
+			if (anchor.kind === "ends") {
+				const r = intervalLabelRun(row, plan, anchor.ends)
+				const startPx = r ? toPx(r.start) : null
+				const endPx = r ? toPx(r.end) : null
+				if (!r || startPx === null || endPx === null) return null
+				run = { startPx, endPx, direction: r.outward === measureSign ? 1 : -1 }
+			} else {
+				if (pointPx === null) return null
+				run = { startPx: pointPx, endPx: pointPx, direction: measureSign }
+			}
+			// The mark's reach matters only beside it.
+			const half =
+				side === "center" ? 0 : halfExtent(row, anchor.kind === "ends" ? anchor.ends : null)
+			return {
+				...placeLabel({
+					measureAxis: plan.axis,
+					run,
+					span: { startPx: catPx - half, endPx: catPx + half },
+					position,
+					side,
+					pad: BAR_LABEL_EDGE_PAD_PX,
+				}),
+				endLevel,
+			}
+		}
+		return { plan, place }
+	})()
+	const endsHovered = legendHighlight?.field === INTERVAL_ENDS_KEY
+
 	// Build the row-based render boxes through the same shape the anchor path
 	// uses, so the same selection / `nudgeOverlaps` passes apply. Series
 	// identity for line charts comes from the connection field — each
@@ -1527,6 +1682,19 @@ export const DataLabelsLayer = ({
 		if (cx === null && cy === null) return []
 		const anchorX = cx ?? 0
 		const anchorY = cy ?? 0
+		// Interval charts: the row's category position, and its point — the
+		// measure-axis row's (none with nothing on the measure axis).
+		const catPx = intervalPlacer
+			? intervalPlacer.plan.categoryAxis === "x"
+				? cx
+				: cy
+			: null
+		const pointPx = intervalPlacer
+			? intervalPlacer.plan.axis === "x"
+				? cx
+				: cy
+			: null
+		if (intervalPlacer && catPx === null) return []
 		// Numeric backing for the label-level text-color rules: the value field
 		// (or, in multi-field mode, the first selected field) — rules compare
 		// against a number, not the composed string.
@@ -1555,6 +1723,15 @@ export const DataLabelsLayer = ({
 		const seriesField = connectionField ?? hueField
 		const series = seriesField ? String(row[seriesField] ?? "") : ""
 		return ownKeys.flatMap((own) => {
+		// On a chart's intervals each label has its own point in the row (or
+		// none, and draws nothing here); elsewhere every label sits on the
+		// row's (x, y).
+		const placed =
+			intervalPlacer && catPx !== null
+				? intervalPlacer.place(own, row, catPx, pointPx)
+				: null
+		if (intervalPlacer && !placed) return []
+		const at = placed ?? { cx: anchorX, cy: anchorY }
 		// Position rules evaluate against the same backing value the text-color
 		// rules use; a match replaces the base offsets for this label. Resolved
 		// per label key, so a separate variable's own rules see ITS value.
@@ -1573,11 +1750,12 @@ export const DataLabelsLayer = ({
 		const off = ownOffset(own)
 		return [
 			{
-				cx: anchorX + (posRule?.xOffset ?? off.x),
-				cy: anchorY + (posRule?.yOffset ?? off.y),
+				// A placement's nudge adds to its point, as on bars.
+				cx: at.cx + (posRule?.xOffset ?? off.x),
+				cy: at.cy + (posRule?.yOffset ?? off.y),
 				ruleOffset: posRule !== null,
-				anchorX,
-				anchorY,
+				anchorX: at.cx,
+				anchorY: at.cy,
 				text: label,
 				fontSize: composed?.fontSize ?? fontSize,
 				baseFontSize: fontSize,
@@ -1593,10 +1771,16 @@ export const DataLabelsLayer = ({
 				row,
 				ruleRows,
 				// `rowHighlight` guards on the hovered field being a column of
-				// the row, so an unrelated legend hover leaves labels alone.
-				opacityMul: rowHighlight(legendHighlight, row).opacityMul,
+				// the row, so an unrelated legend hover leaves labels alone. A
+				// label at one Segment end reads the hover as that end does.
+				opacityMul: rowHighlight(
+					legendHighlight,
+					endsHovered && placed?.endLevel ? intervalEndRow(row, placed.endLevel) : row
+				).opacityMul,
 				ownField: own ?? undefined,
-				alignment: ownAlignment(own),
+				vAlign: placed?.vAlign,
+				hAlign: placed?.hAlign,
+				alignment: placed?.hAlign ?? ownAlignment(own),
 			},
 		]
 		})

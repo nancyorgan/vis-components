@@ -312,6 +312,34 @@ export type IntervalLayerArgs = {
 	categoryRows?: ReadonlyArray<Row>
 }
 
+/** Half the width a box, a bar or a pair of ticks takes in one category
+ *  slot (px): the measure axis's Width (`boxWidthScale`), shared with the
+ *  computed box. A continuous category axis has no slot of its own, so the
+ *  smallest gap between two rows stands in for one — over `categoryRows`
+ *  (the axis's own rows, pooled across facet panels when it is shared), else
+ *  `positionsPx`. What the layer draws with, and what a data label beside
+ *  the mark clears. */
+export const intervalMarkHalfWidth = (args: {
+	plan: Pick<IntervalPlan, "axis" | "categoryField">
+	categoryScale: PositionScale
+	categoryType: FieldType
+	channelConfigs: ChannelConfigs
+	categoryRows?: ReadonlyArray<Row>
+	positionsPx: () => number[]
+}): number => {
+	const { plan, categoryScale, categoryType, channelConfigs } = args
+	const range = (categoryScale as { range?: () => number[] }).range?.() ?? []
+	const span = Math.abs((range[1] ?? 0) - (range[0] ?? 0))
+	const step = intervalCategoryStep(
+		categoryScale,
+		args.categoryRows
+			? intervalCategoryPositions(args.categoryRows, plan.categoryField, categoryScale, categoryType)
+			: args.positionsPx(),
+		span > 0 ? span / 4 : 40
+	)
+	return intervalHalfWidth(step, intervalWidthScale(plan, channelConfigs))
+}
+
 /** Draw the chart's intervals. Null when no row has one. */
 export const renderIntervalMarks = (args: IntervalLayerArgs): React.ReactNode => {
 	const { plan, rowsForChart, channelConfigs, aestheticScales } = args
@@ -331,20 +359,14 @@ export const renderIntervalMarks = (args: IntervalLayerArgs): React.ReactNode =>
 	const order = <T,>(list: T[], rowOf: (t: T) => Row): T[] =>
 		args.sortByDrawOrder ? args.sortByDrawOrder(list, rowOf) : list
 
-	// One category slot, and the width a box / bar / pair of ticks takes in
-	// it: the measure axis's Width (`boxWidthScale`), shared with the
-	// computed box. A continuous category axis has no slot of its own, so
-	// the smallest gap between two rows stands in for one.
-	const range = (categoryScale as { range?: () => number[] }).range?.() ?? []
-	const span = Math.abs((range[1] ?? 0) - (range[0] ?? 0))
-	const step = intervalCategoryStep(
+	const halfWidth = intervalMarkHalfWidth({
+		plan,
 		categoryScale,
-		args.categoryRows
-			? intervalCategoryPositions(args.categoryRows, plan.categoryField, categoryScale, categoryType)
-			: items.map((it) => it.center),
-		span > 0 ? span / 4 : 40
-	)
-	const halfWidth = intervalHalfWidth(step, intervalWidthScale(plan, channelConfigs))
+		categoryType,
+		channelConfigs,
+		categoryRows: args.categoryRows,
+		positionsPx: () => items.map((it) => it.center),
+	})
 
 	/** A row's hover: its tooltip (the full row, plus the ± Low / High rows
 	 *  ScatterPlot appends) and its series published to the highlight. */

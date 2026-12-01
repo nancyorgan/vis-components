@@ -7,7 +7,8 @@ import {
 	DEFAULT_DATA_LABELS_CONFIG,
 	type DataLabelsConfig,
 } from "../../lib/channelConfig"
-import { BAR_LABEL_EDGE_PAD_PX } from "../../lib/dataLabelsLayout"
+import { BAR_LABEL_EDGE_PAD_PX, labelHeight } from "../../lib/dataLabelsLayout"
+import { ptToPx } from "../../lib/fontUnit"
 import { DEFAULT_LABELS_CONFIG } from "../../lib/labelsConfig"
 // Axis titles seeded cleared (""): jsdom gives the chart a tiny fallback
 // canvas, and the default field-name titles would squeeze the plot area
@@ -179,6 +180,30 @@ describe("Data labels — Bar side on stacked bars", () => {
 		const labels = dataLabels(container)
 		expect(labels.map((t) => t.textContent?.trim())).toEqual(["c", "c"])
 		for (const t of labels) expect(t.getAttribute("text-anchor")).toBe("start")
+	})
+})
+
+describe("Data labels — Outside the end hangs clear of the bar", () => {
+	it("each label's block bottom sits the pad above its slice's top: half a line further out", () => {
+		seed({ barLabelPosition: "outside-end" })
+		const { container } = mount()
+		const tops = new Set(
+			[...container.querySelectorAll("rect")]
+				.filter((r) => r.getAttribute("fill")?.startsWith("#") && num(r, "height") > 0)
+				.map((r) => num(r, "y").toFixed(3))
+		)
+		const labels = dataLabels(container)
+		expect(labels).toHaveLength(6)
+		for (const t of labels) {
+			const half =
+				labelHeight({
+					text: t.textContent ?? "",
+					fontSize: ptToPx(DEFAULT_DATA_LABELS_CONFIG.fontSize),
+				}) / 2
+			// The alignment is still the user's (centered), on vertical bars.
+			expect(t.getAttribute("text-anchor")).toBe("middle")
+			expect(tops.has((num(t, "y") + half + BAR_LABEL_EDGE_PAD_PX).toFixed(3))).toBe(true)
+		}
 	})
 })
 

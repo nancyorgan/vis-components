@@ -14,7 +14,19 @@ import { sampleMarkersByConnection } from "../../lib/connectionSampling"
 import { densityCurveGroupField } from "../../lib/colorSlots"
 import { sortByDrawOrder } from "../../lib/drawOrder"
 import { effectiveType } from "../../lib/fieldType"
-import { intervalAxisTitle, intervalTooltipFields, lineOrderAxis } from "../../lib/intervals"
+import { intervalEndRow, intervalEndLevels } from "../../lib/intervalEnds"
+import { intervalEndView } from "../../lib/intervalEndScales"
+import {
+	intervalBoundNames,
+	usesIntervalBounds,
+	withIntervalBounds,
+} from "../../lib/intervalLabels"
+import {
+	intervalAxisTitle,
+	intervalTooltipFields,
+	lineOrderAxis,
+	resolveIntervalLineWidth,
+} from "../../lib/intervals"
 import { resolveTextFont, resolveTitleFont } from "../../lib/labelsConfig"
 import {
 	resolveSlotColor,
@@ -51,7 +63,7 @@ import {
 	useMarkHoverHighlight,
 } from "../../store/useLegendHighlight"
 
-import { DataLabelsLayer } from "./DataLabelsLayer"
+import { DataLabelsLayer, type IntervalLabelContext } from "./DataLabelsLayer"
 import { HoverTooltip, type TooltipField } from "./HoverTooltip"
 import { Plot, type CoordFactory, type PlotContext } from "./Plot"
 import { renderAxisStems, renderConnectionLines } from "./scatter/connections"
@@ -76,10 +88,14 @@ import {
 	type StripAxes,
 } from "./scatter/strip"
 import { buildMeanMarks, meanMarked } from "./scatter/meanMarks"
-import { intervalMeasureRaw } from "./scatter/intervalGeometry"
+import {
+	intervalMarkHalfExtent,
+	intervalMeasureRaw,
+} from "./scatter/intervalGeometry"
 import {
 	buildIntervalPatternDefs,
 	insetIntervalCategoryScale,
+	intervalMarkHalfWidth,
 	renderIntervalMarks,
 } from "./scatter/intervals"
 import type { HoverState, Mark } from "./scatter/types"
@@ -402,6 +418,30 @@ export const ScatterPlot = (props: ScatterPlotProps = {}) => {
 		return [...defs.values()]
 	}, [rowsForChart, aestheticScales, channelConfigs, encodings, intervalPlan])
 
+	// Data labels on the intervals (`lib/intervalLabels.ts`): the ± bounds'
+	// names, and the rows the label layer composes from — carrying the
+	// bounds' values while a label shows one (a plain copy only then).
+	const datasetFieldNames = useMemo(
+		() => (dataset?.fields ?? []).map((f) => f.name),
+		[dataset?.fields]
+	)
+	const labelBoundNames = useMemo(
+		() => intervalBoundNames(intervalPlan, datasetFieldNames),
+		[intervalPlan, datasetFieldNames]
+	)
+	const labelValue = _dataLabelsEncodings.value
+	const labelRows = useMemo(
+		() =>
+			intervalPlan &&
+			usesIntervalBounds(labelBoundNames, [
+				labelValue?.field,
+				...(labelValue?.multiField ? (labelValue.fields ?? []) : []),
+			])
+				? withIntervalBounds(rowsForChart, intervalPlan, labelBoundNames)
+				: rowsForChart,
+		[intervalPlan, labelBoundNames, labelValue, rowsForChart]
+	)
+
 	const missing = !encodings.x?.field && !encodings.y?.field
 
 	// Guard: dataset not ready. PlotCanvas's outer wrapper handles the
@@ -441,7 +481,9 @@ export const ScatterPlot = (props: ScatterPlotProps = {}) => {
 								value: hovered.row[f.name],
 							}))
 							.concat(
-								intervalPlan ? intervalTooltipFields(hovered.row, intervalPlan) : []
+								intervalPlan
+									? intervalTooltipFields(hovered.row, intervalPlan, datasetFieldNames)
+									: []
 							),
 					seriesOnly: hovered.seriesOnly,
 				}}
@@ -1002,6 +1044,75 @@ export const ScatterPlot = (props: ScatterPlotProps = {}) => {
 					categoryRows: intervalCategoryRows,
 				})
 			: null
+		// Data labels on the intervals: how far each row's mark reaches across
+		// the category axis, for a label set beside it — the interval drawn at
+		// its ends (a Segment end's own glyph), else the point (under Box, the
+		// box).
+		// Resolved on first use: only a label set beside its mark asks.
+		const labelIntervals: IntervalLabelContext | undefined = intervalPlan
+			? (() => {
+					const plan = intervalPlan
+					let geometry: {
+						halfWidth: number
+						markHalf: number
+						end: ReturnType<typeof intervalEndView> | null
+					} | null = null
+					const resolve = () => {
+						if (geometry) return geometry
+						const categoryScale = plan.categoryAxis === "x" ? xScale : yScale
+						const categoryType = plan.categoryAxis === "x" ? xType : yType
+						// The width the layer draws a box / bar / pair of ticks at.
+						const halfWidth = intervalMarkHalfWidth({
+							plan,
+							categoryScale,
+							categoryType,
+							channelConfigs,
+							categoryRows: intervalCategoryRows,
+							positionsPx: () => [],
+						})
+						geometry = {
+							halfWidth,
+							markHalf: intervalMarkHalfExtent(
+								plan,
+								halfWidth,
+								resolveIntervalLineWidth(channelConfigs.shape, plan.drawAs)
+							),
+							// A Segment's ends are points, styled per end.
+							end:
+								plan.drawAs === "segment"
+									? intervalEndView({
+											plan,
+											levels: intervalEndLevels(plan),
+											encodings,
+											channelConfigs,
+											base: aestheticScales,
+										})
+									: null,
+						}
+						return geometry
+					}
+					return {
+						plan,
+						boundNames: labelBoundNames,
+						halfExtent: (row, ends) => {
+							const { halfWidth, markHalf, end } = resolve()
+							if (ends === null)
+								return plan.hidesPoints
+									? halfWidth
+									: resolveMarkAesthetics(row, aestheticScales, channelConfigs).radius
+							if (!end) return markHalf
+							let r = 0
+							for (const e of ends)
+								r = Math.max(
+									r,
+									resolveMarkAesthetics(intervalEndRow(row, e.field), end.scales, end.configs)
+										.radius
+								)
+							return r
+						},
+					}
+				})()
+			: undefined
 		return (
 			<g
 				onMouseLeave={() => {
@@ -1083,11 +1194,12 @@ export const ScatterPlot = (props: ScatterPlotProps = {}) => {
 					legendHighlight
 				)}
 				<DataLabelsLayer
-					rows={rowsForChart}
+					rows={labelRows}
 					xScale={xScale}
 					yScale={yScale}
 					xType={xType}
 					yType={yType}
+					intervals={labelIntervals}
 				/>
 			</g>
 		)

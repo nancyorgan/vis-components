@@ -30,6 +30,7 @@ import {
 	intervalSingleOptions,
 	intervalSlotStep,
 	intervalTooltipFields,
+	intervalBoundName,
 	isIntervalVariable,
 	lineOrderAxis,
 	resolveIntervalLineWidth,
@@ -499,12 +500,21 @@ describe("tooltips and titles", () => {
 		pairs(["open", "close"], ["low", "open"]),
 		typeOf
 	) as IntervalPlan
-	it("± adds Low / High in the measure's format, shown with the ± variable", () => {
+	it("± adds its two bounds, named from the measure, in the measure's format, shown with the ± variable", () => {
 		expect(intervalTooltipFields({ value: "10", se: "2" }, pmPlan)).toEqual([
-			{ name: "Low", value: 8, formatAs: "value", shownWith: "se" },
-			{ name: "High", value: 12, formatAs: "value", shownWith: "se" },
+			{ name: "value low", value: 8, formatAs: "value", shownWith: "se" },
+			{ name: "value high", value: 12, formatAs: "value", shownWith: "se" },
 		])
 		expect(intervalTooltipFields({ value: "10", se: "" }, pmPlan)).toEqual([])
+	})
+	it("a data set column of a bound's name wins: that bound isn't added", () => {
+		expect(
+			intervalTooltipFields({ value: "10", se: "2" }, pmPlan, ["cat", "value", "se", "value low"])
+		).toEqual([{ name: "value high", value: 12, formatAs: "value", shownWith: "se" }])
+	})
+	it("names a bound from its measure: \"score low\" / \"score high\"", () => {
+		expect(intervalBoundName("score", "low")).toBe("score low")
+		expect(intervalBoundName("score", "high")).toBe("score high")
 	})
 	it("pairs add nothing: their variables are the row's own columns", () => {
 		expect(intervalTooltipFields({ open: "1", close: "2" }, pairPlan)).toEqual([])

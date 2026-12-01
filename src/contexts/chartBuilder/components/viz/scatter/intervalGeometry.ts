@@ -11,6 +11,7 @@
  * the right variable. */
 
 import {
+	INTERVAL_THICK_STROKE_FACTOR,
 	intervalBounds,
 	intervalExtent,
 	intervalSlotStep,
@@ -117,6 +118,32 @@ export const intervalLine = (
 /** Half the width of a box, a bar or a pair of ticks (px). */
 export const intervalHalfWidth = (step: number, widthScale = 1): number =>
 	(step * INTERVAL_WIDTH_FRACTION * widthScale) / 2
+
+/** How far a row's interval mark reaches across the category axis from its
+ *  center (px) — what a data label set beside the mark clears
+ *  (`lib/labelPlacement.ts`). The mark is the row's whole drawing, so every
+ *  label beside it lines up: a box (whiskers included), a bar or the ticks
+ *  reach their half-width; error bars their caps (only a thick bar alone has
+ *  none, and reaches half its stroke). A band has no width, and a Segment's
+ *  ends are points — their own radius, which the caller knows. */
+export const intervalMarkHalfExtent = (
+	plan: Pick<IntervalPlan, "drawAs" | "roles">,
+	halfWidth: number,
+	lineWidth: number
+): number => {
+	switch (plan.drawAs) {
+		case "box":
+		case "bars":
+		case "ticks":
+			return halfWidth
+		case "errorBars":
+			return plan.roles.some((r) => r === "single" || r === "thin")
+				? halfWidth * INTERVAL_CAP_FRACTION
+				: (lineWidth * INTERVAL_THICK_STROKE_FACTOR) / 2
+		default:
+			return 0
+	}
+}
 
 /** The width of one category slot (px): a point / band scale's own step;
  *  on a continuous category axis (numbers, dates) the smallest gap between

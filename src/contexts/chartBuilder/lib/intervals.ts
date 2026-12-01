@@ -525,21 +525,40 @@ export const intervalExtent = (
 	return min <= max ? { min, max } : null
 }
 
-/** The rows a hover adds for the row's ± interval: "Low" and "High",
- * printed in the measure's format and shown with the ± variable. None for
- * pairs — their From / To variables are columns of the row already. */
+/** The words a ± bound's name ends in, after the measure's name. */
+export const INTERVAL_BOUND_WORD = { low: "low", high: "high" } as const
+
+/** A ± interval's bound, named from the data: the measure variable's name
+ * and "low" / "high" ("score low", "score high"). The tooltip rows and the
+ * data labels' derived values (`lib/intervalLabels.ts`) share it. */
+export const intervalBoundName = (measure: string, which: "low" | "high"): string =>
+	`${measure} ${INTERVAL_BOUND_WORD[which]}`
+
+/** The rows a hover adds for the row's ± interval: its two bounds, named
+ * from the measure ("score low", "score high" — `intervalBoundName`),
+ * printed in the measure's format and shown with the ± variable. A bound
+ * whose name a data set column already has (`datasetFieldNames`) is left
+ * out: the column shows under that name. None for pairs — their From / To
+ * variables are columns of the row already. */
 export const intervalTooltipFields = (
 	row: Readonly<Record<string, unknown>>,
-	plan: IntervalPlan
+	plan: IntervalPlan,
+	datasetFieldNames: readonly string[] = []
 ): IntervalTooltipField[] => {
 	const spec = plan.specs[0]
 	if (!spec || spec.kind !== "plusMinus") return []
 	const b = intervalBounds(row, spec)
 	if (!b) return []
-	return [
-		{ name: "Low", value: b.from, formatAs: spec.around, shownWith: spec.amount },
-		{ name: "High", value: b.to, formatAs: spec.around, shownWith: spec.amount },
-	]
+	const out: IntervalTooltipField[] = []
+	for (const [which, value] of [
+		["low", b.from],
+		["high", b.to],
+	] as const) {
+		const name = intervalBoundName(spec.around, which)
+		if (datasetFieldNames.includes(name)) continue
+		out.push({ name, value, formatAs: spec.around, shownWith: spec.amount })
+	}
+	return out
 }
 
 /** The title a measure axis with no field shows when none is typed: the

@@ -242,6 +242,39 @@ describe("buildBarAnchors — negative slices", () => {
 		expect(at["A|up"].cy).toBeCloseTo(156, 5) // above the +20 tip
 		expect(at["A|down"].cy).toBeCloseTo(244, 5) // below the -20 tip
 	})
+
+	it("outside-end hangs the label clear of the tip: the block's near edge on the point", () => {
+		const at = anchorsAt("outside-end")
+		// Above a bar that grows up the block's BOTTOM sits on the point;
+		// below a negative bar, its TOP. The text alignment stays the user's.
+		expect(at["A|up"].vAlign).toBe("bottom")
+		expect(at["A|down"].vAlign).toBe("top")
+		expect(at["A|up"].hAlign).toBeUndefined()
+		// The other placements keep the block centered on their point.
+		for (const p of ["center", "inside-base", "inside-end"] as const) {
+			expect(anchorsAt(p)["A|up"].vAlign).toBeUndefined()
+			expect(anchorsAt(p)["A|up"].hAlign).toBeUndefined()
+		}
+	})
+
+	it("horizontal bars: outside-end starts the text past a right-pointing tip, ends it before a left-pointing one", () => {
+		const anchors = Object.fromEntries(
+			buildBarAnchors({
+				aggregation: { ...mixedAggregation, mode: "bars-y", isVertical: false } as any,
+				categoryScale: scaleBand<string>().domain(["A"]).range([0, 100]).padding(0),
+				measureScale: scaleLinear().domain([-100, 100]).range([0, 400]),
+				modes: [{ channel: "hue", mode: "group" }],
+				decimals: null,
+				position: "outside-end",
+				outsideOffsetPx: 4,
+			}).map((a) => [a.key, a])
+		)
+		expect(anchors["A|up"].cx).toBeCloseTo(240 + 4, 5)
+		expect(anchors["A|up"].hAlign).toBe("left")
+		expect(anchors["A|down"].cx).toBeCloseTo(160 - 4, 5)
+		expect(anchors["A|down"].hAlign).toBe("right")
+		expect(anchors["A|up"].vAlign).toBeUndefined()
+	})
 })
 
 describe("buildBarAnchors — multi-field label rows (labelFields)", () => {

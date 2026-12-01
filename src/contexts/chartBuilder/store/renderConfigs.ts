@@ -13,6 +13,12 @@ import { getChartModeDef } from "../lib/chartMode"
 import { withAreaBodyDefault, withColorSlotDefaults } from "../lib/colorSlotDefaults"
 import { effectiveType } from "../lib/fieldType"
 import { linkColorConfigs } from "../lib/linkedHueColors"
+import {
+	intervalBoundNames,
+	withIntervalBoundFormats,
+	type IntervalBoundNames,
+} from "../lib/intervalLabels"
+import { resolveIntervalPlan } from "../lib/intervals"
 import type { LegendConfig } from "../lib/labelsConfig"
 import {
 	emptyDataLabelsEncodings,
@@ -109,13 +115,41 @@ export const renderLegendConfigAtom = atom(
 		),
 )
 
+/** The single ± Interval variable's two bounds as label values ("score
+ * low" / "score high" — `lib/intervalLabels.ts`), while the chart's
+ * intervals draw one; null otherwise. */
+const intervalBoundNamesAtom = atom((get): IntervalBoundNames | null => {
+	const encodings = get(currentEncodingsAtom)
+	if (!encodings.interval?.field) return null
+	const dataset = get(currentDatasetViewAtom)
+	if (!dataset) return null
+	const overrides = get(currentFieldOverridesAtom)
+	const configs = get(currentChannelConfigsAtom)
+	const getType = (name: string) => effectiveType(dataset, name, overrides)
+	const plan = resolveIntervalPlan(
+		getChartModeDef(encodings, getType, configs, get(currentMapConfigAtom)),
+		encodings,
+		configs,
+		getType,
+	)
+	return intervalBoundNames(
+		plan,
+		dataset.fields.map((f) => f.name),
+	)
+})
+
 /** RENDER-side data-labels config — same contract as
- * {@link renderChannelConfigsAtom}, for per-field label formats. */
+ * {@link renderChannelConfigsAtom}, for per-field label formats: the
+ * format hints, then the ± bounds printing in the measure's label format
+ * unless they have their own (`withIntervalBoundFormats`). */
 export const renderDataLabelsConfigAtom = atom(
 	(get): DataLabelsConfig =>
-		applyFormatHintsToDataLabels(
-			get(currentDataLabelsConfigAtom),
-			get(hintedFormatsAtom),
+		withIntervalBoundFormats(
+			applyFormatHintsToDataLabels(
+				get(currentDataLabelsConfigAtom),
+				get(hintedFormatsAtom),
+			),
+			get(intervalBoundNamesAtom),
 		),
 )
 

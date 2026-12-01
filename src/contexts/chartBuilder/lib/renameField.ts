@@ -7,6 +7,7 @@ import type {
 	OpacitySlotConfig,
 } from "./channelConfig"
 import type { AnnotationsConfig } from "./annotationsConfig"
+import { intervalBoundName } from "./intervals"
 import type { FacetPanelRef } from "./facetPanelRef"
 import {
 	INTERVAL_ENDS_SOURCE,
@@ -1141,7 +1142,41 @@ export const renameFieldInConfigs = <T extends FieldNameConfigs>(
 	const base = patched(state, { reshapeConfig } as Partial<T>)
 	return meltedInto !== undefined
 		? renameMeltedValueRefs(base, meltedInto, oldName, newName)
-		: renameViewFieldRefs(base, oldName, newName)
+		: renameIntervalBoundRefs(
+				renameViewFieldRefs(base, oldName, newName),
+				base,
+				datasetFields,
+				oldName,
+				newName
+			)
+}
+
+/** A single ± Interval variable's two bounds are label values named from
+ * the measure ("score low" / "score high" — `lib/intervalLabels.ts`), so a
+ * renamed measure renames them wherever the data labels store them: the
+ * Value fields, the composed labels' ids and tokens, every per-label map.
+ * Only while `before` (the state ahead of the rename) draws a ± variable
+ * around a position the renamed field is on; a data set column of a
+ * bound's name is a column like any other and keeps its references. Same
+ * reference when nothing moves. */
+const renameIntervalBoundRefs = <T extends FieldNameConfigs>(
+	state: T,
+	before: T,
+	datasetFields: Field[],
+	oldName: string,
+	newName: string
+): T => {
+	const enc = before.encodings
+	const plusMinus =
+		!!enc.interval?.field && (before.channelConfigs.interval?.pairs?.length ?? 0) === 0
+	if (!plusMinus || (enc.x?.field !== oldName && enc.y?.field !== oldName)) return state
+	let out = state
+	for (const which of ["low", "high"] as const) {
+		const from = intervalBoundName(oldName, which)
+		if (datasetFields.some((f) => f.name === from)) continue
+		out = renameViewFieldRefs(out, from, intervalBoundName(newName, which))
+	}
+	return out
 }
 
 /** Prefix of the scratch names `remapFieldsInConfigs` routes every pair

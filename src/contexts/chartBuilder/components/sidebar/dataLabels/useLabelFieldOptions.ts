@@ -22,6 +22,7 @@ import {
 import type { DataLabelsChannel } from "./shared"
 import {
 	DATA_LABELS_MULTI_VALUE,
+	DATA_LABELS_OWN_VALUE,
 } from "./panelOptions"
 import type { DataLabelsPanelModel } from "./useDataLabelsPanelModel"
 
@@ -47,6 +48,8 @@ export const useLabelFieldOptions = (m: DataLabelsPanelModel) => {
 		chartYField,
 		positionLocked,
 		flowEndpoints,
+		intervalPlan,
+		ownValueChannel,
 	} = m
 
 	// Coloring labels BY a categorical variable starts from the theme's
@@ -62,6 +65,12 @@ export const useLabelFieldOptions = (m: DataLabelsPanelModel) => {
 	}
 
 	const setField = (channel: DataLabelsChannel, fieldName: string) => {
+		// "Its own value" (the intervals' measure row): nothing is stored —
+		// the row goes back to untouched, each label at the value it shows.
+		if (fieldName === DATA_LABELS_OWN_VALUE) {
+			setEncodings((prev) => ({ ...prev, [channel]: { field: null } }))
+			return
+		}
 		// Reserved option values = the hierarchy-derived sources. Writing
 		// the slot fresh clears the other member (field ↔ measureSource
 		// mutual exclusivity, like the main shelf).
@@ -215,8 +224,25 @@ export const useLabelFieldOptions = (m: DataLabelsPanelModel) => {
 	const tileYEligible = chartYField
 		? allEligible.filter((f) => f.name === chartYField)
 		: []
-	const xEligible = positionLocked ? tileXEligible : allEligible
-	const yEligible = positionLocked ? tileYEligible : allEligible
+	// The intervals' measure row lists "Its own value" in place of the
+	// chart's measure: a label showing the measure sits at it either way.
+	const measureEligible = intervalPlan?.measureField
+		? allEligible.filter((f) => f.name !== intervalPlan.measureField)
+		: allEligible
+	const xEligible = positionLocked
+		? tileXEligible
+		: intervalPlan?.axis === "x"
+			? measureEligible
+			: allEligible
+	const yEligible = positionLocked
+		? tileYEligible
+		: intervalPlan?.axis === "y"
+			? measureEligible
+			: allEligible
+	/** A position row's shown value and derived entry: the intervals'
+	 *  untouched measure row reads "Its own value". */
+	const positionShown = (channel: "x" | "y"): string | null =>
+		ownValueChannel === channel ? DATA_LABELS_OWN_VALUE : encodings[channel].field
 
 	// Derived options for the Color / Size dropdowns — tree layouts with a
 	// mapped connection only (a flat pack is uniformly depth 1, and there
@@ -275,6 +301,7 @@ export const useLabelFieldOptions = (m: DataLabelsPanelModel) => {
 		flowFieldOptions,
 		xEligible,
 		yEligible,
+		positionShown,
 		labelDerivedHueOptions,
 		labelDerivedSizeOptions,
 		derivedHueValues,

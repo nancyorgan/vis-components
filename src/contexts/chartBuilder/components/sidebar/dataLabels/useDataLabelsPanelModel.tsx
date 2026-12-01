@@ -35,6 +35,16 @@ import {
 } from "../../../lib/chartModes/families"
 import { comboMarksFields, dataLabelLayerFor } from "../../../lib/comboOverlay"
 import {
+	intervalBoundNames,
+	intervalBoundOptions,
+	intervalLabelsWithoutPosition,
+	intervalMeasureRowUntouched,
+} from "../../../lib/intervalLabels"
+import {
+	placementLocksAlignment,
+	type LabelMeasurePlacement,
+} from "../../../lib/labelPlacement"
+import {
 	emptyDataLabelsEncodings,
 	type DataLabelsEncodings,
 	type FieldType,
@@ -54,6 +64,7 @@ import { useChartModeDef } from "../../../store/useChartModeDef"
 import { useCurrentDatasetView } from "../../../store/useCurrentDatasetView"
 import { useCurrentTheme } from "../../../store/useCurrentTheme"
 import { useGeoLabelLevel } from "../../../store/useGeoLabelLevel"
+import { useIntervalPlan } from "../../../store/useIntervalPlan"
 import { Checkbox } from "../../../../../components/ui/Checkbox"
 import {
 	SCOPE_OPTION,
@@ -169,26 +180,44 @@ export const useDataLabelsPanelModel = () => {
 	// No per-series endpoints: regions on a map, nodes in a sunburst. The
 	// "Which labels" selection is hidden AND skipped by the renderer there.
 	const noSeriesEndpoints = !modeDef.labels.seriesEndpoints
-	// Bar charts (incl. histograms, which are bars over binned categories) are
-	// the only mode where "Bar position" (label placement along the measure
-	// axis) applies — gate the control on it.
+	// Bar charts (incl. histograms, which are bars over binned categories)
+	// place labels along each bar's measure axis and beside it — the
+	// Placement pair. Point and line charts whose intervals draw place their
+	// labels with the same pair, against each label's own interval mark
+	// (`lib/intervalLabels.ts`).
 	const isBarMode = isBarModeId(chartMode)
-	// The two bar placements sit under a "Placement" group header, named by
-	// the screen direction they move labels in, so they swap with
-	// orientation: on vertical bars the measure-axis placement is
-	// "Vertical" and the category-axis side is "Horizontal"; on horizontal
-	// bars the reverse. The side's options follow suit (left / right of a
-	// vertical bar, above / below a horizontal one). On vertical bars a side
-	// also fixes the text alignment (the label hangs away from the bar), so
-	// the Alignment controls would be inert — they hide while a side is set.
-	// Vertical bars = the bar mode whose measure runs on the y axis.
-	const isVerticalBars = isBarMode && modeDef.canvas.measureAxis === "y"
+	const intervalPlan = useIntervalPlan().plan
+	const isIntervalChart = intervalPlan !== null
+	const placementApplies = isBarMode || isIntervalChart
+	// The two placements sit under a "Placement" group header, named by the
+	// screen direction they move labels in, so they swap with orientation:
+	// on a vertical chart (the measure up the y axis) the measure-axis
+	// placement is "Vertical" and the category-axis side is "Horizontal"; on
+	// a horizontal one the reverse. The side's options follow suit (left /
+	// right of a vertical mark, above / below a horizontal one). A placement
+	// that hangs the text sideways — beside a vertical mark, past a
+	// horizontal end — fixes the text alignment, so the Alignment controls
+	// would be inert: they hide while it is set (`placementLocksAlignment`).
+	const placementAxis: "x" | "y" = isBarMode
+		? (modeDef.canvas.measureAxis ?? "y")
+		: (intervalPlan?.axis ?? "y")
+	const placementVertical = placementApplies && placementAxis === "y"
 	// Separate variables each resolve their own side (their entry, else the
 	// layer's) — the lock is per variable there, layer-wide otherwise.
 	const sideFor = (field: string | null) =>
 		(field === null ? undefined : merged.fieldBarPlacements?.[field]?.side) ??
 		merged.barLabelSide ??
 		"center"
+	/** A position as the panel shows it: an interval has no base, so a
+	 *  leftover "inside, near base" reads (and draws) as on its value. */
+	const shownPosition = (p: LabelMeasurePlacement): LabelMeasurePlacement =>
+		isIntervalChart && !isBarMode && p === "inside-base" ? "center" : p
+	const positionFor = (field: string | null) =>
+		shownPosition(
+			(field === null ? undefined : merged.fieldBarPlacements?.[field]?.position) ??
+				merged.barLabelPosition ??
+				"center"
+		)
 	// Bar + marks combo (§3.3): each label annotates the bars or the marks
 	// (`fieldLayers`, else by the variables it shows). A label on the marks
 	// takes no bar placement — the Placement group hides for it and a stored
@@ -199,9 +228,8 @@ export const useDataLabelsPanelModel = () => {
 	const layerFor = (key: string | null, fields: ReadonlyArray<string>) =>
 		isComboMode ? dataLabelLayerFor(merged, key, fields, marksFields) : "bars"
 	const sideLocksAlignmentFor = (field: string | null) =>
-		isBarMode &&
-		isVerticalBars &&
-		sideFor(field) !== "center" &&
+		placementApplies &&
+		placementLocksAlignment(placementAxis, positionFor(field), sideFor(field)) &&
 		layerFor(field, field === null ? [] : [field]) !== "marks"
 	// Area charts get the same placements along each layer's measure extent
 	// ("Layer position"), plus the layer's top edge as the default.
@@ -297,7 +325,24 @@ export const useDataLabelsPanelModel = () => {
 			: []
 	const chartXField = chartEncodings.x?.field ?? null
 	const chartYField = chartEncodings.y?.field ?? null
-
+	// A single ± Interval variable's two bounds, offered under Value and in
+	// the checklist the way Bar total is, named from the measure ("score
+	// low" / "score high"); a data set column of that name wins.
+	const intervalBounds = intervalBoundNames(
+		intervalPlan,
+		(dataset?.fields ?? []).map((f) => f.name)
+	)
+	const intervalBoundValueOptions = intervalBoundOptions(intervalBounds).map(
+		(name) => ({ value: name, label: name })
+	)
+	// The intervals' measure-axis row (Y on a vertical chart): untouched it
+	// reads "Its own value" — each label at the value it shows — and stores
+	// nothing (`intervalMeasureRowUntouched`).
+	const ownValueChannel: "x" | "y" | null =
+		intervalPlan &&
+		intervalMeasureRowUntouched(encodings[intervalPlan.axis], intervalPlan)
+			? intervalPlan.axis
+			: null
 	// Countries-level geo labels get the "Full country name" preset in the
 	// Label-format dropdowns (region labels can spell out the atlas's
 	// abbreviated names — "Dem. Rep. Congo" → "Democratic Republic of the
@@ -378,6 +423,24 @@ export const useDataLabelsPanelModel = () => {
 	const labelKeys = labelKeysFor(merged, encodings.value)
 	const multiFields = labelKeys.keys
 	const labelTitles = labelKeys.titles
+	// With nothing on the chart's measure axis, a label showing no interval
+	// value has no position; the measure row says so instead of the label
+	// silently drawing nothing.
+	const labelsValueSet =
+		Boolean(encodings.value.field) ||
+		(encodings.value.multiField === true && multiFields.length > 0)
+	const positionlessIntervalLabels =
+		intervalPlan !== null &&
+		labelsValueSet &&
+		encodings[intervalPlan.axis]?.none !== true &&
+		intervalLabelsWithoutPosition(
+			encodings.value.multiField === true
+				? multiFields.map((k) => labelKeys.pieces[k] ?? [])
+				: [[encodings.value.field].filter((f): f is string => !!f)],
+			intervalPlan,
+			intervalBounds,
+			encodings[intervalPlan.axis]?.field
+		)
 	const perVariable = multiFields.length > 1
 	// A LONE composed label's bar Placement is its own entry — read over the
 	// layer-wide pair, written in place of it — as its Label selection
@@ -463,7 +526,14 @@ export const useDataLabelsPanelModel = () => {
 		isPolarMode,
 		noSeriesEndpoints,
 		isBarMode,
-		isVerticalBars,
+		intervalPlan,
+		isIntervalChart,
+		placementApplies,
+		placementVertical,
+		shownPosition,
+		ownValueChannel,
+		positionlessIntervalLabels,
+		intervalBoundValueOptions,
 		isComboMode,
 		marksLayerName,
 		layerFor,

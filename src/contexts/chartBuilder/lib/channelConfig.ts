@@ -2454,21 +2454,29 @@ export type DataLabelsConfig = {
 	 * several. A match replaces that label's effective offsets
 	 * (`fieldOffsets[key]`, else the layer's). */
 	fieldPositionRules?: Record<string, LabelPositionRule[]>
-	/** Where labels sit along a bar's measure axis, when the chart is a bar
-	 * chart and Data Labels' position-axis isn't mapped to a field.
-	 *  - `"center"` (default): slice midpoint — current behavior.
+	/** Where labels sit along the measure axis on a bar chart (each slice)
+	 * or on a point / line chart whose intervals draw (each label's own
+	 * interval end, `lib/intervalLabels.ts`).
+	 *  - `"center"` (default): the slice's midpoint; on intervals, the value
+	 *     the label shows (the middle of the values, when it shows several).
 	 *  - `"inside-base"`: just inside the bar near the zero baseline /
-	 *     stack-bottom for stacked bars.
-	 *  - `"inside-end"`: just inside the bar near the top / stack-top.
-	 *  - `"outside-end"`: just outside the bar past the top of the slice.
-	 * Has no effect on scatter / pie / tile renderers (they have no
+	 *     stack-bottom for stacked bars (bars only; on intervals it reads as
+	 *     `"center"`).
+	 *  - `"inside-end"`: just inside the bar near the top / stack-top; on
+	 *     intervals, just inside its end, toward the other end.
+	 *  - `"outside-end"`: just outside the bar past the top of the slice; on
+	 *     intervals, past its end, away from the other end of its own
+	 *     interval in each row. The label hangs clear of the end: its near
+	 *     edge, not its middle, sits the pad past it.
+	 * Has no effect on other scatter / pie / tile charts (they have no
 	 * "measure axis end" to refer to); areas have their own
 	 * `areaLabelPosition` because their default differs. */
 	barLabelPosition?: "center" | "inside-base" | "inside-end" | "outside-end"
-	/** Which side of the bar labels sit on, ACROSS the category axis (bars
-	 * only). Sparse — absent = `"center"`.
-	 *  - `"center"` (default): on the bar's category center.
-	 *  - `"before"`: just past the bar's leading edge — LEFT of a vertical
+	/** Which side of the mark labels sit on, ACROSS the category axis (bars,
+	 * and labels on a chart's intervals — beside the error bar, box, bar,
+	 * ticks or dot). Sparse — absent = `"center"`.
+	 *  - `"center"` (default): on the mark's category center.
+	 *  - `"before"`: just past the mark's leading edge — LEFT of a vertical
 	 *     bar, ABOVE a horizontal one.
 	 *  - `"after"`: just past its trailing edge — RIGHT of a vertical bar,
 	 *     BELOW a horizontal one.
@@ -2480,14 +2488,15 @@ export type DataLabelsConfig = {
 	 * vertical bars the side also fixes the text alignment — the block hangs
 	 * away from the bar — so the Alignment control hides; on horizontal bars
 	 * it fixes the block's vertical edge (`vAlign`) and Alignment stays the
-	 * user's. */
+	 * user's (unless the label sits outside the end, which fixes it). */
 	barLabelSide?: "center" | "before" | "after"
 	/** Separate-variables mode only (`combineVariables === false`, where
-	 * each variable is its own label on a bar): per-variable bar placement,
-	 * keyed by field name — each variable's own measure-axis position and /
-	 * or side, so e.g. the category name sits beside the bar while the value
-	 * stays centered inside it. Unset keys inherit the layer-wide
-	 * `barLabelPosition` / `barLabelSide`. */
+	 * each variable is its own label on a bar or an interval chart):
+	 * per-label placement, keyed by the label's key — each label's own
+	 * measure-axis position and / or side, so e.g. the category name sits
+	 * beside the bar while the value stays centered inside it, or an error
+	 * bar's low bound sits below it and its high bound above. Unset keys
+	 * inherit the layer-wide `barLabelPosition` / `barLabelSide`. */
 	fieldBarPlacements?: Record<string, FieldBarPlacement>
 	/** Separate-variables mode only, on a pie: per-variable polar placement,
 	 * keyed by field name — each variable's own angular nudge and / or
