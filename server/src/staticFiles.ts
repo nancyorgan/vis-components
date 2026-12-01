@@ -43,6 +43,8 @@ export const serveStatic = async (
 		inRoot && (await isFile(candidate)) ? candidate : join(root, "index.html")
 
 	const ext = extname(target)
+	// nosniff, Referrer-Policy and the CSP are already on `res`: the request
+	// handler sets them before routing (securityHeaders.ts).
 	res.writeHead(200, {
 		"content-type": CONTENT_TYPES[ext] ?? "application/octet-stream",
 		// Vite emits content-hashed filenames under /assets — those are safe to

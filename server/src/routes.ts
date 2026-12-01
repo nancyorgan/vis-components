@@ -102,6 +102,7 @@ import {
 import { logError } from "./log.js"
 import { multipartBoundary, parseMultipart } from "./multipart.js"
 import { createPresenceTracker, type PresenceTracker } from "./presence.js"
+import { setSecurityHeaders } from "./securityHeaders.js"
 import { serveStatic } from "./staticFiles.js"
 
 export type HandlerDeps = {
@@ -141,6 +142,7 @@ export const createHandler = (deps: HandlerDeps) => {
 	}
 	return async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
 		// Before anything is written, so every answer below carries them.
+		setSecurityHeaders(res)
 		const method = req.method ?? "GET"
 		const path = (req.url ?? "/").split("?")[0]
 		try {

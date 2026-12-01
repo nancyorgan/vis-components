@@ -103,6 +103,15 @@ above 25 MB and are rejected above 100 MB (browser performance is the real
 constraint). Note: Node prints an `ExperimentalWarning` for `node:sqlite` on
 startup; it's expected.
 
+Every response the server sends (the app's pages, static files, JSON,
+errors) carries `X-Content-Type-Options: nosniff`, `Referrer-Policy:
+same-origin` and a Content Security Policy, so a proxy in front need not add
+them. The policy is sent as `Content-Security-Policy-Report-Only` for now:
+the browser console lists what it would block and nothing is blocked.
+`server/src/securityHeaders.ts` holds the policy and the one switch that
+enforces it. Published embeds come from their own static server and don't
+get these headers from this one.
+
 ### The publish folder is public
 
 Everything under `VIS_PUBLISH_DIR` is on the public internet, with no
