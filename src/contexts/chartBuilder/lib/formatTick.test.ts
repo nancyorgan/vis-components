@@ -5,6 +5,7 @@ import {
 	buildTickFormatter,
 	buildTickFormatterWithAuto,
 	composeFormatSpec,
+	formatLabelStep,
 	parseFormatSpec,
 	YEAR_ENDS_FORMAT,
 } from "./formatTick"
@@ -362,5 +363,26 @@ describe("'year-ends': full years at the ends of the tick set, ’YY between", (
 		)!
 		expect(f(2022)).toBe("’22 est.")
 		expect(f(2024)).toBe("2024 est.")
+	})
+})
+
+describe("formatLabelStep", () => {
+	it("is the smallest difference a fixed-decimal format shows", () => {
+		expect(formatLabelStep(".0%")).toBeCloseTo(0.01, 12)
+		expect(formatLabelStep(".1%")).toBeCloseTo(0.001, 12)
+		expect(formatLabelStep(",.2f")).toBeCloseTo(0.01, 12)
+		expect(formatLabelStep(",d")).toBe(1)
+		expect(formatLabelStep("$,.1~fK")).toBeCloseTo(100, 9)
+		expect(formatLabelStep("{.0f} units")).toBe(1)
+	})
+
+	it("is null when the format follows the value", () => {
+		expect(formatLabelStep("")).toBeNull()
+		expect(formatLabelStep(undefined)).toBeNull()
+		expect(formatLabelStep("{}%")).toBeNull()
+		expect(formatLabelStep("literal")).toBeNull()
+		expect(formatLabelStep("%Y-%m")).toBeNull()
+		expect(formatLabelStep(".2s")).toBeNull()
+		expect(formatLabelStep("not a spec")).toBeNull()
 	})
 })

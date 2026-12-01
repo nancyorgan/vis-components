@@ -22,8 +22,12 @@ import { ptToPx, resolveTickFontSizePx } from "../../lib/fontUnit"
 import { estimateLongestLineWidth } from "../../lib/estimateMargins"
 import { format as d3Format } from "d3-format"
 
-import { evenlySpacedTicks, evenlySpacedTimeTicks } from "../../lib/evenTicks"
-import { buildTickFormatter, type TickFormatterOptions } from "../../lib/formatTick"
+import { evenlySpacedTimeTicks, pinnedAxisTicks } from "../../lib/evenTicks"
+import {
+	buildTickFormatter,
+	formatLabelStep,
+	type TickFormatterOptions,
+} from "../../lib/formatTick"
 import { uniformTimeFormat, uniformTimeLiteral } from "../../lib/timeTickFormat"
 import { type DateColumnText, literalTimeLabel } from "../../lib/rawTextByTime"
 import { mirrorTickBreaks } from "../../lib/mirrorAxis"
@@ -334,7 +338,7 @@ export const Axis = ({
 		}
 		return fieldType === "temporal"
 			? evenlySpacedTimeTicks(lo, hi, count).map((ms) => new Date(ms))
-			: evenlySpacedTicks(lo, hi, count)
+			: pinnedAxisTicks(lo, hi, count, formatLabelStep(config?.customFormat))
 	}
 
 	// `value` is what the label shows — the category text or the number (a

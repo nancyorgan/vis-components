@@ -218,6 +218,37 @@ export const formatSpecProblem = (
 	}
 }
 
+/** The smallest difference a numeric Format can SHOW, in axis values:
+ * 0.01 for `.0%` (whole percents), 0.1 for `.1f`, 1 for `,d`, 100 for
+ * `.1~fK`. Two ticks closer than this can print the same label, and a
+ * tick between two multiples of it prints as a neighbor it isn't
+ * (0.1333 as "13%"). `null` when the format follows the value instead of
+ * rounding to fixed decimals: Auto, literal, dates, and the
+ * significant-digit types (`s`, `g`, `r`, `e`, `p`). */
+export const formatLabelStep = (raw: string | undefined): number | null => {
+	const spec = parseFormatSpec(raw ?? "").spec.trim()
+	const lower = spec.toLowerCase()
+	if (
+		spec === "" ||
+		lower === LITERAL_FORMAT ||
+		lower === YEAR_ENDS_FORMAT ||
+		isTimeFormatSpec(spec)
+	)
+		return null
+	try {
+		const scaled = parseScaledSpec(spec)
+		const parsed = formatSpecifier(scaled ? scaled.base : spec)
+		const unit = scaled?.divisor ?? 1
+		if (parsed.type === "d") return unit
+		if (parsed.type !== "f" && parsed.type !== "%") return null
+		// d3 defaults fixed-point precision to 6 when the spec names none.
+		const digits = parsed.precision ?? 6
+		return unit * 10 ** -(digits + (parsed.type === "%" ? 2 : 0))
+	} catch {
+		return null
+	}
+}
+
 /** Build a stored format string from parts, using the explicit braced form
  * whenever an affix is set (so it re-parses by rule 1 regardless of what
  * the spec or affixes contain). With no affixes the spec is stored bare,

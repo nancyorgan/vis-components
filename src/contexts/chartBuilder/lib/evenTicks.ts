@@ -32,6 +32,60 @@ export const evenlySpacedTicks = (
 	return out
 }
 
+/**
+ * The automatic ticks of a fully pinned numeric axis: `count` evenly
+ * spaced values, unless the tick Format can't show them. With whole
+ * percents, 0.12–0.16 asked for 4 ticks steps by 0.01333 and labels
+ * 0.1333 "13%" and 0.1467 "15%": the axis reads 12, 13, 15, 16 at even
+ * spacing and no longer says where anything is. `labelStep` is the
+ * smallest difference the format shows (`formatLabelStep`; null = it
+ * follows the value). When an even tick falls between two multiples of
+ * it, the ticks instead step by a WHOLE number of label steps from min,
+ * taking the step whose tick count is nearest `count` (a tie goes to the
+ * step that reaches max, then to the finer one): 12, 13, 14, 15, 16.
+ * A true axis beats an exact Count, as on a date axis.
+ *
+ * Even ticks stay when they are all showable, and when the range holds
+ * fewer than two showable values (nothing truer to offer).
+ */
+export const pinnedAxisTicks = (
+	lo: number,
+	hi: number,
+	count: number,
+	labelStep: number | null
+): number[] => {
+	const even = evenlySpacedTicks(lo, hi, count)
+	if (labelStep === null || !(labelStep > 0) || even.length <= 1) return even
+	const EPS = 1e-6
+	const showable = (v: number) =>
+		Math.abs(v / labelStep - Math.round(v / labelStep)) < EPS
+	if (even.every(showable)) return even
+	const min = Math.min(lo, hi)
+	const max = Math.max(lo, hi)
+	// First showable value at or after min, and the whole label steps
+	// from there to max.
+	const start = Math.ceil(min / labelStep - EPS) * labelStep
+	const slots = Math.floor((max - start) / labelStep + EPS)
+	if (slots < 1) return even
+	const ideal = (max - min) / (even.length - 1) / labelStep
+	const ticksAt = (k: number) => Math.floor(slots / k) + 1
+	const reachesMax = (k: number) => slots % k === 0 && showable(max)
+	const finer = Math.max(1, Math.floor(ideal))
+	const coarser = Math.max(1, Math.ceil(ideal))
+	const miss = (k: number) => Math.abs(ticksAt(k) - even.length)
+	const k =
+		miss(coarser) < miss(finer) ||
+		(miss(coarser) === miss(finer) && reachesMax(coarser) && !reachesMax(finer))
+			? coarser
+			: finer
+	if (ticksAt(k) < 2) return even
+	const out: number[] = []
+	for (let i = 0; i < ticksAt(k); i++) {
+		out.push(Number((start + i * k * labelStep).toPrecision(12)))
+	}
+	return out
+}
+
 const MS_SECOND = 1000
 const MS_MINUTE = 60 * MS_SECOND
 const MS_HOUR = 60 * MS_MINUTE

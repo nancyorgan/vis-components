@@ -12,14 +12,14 @@ import {
 import { comboOverlayChannel } from "../../../lib/chartModes/families"
 import type { ChartModeDef } from "../../../lib/chartModes/types"
 import { overlayMeasureExtent } from "../../../lib/comboOverlay"
-import { evenlySpacedTicks, evenlySpacedTimeTicks } from "../../../lib/evenTicks"
+import { evenlySpacedTimeTicks, pinnedAxisTicks } from "../../../lib/evenTicks"
 import type { SolverPanelInput } from "../../../lib/facetLayoutSolver"
 import { effectiveType } from "../../../lib/fieldType"
 import { intervalExtent, resolveIntervalPlan } from "../../../lib/intervals"
 import { parseValue } from "../../../lib/scales"
 import { resolveTickFontSizePx } from "../../../lib/fontUnit"
 import { parseLocalDate } from "../../../lib/localDate"
-import { buildTickFormatter } from "../../../lib/formatTick"
+import { buildTickFormatter, formatLabelStep } from "../../../lib/formatTick"
 import { uniformTimeFormat, uniformTimeLiteral } from "../../../lib/timeTickFormat"
 import { type DateColumnText, dateColumnText, literalTimeLabel } from "../../../lib/rawTextByTime"
 import { binnedCounts, computeHistogramBins } from "../../../lib/histogramBins"
@@ -371,7 +371,7 @@ export const buildSolverPanelInputs = ({
 			count <= 0
 				? []
 				: pinMin !== null && pinMax !== null
-					? evenlySpacedTicks(lo, hi, count)
+					? pinnedAxisTicks(lo, hi, count, formatLabelStep(cfg?.customFormat))
 					: scaleLinear().domain([lo, hi]).nice().ticks(count)
 		const dLo = Math.min(lo, hi)
 		const dHi = Math.max(lo, hi)

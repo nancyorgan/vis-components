@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { evenlySpacedTicks, evenlySpacedTimeTicks } from "./evenTicks"
+import { evenlySpacedTicks, evenlySpacedTimeTicks, pinnedAxisTicks } from "./evenTicks"
 
 describe("evenlySpacedTicks", () => {
 	it("returns exactly `count` ticks from min to max inclusive", () => {
@@ -105,5 +105,53 @@ describe("evenlySpacedTimeTicks", () => {
 	it("degenerate counts pass through", () => {
 		expect(evenlySpacedTimeTicks(local(2000), local(2010), 0)).toEqual([])
 		expect(evenlySpacedTimeTicks(local(2000), local(2010), 1)).toEqual([local(2000)])
+	})
+})
+
+describe("pinnedAxisTicks", () => {
+	it("keeps even ticks when the format follows the value", () => {
+		expect(pinnedAxisTicks(0.12, 0.16, 4, null)).toEqual(
+			evenlySpacedTicks(0.12, 0.16, 4)
+		)
+	})
+
+	it("keeps even ticks the format can show exactly", () => {
+		expect(pinnedAxisTicks(0.04, 0.24, 6, 0.01)).toEqual([
+			0.04, 0.08, 0.12, 0.16, 0.2, 0.24,
+		])
+		expect(pinnedAxisTicks(0.12, 0.16, 3, 0.01)).toEqual([0.12, 0.14, 0.16])
+	})
+
+	it("steps by whole label steps when even ticks would be mislabeled", () => {
+		// The reported case: whole percents, 12%–16% asked for 4 ticks drew
+		// 12, 13, 15, 16 at even spacing (0.1333 → "13%", 0.1467 → "15%").
+		expect(pinnedAxisTicks(0.12, 0.16, 4, 0.01)).toEqual([
+			0.12, 0.13, 0.14, 0.15, 0.16,
+		])
+		// More ticks asked for than the format has values: one per value.
+		expect(pinnedAxisTicks(0.12, 0.16, 8, 0.01)).toEqual([
+			0.12, 0.13, 0.14, 0.15, 0.16,
+		])
+		expect(pinnedAxisTicks(0.11, 0.16, 5, 0.01)).toEqual([
+			0.11, 0.12, 0.13, 0.14, 0.15, 0.16,
+		])
+	})
+
+	it("takes the coarser step when its count is nearer", () => {
+		// 0–100 in 8: even step 14.29; whole tens → step 10 (11 ticks) or
+		// 20 (6 ticks); 6 is nearer 8.
+		expect(pinnedAxisTicks(0, 100, 8, 10)).toEqual([0, 20, 40, 60, 80, 100])
+	})
+
+	it("starts at the first showable value when min is between two", () => {
+		expect(pinnedAxisTicks(0.125, 0.165, 4, 0.01)).toEqual([
+			0.13, 0.14, 0.15, 0.16,
+		])
+	})
+
+	it("falls back to even ticks when the range holds under two showable values", () => {
+		expect(pinnedAxisTicks(0.02, 0.024, 5, 0.01)).toEqual(
+			evenlySpacedTicks(0.02, 0.024, 5)
+		)
 	})
 })

@@ -3463,6 +3463,15 @@ while the intervals draw (not while a pair is still missing a side).
   touched) and the round "nice" ticks already land on both pinned
   ends, the axis keeps those nice ticks, so a facet panel pinned to a
   sibling panel's auto range shows the same breaks as that sibling.
+  Second exception: the ticks never land on a value the tick Format
+  can't show. With a fixed-decimal format (whole percents, `.1f`,
+  `,d`, a K / M / B scale), an even tick between two showable values
+  would print as a neighbor it isn't: 12%–16% with Count 4 steps by
+  1.33 points and would read 12, 13, 15, 16 at even spacing. The ticks
+  then step by a whole number of the format's smallest step from min,
+  with the tick count nearest Count (12, 13, 14, 15, 16), so the axis
+  may draw a tick more or fewer than Count. Auto, literal and
+  significant-digit formats follow the value and keep the even ticks.
   On a DATE axis the even ticks snap to the calendar unit the
   step reads as (year starts for a ten-year step, month starts for a
   six-week one, midnight for a daily one), so 1949–2019 with Count 8
