@@ -6,7 +6,13 @@ import {
 	readdirSync,
 	writeFileSync,
 } from "node:fs"
-import { createServer, type Server } from "node:http"
+import { constants as bufferConstants } from "node:buffer"
+import {
+	createServer,
+	request,
+	type IncomingHttpHeaders,
+	type Server,
+} from "node:http"
 import type { AddressInfo } from "node:net"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -14,7 +20,11 @@ import { gzipSync } from "node:zlib"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { openDb } from "./db.js"
 import { PAYLOAD_MARKER } from "./embedFiles.js"
-import { EMBED_IMAGE_BODY_CAP_BYTES, THUMBNAIL_BODY_CAP_BYTES } from "./limits.js"
+import {
+	EMBED_BODY_CAP_BYTES,
+	EMBED_IMAGE_BODY_CAP_BYTES,
+	THUMBNAIL_BODY_CAP_BYTES,
+} from "./limits.js"
 import { identifyFromForwardedHeaders } from "./identity.js"
 import { toPublicPayload } from "./publicEmbed.js"
 import { createHandler } from "./routes.js"
@@ -56,6 +66,31 @@ beforeAll(async () => {
 afterAll(() => {
 	server.close()
 })
+
+/** A PUT whose headers declare `length` body bytes, of which one goes out:
+ *  how to see the answer to a request refused before its body is read
+ *  without sending the body. */
+const declaredPut = (
+	path: string,
+	length: number
+): Promise<{ status: number; headers: IncomingHttpHeaders; body: string }> =>
+	new Promise((resolve, reject) => {
+		const req = request(
+			`${base}${path}`,
+			{ method: "PUT", headers: { "content-length": String(length) } },
+			(res) => {
+				let body = ""
+				res.setEncoding("utf-8")
+				res.on("data", (chunk: string) => (body += chunk))
+				res.on("end", () => {
+					resolve({ status: res.statusCode ?? 0, headers: res.headers, body })
+					req.destroy()
+				})
+			}
+		)
+		req.on("error", reject)
+		req.write("{")
+	})
 
 describe("liveness and config", () => {
 	it("GET /alive answers 200 without touching storage", async () => {
@@ -292,12 +327,11 @@ describe("content versions over HTTP", () => {
 })
 
 describe("datasets over HTTP", () => {
-	it("still accepts a gzipped body from a pre-release tab", async () => {
+	it("round-trips an uncompressed body", async () => {
 		const dataset = { id: "ds-1", name: "Numbers", rows: [{ a: 1 }, { a: 2 }] }
 		const put = await fetch(`${base}/api/datasets/ds-1`, {
 			method: "PUT",
-			headers: { "content-encoding": "gzip" },
-			body: gzipSync(JSON.stringify(dataset)),
+			body: JSON.stringify(dataset),
 		})
 		expect(put.status).toBe(204)
 		const record = await (await fetch(`${base}/api/datasets`)).json()
@@ -316,17 +350,38 @@ describe("datasets over HTTP", () => {
 		expect(record["ds-2"]).toEqual(dataset)
 	})
 
-	it("rejects a body that claims gzip but is not", async () => {
-		const res = await fetch(`${base}/api/datasets/ds-bad`, {
-			method: "PUT",
-			headers: { "content-encoding": "gzip" },
-			body: "definitely not gzip",
-		})
-		expect(res.status).toBe(400)
+	it("refuses a compressed body with 415, valid gzip or not, and stores nothing", async () => {
+		const dataset = { id: "ds-gz", name: "Zipped" }
+		const bodies = [gzipSync(JSON.stringify(dataset)), Buffer.from("definitely not gzip")]
+		for (const body of bodies) {
+			for (const path of ["ds-gz", "ds-gz/versions/dv-gz"]) {
+				const res = await fetch(`${base}/api/datasets/${path}`, {
+					method: "PUT",
+					headers: { "content-encoding": "gzip" },
+					body,
+				})
+				expect(res.status).toBe(415)
+				expect(res.headers.get("accept-encoding")).toBe("identity")
+				expect(((await res.json()) as { error: string }).error).toMatch(
+					/not accepted.*uncompressed/
+				)
+			}
+		}
 		const record = (await (
 			await fetch(`${base}/api/datasets`)
 		).json()) as Record<string, unknown>
-		expect(record["ds-bad"]).toBeUndefined()
+		expect(record["ds-gz"]).toBeUndefined()
+		expect(existsSync(join(dataDir, "ds-gz.json.gz"))).toBe(false)
+	})
+
+	it("takes Content-Encoding: identity as uncompressed", async () => {
+		const put = await fetch(`${base}/api/datasets/ds-id`, {
+			method: "PUT",
+			headers: { "content-encoding": "identity" },
+			body: JSON.stringify({ id: "ds-id" }),
+		})
+		expect(put.status).toBe(204)
+		await fetch(`${base}/api/datasets/ds-id`, { method: "DELETE" })
 	})
 
 	it("deletes datasets idempotently", async () => {
@@ -891,7 +946,7 @@ describe("published embeds over HTTP", () => {
 		expect(html).toContain('"visual":{"id":"embed","name":"Sales"')
 	})
 
-	it("still accepts a gzipped publish body from a pre-release tab", async () => {
+	it("refuses a compressed publish body with 415 and publishes nothing", async () => {
 		const id = uuid("0bbbb")
 		const body = gzipSync(
 			JSON.stringify({ v: 1, parts: ["full"], payload: PUBLIC_PAYLOAD })
@@ -901,7 +956,26 @@ describe("published embeds over HTTP", () => {
 			headers: { "content-encoding": "gzip" },
 			body,
 		})
-		expect(res.status).toBe(200)
+		expect(res.status).toBe(415)
+		expect(((await res.json()) as { error: string }).error).toMatch(
+			/Compressed request bodies are not accepted/
+		)
+		expect(existsSync(join(publishDir, "embeds", id))).toBe(false)
+	})
+
+	it("413s a body declared over the publish cap before reading it, saying so", async () => {
+		// The cap is the longest string the server can decode; past it the old
+		// route answered "Body is not valid gzip". Only the headers and one
+		// byte go out: the answer must come before the body is read.
+		expect(EMBED_BODY_CAP_BYTES).toBeLessThanOrEqual(bufferConstants.MAX_STRING_LENGTH)
+		const id = uuid("0bbbc")
+		const res = await declaredPut(`/api/embeds/${id}`, EMBED_BODY_CAP_BYTES + 1)
+		expect(res.status).toBe(413)
+		expect(res.headers.connection).toBe("close")
+		expect((JSON.parse(res.body) as { error: string }).error).toBe(
+			`The request body is larger than this request accepts (${EMBED_BODY_CAP_BYTES} bytes at most).`
+		)
+		expect(existsSync(join(publishDir, "embeds", id))).toBe(false)
 	})
 
 	it("republish drops parts the request omits", async () => {
@@ -1506,11 +1580,10 @@ describe("writes from a build behind the content schema", () => {
 	it("guards every versioned route: datasets and their sub-resources, thumbnails, published embeds", async () => {
 		await stamp("datasets", 1)
 		await stamp("visuals", 7)
-		const gz = gzipSync(Buffer.from(JSON.stringify({ id: "ds-s", rows: [] })))
 		const dataset = await fetch(`${base}/api/datasets/ds-s`, {
 			method: "PUT",
-			headers: { "content-type": "application/json", "content-encoding": "gzip" },
-			body: gz,
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({ id: "ds-s", rows: [] }),
 		})
 		expect(dataset.status).toBe(409)
 		expect(

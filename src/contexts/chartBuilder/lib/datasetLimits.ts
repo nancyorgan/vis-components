@@ -1,8 +1,9 @@
 /** Dataset upload size thresholds. The browser is the real constraint — a
  *  large dataset is slow to parse, render, and (in server mode) transfer —
- *  so the guard applies in local and server mode alike. The server enforces
- *  the hard limit independently (server/src/limits.ts; a test keeps the two
- *  in sync). */
+ *  so the guard applies in local and server mode alike. The server never
+ *  sees the source file, only the JSON built from it, so it caps that body
+ *  on its own (DATASET_BODY_CAP_BYTES in server/src/limits.ts) and sizes the
+ *  cap from this hard limit; a test keeps its copy of the number in step. */
 
 export const DATASET_WARN_BYTES = 25 * 1024 * 1024
 export const DATASET_REJECT_BYTES = 100 * 1024 * 1024

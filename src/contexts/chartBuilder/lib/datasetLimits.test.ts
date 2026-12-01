@@ -28,8 +28,8 @@ describe("datasetSizeIssue", () => {
 })
 
 describe("client/server threshold sync", () => {
-	// The server enforces the hard limit independently (never trust the
-	// client); this pins the two constants together so neither drifts.
+	// The server sizes its own body cap from this number (it never sees the
+	// source file); this pins the two constants together so neither drifts.
 	it("client and server agree on the hard limit", () => {
 		expect(DATASET_REJECT_BYTES).toBe(SERVER_REJECT_BYTES)
 	})

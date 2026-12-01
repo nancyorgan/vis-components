@@ -112,8 +112,9 @@ neither list). A data set holding only imports has no steps: the
 upload simply becomes latest, as it always did.
 
 Uploads are also checked for cost, in `lib/datasetLimits.ts`. A file
-over 100 MB is REJECTED outright (the self-host server enforces the
-same limit independently); one over 25 MB imports with a note that
+over 100 MB is REJECTED outright (the self-host server, which only
+sees the JSON built from the file, caps that body at 512 MiB on its
+own); one over 25 MB imports with a note that
 charts may be slow. Separately, a data set over 50,000 rows, or with
 any column holding over 5,000 distinct values, imports with an
 advisory note suggesting the user pre-aggregate the data before

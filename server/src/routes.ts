@@ -27,11 +27,14 @@
  *     `x-vis-thumbnail-at: <epoch ms>` header on that upload stamps the
  *     body's `thumbnailAt` in the same write (not part of the ETag). */
 
+import { constants as bufferConstants } from "node:buffer"
 import { createHash } from "node:crypto"
 import type { IncomingMessage, ServerResponse } from "node:http"
 import { Readable } from "node:stream"
-import { createGunzip, createGzip, gunzipSync, gzipSync } from "node:zlib"
+import { promisify } from "node:util"
+import { createGunzip, createGzip, gzip } from "node:zlib"
 
+import { createBodyGate, type BodyGate } from "./bodyGate.js"
 import type { ServerConfig } from "./config.js"
 import {
 	clearDatasetVersionRows,
@@ -92,6 +95,8 @@ import {
 	EMBED_BODY_CAP_BYTES,
 	EMBED_IMAGE_BODY_CAP_BYTES,
 	JSON_BODY_CAP_BYTES,
+	LARGE_BODY_BUDGET_BYTES,
+	LARGE_BODY_THRESHOLD_BYTES,
 	THUMBNAIL_BODY_CAP_BYTES,
 } from "./limits.js"
 import { logError } from "./log.js"
@@ -114,14 +119,28 @@ export type HandlerDeps = {
 	 *  `VIS_AUTH_MODE=header`, where the sign-in proxy guarantees headers on
 	 *  every request, so a bare one means the session lapsed. */
 	requireUser?: boolean
+	/** Admission for large bodies (bodyGate.ts): the data set and publish
+	 *  routes wait here for room before they read. Defaults to the limits in
+	 *  limits.ts; tests pass one with small numbers. */
+	bodyGate?: BodyGate
 }
 
-type ApiDeps = HandlerDeps & { presence: PresenceTracker }
+type ApiDeps = HandlerDeps & { presence: PresenceTracker; gate: BodyGate }
 
 export const createHandler = (deps: HandlerDeps) => {
 	const { config } = deps
-	const apiDeps: ApiDeps = { ...deps, presence: createPresenceTracker() }
+	const apiDeps: ApiDeps = {
+		...deps,
+		presence: createPresenceTracker(),
+		gate:
+			deps.bodyGate ??
+			createBodyGate({
+				thresholdBytes: LARGE_BODY_THRESHOLD_BYTES,
+				budgetBytes: LARGE_BODY_BUDGET_BYTES,
+			}),
+	}
 	return async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
+		// Before anything is written, so every answer below carries them.
 		const method = req.method ?? "GET"
 		const path = (req.url ?? "/").split("?")[0]
 		try {
@@ -166,7 +185,7 @@ export const createHandler = (deps: HandlerDeps) => {
 const handleApi = async (
 	req: IncomingMessage,
 	res: ServerResponse,
-	{ config, db, distDir, identify, presence }: ApiDeps
+	{ config, db, distDir, identify, presence, gate }: ApiDeps
 ): Promise<void> => {
 	const method = req.method ?? "GET"
 	const [rawPath, rawQuery] = (req.url ?? "/").split("?")
@@ -214,7 +233,7 @@ const handleApi = async (
 		if (rest.length > 0) {
 			if (rest.length === 1 && rest[0] === "meta") {
 				if (method !== "PUT") throw new HttpError(405, "Method not allowed")
-				const raw = (await readBody(req, JSON_BODY_CAP_BYTES)).toString("utf-8")
+				const raw = (await readBody(req, res, JSON_BODY_CAP_BYTES)).toString("utf-8")
 				const listedVersionIds = assertDatasetMetaJson(raw, id)
 				upsertDatasetMeta(db, id, raw)
 				// The meta PUT is the LAST write of a client's sync, so its version
@@ -250,7 +269,8 @@ const handleApi = async (
 					db,
 					config.dataDir,
 					id,
-					versionId
+					versionId,
+					gate
 				)
 			}
 			throw new HttpError(404, "Not found")
@@ -258,7 +278,7 @@ const handleApi = async (
 
 		if (method === "GET") return await getDataset(req, res, db, config.dataDir, id)
 		if (method === "PUT") {
-			const gzipped = await readGzippedDatasetBody(req)
+			const gzipped = await readGzippedDatasetBody(req, res, gate)
 			await writeDatasetFile(config.dataDir, id, gzipped)
 			upsertDatasetRow(db, id, gzipped.length)
 			// A body write from a client that does NOT manage the per-version
@@ -317,7 +337,7 @@ const handleApi = async (
 				: await putEmbedVector(req, res, config, id)
 		}
 		if (method === "PUT") {
-			return await publishEmbed(req, res, config, distDir, id)
+			return await publishEmbed(req, res, config, distDir, id, gate)
 		}
 		if (method === "DELETE") {
 			await unpublishEmbedFiles(config.publishDir, id)
@@ -336,7 +356,7 @@ const handleApi = async (
 		}
 		if (method !== "PUT") throw new HttpError(405, "Method not allowed")
 		if (!isContentVersionCollection(id)) throw new HttpError(404, "Not found")
-		const raw = (await readBody(req, JSON_BODY_CAP_BYTES)).toString("utf-8")
+		const raw = (await readBody(req, res, JSON_BODY_CAP_BYTES)).toString("utf-8")
 		const version = parseVersionBody(raw)
 		// A stamp only moves forward: a build behind the stored schema must
 		// not be able to wind it back and so re-open the collection to its
@@ -364,7 +384,7 @@ const handleApi = async (
 	if (!isSafeId(id)) throw new HttpError(400, "Invalid id")
 	if (method === "GET" && collection === "visuals") return getVisual(res, db, id)
 	if (method === "PUT") {
-		const body = (await readBody(req, JSON_BODY_CAP_BYTES)).toString("utf-8")
+		const body = (await readBody(req, res, JSON_BODY_CAP_BYTES)).toString("utf-8")
 		const parsed = assertItemJson(body, id)
 		if (collection === "visuals") return putVisual(req, res, db, identify, id, body, parsed)
 		if (collection === "embed-instances") {
@@ -512,7 +532,7 @@ const handlePresence = async (
 		return sendEmpty(res, 204)
 	}
 	if (method !== "PUT") throw new HttpError(405, "Method not allowed")
-	const raw = (await readBody(req, PRESENCE_BODY_CAP_BYTES)).toString("utf-8")
+	const raw = (await readBody(req, res, PRESENCE_BODY_CAP_BYTES)).toString("utf-8")
 	let visualId: unknown
 	try {
 		visualId = (JSON.parse(raw) as Record<string, unknown> | null)?.visualId
@@ -579,6 +599,7 @@ const isPng = (data: Buffer): boolean =>
  *  routes do not accept. 400 for anything else. */
 const readSingleFilePart = async (
 	req: IncomingMessage,
+	res: ServerResponse,
 	capBytes: number,
 	name: string
 ): Promise<Buffer> => {
@@ -586,7 +607,7 @@ const readSingleFilePart = async (
 	if (boundary === null) {
 		throw new HttpError(400, "Expected a multipart/form-data body")
 	}
-	const body = await readBody(req, capBytes)
+	const body = await readBody(req, res, capBytes)
 	let parts
 	try {
 		parts = parseMultipart(body, boundary)
@@ -617,7 +638,7 @@ const putVisualThumbnail = async (
 	id: string
 ): Promise<void> => {
 	const thumbnailAt = thumbnailAtHeader(req)
-	const png = await readSingleFilePart(req, THUMBNAIL_BODY_CAP_BYTES, "thumbnail")
+	const png = await readSingleFilePart(req, res, THUMBNAIL_BODY_CAP_BYTES, "thumbnail")
 	if (!isPng(png)) throw new HttpError(400, "Thumbnail must be a PNG")
 	const dataUrl = `data:image/png;base64,${png.toString("base64")}`
 	if (!setVisualThumbnail(db, id, dataUrl, thumbnailAt)) {
@@ -651,7 +672,7 @@ const putEmbedImage = async (
 	config: ServerConfig,
 	publishId: string
 ): Promise<void> => {
-	const png = await readSingleFilePart(req, EMBED_IMAGE_BODY_CAP_BYTES, "image")
+	const png = await readSingleFilePart(req, res, EMBED_IMAGE_BODY_CAP_BYTES, "image")
 	if (!isPng(png)) throw new HttpError(400, "Image must be a PNG")
 	const path = await publishEmbedImage(config.publishDir, publishId, png)
 	if (path === null) throw new HttpError(404, "Not found")
@@ -674,7 +695,7 @@ const putEmbedVector = async (
 	config: ServerConfig,
 	publishId: string
 ): Promise<void> => {
-	const svg = await readSingleFilePart(req, EMBED_IMAGE_BODY_CAP_BYTES, "vector")
+	const svg = await readSingleFilePart(req, res, EMBED_IMAGE_BODY_CAP_BYTES, "vector")
 	if (!isSafeSvg(svg)) throw new HttpError(400, "Vector must be a plain SVG")
 	const path = await publishEmbedVector(config.publishDir, publishId, svg)
 	if (path === null) throw new HttpError(404, "Not found")
@@ -686,8 +707,8 @@ const putEmbedVector = async (
 }
 
 /** PUT /api/embeds/<publishId> — write the embed's public files and answer
- *  with their final URLs. The body — uncompressed, though a Content-Encoding:
- *  gzip body from a pre-release tab is still accepted — is:
+ *  with their final URLs. The body, uncompressed (a compressed one is a 415,
+ *  see `readBody`), is:
  *
  *    { v: 1, parts: ["full" | "chart" | "legend", ...], payload: {...} }
  *
@@ -696,28 +717,79 @@ const putEmbedVector = async (
  *  authoritative — parts it omits are unpublished. Any failure (bad body,
  *  missing template, write or read-back error) answers before a URL exists
  *  in the response, so a URL in a 200 always names a fully-written, loadable
- *  public file — the client shows nothing but a retryable error otherwise. */
+ *  public file — the client shows nothing but a retryable error otherwise.
+ *
+ *  Memory: the body is the largest thing the server holds, so it is reduced
+ *  to the re-serialized payload before the template and file work starts.
+ *  The bytes, their text and the parsed tree all live only inside
+ *  `parsePublishBody` / `checkPublishBody` and are garbage once those return,
+ *  instead of staying reachable until the response. */
 const publishEmbed = async (
 	req: IncomingMessage,
 	res: ServerResponse,
 	config: ServerConfig,
 	distDir: string,
-	publishId: string
+	publishId: string,
+	gate: BodyGate
 ): Promise<void> => {
-	const raw = await readBody(req, EMBED_BODY_CAP_BYTES)
-	const encoding = String(req.headers["content-encoding"] ?? "")
-	let text: string
-	try {
-		text = (/\bgzip\b/.test(encoding) ? gunzipSync(raw) : raw).toString("utf-8")
-	} catch {
-		throw new HttpError(400, "Body is not valid gzip")
+	const { parts, payloadJson, title } = checkPublishBody(
+		parsePublishBody(await readBody(req, res, EMBED_BODY_CAP_BYTES, gate))
+	)
+	const template = await readEmbedTemplate(distDir)
+	if (template === null) {
+		// A deploy gap, not a client mistake: the frontend build didn't ship
+		// the runtime. Loud 500 so it reads as retryable-after-a-fix.
+		throw new HttpError(500, "The embed runtime is not built")
 	}
-	let body: unknown
+	// The app goes out as shared files, installed and verified before any
+	// page that points at them is written (embedRuntimeFiles.ts).
+	const sharedTemplate = await prepareEmbedTemplate(config.publishDir, template)
+	let paths: Record<string, string>
 	try {
-		body = JSON.parse(text)
-	} catch {
+		paths = await publishEmbedFiles(
+			config.publishDir,
+			publishId,
+			sharedTemplate,
+			payloadJson,
+			parts,
+			title
+		)
+	} catch (error) {
+		// A body under the cap can still make a page past the longest string
+		// (the page wraps the payload and escapes every "<" into 6 chars).
+		if (isStringTooLong(error)) throw new HttpError(413, PUBLISH_TOO_LARGE)
+		throw error
+	}
+	const urls: Record<string, string> = {}
+	for (const [part, path] of Object.entries(paths)) {
+		urls[part] = `${config.publishBaseUrl}/${path}`
+	}
+	return sendJson(res, 200, JSON.stringify({ v: 1, urls }))
+}
+
+/** The publish body's bytes as parsed JSON. The cap keeps the bytes within
+ *  the longest string the server can decode, so a decode failure here would
+ *  mean the cap was raised past it: still answered as too large, not as
+ *  bad JSON. */
+const parsePublishBody = (raw: Buffer): unknown => {
+	try {
+		return JSON.parse(raw.toString("utf-8"))
+	} catch (error) {
+		if (isStringTooLong(error)) throw new HttpError(413, PUBLISH_TOO_LARGE)
 		throw new HttpError(400, "Body is not valid JSON")
 	}
+}
+
+type PublishRequest = {
+	parts: EmbedPart[]
+	/** The payload, re-serialized: all the file writes need of it. */
+	payloadJson: string
+	/** The visual's name, for the page <title>. */
+	title: string | undefined
+}
+
+/** Check a parsed publish body and reduce it to what the files need. */
+const checkPublishBody = (body: unknown): PublishRequest => {
 	const record = body as { v?: unknown; parts?: unknown; payload?: unknown }
 	if (
 		typeof body !== "object" ||
@@ -741,30 +813,31 @@ const publishEmbed = async (
 			`This can't be published: ${notPublic}. If you are in the editor, reload the page and publish again.`
 		)
 	}
-	const template = await readEmbedTemplate(distDir)
-	if (template === null) {
-		// A deploy gap, not a client mistake: the frontend build didn't ship
-		// the runtime. Loud 500 so it reads as retryable-after-a-fix.
-		throw new HttpError(500, "The embed runtime is not built")
-	}
 	const visual = (record.payload as { visual?: { name?: unknown } }).visual
-	// The app goes out as shared files, installed and verified before any
-	// page that points at them is written (embedRuntimeFiles.ts).
-	const sharedTemplate = await prepareEmbedTemplate(config.publishDir, template)
-	const paths = await publishEmbedFiles(
-		config.publishDir,
-		publishId,
-		sharedTemplate,
-		JSON.stringify(record.payload),
-		parts,
-		typeof visual?.name === "string" ? visual.name : undefined
-	)
-	const urls: Record<string, string> = {}
-	for (const [part, path] of Object.entries(paths)) {
-		urls[part] = `${config.publishBaseUrl}/${path}`
+	let payloadJson: string
+	try {
+		payloadJson = JSON.stringify(record.payload)
+	} catch (error) {
+		if (isStringTooLong(error)) throw new HttpError(413, PUBLISH_TOO_LARGE)
+		throw error
 	}
-	return sendJson(res, 200, JSON.stringify({ v: 1, urls }))
+	return {
+		parts,
+		payloadJson,
+		title: typeof visual?.name === "string" ? visual.name : undefined,
+	}
 }
+
+const PUBLISH_TOO_LARGE =
+	"This chart is too large to publish: its page would be longer than the " +
+	`longest text the server can hold (${bufferConstants.MAX_STRING_LENGTH} characters).`
+
+/** Whether `error` is the engine refusing a string past
+ *  `buffer.constants.MAX_STRING_LENGTH`: V8's RangeError from building one,
+ *  or Node's ERR_STRING_TOO_LONG from decoding bytes into one. */
+const isStringTooLong = (error: unknown): boolean =>
+	(error instanceof RangeError && /invalid string length/i.test(error.message)) ||
+	(error as { code?: unknown } | null)?.code === "ERR_STRING_TOO_LONG"
 
 /** Arrays for the list-shaped collections, id-keyed records for the rest —
  *  matching the shapes the StorageContentAdapter trades in. */
@@ -794,7 +867,8 @@ const handleDatasetVersion = async (
 	db: DatabaseSync,
 	dataDir: string,
 	datasetId: string,
-	versionId: string
+	versionId: string,
+	gate: BodyGate
 ): Promise<void> => {
 	const method = req.method ?? "GET"
 
@@ -811,7 +885,7 @@ const handleDatasetVersion = async (
 	}
 
 	if (method === "PUT") {
-		const gzipped = await readGzippedDatasetBody(req)
+		const gzipped = await readGzippedDatasetBody(req, res, gate)
 		await writeDatasetVersionFile(dataDir, datasetId, versionId, gzipped)
 		const indexed = upsertDatasetVersionRow(
 			db,
@@ -838,20 +912,21 @@ const handleDatasetVersion = async (
 	throw new HttpError(405, "Method not allowed")
 }
 
-/** Read and normalize a dataset (or dataset-version) body: clients send the
- *  body uncompressed and it is gzipped here before storage. A body that
- *  still arrives with Content-Encoding: gzip (a tab opened before the
- *  release that dropped client-side compression) is stored untouched.
- *  Either way the stored file must be valid gzip — one corrupt file would
- *  poison the collection GET that every session boots from. One helper for
- *  both PUT arms so a hardening change can't apply to one and not the other. */
-const readGzippedDatasetBody = async (req: IncomingMessage): Promise<Buffer> => {
-	const body = await readBody(req, DATASET_BODY_CAP_BYTES)
-	const encoding = req.headers["content-encoding"] ?? ""
-	const gzipped = /\bgzip\b/.test(String(encoding)) ? body : gzipSync(body)
-	await assertValidGzip(gzipped)
-	return gzipped
-}
+/** Read a dataset (or dataset-version) body and gzip it for storage. Bodies
+ *  arrive uncompressed (a compressed one is a 415, see `readBody`), so the
+ *  stored file is always this server's own gzip output, valid by
+ *  construction: one corrupt file would poison the collection GET that
+ *  every session boots from. Compressed off the event loop (zlib's thread
+ *  pool), so a big upload doesn't stall every other request while it
+ *  compresses. One helper for both PUT arms so a hardening change can't
+ *  apply to one and not the other. */
+const readGzippedDatasetBody = async (
+	req: IncomingMessage,
+	res: ServerResponse,
+	gate: BodyGate
+): Promise<Buffer> => gzipAsync(await readBody(req, res, DATASET_BODY_CAP_BYTES, gate))
+
+const gzipAsync = promisify(gzip)
 
 /** The shared GET tail for a stored gzip file: ETag from the index stamp,
  *  304 on a match, 404 (loudly — an orphaned index row) when the file is
@@ -1059,14 +1134,3 @@ const assertDatasetMetaJson = (body: string, id: string): string[] | null => {
 	}
 	return ids
 }
-
-const assertValidGzip = (gzipped: Buffer): Promise<void> =>
-	new Promise((resolve, reject) => {
-		const gunzip = createGunzip()
-		gunzip.on("data", () => {})
-		gunzip.on("end", () => resolve())
-		gunzip.on("error", () =>
-			reject(new HttpError(400, "Body is not valid gzip data"))
-		)
-		gunzip.end(gzipped)
-	})
