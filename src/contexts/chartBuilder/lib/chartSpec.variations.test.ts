@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest"
 
 import {
+	DAILY_PRICES_CSV,
+	MONTHLY_WAITS_CSV,
+	SERVICE_LINES_CSV,
+} from "../../../testSupport/intervalSummaryFixtures"
+import {
+	chartSpecVocabulary,
 	composeVisual,
 	editVisual,
 	specReadsRows,
@@ -8,6 +14,9 @@ import {
 	type ChartSpec,
 	type ComposeDeps,
 } from "./chartSpec"
+import { inferFields } from "./datasetFromRows"
+import { INTERVAL_ENDS_SOURCE } from "./intervalEnds"
+import { parseCsvText } from "./parseCsv"
 import { QUICK_START_CHART_TYPES, QUICK_START_VARIATIONS } from "./quickStartVariations"
 import { LIGHT_THEME_BASE } from "./systemThemes"
 import type { Visual } from "./types"
@@ -295,5 +304,259 @@ describe("editVisual with a variation", () => {
 		const back = editVisual(map.visual, { variation: "Vertical bars", encodings: { x: "State", length: "value", connection: null, hue: null } }, deps)
 		expect(back.problems).toEqual([])
 		expect(back.visual.mapConfig?.coordSystem).toBe("noMap")
+	})
+})
+
+describe("interval readings of summarised data", () => {
+	const depsFor = (csv: string, drop: readonly string[] = []): ComposeDeps => {
+		const { fieldNames, rows } = parseCsvText(csv)
+		const fields = inferFields(
+			fieldNames.filter((n) => !drop.includes(n)),
+			rows
+		)
+		return {
+			theme: LIGHT_THEME_BASE,
+			fields: fields.map((f) => ({ name: f.name, type: f.inferredType })),
+			rows,
+			now: 1000,
+		}
+	}
+	const service = depsFor(SERVICE_LINES_CSV)
+	const prices = depsFor(DAILY_PRICES_CSV)
+	const waits = depsFor(MONTHLY_WAITS_CSV)
+	const mapped = (v: Visual) =>
+		Object.fromEntries(
+			Object.entries(v.encodings).flatMap(([ch, e]) => (e?.field ? [[ch, e.field]] : []))
+		)
+
+	it("a box from summary values finds the summary in the rows and says what it found", () => {
+		const { visual: v, problems, warnings } = composeVisual(
+			spec({ variation: "Box plot from summary values", encodings: {} }),
+			service
+		)
+		expect(problems).toEqual([])
+		expect(mapped(v)).toEqual({ x: "service_line", y: "los_median", hue: "service_line" })
+		expect(v.channelConfigs.interval).toEqual({
+			pairs: [
+				{ from: "los_q1", to: "los_q3" },
+				{ from: "los_min", to: "los_max" },
+			],
+			drawAs: "box",
+		})
+		expect(warnings.join(" ")).toMatch(
+			/"x" maps "service_line", "y" maps "los_median".*los_q1 → los_q3 \(box\), los_min → los_max \(whiskers\), found from the columns' names and values/
+		)
+	})
+
+	it("pairs the spec sends win over the rows", () => {
+		const v = ok(
+			{
+				variation: "Box plot from summary values",
+				encodings: { x: "service_line", y: "los_median" },
+				settings: {
+					channelConfigs: {
+						interval: {
+							pairs: [
+								{ from: "los_q1", to: "los_q3" },
+								{ from: "ci_low", to: "ci_high" },
+							],
+						},
+					},
+				},
+			},
+			service
+		)
+		expect(v.channelConfigs.interval).toEqual({
+			pairs: [
+				{ from: "los_q1", to: "los_q3" },
+				{ from: "ci_low", to: "ci_high" },
+			],
+			drawAs: "box",
+		})
+	})
+
+	it("a mapped center picks the summary around it", () => {
+		const ci = ok({ variation: "Points with error bars", encodings: { y: "los_mean" } }, service)
+		expect(ci.channelConfigs.interval).toEqual({ pairs: [{ from: "ci_low", to: "ci_high" }] })
+		const box = ok({ variation: "Points with error bars", encodings: { y: "los_median" } }, service)
+		expect(box.channelConfigs.interval?.pairs).toEqual([
+			{ from: "los_q1", to: "los_q3" },
+			{ from: "los_min", to: "los_max" },
+		])
+		const { problems } = composeVisual(
+			spec({ variation: "Points with error bars", encodings: { y: "discharges" } }),
+			service
+		)
+		expect(problems[0]).toMatchObject({ path: "encodings.y" })
+		expect(problems[0]?.message).toMatch(/none sits around "discharges"/)
+	})
+
+	it("needs the rows, or intervals it is sent", () => {
+		const { problems } = composeVisual(spec({ variation: "Box plot from summary values", encodings: {} }), {
+			...service,
+			rows: undefined,
+		})
+		expect(problems[0]?.message).toMatch(/finds its summary in the data set's rows, which weren't given/)
+		const sent = composeVisual(
+			spec({
+				variation: "Range bars",
+				encodings: { x: "service_line" },
+				settings: { channelConfigs: { interval: { pairs: [{ from: "rate_low", to: "rate_high" }] } } },
+			}),
+			{ ...service, rows: undefined }
+		)
+		expect(sent.problems).toEqual([])
+		expect(sent.visual.channelConfigs.interval).toEqual({ pairs: [{ from: "rate_low", to: "rate_high" }] })
+	})
+
+	it("refuses data that holds no summary the reading draws, saying what it looked for", () => {
+		const { problems } = composeVisual(spec({ variation: "Candlestick", encodings: {} }), service)
+		expect(problems[0]).toMatchObject({ path: "variation" })
+		expect(problems[0]?.message).toMatch(/needs open, high, low and close columns.*none was found/)
+	})
+
+	it("a candlestick colors by the up / down column; OHLC draws ticks; no column → only OHLC", () => {
+		const candle = ok({ variation: "Candlestick", encodings: {} }, prices)
+		expect(mapped(candle)).toEqual({ x: "date", hue: "direction" })
+		expect(candle.channelConfigs.interval).toEqual({
+			pairs: [
+				{ from: "open", to: "close" },
+				{ from: "low", to: "high" },
+			],
+			drawAs: "box",
+		})
+		expect(ok({ variation: "OHLC", encodings: {} }, prices).channelConfigs.interval?.drawAs).toBe("ticks")
+		const flat = depsFor(DAILY_PRICES_CSV, ["direction"])
+		const refused = composeVisual(spec({ variation: "Candlestick", encodings: {} }), flat)
+		expect(refused.problems[0]?.message).toMatch(/up \/ down column.*OHLC/)
+		expect(ok({ family: "candlestick", encodings: {} }, flat).channelConfigs.interval?.drawAs).toBe("ticks")
+	})
+
+	it("checks the reading's Draw as against the intervals sent", () => {
+		const { problems } = composeVisual(
+			spec({
+				variation: "OHLC",
+				encodings: { x: "date" },
+				settings: { channelConfigs: { interval: { pairs: [{ from: "open", to: "close" }] } } },
+			}),
+			prices
+		)
+		expect(problems).toHaveLength(1)
+		expect(problems[0]?.message).toMatch(/draws its intervals as Ticks, which needs two From \/ To pairs/)
+	})
+
+	it("a dumbbell from two columns: a Segment, its ends on Color; its value axis stays empty", () => {
+		const v = ok({ variation: "Dumbbell from two columns", encodings: {} }, service)
+		expect(mapped(v)).toEqual({ y: "service_line" })
+		expect(v.encodings.hue).toEqual({ field: null, measureSource: INTERVAL_ENDS_SOURCE })
+		expect(v.channelConfigs.interval).toEqual({ pairs: [{ from: "wait_2019", to: "wait_2024" }], drawAs: "segment" })
+		const { problems } = composeVisual(
+			spec({ variation: "Dumbbell from two columns", encodings: { x: "discharges" } }),
+			service
+		)
+		expect(problems[0]?.message).toMatch(/leaves "x" unmapped/)
+	})
+
+	it("a line with a band: a time axis, a series, nested bands", () => {
+		const v = ok({ variation: "Line with band", encodings: {} }, waits)
+		expect(mapped(v)).toEqual({ x: "month", y: "median_days", connection: "region", hue: "region" })
+		expect(v.channelConfigs.interval?.pairs).toEqual([
+			{ from: "p25", to: "p75" },
+			{ from: "p10", to: "p90" },
+		])
+	})
+
+	it("a family of readings alone takes the first its positions fit", () => {
+		expect(mapped(ok({ family: "errorBars", encodings: {} }, service))).toEqual({ x: "service_line", y: "los_mean" })
+		expect(mapped(ok({ family: "errorBars", encodings: { y: "service_line" } }, service))).toEqual({
+			y: "service_line",
+			x: "los_mean",
+		})
+		expect(mapped(ok({ family: "rangeBars", encodings: { y: "service_line" } }, service))).toEqual({
+			y: "service_line",
+		})
+	})
+
+	it("violin / box or dumbbell named alone stay ordinary unless the spec maps an interval", () => {
+		const violin = ok({ family: "violin", encodings: { x: "division", y: "los_median" } }, service)
+		expect(violin.channelConfigs.interval).toBeUndefined()
+		expect(violin.channelConfigs.y?.distributionOverlay?.showDensityViolin).toBe(true)
+		const summary = ok(
+			{
+				family: "violin",
+				encodings: { x: "service_line", y: "los_median" },
+				settings: { channelConfigs: { interval: { pairs: [{ from: "los_q1", to: "los_q3" }] } } },
+			},
+			service
+		)
+		expect(summary.channelConfigs.interval).toEqual({ pairs: [{ from: "los_q1", to: "los_q3" }], drawAs: "box" })
+		expect(summary.channelConfigs.y?.distributionOverlay?.showBoxPlot ?? false).toBe(false)
+	})
+
+	it("reads rows for a named reading and for the families of readings", () => {
+		expect(specReadsRows({ variation: "Box plot from summary values" })).toBe(true)
+		expect(specReadsRows({ variation: "dumbbell from two columns" })).toBe(true)
+		expect(specReadsRows({ family: "candlestick" })).toBe(true)
+		expect(specReadsRows({ family: "errorBars" })).toBe(true)
+		expect(specReadsRows({ family: "violin" })).toBe(false)
+		expect(specReadsRows({ variation: "Dumbbell" })).toBe(false)
+	})
+
+	it("lists what each reading finds and places in the vocabulary", () => {
+		const violin = chartSpecVocabulary().families.find((f) => f.name === "violin")
+		expect(violin?.variations.find((v) => v.name === "Box plot from summary values")).toMatchObject({
+			channels: {},
+			interval: { summaries: ["box"], category: "x", center: "y", drawAs: "box", hue: "category" },
+		})
+		const band = chartSpecVocabulary().families.find((f) => f.name === "lineBand")
+		expect(band?.variations[0]).toMatchObject({ interval: { category: "x", series: "connection", center: "y" } })
+		const range = chartSpecVocabulary().families.find((f) => f.name === "rangeBars")
+		expect(range?.variations[0]).toMatchObject({ interval: { category: "x", empty: "y" } })
+		expect(chartSpecVocabulary().families.find((f) => f.name === "violin")?.variations[0]).not.toHaveProperty(
+			"interval"
+		)
+	})
+
+	describe("editVisual naming a reading", () => {
+		it("places a summary from the rows when the chart holds no intervals", () => {
+			const scatter = ok({ encodings: { x: "service_line", y: "los_mean" } }, service)
+			const { visual, problems } = editVisual(scatter, { variation: "Points with error bars" }, service)
+			expect(problems).toEqual([])
+			expect(visual.channelConfigs.interval).toEqual({ pairs: [{ from: "ci_low", to: "ci_high" }] })
+		})
+
+		it("keeps the intervals the chart holds and draws them its own way", () => {
+			const errorBars = ok(
+				{
+					variation: "Points with error bars",
+					encodings: { x: "service_line", y: "los_median" },
+					title: "Kept",
+				},
+				service
+			)
+			const box = editVisual(errorBars, { variation: "Box plot from summary values" }, service)
+			expect(box.problems).toEqual([])
+			expect(box.visual.channelConfigs.interval).toEqual({
+				pairs: [
+					{ from: "los_q1", to: "los_q3" },
+					{ from: "los_min", to: "los_max" },
+				],
+				drawAs: "box",
+			})
+			expect(box.visual.labelsConfig.title).toBe("Kept")
+			const back = editVisual(box.visual, { variation: "Points with error bars" }, service)
+			expect(back.visual.channelConfigs.interval).toEqual({
+				pairs: [
+					{ from: "los_q1", to: "los_q3" },
+					{ from: "los_min", to: "los_max" },
+				],
+			})
+		})
+
+		it("an ordinary variation keeps the stored intervals as before", () => {
+			const box = ok({ variation: "Box plot from summary values", encodings: {} }, service)
+			const { visual } = editVisual(box, { variation: "Scatter" }, service)
+			expect(visual.channelConfigs.interval).toEqual(box.channelConfigs.interval)
+		})
 	})
 })

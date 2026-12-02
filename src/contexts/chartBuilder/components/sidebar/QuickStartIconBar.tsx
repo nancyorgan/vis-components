@@ -6,9 +6,14 @@ import {
 	EMPTY_GEO_DETECTION,
 } from "../../lib/geo/detectGeoFields"
 import {
+	detectIntervalSummaries,
+	EMPTY_INTERVAL_DETECTION,
+} from "../../lib/intervalSummaries"
+import {
 	assignFields,
 	mapConfigForVariation,
 	nextVariationIndex,
+	pickIntervalSummary,
 	satisfiableVariationIndices,
 	scaffoldVariation,
 } from "../../lib/quickStart"
@@ -339,17 +344,73 @@ const SankeyIcon = ({ className }: IconProps) => (
 	</svg>
 )
 
+const RangeBarsIcon = ({ className }: IconProps) => (
+	<svg viewBox="0 0 16 16" className={className} aria-hidden="true">
+		{/* Floating bars: each spans its own low to high, none from a baseline. */}
+		<rect x="2" y="6" width="3" height="6" />
+		<rect x="6.5" y="2.5" width="3" height="7" />
+		<rect x="11" y="5" width="3" height="8.5" />
+	</svg>
+)
+
+const ErrorBarsIcon = ({ className }: IconProps) => (
+	<svg viewBox="0 0 16 16" className={className} aria-hidden="true">
+		{/* Three points, each on a capped vertical bar. */}
+		<g fill="none" stroke="currentColor" strokeWidth={1.25} strokeLinecap="round">
+			<path d="M 3.5 6.5 V 13 M 2.25 6.5 H 4.75 M 2.25 13 H 4.75" />
+			<path d="M 8 2.5 V 9.5 M 6.75 2.5 H 9.25 M 6.75 9.5 H 9.25" />
+			<path d="M 12.5 5 V 12.5 M 11.25 5 H 13.75 M 11.25 12.5 H 13.75" />
+		</g>
+		<circle cx="3.5" cy="9.75" r="1.5" />
+		<circle cx="8" cy="6" r="1.5" />
+		<circle cx="12.5" cy="8.75" r="1.5" />
+	</svg>
+)
+
+const LineBandIcon = ({ className }: IconProps) => (
+	<svg viewBox="0 0 16 16" className={className} aria-hidden="true">
+		{/* A translucent band that widens along the line through its middle. */}
+		<polygon points="2,9.5 5,6.5 8,7 11,3 14,2 14,10 11,9 8,11 5,10 2,11.5" fillOpacity={0.35} />
+		<polyline
+			points="2,10.5 5,8.25 8,9 11,6 14,6"
+			fill="none"
+			stroke="currentColor"
+			strokeWidth={1.5}
+			strokeLinecap="round"
+			strokeLinejoin="round"
+		/>
+	</svg>
+)
+
+const CandlestickIcon = ({ className }: IconProps) => (
+	<svg viewBox="0 0 16 16" className={className} aria-hidden="true">
+		{/* Candles: a high–low wick through an open–close body, one hollow. */}
+		<g stroke="currentColor" strokeWidth={1}>
+			<line x1="3.5" y1="3" x2="3.5" y2="12" />
+			<line x1="8" y1="5" x2="8" y2="14" />
+			<line x1="12.5" y1="2" x2="12.5" y2="10" />
+		</g>
+		<rect x="2" y="5" width="3" height="5" />
+		<rect x="6.5" y="7" width="3" height="5" fill="none" stroke="currentColor" strokeWidth={1} />
+		<rect x="11" y="3.5" width="3" height="4.5" />
+	</svg>
+)
+
 const ICONS: Record<QuickStartChartType, (p: IconProps) => JSX.Element> = {
 	bar: BarIcon,
 	combo: ComboIcon,
+	rangeBars: RangeBarsIcon,
 	scatter: ScatterIcon,
+	errorBars: ErrorBarsIcon,
 	hexbin: HexbinIcon,
 	dumbbell: DumbbellIcon,
 	line: LineIcon,
+	lineBand: LineBandIcon,
 	area: AreaIcon,
 	pie: PieIcon,
 	radar: RadarIcon,
 	violin: ViolinIcon,
+	candlestick: CandlestickIcon,
 	density: DensityIcon,
 	tile: TileIcon,
 	map: MapIcon,
@@ -363,14 +424,18 @@ const ICONS: Record<QuickStartChartType, (p: IconProps) => JSX.Element> = {
 const LABELS: Record<QuickStartChartType, string> = {
 	bar: "Bar chart",
 	combo: "Combo chart",
+	rangeBars: "Range bars",
 	scatter: "Scatter plot",
+	errorBars: "Error bars",
 	hexbin: "Hexbin",
 	dumbbell: "Dumbbell chart",
 	line: "Line chart",
+	lineBand: "Line with band",
 	area: "Area chart",
 	pie: "Pie chart",
 	radar: "Radar chart",
 	violin: "Violin / box plot",
+	candlestick: "Candlestick chart",
 	density: "Density curve",
 	tile: "Tile heatmap",
 	map: "Map",
@@ -387,14 +452,21 @@ const LABELS: Record<QuickStartChartType, string> = {
 const MISSING_TYPE_HINT: Record<QuickStartChartType, string> = {
 	bar: "Needs at least one categorical field.",
 	combo: "Needs a categorical field and a quantitative field for the bars and the line.",
+	rangeBars:
+		"Needs low and high (or min and max) columns with no center column, one row per category.",
 	scatter: "Needs at least two quantitative fields.",
+	errorBars:
+		"Needs a center column (mean, median, estimate) with lower and upper columns or a ± column, one row per category.",
 	hexbin: "Needs quantitative x and y fields.",
 	dumbbell: "Needs a categorical field and a quantitative field.",
 	line: "Needs a quantitative/temporal field plus a categorical connection field.",
+	lineBand:
+		"Needs a center column with lower and upper columns over dates or years, and a series column.",
 	area: "Needs a quantitative/temporal field plus a categorical connection field.",
 	pie: "Needs a categorical field and a quantitative field.",
 	radar: "Needs a categorical field and a quantitative field.",
 	violin: "Needs a categorical field and a quantitative field.",
+	candlestick: "Needs open, high, low and close columns, one row per date.",
 	density: "Needs a quantitative field.",
 	tile: "Needs two categorical fields and a quantitative field.",
 	map: "Needs a geographic field (state/country names or codes) or latitude/longitude columns.",
@@ -445,15 +517,29 @@ export const QuickStartIconBar = () => {
 		[dataset, overrides]
 	)
 
-	// Per-chart-type satisfiable variations, computed once per render. The
-	// icon is disabled when the list is empty.
+	// Summarised data drives the interval readings the same way: a summary
+	// is found from the columns' names AND confirmed on every row's values
+	// (`detectIntervalSummaries`), never from field types alone.
+	const intervalDetection = useMemo(
+		() =>
+			dataset
+				? detectIntervalSummaries(dataset.fields, dataset.rows, overrides)
+				: EMPTY_INTERVAL_DETECTION,
+		[dataset, overrides]
+	)
+
+	// Per-chart-type satisfiable variations in cycle order, computed once per
+	// render. The icon is disabled when the list is empty.
 	const satisfiableByType = useMemo(() => {
 		const map = new Map<QuickStartChartType, number[]>()
 		for (const t of QUICK_START_CHART_TYPES) {
-			map.set(t, satisfiableVariationIndices(t, fields, overrides, geoDetection))
+			map.set(
+				t,
+				satisfiableVariationIndices(t, fields, overrides, geoDetection, intervalDetection)
+			)
 		}
 		return map
-	}, [fields, overrides, geoDetection])
+	}, [fields, overrides, geoDetection, intervalDetection])
 
 	const encodingsAreEmpty = (ALL_ENCODING_CHANNELS as EncodingChannel[]).every(
 		(ch) => encodings[ch]?.field == null
@@ -475,7 +561,8 @@ export const QuickStartIconBar = () => {
 			randomPickIndex,
 			chartType,
 			undefined,
-			geoDetection
+			geoDetection,
+			intervalDetection
 		)
 		// `assignFields` can only return null if the variation is unsatisfiable.
 		// The icon is disabled in that state, but guard anyway in case the
@@ -485,7 +572,15 @@ export const QuickStartIconBar = () => {
 			encodings: nextEncodings,
 			configs: nextConfigs,
 			dataLabels: nextDataLabels,
-		} = scaffoldVariation(variation, assignments, configs, theme)
+		} = scaffoldVariation(
+			variation,
+			assignments,
+			configs,
+			theme,
+			variation.interval
+				? pickIntervalSummary(variation.interval, intervalDetection)
+				: null
+		)
 		setEncodings(nextEncodings)
 		setConfigs(nextConfigs)
 		// Data-labels encodings reset alongside the main encodings — empty

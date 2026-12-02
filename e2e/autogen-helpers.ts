@@ -6,15 +6,24 @@ import type { Page } from "@playwright/test"
  *  same upload-and-scaffold loop; the customized spec layers extra
  *  config-tweak steps on top before screenshotting. */
 
+/** The buttons the autogen specs click on every testdata CSV. The four
+ *  interval-only buttons are greyed out (aria-disabled) unless the data
+ *  holds a summary they draw, and `clickQuickStart` skips a disabled
+ *  button, so on other data they record a skip, never a failure. The
+ *  summarised-data runs proper live in `autogen-intervals.spec.ts`. */
 export const CHART_TYPES = [
 	"Bar chart",
 	"Combo chart",
+	"Range bars",
 	"Scatter plot",
+	"Error bars",
 	"Dumbbell chart",
 	"Line chart",
+	"Line with band",
 	"Area chart",
 	"Pie chart",
 	"Violin / box plot",
+	"Candlestick chart",
 	"Density curve",
 	"Tile heatmap",
 ] as const

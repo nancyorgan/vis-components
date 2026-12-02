@@ -5,6 +5,8 @@ import {
 	intervalPairsMapped,
 	intervalSettingsEffects,
 	withIntervalDrawAs,
+	withIntervalDrawAsCleared,
+	withIntervalSummary,
 	withIntervalPairAdded,
 	withIntervalPairRemoved,
 	withIntervalPairSide,
@@ -115,6 +117,48 @@ describe("pair edits", () => {
 	it("stores the Draw-as pick", () => {
 		expect(withIntervalDrawAs({}, "segment").interval).toEqual({ drawAs: "segment" })
 		expect(withIntervalDrawAs(two, "box").interval?.pairs).toBe(two.interval?.pairs)
+	})
+	it("clears the Draw-as pick back to the untouched default", () => {
+		expect(withIntervalDrawAsCleared({ interval: { pairs: [{ from: "a", to: "b" }], drawAs: "box" } })).toEqual({
+			interval: { pairs: [{ from: "a", to: "b" }] },
+		})
+		expect("interval" in withIntervalDrawAsCleared({ interval: { drawAs: "box" } })).toBe(false)
+		const none: ChannelConfigs = { interval: { pairs: [{ from: "a", to: "b" }] } }
+		expect(withIntervalDrawAsCleared(none)).toBe(none)
+	})
+})
+
+describe("withIntervalSummary", () => {
+	it("writes pairs in their slots, in the order given, then the Draw as", () => {
+		const out = withIntervalSummary(
+			draft(enc({ x: { field: "cat" }, interval: { field: "stale" } })),
+			{
+				pairs: [
+					{ from: "q1", to: "q3" },
+					{ from: "min", to: "max" },
+				],
+			},
+			"box"
+		)
+		expect(out.encodings.interval).toEqual({ field: null })
+		expect(out.configs.interval).toEqual({
+			pairs: [
+				{ from: "q1", to: "q3" },
+				{ from: "min", to: "max" },
+			],
+			drawAs: "box",
+		})
+	})
+	it("writes a ± variable as the single interval, clearing any pairs", () => {
+		const out = withIntervalSummary(draft(enc(), { interval: { pairs: [{ from: "a", to: "b" }] } }), {
+			amount: "margin",
+		})
+		expect(out.encodings.interval).toEqual({ field: "margin" })
+		expect(out.configs.interval).toBeUndefined()
+	})
+	it("stops at three pairs, as + Add interval does, and leaves Draw as untouched when none is given", () => {
+		const pairs = ["a", "b", "c", "d"].map((p) => ({ from: `${p}_lo`, to: `${p}_hi` }))
+		expect(withIntervalSummary(draft(enc()), { pairs }).configs.interval).toEqual({ pairs: pairs.slice(0, 3) })
 	})
 })
 

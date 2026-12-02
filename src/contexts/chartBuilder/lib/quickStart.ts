@@ -14,9 +14,19 @@ import type {
 	GeoFieldDetection,
 } from "./geo/detectGeoFields"
 import { buildQuantHueConfigFromTheme } from "./hueDefaults"
+import { withIntervalDrawAs, withIntervalSummary } from "./intervalEncoding"
+import { withIntervalEndsPicked } from "./intervalEnds"
+import {
+	summaryCenter,
+	summaryFields,
+	summaryIntervals,
+	type IntervalDetection,
+	type IntervalSummary,
+} from "./intervalSummaries"
 import { DEFAULT_MAP_CONFIG, type MapConfig } from "./mapConfig"
 import type {
 	QuickStartChartType,
+	QuickStartIntervalReading,
 	QuickStartVariation,
 } from "./quickStartVariations"
 import { QUICK_START_VARIATIONS } from "./quickStartVariations"
@@ -106,6 +116,13 @@ const AESTHETIC_FILL: Record<
 	chord: { alwaysQuant: [], rollShape: false },
 	// Hexbin: cells on a lattice — no point glyphs; hue is the derived count.
 	hexbin: { alwaysQuant: [], rollShape: false },
+	// Interval readings of summarised data draw exactly the summary: no
+	// random size or shape (and every interval reading skips the fill, in
+	// the families above too).
+	rangeBars: { alwaysQuant: [], rollShape: false },
+	errorBars: { alwaysQuant: [], rollShape: false },
+	lineBand: { alwaysQuant: [], rollShape: false },
+	candlestick: { alwaysQuant: [], rollShape: false },
 }
 
 /** Resolve a field's effective type (user override if set, else the inferred
@@ -130,6 +147,149 @@ const restrictiveFirst = (
 	return entries
 		.filter((e): e is [EncodingChannel, readonly FieldType[]] => !!e[1])
 		.sort((a, b) => a[1].length - b[1].length)
+}
+
+/** Whether a summary fits an interval reading: a center when the reading
+ * puts one on an axis, none when it leaves the other axis empty, an up /
+ * down column when Color needs one. */
+const summaryFitsReading = (
+	summary: IntervalSummary,
+	reading: QuickStartIntervalReading
+): boolean => {
+	if (!reading.summaries.includes(summary.kind)) return false
+	if (reading.hue === "direction" && (summary.kind !== "ohlc" || summary.direction === null))
+		return false
+	if (summary.kind === "twoValues" || summary.kind === "ohlc") return !reading.center
+	const center = summaryCenter(summary)
+	return reading.center ? center !== null : center === null
+}
+
+/** The summary an interval reading draws: the first kind in its priority
+ * list the data holds in a shape it fits, the first of that kind in
+ * detection order. Deterministic — the satisfiability check, the scaffold
+ * and the chart spec all call it and agree. Null when none fits. */
+export const pickIntervalSummary = (
+	reading: QuickStartIntervalReading,
+	detection: IntervalDetection | null | undefined
+): IntervalSummary | null => intervalSummariesFor(reading, detection)[0] ?? null
+
+/** Every summary an interval reading could draw, in its priority order
+ * (`pickIntervalSummary` takes the first). */
+export const intervalSummariesFor = (
+	reading: QuickStartIntervalReading,
+	detection: IntervalDetection | null | undefined
+): IntervalSummary[] => {
+	if (!detection) return []
+	const out: IntervalSummary[] = []
+	for (const kind of reading.summaries) {
+		for (const s of detection.summaries) {
+			if (s.kind === kind && summaryFitsReading(s, reading)) out.push(s)
+		}
+	}
+	return out
+}
+
+/** The fields that can be a reading's category axis, in field order: row
+ * keys of the reading's kind, never one of the summary's own columns. */
+const intervalCategoryPool = (
+	reading: QuickStartIntervalReading,
+	detection: IntervalDetection,
+	summary: IntervalSummary,
+	fields: readonly Field[],
+	overrides: Record<string, FieldType>
+): Field[] => {
+	const own = new Set(summaryFields(summary))
+	const discrete = (f: Field) => {
+		const t = effectiveTypeOf(f, overrides)
+		return t === "categorical" || t === "ordinal"
+	}
+	return fields.filter((f) => {
+		if (own.has(f.name) || !detection.rowKeys.includes(f.name)) return false
+		if (reading.category.from === "discreteRowKey") return discrete(f)
+		if (reading.category.from === "timeRowKey") return detection.timeFields.includes(f.name)
+		return true
+	})
+}
+
+/** An interval reading's channels, from detection (not field types): the
+ * category axis, the summary's center on the other axis, the Connection
+ * series for a band, and Color (the category, the series or the up / down
+ * column). Null when the data holds no summary the reading fits, or no
+ * field to put it at. `pickIndex` picks the category (or the time /
+ * series combination) like any other channel's field. */
+const placeIntervalReading = (
+	reading: QuickStartIntervalReading,
+	fields: readonly Field[],
+	overrides: Record<string, FieldType>,
+	detection: IntervalDetection | null | undefined,
+	pickIndex: (eligible: readonly Field[], channel: EncodingChannel) => number
+): ChannelAssignment[] | null => {
+	const summary = pickIntervalSummary(reading, detection)
+	if (!summary || !detection) return null
+	const byName = new Map(fields.map((f) => [f.name, f]))
+	const own = new Set(summaryFields(summary))
+	const out: ChannelAssignment[] = []
+	const categoryChannel = reading.category.channel
+	let category: Field | undefined
+	let series: Field | undefined
+	if (reading.category.from === "timeSeries") {
+		const combos = detection.timeSeries.filter(
+			(c) => !own.has(c.time) && !own.has(c.series) && byName.has(c.time) && byName.has(c.series)
+		)
+		const pool = combos.map((c) => byName.get(c.series) as Field)
+		if (pool.length === 0) return null
+		const combo = combos[Math.max(0, Math.min(pickIndex(pool, "connection"), combos.length - 1))]
+		if (!combo) return null
+		category = byName.get(combo.time)
+		series = byName.get(combo.series)
+	} else {
+		const pool = intervalCategoryPool(reading, detection, summary, fields, overrides)
+		if (pool.length === 0) return null
+		category = pool[Math.max(0, Math.min(pickIndex(pool, categoryChannel), pool.length - 1))]
+	}
+	if (!category) return null
+	out.push({ channel: categoryChannel, field: category })
+	if (series) out.push({ channel: "connection", field: series })
+	const center = summaryCenter(summary)
+	if (reading.center && center) {
+		const field = byName.get(center)
+		if (!field) return null
+		out.push({ channel: categoryChannel === "x" ? "y" : "x", field })
+	}
+	if (reading.hue === "category") {
+		const t = effectiveTypeOf(category, overrides)
+		if (t === "categorical" || t === "ordinal") out.push({ channel: "hue", field: category })
+	} else if (reading.hue === "series" && series) {
+		out.push({ channel: "hue", field: series })
+	} else if (reading.hue === "direction" && summary.kind === "ohlc" && summary.direction) {
+		const field = byName.get(summary.direction)
+		if (!field) return null
+		out.push({ channel: "hue", field })
+	}
+	return out
+}
+
+/** Whether a family's interval readings LEAD its cycle (first) or follow
+ * its ordinary variations (last), when both are satisfiable. Only the
+ * families that mix the two need a rule; the deciding summary is the one
+ * the first reading picks.
+ *  - Violin / box plot: always lead. A box summary is satisfiable only with
+ *    a field that picks out one row per value, and over such a field a
+ *    computed box or violin is one point each — the summary is the
+ *    confident reading. The computed variations follow.
+ *  - Dumbbell: lead when the pair is one measure at two time points
+ *    (`wait_2019` → `wait_2024`: what a dumbbell shows, named so), or when
+ *    the long-form dumbbell has nothing to connect — no categorical /
+ *    ordinal field holds a value on two or more rows. A low / high pair
+ *    beside a genuine long-form series follows the ordinary dumbbells. */
+export const intervalReadingLeads = (
+	chartType: QuickStartChartType,
+	detection: IntervalDetection | null | undefined,
+	summary: IntervalSummary
+): boolean => {
+	if (chartType === "dumbbell")
+		return summary.kind === "twoValues" || (detection?.groupFields.length ?? 0) === 0
+	return true
 }
 
 /** Try to assign one field per required channel. Returns null if no valid
@@ -167,10 +327,32 @@ export const assignFields = (
 	 * Required by map variations (`variation.geo`), which assign their geo
 	 * channels from detected fields rather than by field type — without it (or
 	 * without the needed detected fields) a map variation is unsatisfiable. */
-	geo?: GeoFieldDetection | null
+	geo?: GeoFieldDetection | null,
+	/** Summary detection for the dataset (see `detectIntervalSummaries`).
+	 * Required by interval readings (`variation.interval`), which place
+	 * their channels from the summary the data holds — without one that
+	 * fits, an interval reading is unsatisfiable. */
+	intervals?: IntervalDetection | null
 ): ChannelAssignment[] | null => {
 	const used = new Set<string>()
 	const assignments: ChannelAssignment[] = []
+
+	// Interval readings: the category, center, series and Color come from
+	// the detected summary (by names and values), like a map's geo channels.
+	if (variation.interval) {
+		const placed = placeIntervalReading(
+			variation.interval,
+			fields,
+			overrides,
+			intervals,
+			pickIndex
+		)
+		if (!placed) return null
+		for (const a of placed) {
+			used.add(a.field.name)
+			assignments.push(a)
+		}
+	}
 
 	// Map variations: the geo channels come from VALUE-based detection, not the
 	// type-based loop below. Assigned first so the measure channels prefer other
@@ -298,7 +480,8 @@ export const assignFields = (
 	// and skips any channel with no eligible field, so it never affects
 	// satisfiability (only runs when chartType is given — i.e. at scaffold
 	// time, not in `isVariationSatisfiable`). See `AUTOGEN_FILL_WEIGHTS`.
-	if (chartType) {
+	// An interval reading draws exactly the summary: no showcase fill.
+	if (chartType && !variation.interval) {
 		const assignedChannels = new Set(assignments.map((a) => a.channel))
 		/** Map `channel` to an eligible field, preferring one not yet used. */
 		const fill = (channel: EncodingChannel, types: readonly FieldType[]) => {
@@ -340,23 +523,48 @@ export const isVariationSatisfiable = (
 	variation: QuickStartVariation,
 	fields: readonly Field[],
 	overrides: Record<string, FieldType>,
-	geo?: GeoFieldDetection | null
+	geo?: GeoFieldDetection | null,
+	intervals?: IntervalDetection | null
 ): boolean =>
-	assignFields(variation, fields, overrides, undefined, undefined, undefined, geo) !==
-	null
+	assignFields(
+		variation,
+		fields,
+		overrides,
+		undefined,
+		undefined,
+		undefined,
+		geo,
+		intervals
+	) !== null
 
 /** The indices of every variation in `QUICK_START_VARIATIONS[chartType]` that
- * this dataset can satisfy, in declaration order. Empty array means the icon
- * should be disabled. */
+ * this dataset can satisfy, in CYCLE order: declaration order, except that a
+ * family mixing ordinary variations with interval readings puts its
+ * satisfiable readings first or last as `intervalReadingLeads` decides (each
+ * group keeping its own order). Empty array means the icon should be
+ * disabled. */
 export const satisfiableVariationIndices = (
 	chartType: QuickStartChartType,
 	fields: readonly Field[],
 	overrides: Record<string, FieldType>,
-	geo?: GeoFieldDetection | null
-): number[] =>
-	QUICK_START_VARIATIONS[chartType]
-		.map((v, i) => (isVariationSatisfiable(v, fields, overrides, geo) ? i : -1))
+	geo?: GeoFieldDetection | null,
+	intervals?: IntervalDetection | null
+): number[] => {
+	const table = QUICK_START_VARIATIONS[chartType]
+	const ok = table
+		.map((v, i) =>
+			isVariationSatisfiable(v, fields, overrides, geo, intervals) ? i : -1
+		)
 		.filter((i) => i >= 0)
+	const readings = ok.filter((i) => table[i]?.interval)
+	const ordinary = ok.filter((i) => !table[i]?.interval)
+	const lead = table[readings[0] ?? -1]?.interval
+	if (!lead || ordinary.length === 0) return ok
+	const summary = pickIntervalSummary(lead, intervals)
+	return summary && intervalReadingLeads(chartType, intervals, summary)
+		? readings.concat(ordinary)
+		: ordinary.concat(readings)
+}
 
 /** Given the user's current cycle counter for a chart type and the list of
  * satisfiable variation indices, return the next variation's index in the
@@ -463,6 +671,7 @@ export const applyVariation = (
 	if (
 		variation.channels.connection !== undefined ||
 		variation.connectionFrom !== undefined ||
+		variation.interval?.category.from === "timeSeries" ||
 		variation.geo === "choropleth" ||
 		variation.geo === "symbols"
 	) {
@@ -587,12 +796,17 @@ export const applyVariation = (
 }
 
 /** {@link applyVariation} plus the hue config a continuous hue needs: what
- * the Quick Start bar installs for a variation. */
+ * the Quick Start bar installs for a variation. An interval reading also
+ * writes `summary` (`pickIntervalSummary`) into the Interval row through
+ * its own edits (`withIntervalSummary`): the pairs in their slots, its Draw
+ * as, and "Interval ends" on Color for a dumbbell. A null summary (a chart
+ * spec that sends its own pairs) writes the Draw as and Color alone. */
 export const scaffoldVariation = (
 	variation: QuickStartVariation,
 	assignments: readonly ChannelAssignment[],
 	currentConfigs: ChannelConfigs,
-	theme: Theme
+	theme: Theme,
+	summary: IntervalSummary | null = null
 ): ReturnType<typeof applyVariation> => {
 	const scaffold = applyVariation(variation, assignments, currentConfigs)
 	// `applyVariation` always stamps a categorical hue config because most
@@ -629,6 +843,23 @@ export const scaffoldVariation = (
 	if (scaffold.configs.interval) {
 		const { interval: _stale, ...rest } = scaffold.configs
 		scaffold.configs = rest
+	}
+	const reading = variation.interval
+	if (reading) {
+		let draft = { encodings: scaffold.encodings, configs: scaffold.configs }
+		if (summary) {
+			draft = withIntervalSummary(
+				draft,
+				summaryIntervals(summary, reading.take),
+				reading.drawAs
+			)
+		} else if (reading.drawAs) {
+			draft = { ...draft, configs: withIntervalDrawAs(draft.configs, reading.drawAs) }
+		}
+		if (reading.hue === "intervalEnds" && !hueAssign)
+			draft = withIntervalEndsPicked(draft, "hue", theme)
+		scaffold.encodings = draft.encodings
+		scaffold.configs = draft.configs
 	}
 	return scaffold
 }

@@ -118,6 +118,39 @@ export const withIntervalPairRemoved = (cfg: ChannelConfigs, index: number): Cha
 export const withIntervalDrawAs = (cfg: ChannelConfigs, drawAs: StoredIntervalDrawAs): ChannelConfigs =>
 	withIntervalConfig(cfg, { ...cfg.interval, drawAs })
 
+/** No Draw-as pick: the intervals draw as their untouched default. */
+export const withIntervalDrawAsCleared = (cfg: ChannelConfigs): ChannelConfigs =>
+	cfg.interval?.drawAs === undefined ? cfg : withIntervalConfig(cfg, { ...cfg.interval, drawAs: undefined })
+
+/** A whole Interval row written in one go — what a quick start of
+ *  summarised data installs — through the row's own edits, so it is
+ *  exactly what a user's picks make: a ± variable (`withSingleInterval`),
+ *  or "Two variables…" (`withIntervalPairsEntered`) with each pair's From
+ *  and To picked in order and "+ Add interval" for each one after the
+ *  first, so the pairs land in their slots (the first a box's body, the
+ *  inner band, the thick bar). Then the Draw-as pick, when given; absent
+ *  leaves the untouched default. Pairs past `MAX_INTERVALS` are dropped,
+ *  as the panel's "+ Add interval" stops there. */
+export const withIntervalSummary = (
+	d: IntervalDraft,
+	intervals: { amount: string } | { pairs: ReadonlyArray<{ from: string; to: string }> },
+	drawAs?: StoredIntervalDrawAs
+): IntervalDraft => {
+	let draft: IntervalDraft
+	if ("amount" in intervals) draft = withSingleInterval(d, intervals.amount)
+	else {
+		draft = withIntervalPairsEntered(d)
+		let configs = draft.configs
+		intervals.pairs.slice(0, MAX_INTERVALS).forEach((pair, i) => {
+			if (i > 0) configs = withIntervalPairAdded(configs)
+			configs = withIntervalPairSide(configs, i, "from", pair.from)
+			configs = withIntervalPairSide(configs, i, "to", pair.to)
+		})
+		draft = { ...draft, configs }
+	}
+	return drawAs ? { ...draft, configs: withIntervalDrawAs(draft.configs, drawAs) } : draft
+}
+
 /** The Width slider (Box, Bars, Ticks, and the error bars' caps): the
  *  measure axis's box width scale, the same one its computed box overlay
  *  reads. An axis with no config yet starts from the theme's, as the axis

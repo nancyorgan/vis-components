@@ -1393,7 +1393,10 @@ points with error bars; `x + y` + quartile pairs drawn as Box is a box
 plot from precomputed statistics; `x` + open / close and low / high
 pairs drawn as Box, with a direction variable on Color, is a
 candlestick, and Ticks makes it OHLC; `x` + one pair drawn as Segment
-is a dumbbell from two columns.
+is a dumbbell from two columns; `x` + one pair left on Bars is range
+bars; `x + y + connection` + nested pairs is a fan chart. The Quickstart
+bar builds each recipe in one click when the data holds such a summary,
+the pairs in their slots (§3.4, "Already summarised data").
 
 Data labels on intervals are ordinary data labels (§6.5): a label
 showing an interval variable — or one of the ± variable's bounds,
@@ -1929,9 +1932,13 @@ started." The hint is editor-only (`EditorCanvasContext`), so embeds,
 exports and thumbnails never show it.
 
 The bar gives one-click scaffolds for
-each chart family (bar, combo, scatter, hexbin, dumbbell, line, area,
-pie, radar, violin, density curve, tile, map, packed circles, treemap,
-sunburst, sankey, chord) — every registered chart mode has a button.
+each chart family (bar, combo, range bars, scatter, error bars, hexbin,
+dumbbell, line, line with band, area, pie, radar, violin, candlestick,
+density curve, tile, map, packed circles, treemap, sunburst, sankey,
+chord) — every registered chart mode has a button, and so does each
+chart the Interval channel draws that no other button makes ("Already
+summarised data", below). The buttons keep to the bar's grid; at the
+sidebar's default width the 22 sit in three rows (9, 9, 4).
 Each icon cycles through random *variations* (e.g., bars → vertical →
 grouped → stacked → horizontal). The scaffold assigns
 eligible fields automatically and optionally drops in a hue encoding
@@ -2010,6 +2017,101 @@ parts — the points' fill and outline, a line, the area or polygon under
 it, bars, slices, cells, regions, and the overlays drawn over them. Every
 options menu lists the parts it styles as subsections, and the same three
 rules hold in all of them (`lib/markParts.ts`):
+**Already summarised data.** A data set can hold a summary rather than
+the rows it summarises: a median with its quartiles per category, a mean
+with a confidence interval, a ± margin, one measure in two years, a
+day's open / high / low / close. Like the Map icon, the bar finds these
+from the data (`lib/intervalSummaries.ts`, `detectIntervalSummaries`),
+never from field types alone — and NAMES PROPOSE, VALUES CONFIRM, both
+required, because order alone finds "summaries" everywhere (a P&L's
+revenue ≥ cost ≥ profit holds on every row). Only quantitative columns
+take part. A column's name, split on `_`, `-`, `.`, spaces and
+camelCase, gives it a role: a center (median, mean, estimate, … or a
+column named exactly like the family's stem: `yhat` beside
+`yhat_lower`), a ranked lower / upper (min / max, q1 / q3, p10 / p90,
+pct25, 25th — a lower pairs only with its mirror), an unranked lower /
+upper (lower / upper, lwr / upr, lb / ub, lcl / ucl anywhere in the
+name; low / high only as its LAST word, so `rate_low` but never
+`low_income_pct`), a ± spread (margin, se, sd, err, … as the last
+word), two time points (a year: `wait_2019`; pre / post, before /
+after, start / end, baseline / followup, prior / current) or market
+data (open, high, low, close). Neutral words (ci, conf, interval,
+bound, limit, range) and confidence levels (`lower_80` with
+`upper_80`) don't split a family. Columns pair only within one stem
+(`los_q1` with `los_q3`, never with `wait_2019`); bare names (p25,
+ci_low) attach to any center. The values must then confirm the role on
+EVERY row — lower ≤ center ≤ upper, a blank skipping its row, one row
+strictly lower, at least three complete rows; two time points may cross
+— with zero exceptions: one exception means the columns aren't what
+their names say, or the data has an error a chart should show rather
+than hide, and missing a match costs one manual mapping where a wrong
+one draws a chart that looks authoritative and isn't. Nested pairs sort
+inner first and join only while each holds the ones before it on every
+row (at most three). The center is one that sits inside on every row,
+then the same stem, then a median for percentile pairs and a mean or
+estimate for limits and ± columns; still tied, there is no summary. The
+columns of one summary share one $ / % format and typical values within
+100× of each other, and a ± column is never negative and smaller than
+its center. Business words are guarded: q1–q4 side by side are quarters
+(q1 / q3 count as quartiles only beside a min, max or median), and a
+stem with two or more siblings ending in other words (`sales_ne`,
+`sales_sw`) is a category, so `sales_se` is no standard error. A
+candlestick's direction is an existing two-valued column that matches
+"close above open" on every row; the bar never creates one. Where a
+summary sits: a field that picks out one row per value (no blank, no
+repeat) is a category axis; a date, an ordinal or a year-like number
+(whole numbers 1800–2200 named year / fy / …) is a time axis; a time
+field that, with a series column, picks out one row draws a line per
+series. Detection reads only names until one proposes a role, then
+passes each matched column once (plain loops, early exit at the first
+violation), in a `useMemo` like the Map's.
+
+What a summary draws goes through the Interval channel (§3.3),
+written by the Interval row's own edits (`withIntervalSummary`: "Two
+variables…", each pair's From and To, "+ Add interval", Draw as), so
+the pairs are always in the right slots — the box first and the
+whiskers second, the inner band first — and the scaffold never adds a
+random size, shape or color. Four buttons exist only for summarised
+data and are greyed out, with their reason in the tooltip, until it
+holds one ("Needs open, high, low and close columns, one row per
+date."):
+
+| Button | Its cycle | Maps |
+|---|---|---|
+| **Range bars** | Range bars, then horizontal | A low / high (or min / max) pair with NO center, one row per category: the category on X, the pair (the outermost one) as the interval, Y empty, drawn as bars (the untouched Draw as). |
+| **Error bars** | Points with error bars, then horizontal | A center with a CI, else a ± column, else nested percentiles (a thick inner bar, thin outer ones), one row per category: the category on X, the center on Y. |
+| **Line with band** | Line with band, then horizontal | A center with one to three nested bands (percentiles, else limits, else a ± column) over a date or year, with a series column that picks out one row with it: time on X, the center on Y, the series on Connection and Color. |
+| **Candlestick chart** | Candlestick, OHLC, then their horizontal twins | Open / high / low / close per date: the date on X, open → close the 1st interval, low → high the 2nd. Candlestick draws as Box with the up / down column on Color; without one only OHLC (Ticks) is offered, and the button stays on. |
+
+A chart another button already makes gets no second button: its button
+draws the summary too, as one more stop in its cycle, with no new name
+or icon. **Violin / box plot** draws a box from summary values (a
+box-shaped summary — a median with a quartile pair — and a field that
+picks out one row per category): the category on X and Color, the
+median on Y as each box's line, the quartiles the box and the
+outermost pair the whiskers, Draw as Box; then horizontal.
+**Dumbbell chart** draws a dumbbell from two columns (two time columns
+of one name, else a low / high pair with no center, one row per
+categorical value): the category on Y, the pair as one Segment per
+row, earlier → later by name, and the derived "Interval ends" on Color
+so a legend tells the ends apart; then vertical. Which reading comes
+FIRST when both it and the ordinary variations can be drawn
+(`intervalReadingLeads`, deterministic):
+
+- **Violin / box plot**: the summary box always leads. It is drawable
+  only with a field that picks out one row per value, and over such a
+  field a computed box or violin is one point each. The computed Violin
+  / Box plot variations follow it in the cycle.
+- **Dumbbell chart**: the two-column dumbbell leads when its pair is
+  one measure at two time points (`wait_2019` → `wait_2024`, named so),
+  or when the ordinary dumbbell has nothing to connect (no categorical
+  or ordinal column holds a value on two or more rows). A low / high
+  pair beside a genuine long-form series follows the ordinary
+  dumbbells.
+
+On data with no summary every button behaves exactly as before, and
+every ordinary variation still drops the previous chart's intervals.
+
 
 1. **A control shows only when the part it styles is drawn.** What a chart
    draws now is one question with one answer (`drawnParts`): point
@@ -8208,6 +8310,36 @@ in the library:
   failure (a server rejecting a PUT) is reported as such, with a
   prompt to reload, rather than as "Imported N visualizations" over
   work that will be gone on the next load.
+**Summarised data through the API.** The interval readings (§3.4,
+"Already summarised data") are variations like any other, with names a
+program asks for: "Box plot from summary values", "Points with error
+bars", "Line with band", "Candlestick", "OHLC", "Range bars", "Dumbbell
+from two columns", and each one's horizontal or vertical twin. The
+vocabulary lists them with an `interval` entry saying which summaries
+each finds, in priority order, and where it puts them (`category`,
+`center` or the axis it leaves `empty`, a `series` on `connection`,
+its `drawAs` and `hue`). They read the data set's rows (`specReadsRows`)
+and are placed the way the Quickstart bar places them
+(`placeIntervals`, through `detectIntervalSummaries`): the channels the
+spec maps win, a mapped center picks the summary around it, and the
+rest is placed from the data with a note naming what was found
+(`"x" maps "service_line", "y" maps "los_median"; the intervals are
+los_q1 → los_q3 (box), los_min → los_max (whiskers), found from the
+columns' names and values`). Intervals the spec SENDS — From / To pairs
+in `settings.channelConfigs.interval.pairs`, or one ± variable on
+`interval` — win over the rows, which then aren't needed. With no rows
+and nothing sent, or rows that hold no summary the reading draws, the
+spec is refused saying what was looked for; so is a reading whose Draw
+as the intervals can't take (an OHLC with one pair). A family alone
+picks its first reading the mapped positions fit (`{"family":
+"errorBars", "encodings": {"y": "service_line"}}` is the horizontal
+one); the Violin / box and Dumbbell families named alone stay ordinary
+unless the spec maps an interval. An edit naming a reading keeps the
+intervals the chart holds and draws them its way (its Draw as, or the
+untouched default), placing a summary from the rows only when it holds
+none; an edit naming an ordinary variation keeps the intervals as
+before.
+
 
 The same import is also reachable from anywhere: the header's **New
 visualization** control is a split button. Its main segment starts a

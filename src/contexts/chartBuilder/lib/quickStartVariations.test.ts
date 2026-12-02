@@ -101,13 +101,23 @@ describe("QUICK_START_VARIATIONS channel declarations", () => {
 		}
 	})
 
-	it("assigns at least one channel unless the variation is geo-detected", () => {
+	it("assigns at least one channel unless the variation is geo- or summary-detected", () => {
 		// A non-geo variation with no channels would scaffold a blank chart. The
 		// geo families are the documented exception: their position channels come
-		// from `detectGeoFields`, so "Dot map" legitimately declares none.
+		// from `detectGeoFields`, so "Dot map" legitimately declares none. So are
+		// the interval readings: theirs come from `detectIntervalSummaries`.
 		for (const [type, v, i] of allVariations()) {
-			if (v.geo !== undefined) continue
+			if (v.geo !== undefined || v.interval !== undefined) continue
 			expect(channelsOf(v).length, where(type, v, i)).toBeGreaterThan(0)
+		}
+	})
+
+	it("leaves an interval reading's detected channels out of `channels`", () => {
+		// Like the geo channels: listing them would have `assignFields` overwrite
+		// the summary's columns with random fields of the right type.
+		for (const [type, v, i] of allVariations()) {
+			if (v.interval === undefined) continue
+			expect(channelsOf(v), where(type, v, i)).toEqual([])
 		}
 	})
 
@@ -200,8 +210,69 @@ describe("QUICK_START_VARIATIONS cross-field references", () => {
 		for (const [type, v, i] of allVariations()) {
 			if (v.connectionFill === undefined) continue
 			const hasConnection =
-				v.channels.connection !== undefined || v.connectionFrom !== undefined
+				v.channels.connection !== undefined ||
+				v.connectionFrom !== undefined ||
+				v.interval?.category.from === "timeSeries"
 			expect(hasConnection, where(type, v, i)).toBe(true)
+		}
+	})
+})
+
+describe("QUICK_START_VARIATIONS interval readings", () => {
+	const readings = () => allVariations().filter(([, v]) => v.interval !== undefined)
+
+	it("never let opportunistic hue fight the summary's own coloring", () => {
+		for (const [type, v, i] of readings()) {
+			expect(v.allowOpportunisticHue, where(type, v, i)).toBe(false)
+			expect(v.hueFrom, where(type, v, i)).toBeUndefined()
+			expect(v.connectionFrom, where(type, v, i)).toBeUndefined()
+		}
+	})
+
+	it("ask for a center only of summaries that can have one, and none of those that can't", () => {
+		// twoValues and OHLC have no center: a reading that puts the center on
+		// an axis could never draw them, and one that leaves the axis empty
+		// could never draw a ± spread or a box (which always have one).
+		for (const [type, v, i] of readings()) {
+			const r = v.interval!
+			for (const kind of r.summaries) {
+				if (r.center) expect(["twoValues", "ohlc"], `${where(type, v, i)} → ${kind}`).not.toContain(kind)
+				else expect(["box", "plusMinus"], `${where(type, v, i)} → ${kind}`).not.toContain(kind)
+			}
+		}
+	})
+
+	it("color by series only along a time series, by direction only from an OHLC", () => {
+		for (const [type, v, i] of readings()) {
+			const r = v.interval!
+			if (r.hue === "series") expect(r.category.from, where(type, v, i)).toBe("timeSeries")
+			if (r.hue === "direction") expect(r.summaries, where(type, v, i)).toEqual(["ohlc"])
+		}
+	})
+
+	it("store only a Draw as that its intervals can take", () => {
+		// Ticks needs the first two pairs (OHLC); Segment a From / To pair (no
+		// ± spread); a band is never stored (Connection forces it).
+		for (const [type, v, i] of readings()) {
+			const r = v.interval!
+			if (r.drawAs === "ticks") expect(r.summaries, where(type, v, i)).toEqual(["ohlc"])
+			if (r.drawAs === "segment") expect(r.summaries, where(type, v, i)).not.toContain("plusMinus")
+			if (r.category.from === "timeSeries") expect(r.drawAs, where(type, v, i)).toBeUndefined()
+		}
+	})
+
+	it("name each new family's readings alone, and add the reused ones after the ordinary variations", () => {
+		// Interval-only families (range bars, error bars, the band, the
+		// candlestick) are buttons of their own; the violin / box and dumbbell
+		// buttons keep their ordinary variations at their old indices.
+		for (const type of QUICK_START_CHART_TYPES) {
+			const table = QUICK_START_VARIATIONS[type]
+			const firstReading = table.findIndex((v) => v.interval !== undefined)
+			if (firstReading < 0) continue
+			expect(
+				table.slice(firstReading).every((v) => v.interval !== undefined),
+				type
+			).toBe(true)
 		}
 	})
 })

@@ -1,4 +1,5 @@
-import type { StackMode } from "./channelConfig"
+import type { StackMode, StoredIntervalDrawAs } from "./channelConfig"
+import type { IntervalSummaryKind } from "./intervalSummaries"
 import type { EncodingChannel, FieldType } from "./types"
 
 /** The chart families surfaced by the quick-start icon bar. Each has an
@@ -6,14 +7,18 @@ import type { EncodingChannel, FieldType } from "./types"
 export type QuickStartChartType =
 	| "bar"
 	| "combo"
+	| "rangeBars"
 	| "scatter"
+	| "errorBars"
 	| "hexbin"
 	| "dumbbell"
 	| "line"
+	| "lineBand"
 	| "area"
 	| "pie"
 	| "radar"
 	| "violin"
+	| "candlestick"
 	| "density"
 	| "tile"
 	| "map"
@@ -23,17 +28,24 @@ export type QuickStartChartType =
 	| "sankey"
 	| "chord"
 
+/** Icon-bar order: each family next to its nearest relatives (range bars by
+ * the bars, error bars by the points, the band by the line, the candlestick
+ * by the box plot). */
 export const QUICK_START_CHART_TYPES: readonly QuickStartChartType[] = [
 	"bar",
 	"combo",
+	"rangeBars",
 	"scatter",
+	"errorBars",
 	"hexbin",
 	"dumbbell",
 	"line",
+	"lineBand",
 	"area",
 	"pie",
 	"radar",
 	"violin",
+	"candlestick",
 	"density",
 	"tile",
 	"map",
@@ -43,6 +55,52 @@ export const QUICK_START_CHART_TYPES: readonly QuickStartChartType[] = [
 	"sankey",
 	"chord",
 ] as const
+
+/** An INTERVAL READING: a variation that draws a summary the data already
+ * holds (`lib/intervalSummaries`) — a box from quartile columns, error bars
+ * from a center and its limits — through the Interval channel, instead of
+ * computing one. Like a map's geo channels, its channels come from
+ * detection (names and values), not field types, so they are NOT listed in
+ * `channels`: the category axis, the center on the other axis, Connection
+ * for a band, and Color. The pairs are written through the Interval row's
+ * own edits, in their slots (`withIntervalSummary`). Unsatisfiable when the
+ * data holds no summary that fits. */
+export type QuickStartIntervalReading = {
+	/** The summary shapes it draws, in priority order (the first that fits
+	 * wins: `pickIntervalSummary`). */
+	summaries: readonly IntervalSummaryKind[]
+	/** The category axis — where each interval sits — and what fills it:
+	 *  - `"rowKey"`: a field that picks out one row per value (a category, a
+	 *    date, a year);
+	 *  - `"discreteRowKey"`: a categorical / ordinal one;
+	 *  - `"timeRowKey"`: a time-like one (a date, a year);
+	 *  - `"timeSeries"`: a time-like field that, with a series on Connection,
+	 *    picks out one row (a line per series). */
+	category: {
+		channel: "x" | "y"
+		from: "rowKey" | "discreteRowKey" | "timeRowKey" | "timeSeries"
+	}
+	/** The summary's center goes on the other position axis, so it must have
+	 * one. Absent: the other axis stays EMPTY and the intervals give it its
+	 * values (`x + interval`), so the summary must have no center. */
+	center?: boolean
+	/** Which of the summary's nested pairs to write (`summaryIntervals`):
+	 * all (default), the inner and outer (a box's body and whiskers), or
+	 * the outer alone (one range). */
+	take?: "all" | "innerAndOuter" | "outer"
+	/** The Draw-as pick to store; absent = the untouched default (error bars
+	 * with both positions, bars with one, a band with Connection). */
+	drawAs?: StoredIntervalDrawAs
+	/** What Color maps:
+	 *  - `"category"`: the category field, when it is categorical / ordinal
+	 *    (each box its own color, as the computed box plot colors by bin);
+	 *  - `"series"`: the Connection series (one band per series);
+	 *  - `"direction"`: the OHLC's up / down column — REQUIRED, the
+	 *    variation is unsatisfiable without one;
+	 *  - `"intervalEnds"`: the derived "Interval ends" (a dumbbell's two ends
+	 *    told apart, with a legend). */
+	hue?: "category" | "series" | "direction" | "intervalEnds"
+}
 
 /** One step in a chart family's cycle. The scaffold picks random fields of the
  * listed types for each channel, then applies the optional config knobs to
@@ -146,6 +204,11 @@ export type QuickStartVariation = {
 	 * that maps Length clears a leftover opt-in so it renders as its own
 	 * family. */
 	lengthAsBars?: boolean
+	/** Marks an interval reading of summarised data (see
+	 * `QuickStartIntervalReading`): its channels come from detection, so
+	 * `channels` stays empty. Every other variation drops the previous
+	 * chart's interval config. */
+	interval?: QuickStartIntervalReading
 }
 
 const CATEGORICAL_LIKE = ["categorical", "ordinal"] as const
@@ -350,6 +413,164 @@ export const QUICK_START_VARIATIONS: Record<
 			connectionFrom: "x",
 			connectionFill: "line",
 		},
+		{
+			// Wide data: one row per category, the two ends in two columns —
+			// one measure at two time points (`wait_2019` → `wait_2024`), else a
+			// low / high pair with nothing in the middle. One Segment per row,
+			// its ends told apart by "Interval ends" on Color (with a legend).
+			// Where it sits in the cycle: `intervalReadingLeads`.
+			name: "Dumbbell from two columns",
+			channels: {},
+			interval: {
+				summaries: ["twoValues", "limits", "quantiles"],
+				category: { channel: "y", from: "discreteRowKey" },
+				take: "outer",
+				drawAs: "segment",
+				hue: "intervalEnds",
+			},
+			allowOpportunisticHue: false,
+		},
+		{
+			name: "Dumbbell from two columns (vertical)",
+			channels: {},
+			interval: {
+				summaries: ["twoValues", "limits", "quantiles"],
+				category: { channel: "x", from: "discreteRowKey" },
+				take: "outer",
+				drawAs: "segment",
+				hue: "intervalEnds",
+			},
+			allowOpportunisticHue: false,
+		},
+	],
+	// Floating bars from a low / high (or min / max) pair with nothing in the
+	// middle, one row per category: `x + interval`, drawn as bars (the
+	// untouched Draw as for one position). A dumbbell from the same pair is
+	// a Segment — a different mark — and two time columns stay the
+	// dumbbell's.
+	rangeBars: [
+		{
+			name: "Range bars",
+			channels: {},
+			interval: {
+				summaries: ["limits", "quantiles"],
+				category: { channel: "x", from: "rowKey" },
+				take: "outer",
+			},
+			allowOpportunisticHue: false,
+		},
+		{
+			name: "Range bars (horizontal)",
+			channels: {},
+			interval: {
+				summaries: ["limits", "quantiles"],
+				category: { channel: "y", from: "rowKey" },
+				take: "outer",
+			},
+			allowOpportunisticHue: false,
+		},
+	],
+	// A center with its limits (a CI, then a ± column, then percentiles —
+	// thick inner bar, thin outer ones), one row per category. Error bars
+	// are the untouched Draw as with both positions mapped.
+	errorBars: [
+		{
+			name: "Points with error bars",
+			channels: {},
+			interval: {
+				summaries: ["limits", "plusMinus", "box", "quantiles"],
+				category: { channel: "x", from: "rowKey" },
+				center: true,
+			},
+			allowOpportunisticHue: false,
+		},
+		{
+			name: "Points with error bars (horizontal)",
+			channels: {},
+			interval: {
+				summaries: ["limits", "plusMinus", "box", "quantiles"],
+				category: { channel: "y", from: "rowKey" },
+				center: true,
+			},
+			allowOpportunisticHue: false,
+		},
+	],
+	// A line through the center with one to three nested bands around it (a
+	// fan chart), over a time-like axis, one line per series: percentiles,
+	// then limits, then a ± column. Connection makes every interval a band.
+	lineBand: [
+		{
+			name: "Line with band",
+			channels: {},
+			interval: {
+				summaries: ["box", "quantiles", "limits", "plusMinus"],
+				category: { channel: "x", from: "timeSeries" },
+				center: true,
+				hue: "series",
+			},
+			connectionFill: "line",
+			allowOpportunisticHue: false,
+		},
+		{
+			name: "Line with band (horizontal)",
+			channels: {},
+			interval: {
+				summaries: ["box", "quantiles", "limits", "plusMinus"],
+				category: { channel: "y", from: "timeSeries" },
+				center: true,
+				hue: "series",
+			},
+			connectionFill: "line",
+			allowOpportunisticHue: false,
+		},
+	],
+	// Open / high / low / close per date: open → close is the 1st interval,
+	// low → high the 2nd. Candlestick (Box) needs an up / down column already
+	// in the data for Color; without one only OHLC (Ticks: open ticks left,
+	// close right) is offered — the button never greys out for it.
+	candlestick: [
+		{
+			name: "Candlestick",
+			channels: {},
+			interval: {
+				summaries: ["ohlc"],
+				category: { channel: "x", from: "timeRowKey" },
+				drawAs: "box",
+				hue: "direction",
+			},
+			allowOpportunisticHue: false,
+		},
+		{
+			name: "OHLC",
+			channels: {},
+			interval: {
+				summaries: ["ohlc"],
+				category: { channel: "x", from: "timeRowKey" },
+				drawAs: "ticks",
+			},
+			allowOpportunisticHue: false,
+		},
+		{
+			name: "Candlestick (horizontal)",
+			channels: {},
+			interval: {
+				summaries: ["ohlc"],
+				category: { channel: "y", from: "timeRowKey" },
+				drawAs: "box",
+				hue: "direction",
+			},
+			allowOpportunisticHue: false,
+		},
+		{
+			name: "OHLC (horizontal)",
+			channels: {},
+			interval: {
+				summaries: ["ohlc"],
+				category: { channel: "y", from: "timeRowKey" },
+				drawAs: "ticks",
+			},
+			allowOpportunisticHue: false,
+		},
 	],
 	line: [
 		{
@@ -498,6 +719,36 @@ export const QUICK_START_VARIATIONS: Record<
 				x: QUANTITATIVE_LIKE,
 			},
 			distributionOverlay: { axis: "x", mode: "violin" },
+			allowOpportunisticHue: false,
+		},
+		{
+			// Summarised data: a box drawn from the five-number summary the data
+			// holds (median; q1 → q3 the box, min → max the whiskers), one row per
+			// category — not computed from rows. Leads the cycle whenever it is
+			// satisfiable (`intervalReadingLeads`).
+			name: "Box plot from summary values",
+			channels: {},
+			interval: {
+				summaries: ["box"],
+				category: { channel: "x", from: "rowKey" },
+				center: true,
+				take: "innerAndOuter",
+				drawAs: "box",
+				hue: "category",
+			},
+			allowOpportunisticHue: false,
+		},
+		{
+			name: "Box plot from summary values (horizontal)",
+			channels: {},
+			interval: {
+				summaries: ["box"],
+				category: { channel: "y", from: "rowKey" },
+				center: true,
+				take: "innerAndOuter",
+				drawAs: "box",
+				hue: "category",
+			},
 			allowOpportunisticHue: false,
 		},
 	],

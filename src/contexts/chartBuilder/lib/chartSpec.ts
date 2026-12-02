@@ -31,16 +31,40 @@ import {
 	intervalsOffered,
 	type IntervalsPart,
 } from "./intervalsVariable"
-import { withSingleInterval } from "./intervalEncoding"
-import { INTERVAL_INERT_HELP, intervalInertReason, resolveIntervalPlan } from "./intervals"
+import { withIntervalDrawAs, withIntervalDrawAsCleared, withSingleInterval } from "./intervalEncoding"
+import {
+	INTERVAL_DRAW_AS_LABELS,
+	INTERVAL_INERT_HELP,
+	INTERVAL_ROLE_LABELS,
+	intervalDrawAsOptions,
+	intervalInertReason,
+	intervalRoles,
+	resolveIntervalPlan,
+	type IntervalDrawAs,
+} from "./intervals"
+import {
+	detectIntervalSummaries,
+	summaryCenter,
+	summaryFields,
+	summaryIntervals,
+	type IntervalDetection,
+	type IntervalSummary,
+	type IntervalSummaryKind,
+} from "./intervalSummaries"
 import { detectGeoFields, type GeoFieldDetection } from "./geo/detectGeoFields"
 import { parseLocalDate } from "./localDate"
 import { UNTITLED_VISUAL_NAME } from "./nameUniqueness"
-import { mapConfigForVariation, scaffoldVariation, type ChannelAssignment } from "./quickStart"
+import {
+	intervalSummariesFor,
+	mapConfigForVariation,
+	scaffoldVariation,
+	type ChannelAssignment,
+} from "./quickStart"
 import {
 	QUICK_START_CHART_TYPES,
 	QUICK_START_VARIATIONS,
 	type QuickStartChartType,
+	type QuickStartIntervalReading,
 	type QuickStartVariation,
 } from "./quickStartVariations"
 import { structureVisualKeys } from "./savedKeyStructure"
@@ -160,7 +184,7 @@ export const SPEC_KEYS: Readonly<Record<keyof ChartSpec, string>> = {
 	name: `The visual's name; falls back to title, then "${UNTITLED_VISUAL_NAME}".`,
 	family: "A quick-start chart family the encodings should make.",
 	variation:
-		"A quick-start variation by name (it implies its family). A map finds its region (or longitude / latitude) columns from their values; a flow its target column. On an edit, re-shapes the chart as that variation, keeping titles, legend, labels and theme.",
+		'A quick-start variation by name (it implies its family). A map finds its region (or longitude / latitude) columns from their values; a flow its target column. An interval reading of summarised data (the variations listing "interval": a box from summary values, error bars, a line with a band, a candlestick, OHLC, range bars, a dumbbell from two columns) finds its summary in the rows — a column\'s name proposes its role, its values must confirm it on every row — and places the category, the center and the From / To pairs; pairs sent in settings.channelConfigs.interval.pairs (or one ± variable on "interval") win over the rows. On an edit, re-shapes the chart as that variation, keeping titles, legend, labels and theme (and stored intervals).',
 	encodings: `Required. Channel → field name (null unmaps, in an edit). ${INTERVAL_ENDS_CHANNELS.map((c) => `"${c}"`).join(", ")} may instead take {"measureSource": "intervalEnds"} ("${INTERVAL_ENDS_LABEL}"): the ends of intervals drawn as Segment vary by the variable each end shows, styled per level (the variable's name) like a categorical variable's levels. The point outline's own opacity, saturation, brightness and thickness take it in settings: channelConfigs.opacitySlots.border, saturationSlots.outline and brightnessSlots.outline .measureSource, and shape.outlineWidthMeasureSource.`,
 	fieldTypes: "Field → type overrides, as the Fields panel sets them.",
 	title: "The chart title.",
@@ -179,6 +203,20 @@ const FIELD_TYPES: readonly FieldType[] = ["quantitative", "categorical", "tempo
 const STACK_MODES: readonly StackMode[] = ["stack", "group", "overlay"]
 const AXIS_KEYS = ["title", "min", "max", "format"]
 
+/** An interval reading as a client reads it: which summaries it finds in
+ * the rows (in priority order), where it places them, how they draw. */
+const readingVocabulary = (r: QuickStartIntervalReading) => {
+	const other = r.category.channel === "x" ? "y" : "x"
+	return {
+		summaries: [...r.summaries],
+		category: r.category.channel,
+		...(r.category.from === "timeSeries" ? { series: "connection" } : {}),
+		...(r.center ? { center: other } : { empty: other }),
+		...(r.drawAs ? { drawAs: r.drawAs } : {}),
+		...(r.hue ? { hue: r.hue } : {}),
+	}
+}
+
 /** What a client may send: channels, families and variations, spec keys. */
 export const chartSpecVocabulary = () => ({
 	channels: SPEC_CHANNELS.map((c) => ({ name: c, accepts: [...CHANNELS[c].accepts] })),
@@ -188,6 +226,7 @@ export const chartSpecVocabulary = () => ({
 			name: v.name,
 			channels: v.channels,
 			...(v.optional ? { optional: v.optional } : {}),
+			...(v.interval ? { interval: readingVocabulary(v.interval) } : {}),
 		})),
 	})),
 	specKeys: { ...SPEC_KEYS } as Record<string, string>,
@@ -210,18 +249,31 @@ const familyOfVariation = (name: string): QuickStartChartType | undefined =>
 	variationNamed(name)?.family
 
 /** Families whose variations read the data set's rows: a map finds its
- * geography from the values, a flow its target column. */
-const ROW_READING_FAMILIES: readonly QuickStartChartType[] = ["map", "sankey", "chord"]
+ * geography from the values, a flow its target column, and the families of
+ * interval readings alone their summary. */
+const ROW_READING_FAMILIES: readonly QuickStartChartType[] = [
+	"map",
+	"sankey",
+	"chord",
+	"rangeBars",
+	"errorBars",
+	"lineBand",
+	"candlestick",
+]
 
 /** Whether composing (or editing with) this spec reads the data set's rows,
- * so a caller fetches them into `ComposeDeps.rows`. */
+ * so a caller fetches them into `ComposeDeps.rows`: a row-reading family,
+ * or a named interval reading (a box from summary values, a dumbbell from
+ * two columns). */
 export const specReadsRows = (
 	spec: { family?: unknown; variation?: unknown; encodings?: unknown },
 	stored?: Pick<Visual, "mapConfig">
 ): boolean =>
 	[spec.family, typeof spec.variation === "string" ? familyOfVariation(spec.variation) : undefined].some(
 		(f) => ROW_READING_FAMILIES.includes(f as QuickStartChartType)
-	) || (!!stored && editsStoredMapRegion(stored, spec))
+	) ||
+	(typeof spec.variation === "string" && !!variationNamed(spec.variation)?.variation.interval) ||
+	(!!stored && editsStoredMapRegion(stored, spec))
 
 /** An edit that names a `connection` column on a chart already drawn as a
  * geographic map: the column is checked as a region column, as on create. */
@@ -338,17 +390,56 @@ const mustBeEmpty = (v: QuickStartVariation): SpecChannel[] =>
 			? ["x", "y"]
 			: v.hierarchyLayout
 				? ["x", "y", "r", "angle", "length"]
-				: []
+				: v.interval && !v.interval.center
+					? [v.interval.category.channel === "x" ? "y" : "x"]
+					: []
+
+const otherAxis = (axis: "x" | "y"): "x" | "y" => (axis === "x" ? "y" : "x")
+
+/** Whether an interval reading can take the positions a spec maps: its
+ * center axis a quantitative variable (the center of a summary it can draw,
+ * when the rows were read), its category axis a field that picks out one
+ * row (or a time field, for a band). A center-less reading's other axis is
+ * checked by `mustBeEmpty`. */
+const readingFits = (
+	reading: QuickStartIntervalReading,
+	fields: Partial<Record<SpecChannel, string>>,
+	typeOf: (f: string) => FieldType | undefined,
+	detection: IntervalDetection | null,
+	sendsIntervals: boolean
+): boolean => {
+	// With the rows read and no intervals sent, the data must hold a summary
+	// the reading draws (a Candlestick also its up / down column).
+	if (detection && !sendsIntervals && intervalSummariesFor(reading, detection).length === 0) return false
+	const centerField = fields[otherAxis(reading.category.channel)]
+	if (reading.center && centerField) {
+		if (typeOf(centerField) !== "quantitative") return false
+		if (detection && !intervalSummariesFor(reading, detection).some((s) => summaryCenter(s) === centerField))
+			return false
+	}
+	const category = fields[reading.category.channel]
+	if (category && detection) {
+		const pool = reading.category.from === "timeSeries" ? detection.timeFields : detection.rowKeys
+		if (!pool.includes(category)) return false
+	}
+	return true
+}
 
 /** The family's variation: by name, else the one these encodings fill with
  * the most channels (ties to the first listed, as on the quick-start bar).
  * A map's geo channels aren't checked here: they come from the data
- * (`placeGeo`). */
+ * (`placeGeo`). Interval readings come from the data too (`placeIntervals`):
+ * named alone, a family of readings only (error bars, …) takes its first
+ * reading the mapped positions fit; a family that also has ordinary
+ * variations (violin / box, dumbbell) takes a reading only when the spec
+ * maps an interval (`mapsInterval`), else one of its ordinary variations. */
 const pickVariation = (
 	family: QuickStartChartType,
 	name: string | undefined,
 	fields: Partial<Record<SpecChannel, string>>,
-	typeOf: (f: string) => FieldType | undefined
+	typeOf: (f: string) => FieldType | undefined,
+	mapsInterval = false,
+	detection: IntervalDetection | null = null
 ): QuickStartVariation | string => {
 	const all = QUICK_START_VARIATIONS[family]
 	const unfilled = (v: QuickStartVariation) =>
@@ -376,7 +467,19 @@ const pickVariation = (
 		]
 		return why.length > 0 ? `"${v.name}" ${why.join(" and ")}` : v
 	}
-	const fits = all.filter((v) => unfilled(v).length === 0 && crowded(v).length === 0)
+	const readings = all.filter((v) => v.interval)
+	const ordinary = all.filter((v) => !v.interval)
+	if (readings.length > 0 && (ordinary.length === 0 || mapsInterval)) {
+		const hit = readings.find(
+			(v) =>
+				crowded(v).length === 0 &&
+				readingFits(v.interval as QuickStartIntervalReading, fields, typeOf, detection, mapsInterval)
+		)
+		if (hit) return hit
+		if (ordinary.length === 0)
+			return `these encodings make no "${family}" variation (variations: ${quoted(all.map((v) => v.name))})`
+	}
+	const fits = ordinary.filter((v) => unfilled(v).length === 0 && crowded(v).length === 0)
 	const best = fits.reduce<QuickStartVariation | undefined>(
 		(a, v) => (!a || Object.keys(v.channels).length > Object.keys(a.channels).length ? v : a),
 		undefined
@@ -400,7 +503,9 @@ const resolveVariation = (
 	spec: { family?: unknown; variation?: unknown },
 	fields: Partial<Record<SpecChannel, string>>,
 	typeOf: (f: string) => FieldType | undefined,
-	out: { problems: SpecProblem[] }
+	out: { problems: SpecProblem[] },
+	mapsInterval = false,
+	detection: IntervalDetection | null = null
 ): PickedVariation | undefined => {
 	const name = typeof spec.variation === "string" ? spec.variation : undefined
 	if (spec.family !== undefined && !oneOf(QUICK_START_CHART_TYPES, spec.family)) return undefined
@@ -414,7 +519,7 @@ const resolveVariation = (
 	}
 	if (family === undefined) return undefined
 	const path = name !== undefined ? "variation" : "family"
-	const picked = pickVariation(family, name, fields, typeOf)
+	const picked = pickVariation(family, name, fields, typeOf, mapsInterval, detection)
 	if (typeof picked === "string") {
 		out.problems.push({ path, message: picked })
 		return undefined
@@ -523,16 +628,234 @@ const placeGeo = (
 	return { add: [{ channel: "connection", field: field(found.field.name) }], geo }
 }
 
+/** Whether the spec's family (named, or implied by its variation) has
+ * interval readings, so its variation pick reads the summaries. */
+const familyHasReadings = (spec: { family?: unknown; variation?: unknown }): boolean => {
+	const family = oneOf(QUICK_START_CHART_TYPES, spec.family)
+		? (spec.family as QuickStartChartType)
+		: typeof spec.variation === "string"
+			? familyOfVariation(spec.variation)
+			: undefined
+	return !!family && QUICK_START_VARIATIONS[family].some((v) => v.interval)
+}
+
+/** The data set's summaries, as the quick-start bar detects them. */
+const detectIntervals = (
+	deps: ComposeDeps,
+	typeOf: (f: string) => FieldType | undefined
+): IntervalDetection | null =>
+	deps.rows
+		? detectIntervalSummaries(
+				deps.fields.map((f) => ({ name: f.name, inferredType: typeOf(f.name) ?? f.type })),
+				deps.rows
+			)
+		: null
+
+/** What each summary is, for a refusal that says what was looked for. */
+const SUMMARY_NEEDS: Record<IntervalSummaryKind, string> = {
+	box: "a median column with quartile columns (q1 / q3, p25 / p75), and min / max or p10 / p90 for the whiskers",
+	quantiles: "percentile columns (min / max, p10 / p90)",
+	limits: 'lower and upper columns (ci_low / ci_high, lower / upper, a name ending in "low" / "high")',
+	plusMinus: "a center column and a ± column (margin, se, sd)",
+	twoValues: "one measure in two time columns of one name (wait_2019 / wait_2024, score_pre / score_post)",
+	ohlc: "open, high, low and close columns",
+}
+
+/** How the reading's intervals draw untouched: a band along a series, error
+ * bars around a center, else bars — or its own Draw as. */
+const readingDrawAs = (r: QuickStartIntervalReading): IntervalDrawAs =>
+	r.drawAs ?? (r.category.from === "timeSeries" ? "band" : r.center ? "errorBars" : "bars")
+
+/** A summary as the warning names it: "los_q1 → los_q3 (box), los_min →
+ * los_max (whiskers)", or "los_mean ± margin". */
+const describeIntervals = (summary: IntervalSummary, r: QuickStartIntervalReading): string => {
+	const written = summaryIntervals(summary, r.take)
+	if ("amount" in written) return `${summaryCenter(summary)} ± ${written.amount}`
+	const roles = intervalRoles(
+		readingDrawAs(r),
+		written.pairs.map((_, i) => i)
+	)
+	return written.pairs
+		.map((p, i) => {
+			const role = INTERVAL_ROLE_LABELS[roles[i] ?? "single"]
+			return `${p.from} → ${p.to}${role ? ` (${role.toLowerCase()})` : ""}`
+		})
+		.join(", ")
+}
+
+/** An interval reading's channels and summary, found from the data the way
+ * the quick-start bar finds them (`detectIntervalSummaries`): the category
+ * axis (a field that picks out one row, or a time field with a series on
+ * `connection`), the summary's center on the other axis, Color (the
+ * category, the series or the up / down column), and the summary whose
+ * pairs the scaffold writes. Channels the spec maps win; a spec mapping the
+ * center picks the summary around it. Pairs the spec SENDS (or a stored
+ * chart holds: `held`) win over the rows: then no summary is placed and the
+ * positions must be mapped or found. Returns the channels to add and the
+ * summary, or undefined after recording a problem. Mutates `out`. */
+const placeIntervals = (
+	picked: PickedVariation,
+	mapped: Partial<Record<SpecChannel, string>>,
+	deps: ComposeDeps,
+	typeOf: (f: string) => FieldType | undefined,
+	held: boolean,
+	out: { problems: SpecProblem[]; warnings: string[] }
+): { add: ChannelAssignment[]; summary: IntervalSummary | null } | undefined => {
+	const { variation: v, path } = picked
+	const r = v.interval as QuickStartIntervalReading
+	const bad = (where: string, message: string) => {
+		out.problems.push({ path: where, message })
+		return undefined
+	}
+	const detection = detectIntervals(deps, typeOf)
+	const field = (name: string) => ({ name, inferredType: typeOf(name) ?? "quantitative" })
+	const categoryChannel = r.category.channel
+	const centerChannel = otherAxis(categoryChannel)
+	const needs = r.summaries.map((k) => SUMMARY_NEEDS[k]).join("; or ")
+	let summary: IntervalSummary | null = null
+	if (!held) {
+		if (!detection)
+			return bad(
+				path,
+				`a ${v.name} finds its summary in the data set's rows, which weren't given; or send the intervals in settings.channelConfigs.interval.pairs`
+			)
+		const fitting = intervalSummariesFor(r, detection)
+		const wanted = r.center ? mapped[centerChannel] : undefined
+		summary = (wanted ? fitting.find((s) => summaryCenter(s) === wanted) : fitting[0]) ?? null
+		if (!summary)
+			return bad(
+				wanted ? `encodings.${centerChannel}` : path,
+				`a ${v.name} needs ${needs}, named so and in order on every row${
+					!r.center && (r.summaries.includes("limits") || r.summaries.includes("quantiles"))
+						? ", with no center column between them"
+						: ""
+				}${r.hue === "direction" ? ", and an up / down column (ask for OHLC without one)" : ""}; ${
+					wanted ? `none sits around "${wanted}"` : "none was found"
+				}`
+			)
+	}
+	const own = new Set(summary ? summaryFields(summary) : [])
+	const add: ChannelAssignment[] = []
+	const placedNames: string[] = []
+	const place = (channel: SpecChannel, name: string) => {
+		add.push({ channel, field: field(name) })
+		placedNames.push(`"${channel}" maps "${name}"`)
+	}
+	// The category axis, and a band's series.
+	let category = mapped[categoryChannel]
+	let series = mapped.connection
+	if (r.category.from === "timeSeries") {
+		if (!category || !series) {
+			const combo = detection?.timeSeries.find(
+				(c) =>
+					!own.has(c.time) &&
+					!own.has(c.series) &&
+					(!category || c.time === category) &&
+					(!series || c.series === series)
+			)
+			if (!combo)
+				return bad(
+					path,
+					`a ${v.name} needs a date or year on "${categoryChannel}" and a series on "connection" that together pick out one row`
+				)
+			if (!category) place(categoryChannel, (category = combo.time))
+			if (!series) place("connection", (series = combo.series))
+		}
+	} else if (!category) {
+		const found =
+			detection
+				? detection.rowKeys.find((name) => {
+						if (own.has(name)) return false
+						if (r.category.from === "timeRowKey") return detection.timeFields.includes(name)
+						if (r.category.from === "discreteRowKey") {
+							const t = typeOf(name)
+							return t === "categorical" || t === "ordinal"
+						}
+						return true
+					})
+				: undefined
+		if (!found)
+			return bad(
+				path,
+				`a ${v.name} needs "${categoryChannel}": a ${
+					r.category.from === "timeRowKey" ? "date" : "category"
+				} column with one row per value`
+			)
+		place(categoryChannel, (category = found))
+	}
+	// The center.
+	if (r.center && !mapped[centerChannel]) {
+		const center = summary ? summaryCenter(summary) : null
+		if (!center)
+			return bad(path, `a ${v.name} needs "${centerChannel}": the center the intervals sit around`)
+		place(centerChannel, center)
+	}
+	// Color.
+	if (!mapped.hue) {
+		const t = typeOf(category)
+		if (r.hue === "category" && (t === "categorical" || t === "ordinal")) place("hue", category)
+		else if (r.hue === "series" && series) place("hue", series)
+		else if (r.hue === "direction") {
+			const ohlc =
+				summary?.kind === "ohlc"
+					? summary
+					: detection?.summaries.find((s) => s.kind === "ohlc" && s.direction !== null)
+			const direction = ohlc?.kind === "ohlc" ? ohlc.direction : null
+			if (!direction)
+				return bad(
+					path,
+					`a ${v.name} colors each mark by an up / down column already in the data, and none was found; map one on "hue", or ask for "OHLC"`
+				)
+			place("hue", direction)
+		}
+	}
+	if (summary || placedNames.length > 0)
+		out.warnings.push(
+			[
+				placedNames.length > 0 ? placedNames.join(", ") : "",
+				summary ? `the intervals are ${describeIntervals(summary, r)}` : "",
+			]
+				.filter(Boolean)
+				.join("; ") + ", found from the columns' names and values"
+		)
+	return { add, summary }
+}
+
+/** A reading's Draw as, checked once the spec's own intervals are in: one
+ * that doesn't fit them (an OHLC with one pair) is a problem. Mutates
+ * `out`. */
+const checkReadingDrawAs = (
+	visual: Visual,
+	picked: PickedVariation | undefined,
+	out: { problems: SpecProblem[] }
+): void => {
+	const r = picked?.variation.interval
+	if (!picked || !r?.drawAs) return
+	const options = intervalDrawAsOptions(visual.encodings, visual.channelConfigs)
+	if (options.includes(r.drawAs)) return
+	out.problems.push({
+		path: picked.path,
+		message: `a ${picked.variation.name} draws its intervals as ${INTERVAL_DRAW_AS_LABELS[r.drawAs]}, which ${
+			r.drawAs === "ticks"
+				? "needs two From / To pairs (open → close, then low → high)"
+				: r.drawAs === "segment"
+					? "needs a From / To pair, not a ± variable"
+					: "doesn't fit"
+		}; these intervals draw as ${quoted(options)}`,
+	})
+}
+
 /** The quick-start scaffold over exactly the channels the spec maps: the
  * variation's knobs (stacking, area fill, layouts, overlays, derived hue,
- * data labels) minus the ones that would overwrite a field the spec
- * picked itself. */
+ * data labels, an interval reading's summary) minus the ones that would
+ * overwrite a field the spec picked itself. */
 const scaffoldFor = (
 	picked: QuickStartVariation | undefined,
 	assignments: readonly ChannelAssignment[],
 	configs: ChannelConfigs,
 	theme: Theme,
-	stack: StackMode | undefined
+	stack: StackMode | undefined,
+	summary: IntervalSummary | null = null
 ) => {
 	const {
 		name: _n,
@@ -554,7 +877,8 @@ const scaffoldFor = (
 		},
 		assignments,
 		configs,
-		theme
+		theme,
+		summary
 	)
 }
 
@@ -739,7 +1063,21 @@ const reshape = (
 		geo = placed.geo
 	}
 	const before = visual.channelConfigs
-	const scaffold = scaffoldFor(pick.variation, assignments, before, deps.theme, patch.stack)
+	// An interval reading keeps the intervals the chart holds (or the edit
+	// sends) and places a summary from the rows only when it holds none.
+	const reading = pick.variation.interval
+	const holdsIntervals =
+		(before.interval?.pairs?.length ?? 0) > 0 ||
+		!!visual.encodings.interval?.field ||
+		sentIntervalPairs(patch.settings)
+	let summary: IntervalSummary | null = null
+	if (reading) {
+		const placed = placeIntervals(pick, mapped, deps, typeOf, holdsIntervals, out)
+		if (!placed) return visual
+		for (const a of placed.add) assignments.push(a)
+		summary = placed.summary
+	}
+	const scaffold = scaffoldFor(pick.variation, assignments, before, deps.theme, patch.stack, summary)
 	const configs: ChannelConfigs = { ...scaffold.configs }
 	const hueWas = visual.encodings.hue
 	const hueIs = scaffold.encodings.hue
@@ -755,8 +1093,17 @@ const reshape = (
 				? { ...before.hue, stackMode: configs.hue.stackMode }
 				: before.hue
 	// The Interval row's pairs are variable picks like the encodings the
-	// re-shape keeps (the quick-start scaffold drops them).
-	if (before.interval) configs.interval = before.interval
+	// re-shape keeps (the quick-start scaffold drops them). An interval
+	// reading then draws them its own way: its Draw as, or the untouched
+	// default when it has none.
+	if (reading) {
+		if (holdsIntervals && before.interval) {
+			const kept = { ...configs, interval: before.interval }
+			const drawn = reading.drawAs ? withIntervalDrawAs(kept, reading.drawAs) : withIntervalDrawAsCleared(kept)
+			if (drawn.interval) configs.interval = drawn.interval
+			else delete configs.interval
+		}
+	} else if (before.interval) configs.interval = before.interval
 	const line = configs.connection
 	if (before.connection && line && line !== before.connection)
 		configs.connection = {
@@ -978,7 +1325,15 @@ export const composeVisual = (spec: ChartSpec, deps: ComposeDeps): ComposeResult
 	const assignments = assignmentsOf(encs, typeOf)
 	// The variation's problems follow the field checks (`applyCommon`).
 	const later = { problems: [] as SpecProblem[], warnings: [] as string[] }
-	const pick = resolveVariation(spec, encs, typeOf, later)
+	const sendsIntervals = typeof encs.interval === "string" || sentIntervalPairs(spec.settings)
+	const pick = resolveVariation(
+		spec,
+		encs,
+		typeOf,
+		later,
+		sendsIntervals,
+		familyHasReadings(spec) ? detectIntervals(deps, typeOf) : null
+	)
 	// A map's geo channels come from the data, as on the quick-start bar.
 	let geo: GeoFieldDetection | null = null
 	if (pick?.variation.geo) {
@@ -986,7 +1341,22 @@ export const composeVisual = (spec: ChartSpec, deps: ComposeDeps): ComposeResult
 		for (const a of placed?.add ?? []) assignments.push(a)
 		geo = placed?.geo ?? null
 	}
-	const scaffold = scaffoldFor(pick?.variation, assignments, draft.channelConfigs, theme, spec.stack)
+	// So do an interval reading's summary and positions, unless the spec
+	// sends its own intervals.
+	let summary: IntervalSummary | null = null
+	if (pick?.variation.interval) {
+		const placed = placeIntervals(pick, encs, deps, typeOf, sendsIntervals, later)
+		for (const a of placed?.add ?? []) assignments.push(a)
+		summary = placed?.summary ?? null
+	}
+	const scaffold = scaffoldFor(
+		pick?.variation,
+		assignments,
+		draft.channelConfigs,
+		theme,
+		spec.stack,
+		summary
+	)
 	const outline = assignments.find((a) => a.channel === "outlineHue")
 	const configs = outline
 		? seedOutlineHueChannel(scaffold.configs, outline.field.inferredType, theme)
@@ -1037,6 +1407,7 @@ export const composeVisual = (spec: ChartSpec, deps: ComposeDeps): ComposeResult
 		out.warnings
 	)
 	checkFlowTarget(picked, pick, deps, out)
+	if (!later.problems.some((p) => p.path === pick?.path)) checkReadingDrawAs(picked, pick, out)
 	noteInertInterval(picked, spec, typeOf, out)
 	noteLapsedIntervalEnds(picked, [...endsPicks, ...intervalEndsPartPicks(spec.settings)], typeOf, out)
 	noteLapsedIntervals(picked, intervalsPartPicks(spec.settings), typeOf, out)
@@ -1128,11 +1499,22 @@ export const editVisual = (
 	)
 	// A family is checked against the encodings; a named variation also
 	// re-shapes the chart as that variation.
-	const pick = resolveVariation(patch, mappedOf(common), typeOf, out)
+	const pick = resolveVariation(
+		patch,
+		mappedOf(common),
+		typeOf,
+		out,
+		!!common.encodings.interval?.field ||
+			(common.channelConfigs.interval?.pairs?.length ?? 0) > 0 ||
+			sentIntervalPairs(patch.settings),
+		familyHasReadings(patch) ? detectIntervals(deps, typeOf) : null
+	)
 	// A re-shape scaffolds fresh encodings, as the quick-start bar does (a
 	// stored derived pick goes with them); one this edit names is kept.
+	const reshaped = !!pick && typeof patch.variation === "string"
+	const problemsBefore = out.problems.length
 	const visual =
-		pick && typeof patch.variation === "string"
+		pick && reshaped
 			? withIntervalEndsPicks(reshape(common, pick, patch, deps, typeOf, out), endsPicks, theme)
 			: common
 	if (patch.name !== undefined) visual.name = patch.name.trim() || stored.name
@@ -1149,6 +1531,7 @@ export const editVisual = (
 		out.warnings
 	)
 	checkFlowTarget(picked, pick, deps, out)
+	if (reshaped && out.problems.length === problemsBefore) checkReadingDrawAs(picked, pick, out)
 	noteInertInterval(picked, patch, typeOf, out)
 	noteLapsedIntervalEnds(picked, [...endsPicks, ...intervalEndsPartPicks(patch.settings)], typeOf, out)
 	noteLapsedIntervals(picked, intervalsPartPicks(patch.settings), typeOf, out)
