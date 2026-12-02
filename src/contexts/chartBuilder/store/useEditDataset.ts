@@ -49,6 +49,10 @@ export type EditSaveOptions = {
 	 *  has been taken off: with no hand edit to carry them, the full rows
 	 *  are saved as a version of their own. */
 	unfilter?: boolean
+	/** Which column of the version shown each column of the text is, in
+	 *  order (`gridColumnOrigins`), so a renamed column is matched by what
+	 *  it was, not by name. Omitted = matched by name and position. */
+	origins?: ReadonlyArray<string | null>
 }
 
 /** Save the Edit dialog's text as the data the visualization draws: a new
@@ -79,7 +83,7 @@ export const useSaveEditedData = () =>
 				/** The view edited, when it isn't the editor's own — the
 				 *  library's Data tab (see `commitDatasetVersion`). */
 				target?: DatasetView,
-				{ filters = [], edited = true, unfilter = false }: EditSaveOptions = {}
+				{ filters = [], edited = true, unfilter = false, origins }: EditSaveOptions = {}
 			): Promise<EditDataResult> => {
 				if (!edited && filters.length === 0 && !unfilter)
 					return { ok: false, error: "Nothing has changed." }
@@ -112,7 +116,8 @@ export const useSaveEditedData = () =>
 				const plan = planEditedFields(
 					storedFields(view.fields),
 					parsed.fields,
-					planOptionsFor(mode)
+					planOptionsFor(mode),
+					origins
 				)
 				// The version the filters read, and where their version lands:
 				// the version shown when nothing else changed, else the hand

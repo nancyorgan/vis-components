@@ -73,16 +73,31 @@ export type PlanOptions = {
  *  Step 3 reads a dropped-and-added pair as a rename. That is the
  *  intended bias — a changed header is far more common in a text box than
  *  a column swap, and a rename carries the encodings along where a drop
- *  would strand them. */
+ *  would strand them.
+ *
+ *  Steps 1–3 GUESS from names and positions, and guess wrong when one
+ *  edit both deletes a column and renames another, or reuses a name. The
+ *  grid knows which column is which, so it passes `origins`: one entry per
+ *  edited column, in order — the source field the column started as, or
+ *  null for a column added in the dialog. Each column is then its origin,
+ *  whatever it is called now ({@link claimByOrigin}); step 3 is skipped,
+ *  so what steps 1–2 leave is added or dropped, never paired. `origins`
+ *  that don't line up with the edited columns are ignored. */
 export const planEditedFields = (
 	source: readonly Field[],
 	edited: readonly Field[],
-	{ keepDropped, keepTypes }: PlanOptions
+	{ keepDropped, keepTypes }: PlanOptions,
+	origins?: ReadonlyArray<string | null>
 ): FieldPlan => {
 	const matchOf = new Map<string, Field>() // edited name → source field
 	const claimed = new Set<string>() // source field names
 	const byName = new Map(source.map((f) => [f.name, f]))
+	const known = origins !== undefined && origins.length === edited.length
+	const renames: FieldPlan["renames"] = known
+		? claimByOrigin(source, edited, origins, matchOf, claimed)
+		: []
 	for (const e of edited) {
+		if (matchOf.has(e.name)) continue
 		const f = byName.get(e.name)
 		if (f && !claimed.has(f.name)) {
 			matchOf.set(e.name, f)
@@ -99,10 +114,9 @@ export const planEditedFields = (
 			claimed.add(f.name)
 		}
 	}
-	const renames: FieldPlan["renames"] = []
 	const unmatchedSource = source.filter((s) => !claimed.has(s.name))
 	const unmatchedEdited = edited.filter((e) => !matchOf.has(e.name))
-	const pairs = Math.min(unmatchedSource.length, unmatchedEdited.length)
+	const pairs = known ? 0 : Math.min(unmatchedSource.length, unmatchedEdited.length)
 	for (let i = 0; i < pairs; i++) {
 		const from = unmatchedSource[i]
 		const to = unmatchedEdited[i]
@@ -147,6 +161,66 @@ export const planEditedFields = (
 		for (const s of source) if (!claimed.has(s.name)) fields.push(s)
 	}
 	return { fields, renames, added, dropped, headerOf }
+}
+
+/** Match each edited column to the source field it started as (`origins`,
+ *  aligned with `edited`), filling `matchOf` / `claimed`, and return the
+ *  renames in an order that is safe to apply ONE AT A TIME — every
+ *  consumer does (`commitDatasetVersion`).
+ *
+ *  A rename is taken only when its new name is free at that point: no
+ *  source field has it, or the field that has it is itself renamed away
+ *  first ("2024" → "2025", then "2023" → "2024"). A rename onto a name
+ *  that stays taken — a deleted column's, or two columns trading names —
+ *  can't be applied in sequence without two fields sharing a name, so
+ *  that column is left for the by-name steps: it is the field of the name
+ *  it now carries, with changed values. */
+const claimByOrigin = (
+	source: readonly Field[],
+	edited: readonly Field[],
+	origins: ReadonlyArray<string | null>,
+	matchOf: Map<string, Field>,
+	claimed: Set<string>
+): FieldPlan["renames"] => {
+	const byName = new Map(source.map((f) => [f.name, f]))
+	// from → to, for the columns whose header changed.
+	const wanted = new Map<string, string>()
+	edited.forEach((e, i) => {
+		const origin = origins[i]
+		const src = origin === null || origin === undefined ? undefined : byName.get(origin)
+		if (!src || claimed.has(src.name)) return
+		// Same name, or one of its former names (the rows carry that key;
+		// the view remaps it — step 2's reading): the field as it is.
+		if (src.name === e.name || (src.sourceNames ?? []).includes(e.name)) {
+			matchOf.set(e.name, src)
+			claimed.add(src.name)
+		} else wanted.set(src.name, e.name)
+	})
+	// Drop every rename whose new name stays taken, to a fixed point: a
+	// dropped rename leaves ITS name taken for the ones waiting on it.
+	// Cycles (traded names) never free up and are dropped together.
+	const ordered: FieldPlan["renames"] = []
+	const pending = new Map(wanted)
+	let progressed = true
+	while (progressed) {
+		progressed = false
+		for (const [from, to] of pending) {
+			// Free when no source field has the name, or its holder has
+			// already been renamed away (it is in `ordered`).
+			const holderMoved = ordered.some((r) => r.from === to)
+			if (byName.has(to) && !holderMoved) continue
+			ordered.push({ from, to })
+			pending.delete(from)
+			progressed = true
+		}
+	}
+	for (const { from, to } of ordered) {
+		const src = byName.get(from)
+		if (!src) continue
+		matchOf.set(to, src)
+		claimed.add(from)
+	}
+	return ordered
 }
 
 /** Rows keyed by the edited text's headers → rows keyed by the plan's field

@@ -22,6 +22,7 @@ import {
 	gridFieldFilters,
 	gridFromView,
 	gridIssue,
+	gridColumnOrigins,
 	gridToCsv,
 	withFieldFilters,
 	type Grid,
@@ -234,6 +235,12 @@ const EditDataInner = ({
 		() => (issue ? null : gridToCsv(history.grid)),
 		[history.grid, issue]
 	)
+	// Which opened column each column of that text is, so a rename is
+	// matched by column, not guessed from names.
+	const origins = useMemo(
+		() => gridColumnOrigins(history.grid, seedGrid),
+		[history.grid, seedGrid]
+	)
 	// The columns' filters, saved as a version of their own.
 	const filters = useMemo(() => gridFieldFilters(history.grid), [history.grid])
 	const filteredOut = useMemo(() => filteredOutCount(history.grid), [history.grid])
@@ -248,14 +255,15 @@ const EditDataInner = ({
 	// The summary re-parses and re-aligns the whole table; deferring it keeps
 	// editing a large one responsive.
 	const deferredText = useDeferredValue(text)
+	const deferredOrigins = useDeferredValue(origins)
 	const preview = useMemo<EditPreview>(
 		() =>
 			issue
 				? { kind: "error", error: issue }
 				: deferredText === null
 					? { kind: "unchanged" }
-					: previewEdits(view, seed, deferredText, mode),
-		[view, seed, deferredText, mode, issue]
+					: previewEdits(view, seed, deferredText, mode, deferredOrigins),
+		[view, seed, deferredText, deferredOrigins, mode, issue]
 	)
 
 	// Same-named data sets are allowed (the id is the identity); a collision
@@ -272,7 +280,8 @@ const EditDataInner = ({
 			(preview.kind === "unchanged" && filtersChanged)) &&
 		name.trim() !== "" &&
 		// The deferred summary lags the text; don't save a stale read.
-		deferredText === text
+		deferredText === text &&
+		deferredOrigins === origins
 
 	const onSave = async () => {
 		if (!canSave || text === null) return
@@ -283,7 +292,12 @@ const EditDataInner = ({
 			text,
 			name,
 			detached || reopened ? view : undefined,
-			{ filters, edited, unfilter: !edited && filters.length === 0 && filtersChanged }
+			{
+				filters,
+				edited,
+				unfilter: !edited && filters.length === 0 && filtersChanged,
+				origins,
+			}
 		)
 		setBusy(false)
 		if (!result.ok) {
@@ -387,12 +401,18 @@ const previewEdits = (
 	view: DatasetView,
 	seed: string,
 	text: string,
-	mode: "fork" | "append"
+	mode: "fork" | "append",
+	origins: ReadonlyArray<string | null>
 ): EditPreview => {
 	if (text.trim() === seed.trim()) return { kind: "unchanged" }
 	try {
 		const parsed = parsePastedData(text)
-		const plan = planEditedFields(view.fields, parsed.fields, planOptionsFor(mode))
+		const plan = planEditedFields(
+			view.fields,
+			parsed.fields,
+			planOptionsFor(mode),
+			origins
+		)
 		const names = plan.fields
 			.filter((f) => plan.headerOf[f.name] !== undefined)
 			.map((f) => f.name)

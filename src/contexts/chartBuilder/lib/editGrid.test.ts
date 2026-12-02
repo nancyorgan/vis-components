@@ -8,6 +8,7 @@ import {
 	columnValues,
 	columnWidths,
 	deleteColumns,
+	gridColumnOrigins,
 	deleteRows,
 	filteredOutCount,
 	freshColumnName,
@@ -210,6 +211,27 @@ describe("editGrid", () => {
 		expect(city).toBe(("city".length + 6) * 7.5 + 28)
 		expect(sales).toBe(("sales".length + 6) * 7.5 + 28)
 		expect(columnWidths(renameColumn(grid, 0, "x".repeat(200)), { max: 100 })[0]).toBe(100)
+	})
+})
+
+describe("gridColumnOrigins", () => {
+	it("names what each saved column started as, through renames, deletes and adds", () => {
+		const seed = gridFromView(view())
+		expect(gridColumnOrigins(seed, seed)).toEqual(["city", "sales"])
+		// Rename sales, add a column, delete city.
+		let grid = renameColumn(seed, 1, "revenue")
+		grid = addColumn(grid, "notes")
+		grid = deleteColumns(grid, 0, 0)
+		expect(gridColumnOrigins(grid, seed)).toEqual(["sales", null])
+	})
+
+	it("follows the order the grid saves in, not the order shown", () => {
+		const seed = gridFromView(view(), ["sales", "city"])
+		expect(seed.columns.map((c) => c.name)).toEqual(["sales", "city"])
+		expect(gridColumnOrigins(renameColumn(seed, 0, "revenue"), seed)).toEqual([
+			"city",
+			"sales",
+		])
 	})
 })
 

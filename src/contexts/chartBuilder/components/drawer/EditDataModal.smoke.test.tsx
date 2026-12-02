@@ -508,6 +508,33 @@ describe("Edit data in the tray", () => {
 			expect(forked.fields.map((f) => f.name)).toEqual(["city", "revenue"])
 		})
 
+		it("renames that reuse a name follow the columns, not the names", async () => {
+			const store = mount(imported())
+			const dialog = openDialog()
+			const rename = (from: string, to: string) => {
+				fireEvent.doubleClick(header(from))
+				const box = screen.getByLabelText("Column name") as HTMLInputElement
+				fireEvent.change(box, { target: { value: to } })
+				fireEvent.keyDown(box, { key: "Enter" })
+			}
+			// sales → revenue frees "sales"; city then takes it.
+			rename("sales", "revenue")
+			rename("city", "sales")
+			await waitFor(() =>
+				expect(dialog.textContent).toContain(
+					"renamed: sales → revenue, city → sales"
+				)
+			)
+			fireEvent.click(screen.getByText("Save as new data set"))
+			await waitFor(() => expect(store.get(currentDatasetIdAtom)).not.toBe(ID))
+			const forked =
+				store.get(loadedDatasetsAtom)[store.get(currentDatasetIdAtom)!]!
+			expect(forked.fields.map((f) => [f.name, f.sourceNames])).toEqual([
+				["sales", ["city"]],
+				["revenue", ["sales"]],
+			])
+		})
+
 		it("adds rows and columns from the + cells, deletes them from the right-click menu; typing edits the focus cell", () => {
 			mount(imported())
 			openDialog()

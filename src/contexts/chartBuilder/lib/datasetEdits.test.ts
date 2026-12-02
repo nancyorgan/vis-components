@@ -120,6 +120,110 @@ describe("planEditedFields", () => {
 	})
 })
 
+describe("planEditedFields — columns matched by what they were (origins)", () => {
+	const fork = { keepDropped: false, keepTypes: false }
+	const append = { keepDropped: true, keepTypes: true }
+	const names = (plan: { fields: Field[] }) => plan.fields.map((f) => f.name)
+
+	it("a delete plus a rename: the renamed column is renamed, the deleted one dropped", () => {
+		const source = [c("Region"), q("Sales"), q("Cost")]
+		const edited = [c("Region"), q("Expenses")]
+		// By name and position the leftovers pair up wrongly.
+		expect(planEditedFields(source, edited, fork).renames).toEqual([
+			{ from: "Sales", to: "Expenses" },
+		])
+		const plan = planEditedFields(source, edited, fork, ["Region", "Cost"])
+		expect(plan.renames).toEqual([{ from: "Cost", to: "Expenses" }])
+		expect(plan.dropped).toEqual(["Sales"])
+		expect(plan.added).toEqual([])
+		expect(plan.fields[1]).toEqual({
+			name: "Expenses",
+			inferredType: "quantitative",
+			sourceNames: ["Cost"],
+		})
+		// An appended version keeps the dropped column's field.
+		expect(names(planEditedFields(source, edited, append, ["Region", "Cost"]))).toEqual([
+			"Region",
+			"Expenses",
+			"Sales",
+		])
+	})
+
+	it("renames that reuse a name come out in an order safe to apply one at a time", () => {
+		const source = [c("Region"), q("2023"), q("2024")]
+		// 2024 → 2025, then 2023 → 2024.
+		const plan = planEditedFields(source, [c("Region"), q("2024"), q("2025")], fork, [
+			"Region",
+			"2023",
+			"2024",
+		])
+		expect(plan.renames).toEqual([
+			{ from: "2024", to: "2025" },
+			{ from: "2023", to: "2024" },
+		])
+		expect(plan.dropped).toEqual([])
+		expect(plan.added).toEqual([])
+		expect(plan.fields.map((f) => [f.name, f.sourceNames])).toEqual([
+			["Region", undefined],
+			["2024", ["2023"]],
+			["2025", ["2024"]],
+		])
+		// Applied in order, no two fields ever share a name.
+		let live = source.map((f) => f.name)
+		for (const { from, to } of plan.renames) {
+			expect(live).not.toContain(to)
+			live = live.map((n) => (n === from ? to : n))
+		}
+		expect(live).toEqual(["Region", "2024", "2025"])
+	})
+
+	it("a column added in the dialog is added, never paired with a deleted one", () => {
+		const plan = planEditedFields(
+			[c("city"), q("sales")],
+			[c("city"), c("notes")],
+			fork,
+			["city", null]
+		)
+		expect(plan.renames).toEqual([])
+		expect(plan.added).toEqual(["notes"])
+		expect(plan.dropped).toEqual(["sales"])
+	})
+
+	it("a rename onto a name that stays taken falls back to the name", () => {
+		// Two columns trading names: each is the field of the name it carries.
+		const swapped = planEditedFields([q("a"), q("b")], [q("b"), q("a")], fork, ["a", "b"])
+		expect(swapped.renames).toEqual([])
+		expect(swapped.dropped).toEqual([])
+		expect(names(swapped)).toEqual(["b", "a"])
+		// A deleted column's name given to another column.
+		const taken = planEditedFields(
+			[c("Region"), q("Sales"), q("Cost")],
+			[c("Region"), q("Sales")],
+			append,
+			["Region", "Cost"]
+		)
+		expect(taken.renames).toEqual([])
+		expect(taken.dropped).toEqual(["Cost"])
+		expect(names(taken)).toEqual(["Region", "Sales", "Cost"])
+	})
+
+	it("a column headed by its field's former name is still that field", () => {
+		const source: Field[] = [{ ...q("revenue"), sourceNames: ["sales"] }, c("city")]
+		const plan = planEditedFields(source, [q("sales"), c("city")], fork, ["revenue", "city"])
+		expect(plan.renames).toEqual([])
+		expect(names(plan)).toEqual(["revenue", "city"])
+		expect(plan.headerOf.revenue).toBe("sales")
+	})
+
+	it("ignores origins that don't line up with the columns", () => {
+		const source = [c("Region"), q("Sales"), q("Cost")]
+		const edited = [c("Region"), q("Expenses")]
+		expect(planEditedFields(source, edited, fork, ["Region"])).toEqual(
+			planEditedFields(source, edited, fork)
+		)
+	})
+})
+
 describe("alignEditedRows", () => {
 	const F = ["city", "sales"]
 	const base = [

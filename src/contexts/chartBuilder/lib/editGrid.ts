@@ -136,6 +136,18 @@ export const gridToCsv = (grid: Grid): string => {
 	)
 }
 
+/** Which column of the grid as it OPENED (`seed`) each column is, in the
+ *  order {@link gridToCsv} writes them: the name it had then, or null for
+ *  a column added since. Keys are what make a column the same column
+ *  through a rename, so the save doesn't have to guess from names
+ *  (`planEditedFields`). */
+export const gridColumnOrigins = (grid: Grid, seed: Grid): Array<string | null> => {
+	const seedName = new Map(seed.columns.map((c) => [c.key, c.name]))
+	return [...grid.columns]
+		.sort((a, b) => a.key - b.key)
+		.map((c) => seedName.get(c.key) ?? null)
+}
+
 /** Why the grid can't be saved as it stands, or null. */
 export const gridIssue = (grid: Grid): string | null => {
 	if (grid.columns.length === 0) return "Add at least one column."
