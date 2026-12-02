@@ -583,7 +583,9 @@ export const PART_TARGETS: readonly PartTarget[] = [
 		part: "intervalFill",
 		drawn: (ctx) => intervalDrawsFill(intervalDrawAsIn(ctx)),
 		color: {
-			themeColor: (t) => t.defaultFill,
+			// The theme's Interval fill color where it sets one; the default
+			// slot (`intervalSingleColors`) is what actually draws untouched.
+			themeColor: (t) => t.intervalFillColor ?? t.defaultFill,
 			acceptsFieldMapping: true,
 		},
 		// A band reads as a translucent wash (nested bands darker where they
@@ -601,7 +603,7 @@ export const PART_TARGETS: readonly PartTarget[] = [
 		part: "intervalLine",
 		drawn: (ctx) => intervalDrawsLine(intervalDrawAsIn(ctx)),
 		color: {
-			themeColor: (t) => t.defaultFill,
+			themeColor: (t) => t.intervalLineColor ?? t.defaultFill,
 			acceptsFieldMapping: true,
 		},
 		opacity: OPAQUE,

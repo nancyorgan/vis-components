@@ -1670,17 +1670,19 @@ export const DataLabelsLayer = ({
 			// A label of intervals that draw nothing has no mark to sit at.
 			if (anchor.kind === "none") return null
 			// The mark's drawn reach matters only against it: beside it, or
-			// inside / past its end.
-			const reach =
-				side === "center" && position === "center"
-					? { across: 0, along: 0 }
-					: markReach(row, anchor.kind === "ends" ? anchor.ends : null)
+			// inside / past its end. A label at an end whose interval this row
+			// skips (its other end blank) still sits at its value, placed as
+			// against a mark of no extent there.
+			const againstMark = !(side === "center" && position === "center")
+			const NO_REACH = { across: 0, along: 0 }
+			let reach = NO_REACH
 			let run: { startPx: number; endPx: number; direction: 1 | -1; reach: number }
 			if (anchor.kind === "ends") {
 				const r = intervalLabelRun(row, plan, anchor.ends)
 				const startPx = r ? toPx(r.start) : null
 				const endPx = r ? toPx(r.end) : null
 				if (!r || startPx === null || endPx === null) return null
+				if (againstMark && r.drawn.length > 0) reach = markReach(row, r.drawn)
 				run = {
 					startPx,
 					endPx,
@@ -1689,6 +1691,7 @@ export const DataLabelsLayer = ({
 				}
 			} else {
 				if (pointPx === null) return null
+				if (againstMark) reach = markReach(row, null)
 				run = { startPx: pointPx, endPx: pointPx, direction: measureSign, reach: reach.along }
 			}
 			return {

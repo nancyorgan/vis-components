@@ -90,7 +90,7 @@ describe("the allowlists", () => {
 	// must never join them is anything that says whose theme it is.
 	it("hold no theme identity", () => {
 		expect(PUBLIC_THEME_KEYS).toEqual(["id", ...PUBLIC_THEME_STYLE_KEYS])
-		expect(PUBLIC_THEME_STYLE_KEYS).toHaveLength(235)
+		expect(PUBLIC_THEME_STYLE_KEYS).toHaveLength(237)
 		for (const key of PUBLIC_THEME_STYLE_KEYS) {
 			expect(key).not.toMatch(/^(id|name|isSystem|managed)$|By$|At$|user|email|folder/i)
 		}

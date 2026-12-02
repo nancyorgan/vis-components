@@ -12,6 +12,11 @@
 //   1. an AXIS (x / y / r, the radar / pie angle axis, the chord ring axis)
 //   2. a quantitative LEGEND's break labels
 //   3. a DATA LABEL's per-variable format
+//   4. the axis an INTERVAL variable is drawn along — a drawn pair's From
+//      or To (lib/intervals), on the measure axis, whether or not that
+//      axis has a field of its own (`x + interval` draws a y axis no
+//      variable is mapped to, and its ticks take its Format all the same).
+//      Last, so it only fills in a variable with no format of its own.
 //
 // Axes lead because they're the chart's own printed reference for that
 // variable — the tooltip should read like the axis the user is comparing
@@ -20,6 +25,7 @@
 
 import type { ChannelConfigs, DataLabelsConfig } from "./channelConfig"
 import { formatField } from "./dataLabelsStyle"
+import type { IntervalPlan } from "./intervals"
 import { QUANTITATIVE_LEGEND_CHANNELS, type LegendConfig } from "./labelsConfig"
 import type { Encodings } from "./types"
 
@@ -33,8 +39,11 @@ export const tooltipFieldFormats = (args: {
 	channelConfigs: ChannelConfigs
 	legendConfig?: Pick<Partial<LegendConfig>, "channels"> | null
 	dataLabels?: Pick<Partial<DataLabelsConfig>, "fieldFormats"> | null
+	/** The chart's intervals as they draw (`resolveIntervalPlan`; null or
+	 *  absent = none draw). */
+	interval?: Pick<IntervalPlan, "axis" | "specs"> | null
 }): TooltipFormats => {
-	const { encodings, channelConfigs, legendConfig, dataLabels } = args
+	const { encodings, channelConfigs, legendConfig, dataLabels, interval } = args
 	const out = new Map<string, string>()
 	/** First claim on a field wins, so sources are visited in rank order.
 	 * A format that is Auto AND has no Before / After text claims nothing —
@@ -64,6 +73,17 @@ export const tooltipFieldFormats = (args: {
 	// 3 — data labels, already keyed by field name.
 	for (const [field, spec] of Object.entries(dataLabels?.fieldFormats ?? {}))
 		claim(field, spec)
+
+	// 4 — the measure axis a drawn pair's From / To sit on. Only pairs: a ±
+	// amount is a distance, not a position on the axis (its bounds' rows
+	// print in the measure's format already, `intervalTooltipFields`).
+	if (interval)
+		for (const spec of interval.specs)
+			if (spec.kind === "pair") {
+				const axisFormat = channelConfigs[interval.axis]?.customFormat
+				claim(spec.from, axisFormat)
+				claim(spec.to, axisFormat)
+			}
 
 	return out
 }

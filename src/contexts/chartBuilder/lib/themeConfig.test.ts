@@ -527,6 +527,37 @@ describe("interval dot", () => {
 			explainChannelCustomization("interval", seg, STUB_THEME, false, null, undefined, planFor(enc("cat", null), seg))
 		).toEqual(["draw as"])
 	})
+	it("Line cap dots off Round only while the control shows (error bars, ticks)", () => {
+		const square = (drawAs: "errorBars" | "segment" | "box") =>
+			withInterval({ pairs: [{ from: "lo", to: "hi" }, { from: "lo", to: "hi" }], drawAs, lineCap: "square" })
+		const eb = square("errorBars")
+		expect(
+			explainChannelCustomization("interval", eb, STUB_THEME, false, null, undefined, planFor(enc("cat", "v"), eb))
+		).toEqual(["line cap"])
+		// Its Draw as is the auto value: only the cap counts.
+		for (const drawAs of ["segment", "box"] as const) {
+			const c = square(drawAs)
+			expect(
+				explainChannelCustomization("interval", c, STUB_THEME, false, null, undefined, planFor(enc("cat", "v"), c))
+			).toEqual(["draw as"])
+		}
+		const round = withInterval({ pairs: [{ from: "lo", to: "hi" }], lineCap: "round" })
+		expect(intervalDot(round, planFor(enc("cat", "v"), round))).toBe(false)
+	})
+	it("the Interval line dash's gap fill and range dot the Pattern row once a dash can draw", () => {
+		const patternDot = (c: ChannelConfigs, fieldMapped = false) =>
+			explainChannelCustomization("pattern", c, STUB_THEME, fieldMapped).filter((l) => l.startsWith("interval line"))
+		const iv = { pairs: [{ from: "lo", to: "hi" }], dashGapFill: true, dashRange: { enabled: true, min: "a", max: null } }
+		// Solid: left behind, they are no edits.
+		expect(patternDot(withInterval(iv))).toEqual([])
+		const dashed = withInterval(iv, { pattern: { ...fresh.pattern!, intervalLineDash: "dashed" } })
+		expect(patternDot(dashed)).toEqual(["interval line dash gap fill", "interval line dash range"])
+		// The dash varying by a variable: the range is hidden and ignored.
+		const varying = withInterval(iv, {
+			pattern: { ...fresh.pattern!, intervalLineField: "cat", intervalLineDashOverrides: { a: 0 } },
+		})
+		expect(patternDot(varying)).toEqual(["interval line dash vary-by", "interval line dash gap fill"])
+	})
 	it("Width is the Interval row's: the measure axis's row doesn't dot for it — unless its own box shows", () => {
 		const overlay = (more: Record<string, unknown>) => ({
 			y: { ...fresh.y!, distributionOverlay: { ...fresh.y!.distributionOverlay!, ...more } },

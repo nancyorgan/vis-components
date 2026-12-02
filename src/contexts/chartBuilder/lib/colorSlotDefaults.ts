@@ -8,6 +8,7 @@ import {
 	type ColorSlotKey,
 	type ColorSlots,
 	type HueConfig,
+	type IntervalDrawAs,
 } from "./channelConfig"
 import type { ChartModeDef } from "./chartModes/types"
 import { COLOR_SLOT_DEFS, densityCurveFillOn, legacySlotColor } from "./colorSlots"
@@ -148,6 +149,40 @@ const paleGradient = (
 	for (let i = 0; i < PALE_PRESET_STOPS; i++)
 		stops.push({ color: paleTint(interpolate(i / (PALE_PRESET_STOPS - 1))), value: null })
 	return { ...hue, palette: "custom", customStops: stops }
+}
+
+/** What the Interval line and Interval fill draw with nothing on Color when
+ * the theme sets no color of its own for them: derived from the marks'
+ * color (`markColor`) — the line in that color itself, the fill in a PALE
+ * version of it (the theme's fill-palette twin, else `paleTint`; a band,
+ * translucent at 0.3, keeps the color or its twin). What the theme editor
+ * shows as the Interval rows' empty placeholders. */
+export const intervalAutoColors = (
+	markColor: string,
+	drawAs: IntervalDrawAs,
+	configs: ChannelConfigs,
+	theme: Theme
+): { line: string; fill: string } => ({
+	line: markColor,
+	fill: fillPaletteTwin(markColor, configs, theme) ?? (drawAs === "band" ? markColor : paleTint(markColor)),
+})
+
+/** The Interval line's and fill's single colors — what each draws with
+ * nothing on Color, and the color a "Vary by" falls back to: the theme's
+ * own (`Theme.intervalLineColor` / `intervalFillColor`) where it sets one,
+ * else `intervalAutoColors`. Each part reads only its own theme field, so a
+ * theme that sets only the line keeps the fill's pale marks' color. */
+export const intervalSingleColors = (
+	markColor: string,
+	drawAs: IntervalDrawAs,
+	configs: ChannelConfigs,
+	theme: Theme
+): { line: string; fill: string } => {
+	const auto = intervalAutoColors(markColor, drawAs, configs, theme)
+	return {
+		line: theme.intervalLineColor ?? auto.line,
+		fill: theme.intervalFillColor ?? auto.fill,
+	}
 }
 
 /** The fill palette's entry ANALOGOUS to the marks' single color: with no
@@ -302,6 +337,10 @@ const followingColorPalette = (
  *    (`INTERVAL_BAND_OPACITY`), which already draws its color pale, so it
  *    keeps the line's colors and the fill-palette twin only — a band can't
  *    be drawn as anything else, so no Draw as switch changes its colors.
+ *  - A theme's Interval line / Interval fill color (`intervalSingleColors`)
+ *    replaces that part's single color — what it draws with nothing on
+ *    Color, and its "Vary by" fallback — as the violin / box overlay's
+ *    theme stroke and fill do theirs. A Color variable still keys both.
  * Each interval mark is ONE row, so any Color variable can key it: nothing
  * varies inside a mark (a candlestick colored by direction). `undefined`
  * while no interval draws (the render configs then carry no entry). Read
@@ -318,11 +357,8 @@ const intervalSlotDefault = (
 	// The fill under marks of the line's color: computed pale where the theme
 	// has no twin for it — but not on a band, which its opacity makes pale.
 	const pale = key === "intervalFill" && drawAs !== "band"
-	const markColor = configs.defaultFill ?? theme.defaultFill
-	const singleColor =
-		key === "intervalFill"
-			? (fillPaletteTwin(markColor, configs, theme) ?? (pale ? paleTint(markColor) : markColor))
-			: markColor
+	const colors = intervalSingleColors(configs.defaultFill ?? theme.defaultFill, drawAs, configs, theme)
+	const singleColor = key === "intervalFill" ? colors.fill : colors.line
 	const hueField = encodings.hue?.field ?? null
 	if (!hueField || !hueType) return { field: null, singleColor }
 	if (hueType === "quantitative" || hueType === "temporal") {

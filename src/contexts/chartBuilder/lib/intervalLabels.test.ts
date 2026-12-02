@@ -168,6 +168,7 @@ describe("where a label sits: at the plotted values it shows, else on the point"
 			start: 10,
 			end: 10,
 			outward: -1,
+			drawn: open,
 		})
 		expect(intervalLabelRun({ open: "10", close: "20" }, dumbbell, close)?.outward).toBe(1)
 		// A falling row flips both.
@@ -177,15 +178,34 @@ describe("where a label sits: at the plotted values it shows, else on the point"
 		expect(intervalLabelRun({ open: "5", close: "5" }, dumbbell, open)?.outward).toBe(-1)
 		expect(intervalLabelRun({ open: "5", close: "5" }, dumbbell, close)?.outward).toBe(1)
 	})
-	it("a row whose interval isn't drawn (an end blank) labels neither end", () => {
+	it("a row whose interval is skipped (an end blank) still labels the end that has a value", () => {
 		const ends = intervalPlottedEnds(dumbbell, null)
 		const open = [ends.get("open")!]
 		const close = [ends.get("close")!]
+		// The blank end has no value: its label draws nothing.
 		expect(intervalLabelRun({ open: "5", close: "" }, dumbbell, close)).toBeNull()
-		expect(intervalLabelRun({ open: "", close: "5" }, dumbbell, close)).toBeNull()
-		// The lone end that IS a number draws nothing either.
-		expect(intervalLabelRun({ open: "4.3", close: "" }, dumbbell, open)).toBeNull()
-		expect(intervalLabelRun({ open: "4.3", close: "" }, dumbbell, [...ends.values()])).toBeNull()
+		expect(intervalLabelRun({ open: "", close: "" }, dumbbell, open)).toBeNull()
+		// The end that IS a number sits at its value, on the side it takes
+		// when the two are level (From down, To up), against no mark.
+		expect(intervalLabelRun({ open: "4.3", close: "" }, dumbbell, open)).toEqual({
+			start: 4.3,
+			end: 4.3,
+			outward: -1,
+			drawn: [],
+		})
+		expect(intervalLabelRun({ open: "", close: "5" }, dumbbell, close)).toEqual({
+			start: 5,
+			end: 5,
+			outward: 1,
+			drawn: [],
+		})
+		// A label showing both: the one value there is, no mark.
+		expect(intervalLabelRun({ open: "4.3", close: "" }, dumbbell, [...ends.values()])).toEqual({
+			start: 4.3,
+			end: 4.3,
+			outward: 1,
+			drawn: [],
+		})
 	})
 	it("several ends run from the lowest value shown to the highest, pointing up", () => {
 		const ends = [...intervalPlottedEnds(dumbbell, null).values()]
@@ -193,8 +213,17 @@ describe("where a label sits: at the plotted values it shows, else on the point"
 			start: 10,
 			end: 20,
 			outward: 1,
+			drawn: ends,
 		})
 		expect(intervalLabelRun({ open: "", close: "" }, dumbbell, ends)).toBeNull()
+	})
+	it("several ends: only the ones whose interval the row draws are placed against", () => {
+		const ends = [...intervalPlottedEnds(box, null).values()]
+		const q1 = ends.find((e) => e.field === "q1")!
+		const max = ends.find((e) => e.field === "max")!
+		// q3 blank: the box's body is skipped, its whiskers drawn.
+		const run = intervalLabelRun({ q1: "4", q3: "", min: "1", max: "9" }, box, [q1, max])
+		expect(run).toEqual({ start: 4, end: 9, outward: 1, drawn: [max] })
 	})
 	it("a ± bound's run is the measure minus / plus the variable", () => {
 		const names = intervalBoundNames(pm, Object.keys(TYPES))
@@ -203,7 +232,9 @@ describe("where a label sits: at the plotted values it shows, else on the point"
 			start: 8,
 			end: 8,
 			outward: -1,
+			drawn: [ends.get("score low")!],
 		})
+		// A bound is computed from both: with either blank it has no value.
 		expect(intervalLabelRun({ score: "10", margin: "" }, pm, [ends.get("score high")!])).toBeNull()
 	})
 })

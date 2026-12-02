@@ -123,6 +123,21 @@ describe("variable options", () => {
 		expect(intervalSingleOptions(FIELDS, enc({ x: "cat" }), typeOf)).toEqual([])
 		expect(intervalSingleOptions(FIELDS, enc({ x: "cat", y: "day" }), typeOf)).toEqual([])
 	})
+	it("on a scatter (numbers on both axes) neither position's variable is a ± amount", () => {
+		// y is the measure; x is the category position the intervals sit along.
+		const both = intervalSingleOptions(FIELDS, enc({ x: "year", y: "value" }), typeOf)
+		expect(both).not.toContain("year")
+		expect(both).not.toContain("value")
+		expect(both).toEqual(["se", "lo", "hi", "open", "close", "low", "high"])
+		// Measure on x: y is the category position.
+		const horizontal = intervalSingleOptions(FIELDS, enc({ x: "value", y: "cat" }), typeOf)
+		expect(horizontal).not.toContain("value")
+		expect(horizontal).toContain("year")
+	})
+	it("a stored ± variable on the category position still draws (only the list leaves it out)", () => {
+		const plan = resolveIntervalPlan(ScatterMode, enc({ x: "year", y: "value", interval: "year" }), {}, typeOf)
+		expect(plan?.specs).toEqual([{ kind: "plusMinus", index: 0, around: "value", amount: "year" }])
+	})
 	it("a pair's pickers offer every quantitative variable", () => {
 		expect(intervalPairOptions(FIELDS)).toEqual(["year", "value", "se", "lo", "hi", "open", "close", "low", "high"])
 	})
@@ -308,12 +323,28 @@ describe("intervalInertReason / resolveIntervalPlan", () => {
 		// Without a type lookup only completeness counts.
 		expect(resolveIntervalPlan(scatter, enc({ x: "cat" }), pairs(["group", "hi"]), undefined)?.specs).toHaveLength(1)
 	})
+	it("a ± variable that is no longer quantitative draws nothing, as a pair's side does", () => {
+		// "se" switched to categorical after it was picked; "gone" names no field.
+		const changed = (f: string) => (f === "se" ? "categorical" : f === "gone" ? undefined : TYPES[f])
+		for (const amount of ["se", "gone", "group"]) {
+			const e = enc({ x: "cat", y: "value", interval: amount })
+			expect(intervalInertReason(scatter, e, {}, changed), amount).toBe("singleNotQuantitative")
+			expect(resolveIntervalPlan(scatter, e, {}, changed), amount).toBeNull()
+		}
+		// The stored pick is kept: switching the type back draws it again.
+		const e = enc({ x: "cat", y: "value", interval: "se" })
+		expect(e.interval).toEqual({ field: "se" })
+		expect(resolveIntervalPlan(scatter, e, {}, typeOf)?.specs).toHaveLength(1)
+		// The measure is asked for first.
+		expect(intervalInertReason(scatter, enc({ x: "cat", interval: "se" }), {}, changed)).toBe("singleNeedsMeasure")
+	})
 	it("every reason has help", () => {
 		for (const reason of [
 			"unsupportedChart",
 			"noPosition",
 			"noQuantitativeAxis",
 			"singleNeedsMeasure",
+			"singleNotQuantitative",
 			"incomplete",
 		] as const)
 			expect(INTERVAL_INERT_HELP[reason].length).toBeGreaterThan(0)

@@ -384,25 +384,61 @@ describe("interval labels — at the value they show", () => {
 	})
 })
 
-describe("interval labels — a label is for a mark that draws", () => {
-	it("a row whose interval is skipped (a blank end) gets no lone label at its other end", () => {
+describe("interval labels — a label shows its own value", () => {
+	/** Neurology: ci_high blank, so its error bar is skipped. */
+	const SKIPPED = {
+		...CI,
+		rows: [...CI.rows, { clinic: "D", rate: "4.9", lo: "4.3", hi: "", region: "south" }],
+		labels: BOTH_BOUNDS.labels,
+	}
+	/** The y of a value, read off clinic A's bar (a linear scale). */
+	const yAt = (c: HTMLElement, v: number) => {
+		const a = errorBarLine(marksOf(c, "errorBars")[0])
+		const perUnit = (num(a, "y2") - num(a, "y1")) / (60 - 40)
+		return num(a, "y1") + perUnit * (v - 40)
+	}
+	it("a row whose interval is skipped (a blank end) still labels the end that has a value, at that value", () => {
+		const c = mount({ ...SKIPPED, cfg: { composedLabels: BOTH_BOUNDS.composedLabels } })
+		// The mark is skipped; the label for the blank end draws nothing.
+		expect(marksOf(c, "errorBars")).toHaveLength(3)
+		expect(labelsOf(c).map((l) => l.text).sort()).toEqual(["20", "4.3", "40", "45", "60", "65", "90"])
+		const lone = labelNamed(c, "4.3")
+		expect(lone.y).toBeCloseTo(yAt(c, 4.3), 5)
+		// At D's category: the points' even spacing, one step past C.
+		const b = errorBarLine(marksOf(c, "errorBars")[1])
+		const cc = errorBarLine(marksOf(c, "errorBars")[2])
+		expect(lone.x).toBeCloseTo(2 * num(cc, "x1") - num(b, "x1"), 5)
+	})
+	it("…placed as against a mark of no extent: Outside the end hangs it the pad past its value, on the From side", () => {
 		const c = mount({
-			...CI,
-			rows: [
-				...CI.rows,
-				// Neurology: ci_high blank, so its error bar is skipped.
-				{ clinic: "D", rate: "4.9", lo: "4.3", hi: "", region: "south" },
-			],
-			labels: BOTH_BOUNDS.labels,
+			...SKIPPED,
 			cfg: {
 				composedLabels: BOTH_BOUNDS.composedLabels,
 				fieldBarPlacements: { lo: { position: "outside-end" }, hi: { position: "outside-end" } },
 			},
 		})
-		expect(marksOf(c, "errorBars")).toHaveLength(3)
-		const texts = labelsOf(c).map((l) => l.text)
-		expect(texts).not.toContain("4.3")
-		expect(texts.sort()).toEqual(["20", "40", "45", "60", "65", "90"])
+		// No cap to clear: the pad from the value itself, below (From's side).
+		expect(inkTop(labelNamed(c, "4.3")) - yAt(c, 4.3)).toBeCloseTo(PAD, 5)
+		// A drawn bar's low end still clears its cap.
+		const a = errorBarLine(marksOf(c, "errorBars")[0])
+		expect(inkTop(labelNamed(c, "40")) - (num(a, "y1") + CAP_REACH)).toBeCloseTo(PAD, 5)
+	})
+	it("…and Inside the end hangs it the pad back toward where the mark would run", () => {
+		const c = mount({
+			...SKIPPED,
+			cfg: {
+				composedLabels: BOTH_BOUNDS.composedLabels,
+				fieldBarPlacements: { lo: { position: "inside-end" } },
+			},
+		})
+		expect(yAt(c, 4.3) - inkBottom(labelNamed(c, "4.3"))).toBeCloseTo(PAD, 5)
+	})
+	it("a composed label naming the blank end prints it empty, as any label does, at the value it has", () => {
+		const c = mount({
+			...SKIPPED,
+			cfg: { composedLabels: [{ id: "lbl-r", template: "{lo}–{hi}" }] },
+		})
+		expect(labelNamed(c, "4.3–").y).toBeCloseTo(yAt(c, 4.3), 5)
 	})
 	it("a box whose first pair stops drawing: its labels don't fall onto the median, the whiskers' stay at their ends", () => {
 		const c = mount({

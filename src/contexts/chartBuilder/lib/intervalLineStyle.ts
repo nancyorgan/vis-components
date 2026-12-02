@@ -19,12 +19,25 @@
  *    `./intervalLineDash` (it needs the dash recipes); what a pick stores
  *    lives here, beside the thickness's.
  *
+ *  - Cap (the Interval panel's Line cap) and the dash's follow-on options
+ *    (Pattern → Interval line: "Fill dash gaps", the gap colors, "Apply
+ *    pattern to range") live on the interval config (`IntervalConfig
+ *    .lineCap` / `dashGapFill` / `dashGapColor` / `dashAlternateColors` /
+ *    `dashRange`), the Interval line's own — never Length's or Connection's.
+ *
  * What a pick stores is ONE function each (`intervalLineWidthVaryBy`,
- * `withIntervalLineDashVaryBy`), called by the Size / Pattern panels and by
- * a settings patch (`lib/settingEffects.ts`) alike. Pure: no store, no
- * React. */
+ * `withIntervalLineDashVaryBy`, `withIntervalLineSettings`), called by the
+ * Size / Pattern / Interval panels and by a settings patch
+ * (`lib/settingEffects.ts`) alike. Pure: no store, no React. */
 
-import type { IntervalDrawAs, PatternConfig, ShapeConfig } from "./channelConfig"
+import {
+	DEFAULT_DASH_RANGE,
+	type ChannelConfigs,
+	type IntervalConfig,
+	type IntervalDrawAs,
+	type PatternConfig,
+	type ShapeConfig,
+} from "./channelConfig"
 import { resolveConnectionThickness } from "./connectionThickness"
 import { resolveIntervalLineWidth } from "./intervals"
 import { thicknessByLevel } from "./thicknessVaryBy"
@@ -94,4 +107,127 @@ export const withIntervalLineDashVaryBy = <P extends PatternConfig>(
 ): P => {
 	const { intervalLineField: _previous, ...rest } = pattern
 	return (next === undefined ? rest : { ...rest, intervalLineField: next }) as P
+}
+
+/** The Draw-as kinds whose Interval line has FREE ends a cap shapes, and so
+ *  the kinds the Interval panel's Line cap shows for:
+ *  - error bars: each cap's tips, and a thick bar's two ends (it has no
+ *    caps);
+ *  - ticks: the high–low line's two ends and each tick's outer end.
+ *  Not the others: a Segment's line ends at its two end points, under them;
+ *  a box's outline and a bar's are closed, and a box's whisker stems meet
+ *  the body and their caps (the box draws flush ends, as the computed box
+ *  does); a band draws no line. */
+export const intervalLineCapShown = (drawAs: IntervalDrawAs | null | undefined): boolean =>
+	drawAs === "errorBars" || drawAs === "ticks"
+
+/** The SVG cap the Interval line's strokes draw with: the Line cap pick
+ *  ("square" ends flush, SVG butt) where it shows (`intervalLineCapShown`);
+ *  round for a Segment's line, as it always drew; undefined (SVG's own flush
+ *  ends) for a box's and a bar's strokes, which never set one. */
+export const resolveIntervalLineCap = (
+	interval: Pick<IntervalConfig, "lineCap"> | undefined,
+	drawAs: IntervalDrawAs | null | undefined
+): "round" | "butt" | undefined => {
+	if (intervalLineCapShown(drawAs)) return interval?.lineCap === "square" ? "butt" : "round"
+	return drawAs === "segment" ? "round" : undefined
+}
+
+/** Does the Interval line's dash vary by something — its own variable,
+ *  Auto's Pattern variable (`patternMapped`), or "Intervals" (picked, even
+ *  while it lapses)? While it does, "Apply pattern to range" is hidden and
+ *  ignored: the variable says where each dash applies, as on a connecting
+ *  line. */
+export const intervalLineDashVaries = (
+	pattern: Pick<PatternConfig, "intervalLineField" | "intervalLineFieldSource"> | undefined,
+	patternMapped: boolean
+): boolean =>
+	pattern?.intervalLineFieldSource === "intervals" ||
+	(pattern?.intervalLineField === undefined ? patternMapped : pattern.intervalLineField !== null)
+
+/** Can the Interval line draw a dash at all — the question its follow-on
+ *  options ("Fill dash gaps", the gap colors, "Apply pattern to range") are
+ *  offered, and count as edits, by (a connecting line's `lineDashInEffect`
+ *  rule): varying by nothing, a default dash or a custom one picked; varying
+ *  by something, some level's pick (a level with none draws solid — there
+ *  is no auto-cycle). "Blank" reads as solid here. */
+export const intervalLineDashInEffect = (
+	pattern:
+		| Pick<
+				PatternConfig,
+				| "intervalLineDash"
+				| "customIntervalLineDash"
+				| "intervalLineDashOverrides"
+				| "intervalLineCustomDashOverrides"
+		  >
+		| undefined,
+	varies: boolean
+): boolean => {
+	if (!varies) {
+		const dash = pattern?.intervalLineDash ?? "solid"
+		return (dash !== "solid" && dash !== "blank") || !!pattern?.customIntervalLineDash
+	}
+	return (
+		Object.values(pattern?.intervalLineDashOverrides ?? {}).some((o) => typeof o === "number") ||
+		Object.values(pattern?.intervalLineCustomDashOverrides ?? {}).some((c) => !!c)
+	)
+}
+
+/** The Interval line's own settings on the interval config. */
+export type IntervalLineSettings = Pick<
+	IntervalConfig,
+	"lineCap" | "dashGapFill" | "dashGapColor" | "dashAlternateColors" | "dashRange"
+>
+
+/** The keys `withIntervalLineSettings` writes — what a settings patch
+ *  normalizes through it. */
+export const INTERVAL_LINE_SETTING_KEYS = [
+	"lineCap",
+	"dashGapFill",
+	"dashGapColor",
+	"dashAlternateColors",
+	"dashRange",
+] as const satisfies ReadonlyArray<keyof IntervalLineSettings>
+
+/** Is a setting at its untouched value — round, no gap fill, no gap color,
+ *  no per-category gap colors, the range off with no bounds? */
+const untouched = <K extends keyof IntervalLineSettings>(key: K, value: IntervalLineSettings[K]): boolean => {
+	if (value === undefined || value === null) return true
+	switch (key) {
+		case "lineCap":
+			return value === "round"
+		case "dashGapFill":
+			return value === false
+		case "dashAlternateColors":
+			return Object.keys(value as Record<string, string>).length === 0
+		case "dashRange": {
+			const r = { ...DEFAULT_DASH_RANGE, ...(value as IntervalConfig["dashRange"]) }
+			return !r.enabled && (r.min ?? null) === null && (r.max ?? null) === null
+		}
+		default:
+			return false
+	}
+}
+
+/** What the Interval line's Line cap (Interval panel) and its dash's gap
+ *  fill, gap colors and range (Pattern → Interval line) store — the panels'
+ *  picks and a settings patch's alike. Sparse: a setting at its untouched
+ *  value is dropped rather than stored (round caps, gap fill off, no gap
+ *  color), so an untouched chart stores none of them; an interval config
+ *  left empty is removed. The range keeps its typed bounds while it is
+ *  switched off, as a connecting line's does. */
+export const withIntervalLineSettings = (
+	cfg: ChannelConfigs,
+	next: Partial<IntervalLineSettings>
+): ChannelConfigs => {
+	const interval: Record<string, unknown> = { ...cfg.interval }
+	for (const key of INTERVAL_LINE_SETTING_KEYS) {
+		if (!(key in next)) continue
+		const value = next[key]
+		if (untouched(key, value)) delete interval[key]
+		else interval[key] = value
+	}
+	if (Object.keys(interval).length > 0) return { ...cfg, interval: interval as IntervalConfig }
+	const { interval: _gone, ...rest } = cfg
+	return rest
 }

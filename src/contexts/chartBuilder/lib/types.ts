@@ -942,6 +942,18 @@ export type Theme = {
 	// by the scatter regression line when first enabled.
 	regressionStroke: string
 	regressionCiFill: string
+	/** Interval defaults (Settings → Themes → Distribution, regression and
+	 * intervals → Intervals): the single colors of the Interval line (error
+	 * bars and their caps, a Segment's line, the Ticks, a box's or a bar's
+	 * outline) and the Interval fill (a band, a bar, a box) — what they draw
+	 * with nothing on Color, and what a "Vary by" falls back to, like the
+	 * violin / box overlay's stroke and fill above. Read LIVE through
+	 * `defaultColorSlot` (lib/colorSlotDefaults), never seeded. Optional:
+	 * absent = derived from the marks' color, as before the fields existed —
+	 * the line in that color, the fill in its pale version
+	 * (`intervalAutoColors`). */
+	intervalLineColor?: string
+	intervalFillColor?: string
 	// Connection-line default — initial line thickness when a connection
 	// encoding is first mapped (line/area chart strokes).
 	connectionThickness: number

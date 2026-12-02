@@ -135,6 +135,22 @@ describe("EncodingShelf — the Interval row's options", () => {
 		expect(q2.getByTestId("stored").textContent).toBe("margin|")
 	})
 
+	it("on a scatter, leaves the X variable out too; one stored earlier still shows and is kept", async () => {
+		seed({ x: { field: "ci_low" }, y: { field: "rate" } })
+		const q = await mount()
+		// Numbers on both axes: y is the measure, x the position the intervals
+		// are laid out along — neither is a ± amount.
+		expect(optionLabels(intervalSelect(q))).toEqual(["— none —", "margin", "ci_high", "Two variables…"])
+		cleanup()
+
+		seed({ x: { field: "ci_low" }, y: { field: "rate" }, interval: { field: "ci_low" } })
+		const q2 = await mount()
+		const select = intervalSelect(q2)
+		expect(select.value).toBe("ci_low")
+		expect(optionLabels(select)).toEqual(["— none —", "margin", "ci_high", "ci_low", "Two variables…"])
+		expect(q2.getByTestId("stored").textContent).toBe("ci_low|")
+	})
+
 	it("keeps a single variable that lost its measure listed, so it shows and can be cleared", async () => {
 		seed({ x: { field: "hospital" }, interval: { field: "margin" } })
 		const q = await mount()

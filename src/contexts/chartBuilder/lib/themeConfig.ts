@@ -55,6 +55,11 @@ import {
 } from "./dataTableConfig"
 import { distributionTypeOf } from "./distributionType"
 import { DEFAULT_HEXBIN_BIN_COUNT } from "./hexbins"
+import {
+	intervalLineCapShown,
+	intervalLineDashInEffect,
+	intervalLineDashVaries,
+} from "./intervalLineStyle"
 import { intervalDrawAsEdited, intervalHasWidth, type IntervalPlan } from "./intervals"
 import {
 	DEFAULT_LABELS_CONFIG,
@@ -1154,6 +1159,30 @@ const CHANNEL_DOT_CONTROLS: Record<string, (ctx: DotCtx) => DotControl[]> = {
 					DEFAULT_DASH_RANGE
 				),
 		},
+		// The Interval line's dash follow-ons, on the INTERVAL config: the same
+		// rule — counted while the intervals draw a stroke and its dash can
+		// draw (`intervalLineDashInEffect`), the range only while the dash
+		// varies by nothing.
+		...(() => {
+			const shown = !offered || offered.color.has("intervalLine")
+			const varies = intervalLineDashVaries(configs.pattern, fieldMapped)
+			const live = shown && intervalLineDashInEffect(configs.pattern, varies)
+			const iv = configs.interval
+			return [
+				{ label: "interval line dash gap fill", changed: live && iv?.dashGapFill === true },
+				{
+					label: "interval line dash gap colors",
+					changed:
+						live &&
+						((iv?.dashGapColor ?? null) !== null || !isEmptyConfigValue(iv?.dashAlternateColors)),
+				},
+				{
+					label: "interval line dash range",
+					changed:
+						live && !varies && differs({ ...DEFAULT_DASH_RANGE, ...iv?.dashRange }, DEFAULT_DASH_RANGE),
+				},
+			]
+		})(),
 	],
 	// Area / saturation / brightness panels show DIFFERENT controls depending on
 	// whether a field is mapped (min/max range + stacking vs a single default),
@@ -1462,6 +1491,14 @@ const CHANNEL_DOT_CONTROLS: Record<string, (ctx: DotCtx) => DotControl[]> = {
 				!!interval &&
 				intervalHasWidth(interval.drawAs) &&
 				(configs[interval.axis]?.distributionOverlay?.boxWidthScale ?? 1) !== 1,
+		},
+		// The Interval line's cap, shown (and counted) only where its ends are
+		// free (`intervalLineCapShown`).
+		{
+			label: "line cap",
+			changed:
+				(interval === undefined || (!!interval && intervalLineCapShown(interval.drawAs))) &&
+				(configs.interval?.lineCap ?? "round") !== "round",
 		},
 	],
 	// facet / facetRow / facetCol: faceting is an ENCODING, not a styling menu —

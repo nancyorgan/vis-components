@@ -185,7 +185,8 @@ export const EncodingShelf = ({ channel }: Props) => {
 	// rather than by chart type: it is "that amount either side of the
 	// measure value", so the quantitative variables are listed only while
 	// a quantitative measure position is mapped, and never the measure
-	// itself (`intervalSingleOptions`). "Two variables…" is always offered.
+	// itself nor the other position's variable (`intervalSingleOptions`).
+	// "Two variables…" is always offered.
 	const eligibleNames =
 		channel === "interval"
 			? dataset
@@ -540,8 +541,9 @@ export const EncodingShelf = ({ channel }: Props) => {
 		{ value: "", label: "— none —" },
 		...eligibleNames.map((name) => ({ value: name, label: name })),
 		// An Interval variable can outlive its gating (the measure position
-		// was unmapped). Keep it listed so the select displays it and the
-		// user can clear it, as with the derived variables below.
+		// was unmapped, its type changed, or it is mapped to a position).
+		// Keep it listed so the select displays it and the user can clear
+		// it, as with the derived variables below.
 		...(channel === "interval" && !intervalPairs && value && !eligibleNames.includes(value)
 			? [{ value, label: value }]
 			: []),

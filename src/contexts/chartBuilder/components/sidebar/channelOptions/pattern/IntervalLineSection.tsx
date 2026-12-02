@@ -1,10 +1,19 @@
-import type { LineDashPattern, PatternConfig } from "../../../../lib/channelConfig"
+import {
+	DEFAULT_DASH_RANGE,
+	type LineDashPattern,
+	type PatternConfig,
+} from "../../../../lib/channelConfig"
 import { channelAccepts } from "../../../../lib/channels"
 import { DASH_CYCLE } from "../../../../lib/dashPatterns"
 import { intervalLineDashPattern } from "../../../../lib/intervalLineDash"
-import { intervalLineDashField, withIntervalLineDashVaryBy } from "../../../../lib/intervalLineStyle"
+import {
+	intervalLineDashField,
+	intervalLineDashInEffect,
+	intervalLineDashVaries,
+	withIntervalLineDashVaryBy,
+} from "../../../../lib/intervalLineStyle"
 import { orderedLevels } from "../../../../lib/smartSort"
-import { patternConfigFromTheme } from "../../../../lib/themeConfig"
+import { patternConfigFromTheme, valueChanged } from "../../../../lib/themeConfig"
 
 import { CollapsibleSubsection } from "../../../../../../components/ui/CollapsibleSubsection"
 import { LABEL_COL, LabeledChipRow } from "../../../../../../components/ui/LabeledField"
@@ -19,9 +28,10 @@ import {
 	withoutIntervalsPart,
 } from "../../../../lib/intervalsVariable"
 
-import { DashStylePicker } from "../dashControls"
+import { DashStylePicker, IntervalDashRangeRows } from "../dashControls"
 import { useUniqueValuesForField } from "../useUniqueValuesForChannel"
 
+import { IntervalGapFillRow } from "./dashRows"
 import type { PatternPanel } from "./usePatternPanel"
 
 /** The "Vary by" value standing for Auto (follow the Pattern variable) — the
@@ -39,8 +49,12 @@ type DashPick = { pattern: LineDashPattern; customDasharray: string | null }
  *  lists, like the Interval fill's. Auto (absent) follows the Pattern
  *  variable, none (null) is one dash for every mark, a variable gives each
  *  of its levels a dash. A level with no pick draws solid. Every pick is
- *  sparse on the pattern config (`intervalLine*`); there is no range window
- *  or gap fill — those belong to a long connecting line. */
+ *  sparse on the pattern config (`intervalLine*`). Once a dash can draw
+ *  (`intervalLineDashInEffect`) the connecting line's two follow-on options
+ *  follow it, on the interval config: "Apply pattern to range" under the
+ *  one dash (none while the dash varies by something — the variable says
+ *  where each dash applies), a window over the marks' positions along the
+ *  category axis; and "Fill dash gaps" with its gap colors. */
 export const IntervalLineSection = ({ p }: { p: PatternPanel }) => {
 	const { cfg, setConfigs, theme, dataset, overrides, patternFieldMapped } = p
 	const varyBy = cfg.intervalLineField
@@ -72,8 +86,22 @@ export const IntervalLineSection = ({ p }: { p: PatternPanel }) => {
 	const defaultDash: LineDashPattern = cfg.intervalLineDash ?? "solid"
 	const defaultCustom = cfg.customIntervalLineDash ?? null
 	const defaultChanged = defaultDash !== "solid" || defaultCustom !== null
+	// The dash's follow-on options (on the interval config): offered, and
+	// counted as edits, once a dash can draw; the range only while the dash
+	// varies by nothing.
+	const varies = intervalLineDashVaries(cfg, patternFieldMapped)
+	const inEffect = intervalLineDashInEffect(cfg, varies)
+	const interval = p.configs.interval
+	const followOnChanged =
+		inEffect &&
+		(interval?.dashGapFill === true ||
+			(interval?.dashGapColor ?? null) !== null ||
+			Object.keys(interval?.dashAlternateColors ?? {}).length > 0 ||
+			(!varies &&
+				valueChanged({ ...DEFAULT_DASH_RANGE, ...interval?.dashRange }, DEFAULT_DASH_RANGE)))
 	const changed =
 		varyBy !== undefined ||
+		followOnChanged ||
 		(field === null
 			? defaultChanged
 			: Object.keys(dashOverrides).length > 0 || Object.keys(customOverrides).length > 0)
@@ -186,6 +214,8 @@ export const IntervalLineSection = ({ p }: { p: PatternPanel }) => {
 						/>
 					</div>
 				)}
+				{inEffect && !varies && <IntervalDashRangeRows />}
+				{inEffect && <IntervalGapFillRow p={p} />}
 			</div>
 		</CollapsibleSubsection>
 	)

@@ -100,6 +100,9 @@ const mount = (opts: {
 		...(opts.pairs || opts.drawAs
 			? {
 					interval: {
+						// The interval config's other settings (the Interval
+						// line's cap, gap fill, range) beside the pairs.
+						...opts.configs?.interval,
 						...(opts.pairs
 							? {
 									pairs: opts.pairs.map(([from, to]): IntervalPair => ({ from, to })),
@@ -303,6 +306,20 @@ describe("interval layer — error bars", () => {
 		expect(points(c)).toHaveLength(2)
 	})
 
+	it("draws nothing for a ± variable switched to categorical, and the tooltip drops its bounds", () => {
+		const c = mount({
+			fields: { clinic: "categorical", score: "quantitative", margin: "quantitative" },
+			rows: [{ clinic: "Eastgate", score: "78", margin: "4" }],
+			encodings: { x: "clinic", y: "score", interval: "margin" },
+			overrides: { margin: "categorical" },
+		})
+		expect(c.querySelector("[data-interval-layer]")).toBeNull()
+		fireEvent.mouseEnter(points(c)[0] as Element, { clientX: 10, clientY: 10 })
+		const rows = tooltipRows()
+		expect(rows).toContain("margin: 4")
+		expect(rows.some((r) => r.startsWith("score low") || r.startsWith("score high"))).toBe(false)
+	})
+
 	it("horizontal: measure on x, the bar runs along x at the category's y", () => {
 		const c = mount({ ...CI, encodings: { y: "hospital", x: "rate" }, pairs: [["ci_low", "ci_high"]] })
 		const main = marksOf(c, "errorBars")[0]?.querySelector("line")
@@ -410,6 +427,13 @@ describe("interval layer — Box", () => {
 		// The marks draw the theme's first categorical color, so the twin is
 		// the fill palette's first.
 		expect(boxParts(marksOf(c, "box")[0]).body).toBe("#123123")
+	})
+
+	it("a theme's Interval line / Interval fill colors draw the untouched box (Settings → Themes)", () => {
+		const theme: Theme = { ...LIGHT_THEME_BASE, intervalLineColor: "#222222", intervalFillColor: "#eeeeee" }
+		const c = mount({ ...BOX_PLOT, theme })
+		for (const g of marksOf(c, "box"))
+			expect(boxParts(g)).toEqual({ body: "#eeeeee", outline: "#222222", median: "#222222" })
 	})
 
 	it("Bars under points: the body is pale, so the points stay visible on it", () => {
@@ -537,6 +561,19 @@ describe("interval layer — no measure position (x + interval)", () => {
 		expect(ticks).toEqual(expect.arrayContaining(["15", "20", "25", "30", "35"]))
 		// No points: there's no y field to place them by.
 		expect(points(c)).toHaveLength(0)
+	})
+
+	it("the tooltip prints the pair's ends in the Y axis's Format, though no variable is on Y", () => {
+		const c = mount({
+			...RANGE,
+			encodings: { x: "payer" },
+			pairs: [["rate_low", "rate_high"]],
+			configs: { y: { ...DEFAULT_AXIS_CONFIG, customFormat: ".1f" } },
+		})
+		fireEvent.mouseEnter(marksOf(c, "bars")[0] as Element, { clientX: 10, clientY: 10 })
+		expect(tooltipRows()).toEqual(expect.arrayContaining(["rate_low: 18.0", "rate_high: 31.0"]))
+		// The category is not on the measure axis: printed as it is.
+		expect(tooltipRows()).toContain("payer: A")
 	})
 
 	const YEARS = {
@@ -1393,5 +1430,185 @@ describe("interval layer — the Interval line's own Vary bys", () => {
 		expect([...ticks.querySelectorAll('[data-interval-role="line"]')].map(dashOf)).toEqual(["3,3", null, "3,3"])
 		// The open / close ticks stay solid.
 		for (const t of ticks.querySelectorAll('[data-interval-role="openClose"]')) expect(dashOf(t)).toBeNull()
+	})
+})
+
+describe("interval layer — the Interval line's Line cap, dash range and gap fill", () => {
+	/** Four clinics, an error bar each. */
+	const FOUR = {
+		fields: {
+			clinic: "categorical",
+			rate: "quantitative",
+			lo: "quantitative",
+			hi: "quantitative",
+			lo2: "quantitative",
+			hi2: "quantitative",
+			tier: "categorical",
+		} as Record<string, FieldType>,
+		rows: [
+			{ clinic: "A", rate: "5", lo: "4", hi: "6", lo2: "2", hi2: "8", tier: "gold" },
+			{ clinic: "B", rate: "6", lo: "5", hi: "7", lo2: "3", hi2: "9", tier: "tin" },
+			{ clinic: "C", rate: "4", lo: "3", hi: "5", lo2: "1", hi2: "7", tier: "gold" },
+			{ clinic: "D", rate: "5", lo: "4", hi: "6", lo2: "2", hi2: "8", tier: "tin" },
+		],
+		encodings: { x: "clinic", y: "rate" },
+	}
+	const DASHED = { ...DEFAULT_PATTERN_CONFIG, intervalLineDash: "dashed" as const }
+	const dashOf = (el: Element | null | undefined) => el?.getAttribute("stroke-dasharray") ?? null
+	const capOf = (el: Element | null | undefined) => el?.getAttribute("stroke-linecap") ?? null
+	/** Each error bar's main line (after any gap underlay: the last line
+	 *  before the caps). */
+	const mainLines = (c: HTMLElement) =>
+		marksOf(c, "errorBars").map((g) => {
+			const lines = [...g.querySelectorAll('[data-interval-role] > line')]
+			return lines[lines.length - 3] ?? null
+		})
+
+	it("Line cap: error bars and ticks round untouched, flush (butt) on Square", () => {
+		let c = mount({ ...FOUR, pairs: [["lo", "hi"]] })
+		expect(marksOf(c, "errorBars").map(capOf)).toEqual(["round", "round", "round", "round"])
+		cleanup()
+		c = mount({ ...FOUR, pairs: [["lo", "hi"]], configs: { interval: { lineCap: "square" } } })
+		expect(marksOf(c, "errorBars").map(capOf)).toEqual(["butt", "butt", "butt", "butt"])
+		cleanup()
+		c = mount({
+			...FOUR,
+			pairs: [
+				["lo", "hi"],
+				["lo2", "hi2"],
+			],
+			drawAs: "ticks",
+			configs: { interval: { lineCap: "square" } },
+		})
+		expect(new Set(marksOf(c, "ticks").map(capOf))).toEqual(new Set(["butt"]))
+	})
+
+	it("Line cap: a stored Square reaches no Segment line (round) and no box or bar (flush, as always)", () => {
+		const square = { interval: { lineCap: "square" as const } }
+		let c = mount({ ...FOUR, pairs: [["lo", "hi"]], drawAs: "segment", configs: square })
+		expect(marksOf(c, "segment").map((g) => capOf(g.querySelector("line")))).toEqual([
+			"round",
+			"round",
+			"round",
+			"round",
+		])
+		cleanup()
+		c = mount({ ...FOUR, pairs: [["lo", "hi"]], drawAs: "bars", configs: square })
+		expect(c.querySelector("[data-interval-layer] [stroke-linecap]")).toBeNull()
+		cleanup()
+		c = mount({
+			...FOUR,
+			pairs: [
+				["lo", "hi"],
+				["lo2", "hi2"],
+			],
+			drawAs: "box",
+			configs: square,
+		})
+		expect(c.querySelector("[data-interval-layer] [stroke-linecap]")).toBeNull()
+	})
+
+	it("range: only the marks whose category is inside [From, To] take the dash", () => {
+		const c = mount({
+			...FOUR,
+			pairs: [["lo", "hi"]],
+			configs: { pattern: DASHED, interval: { dashRange: { enabled: true, min: "B", max: "C" } } },
+		})
+		expect(mainLines(c).map(dashOf)).toEqual([null, "8,7", "8,7", null])
+	})
+
+	it("range: a blank bound is unbounded, a numeric category axis reads numbers", () => {
+		const c = mount({
+			...FOUR,
+			fields: { ...FOUR.fields, clinic: "quantitative" },
+			rows: FOUR.rows.map((r, i) => ({ ...r, clinic: String(i + 1) })),
+			pairs: [["lo", "hi"]],
+			configs: { pattern: DASHED, interval: { dashRange: { enabled: true, min: "3", max: null } } },
+		})
+		expect(mainLines(c).map(dashOf)).toEqual([null, null, "8,7", "8,7"])
+	})
+
+	it("range: off, or while the dash varies by a variable, every mark keeps its own dash", () => {
+		let c = mount({
+			...FOUR,
+			pairs: [["lo", "hi"]],
+			configs: { pattern: DASHED, interval: { dashRange: { enabled: false, min: "B", max: "C" } } },
+		})
+		expect(mainLines(c).map(dashOf)).toEqual(["8,7", "8,7", "8,7", "8,7"])
+		cleanup()
+		c = mount({
+			...FOUR,
+			pairs: [["lo", "hi"]],
+			configs: {
+				pattern: { ...DEFAULT_PATTERN_CONFIG, intervalLineField: "tier", intervalLineDashOverrides: { gold: 0 } },
+				interval: { dashRange: { enabled: true, min: "B", max: "B" } },
+			},
+		})
+		expect(mainLines(c).map(dashOf)).toEqual(["8,7", null, "8,7", null])
+	})
+
+	it("gap fill: off untouched — the dashed line alone, with empty gaps", () => {
+		const c = mount({ ...FOUR, pairs: [["lo", "hi"]], configs: { pattern: DASHED } })
+		const bar = marksOf(c, "errorBars")[0]
+		// The main line and its two caps, no underlay.
+		expect(bar?.querySelectorAll("line")).toHaveLength(3)
+	})
+
+	it("gap fill: each dashed stroke draws over a solid one in its gap color, only where it is dashed", () => {
+		const c = mount({
+			...FOUR,
+			pairs: [["lo", "hi"]],
+			configs: {
+				pattern: DASHED,
+				interval: { dashGapFill: true, dashGapColor: "#ff0000", dashRange: { enabled: true, min: "C", max: null } },
+			},
+		})
+		const bars = marksOf(c, "errorBars")
+		// A and B are outside the window: solid, no underlay.
+		expect(bars[0]?.querySelectorAll("line")).toHaveLength(3)
+		const c3 = [...(bars[2]?.querySelectorAll("line") ?? [])]
+		expect(c3).toHaveLength(4)
+		expect(c3[0]?.getAttribute("stroke")).toBe("#ff0000")
+		expect(dashOf(c3[0])).toBeNull()
+		expect(dashOf(c3[1])).toBe("8,7")
+		// The same geometry.
+		expect(num(c3[0], "y1")).toBe(num(c3[1], "y1"))
+		expect(num(c3[0], "y2")).toBe(num(c3[1], "y2"))
+	})
+
+	it("gap fill: a Segment's line, a bar's outline and a box's strokes get the underlay too", () => {
+		const gapped = { pattern: DASHED, interval: { dashGapFill: true, dashGapColor: "#ff0000" } }
+		let c = mount({ ...FOUR, pairs: [["lo", "hi"]], drawAs: "segment", configs: gapped })
+		const seg = [...(marksOf(c, "segment")[0]?.querySelectorAll(":scope > g > line") ?? [])]
+		expect(seg.map((l) => [l.getAttribute("stroke"), dashOf(l)])).toEqual([
+			["#ff0000", null],
+			[expect.any(String), "8,7"],
+		])
+		cleanup()
+		c = mount({ ...FOUR, pairs: [["lo", "hi"]], drawAs: "bars", configs: gapped })
+		const rects = [...(marksOf(c, "bars")[0]?.querySelectorAll("rect") ?? [])]
+		// The body with its solid gap-colored outline, then the dashed outline
+		// over it with no fill.
+		expect(rects.map((r) => [r.getAttribute("stroke"), dashOf(r), r.getAttribute("fill") === "none"])).toEqual([
+			["#ff0000", null, false],
+			[expect.any(String), "8,7", true],
+		])
+		cleanup()
+		c = mount({
+			...FOUR,
+			pairs: [
+				["lo", "hi"],
+				["lo2", "hi2"],
+			],
+			drawAs: "box",
+			configs: gapped,
+		})
+		const bodies = [...(marksOf(c, "box")[0]?.querySelectorAll("rect") ?? [])]
+		expect(bodies).toHaveLength(2)
+		expect(bodies[0]?.getAttribute("stroke")).toBe("#ff0000")
+		expect(bodies[1]?.getAttribute("fill")).toBe("none")
+		// The dash sits on the top box's group, the underlay's is solid.
+		const groups = [...(marksOf(c, "box")[0]?.querySelectorAll(":scope > g") ?? [])]
+		expect(groups.map(dashOf)).toEqual([null, "8,7"])
 	})
 })

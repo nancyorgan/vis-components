@@ -249,6 +249,42 @@ describe("IntervalOptionsPanel — Width", () => {
 	})
 })
 
+describe("IntervalOptionsPanel — Line cap", () => {
+	it("error bars: Round untouched; Square is stored on the interval config and marks the label changed", async () => {
+		seed(CAT_Y, withPairs([["open", "close"]]))
+		const q = await mount()
+		const toggle = q.getByLabelText("Line cap")
+		expect(labelsOf(toggle)).toEqual(["Round", "Square"])
+		expect(pickedOf(toggle)).toBe("Round")
+		const label = () => q.getByText("Line cap")
+		expect(label().className).not.toContain("font-semibold")
+		fireEvent.click(within(toggle).getByRole("radio", { name: "Square" }))
+		expect(stored(q).lineCap).toBe("square")
+		expect(label().className).toContain("font-semibold")
+		// Back to Round: nothing stored (an untouched chart stores no cap).
+		fireEvent.click(within(q.getByLabelText("Line cap")).getByRole("radio", { name: "Round" }))
+		expect(stored(q)).not.toHaveProperty("lineCap")
+	})
+
+	it("ticks show it too: their ends are free", async () => {
+		seed(CAT_Y, withPairs([["open", "close"], ["low", "high"]], { drawAs: "ticks" }))
+		const q = await mount()
+		expect(q.getByLabelText("Line cap")).toBeTruthy()
+	})
+
+	it("hidden where it would do nothing: a Segment's line ends under its points, a box and bars have closed outlines, a band no line", async () => {
+		for (const drawAs of ["segment", "box", "bars"] as const) {
+			seed(CAT_Y, withPairs([["open", "close"], ["low", "high"]], { drawAs, lineCap: "square" }))
+			const q = await mount()
+			expect(q.queryByLabelText("Line cap")).toBeNull()
+			cleanup()
+		}
+		seed({ ...CAT_Y, connection: { field: "series" } }, withPairs([["open", "close"]]))
+		const q = await mount()
+		expect(q.queryByLabelText("Line cap")).toBeNull()
+	})
+})
+
 describe("IntervalOptionsPanel — one variable, and inert intervals", () => {
 	it("a single variable says what it spans and offers no pairs", async () => {
 		seed({ ...CAT_Y, interval: { field: "margin" } })
@@ -279,6 +315,16 @@ describe("IntervalOptionsPanel — one variable, and inert intervals", () => {
 		// Shown as picked (so it can be changed), and never rewritten.
 		expect((q.getByLabelText("From") as HTMLSelectElement).value).toBe("open")
 		expect(stored(q).pairs).toEqual([{ from: "open", to: "close" }])
+	})
+
+	it("a ± variable switched to categorical draws nothing, as a pair does: the reason, the pick kept", async () => {
+		seed({ ...CAT_Y, interval: { field: "margin" } }, {}, { margin: "categorical" })
+		const q = await mount()
+		expect(q.getByText(INTERVAL_INERT_HELP.singleNotQuantitative)).toBeTruthy()
+		expect(q.queryByText(/^Runs from/)).toBeNull()
+		expect(q.queryByLabelText("Draw as")).toBeNull()
+		expect(q.queryByLabelText("Width")).toBeNull()
+		expect(q.queryByText(/Interval line/)).toBeNull()
 	})
 
 	it("a single variable with no measure position says to map one", async () => {

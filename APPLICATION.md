@@ -1209,8 +1209,13 @@ example, a quantitative variable cannot be assigned to pattern.
     the measure position minus its value to plus it (a negative cell
     counts as its size). So the variables are listed only while a
     quantitative measure position is mapped, and never the measure
-    itself (`intervalSingleOptions`); one picked earlier stays listed
-    after its measure is unmapped, so it shows and can be cleared.
+    itself nor — on a scatter, numbers on both axes — the other
+    position's variable, the one the intervals are laid out along
+    (`intervalSingleOptions`; a ± amount is a distance on the measure
+    axis, and "Two variables…" still offers both). One picked earlier
+    stays listed — after its measure is unmapped, its type changed, or
+    when it is mapped to a position — so it shows and can be cleared;
+    one on a position keeps drawing.
   - **Two variables…** stores ordered **From / To** pairs
     (`channelConfigs.interval.pairs`, at most 3) and opens the row's
     options panel (§4.4b) on one empty pair. Each pair runs from one
@@ -1371,7 +1376,10 @@ median, a bar's outline), so switching Draw as keeps their colors; the
 points keep theirs. A thick error bar is 2.5 × the Interval line's
 thickness (its dash stretched to match). The Interval line's thickness
 and its dash can each vary by a variable, read off each mark's own row
-(Size → Interval line, Pattern → Interval line). Every part can also
+(Size → Interval line, Pattern → Interval line); its dash can be
+windowed to a range of the category axis and its gaps filled (Pattern
+→ Interval line, §4.2), and its free ends — error bars', ticks' — take
+the Interval panel's Line cap (§4.4b). Every part can also
 tell the intervals themselves apart — "Intervals", below. Under Box the measure position draws as each box's median
 line and the points are not drawn, nor offered in the menus that
 style points ("Options belong to the part", below); every other Draw
@@ -1382,7 +1390,15 @@ blank or non-numeric end, draws nothing for that interval; a blank is
 never 0), at most three. A side that is no longer a quantitative
 variable — its type was changed after it was picked, or its field is
 gone — counts as missing: the pair draws nothing while the stored pair
-is kept as it is, so changing the type back draws it again. A pair that
+is kept as it is, so changing the type back draws it again. The single ±
+variable is held to the same rule: no longer quantitative, it draws
+nothing, the Interval panel says so in the pair's words ("Pick a
+quantitative variable to draw the interval…"), and the pick is kept.
+Whether an interval draws is answered once (`intervalInertReason` /
+`resolveIntervalPlan`), so everything keyed to it follows: the Interval
+fill / line items in the menus, the legends, the "<measure> low / high"
+label values and tooltip rows, the changed dots and the measure axis's
+reach. A pair that
 draws nothing keeps its role's slot and its role draws nothing: with a
 box's 1st interval missing (or blank in a row) there is no body, and the
 2nd stays the whiskers — drawn as one stem from cap to cap with the
@@ -1403,9 +1419,11 @@ showing an interval variable — or one of the ± variable's bounds,
 offered as "<measure> low" / "<measure> high" — sits at that value,
 placed against its own end by the bars' Placement pair; every other
 label stays on the point; on `x + interval` labels need only the
-category row. A label is for a mark: one at an interval's end draws only
-in rows whose interval draws, and one showing only variables of
-intervals that draw nothing draws nowhere — never on the point.
+category row. A label shows the value it was asked to show: one at an
+interval's end draws in every row where that end has a value, even a row
+whose interval is skipped (its other end blank — no mark draws there, the
+label still does); one showing only variables of intervals that draw
+nothing anywhere draws nowhere — never on the point.
 
 **Each interval is a unit you encode by: "Intervals".** With two or
 three pairs, each interval — a fan chart's inner and outer band, a thick
@@ -2177,6 +2195,8 @@ FIRST when both it and the ordinary variations can be drawn
   or ordinal column holds a value on two or more rows). A low / high
   pair beside a genuine long-form series follows the ordinary
   dumbbells.
+- On both, a summary found from the values alone never leads: the
+  ordinary variations come first and it follows them.
 
 On data with no summary every button behaves exactly as before, and
 every ordinary variation still drops the previous chart's intervals.
@@ -2195,8 +2215,6 @@ rules hold in all of them (`lib/markParts.ts`):
    draws now is one question with one answer (`drawnParts`): point
    markers, glyphs that take a shape and turn, line segments, an outline,
    a connecting line, stems, a rug. It is read from the mode's declared
-- On both, a summary found from the values alone never leads: the
-  ordinary variations come first and it follows them.
    traits (`canvas.*Role`, never a list of chart types) and the settings
    that switch a part on. So:
    - **Connection** shows the line's smoothing and cap only once a line
@@ -2221,7 +2239,11 @@ rules hold in all of them (`lib/markParts.ts`):
      mapped: `lib/lineDashState.ts`), and a category's Ink color, Scale
      and Rotate only once that category has a pattern. With a solid line
      there are no gaps to fill and nothing for a range to window. The
-     regression line's own range row follows the same rule.
+     regression line's own range row follows the same rule, and so do
+     the Interval line's range and gap fill (a dash picked, or a level's
+     dash while it varies by a variable — `intervalLineDashInEffect`).
+   - **Interval** shows its Line cap only where the Interval line has
+     free ends (error bars, ticks — `intervalLineCapShown`; §4.4b).
    - **Intervals** (§3.3, §4.4b) add their two parts to Color, Opacity,
      Saturation, Brightness, Pattern and Size, each only while it is
      drawn: the **Interval fill** while they draw a body (a band, bars,
@@ -2691,6 +2713,18 @@ keep the theme's distribution fill color, and the Interval fill takes a
 pale tint COMPUTED from the marks' color (`paleTint`, above; a band keeps
 the marks' color, its 0.3 making it pale). The Interval line takes the
 marks' color itself; the violin / box outline never changes here.
+A theme can give the two Interval parts single colors of their own
+(Settings → Themes → Distribution, regression and intervals →
+**Intervals**, §12), as the violin / box overlay has its Stroke and
+Fill: a set **Interval line** or **Interval fill** color replaces that
+part's derived color here — on a band too, and over a fill-palette
+twin — and is the color its Color-following "Vary by" falls back to.
+Each part reads only its own: a theme that sets only the line keeps
+the fill's pale marks' color. Read live through the same default
+(`intervalSingleColors`, lib/colorSlotDefaults), so the chart, the
+Color menu's swatches and the legend follow a theme edit, and nothing is
+stored; a color picked in the Color menu still wins, and picking the
+theme's own color back reads as untouched.
 
 **One rule for Auto: a body under a line or under points takes the
 theme's fill palette; a line, an outline or a point takes Color's.** The
@@ -3171,9 +3205,53 @@ Behavior depends on chart context:
   into a solid one. The short strokes
   that end it — the error bars' caps, a box's whisker caps, the open /
   close ticks — stay solid, since a dash a few pixels long reads as a
-  broken cap rather than a pattern. There is no "Apply pattern to
-  range" and no "Fill dash gaps": both belong to a long connecting line
-  (they live on its Connection config). Its Vary by also lists
+  broken cap rather than a pattern. Once a dash can draw
+  (`intervalLineDashInEffect`: varying by nothing, a default or custom
+  dash picked; varying by something, some level's pick — the same rule
+  as the connecting line's follow-on options), the card adds the
+  connecting line's two, with the same controls and wording, stored on
+  the Interval line's own config (`channelConfigs.interval`, sparse, via
+  `withIntervalLineSettings`), never on Connection's:
+  - **Apply pattern to range** with **From** / **To** — the per-mark
+    form of the connecting line's window (`interval.dashRange`): only
+    the interval marks whose POSITION along the CATEGORY axis — the
+    axis the intervals are laid out along, not the value axis — falls
+    in [From, To] take the dash; the rest draw solid, so a forecast's
+    error bars can dash from its first forecast year on. The same text
+    inputs, read through that axis's own scale as the line's are
+    (`intervalLineDashWindow`, lib/intervalLineDash): a number, a date,
+    or — on a categorical axis — a category's name, in the axis's
+    order (From "B", To "D" dashes B, C and D); blank = unbounded; a
+    value that doesn't resolve is unbounded; From > To swaps; a mark ON
+    a bound is inside. Offered only under the one dash (no variable in
+    force), directly beneath it, as on a line: while the dash varies by
+    a variable — its own, Auto's Pattern variable, or Intervals — the
+    rows are hidden and a stored window is ignored
+    (`intervalLineDashVaries`), since the variable says where each dash
+    applies. There is no "Blank" dash here: an interval mark that
+    vanished inside a window would hide data, not pattern a line.
+  - **Fill dash gaps** with its gap colors (`interval.dashGapFill`,
+    `dashGapColor`, `dashAlternateColors`), the connecting line's block:
+    checked, every interval stroke that takes the dash — an error bar,
+    a Segment's line, the Ticks' high–low line, a box's outline, whisker
+    stems and median, a bar's outline — draws over a solid underlay in
+    its gap color (the same geometry, no dash), so its gaps read as the
+    gap color; a mark drawn solid (outside the range window, or a level
+    with no dash) gets none. The gap color resolves as a connecting
+    line's (`resolveDashGapColor`, through `intervalLineGapResolver`):
+    the mark's Color category's own row (one gap-color row per Color
+    category, keyed by its value) → the single **Gap color** (with no
+    Color variable) → the Pattern category's Ink color while the dash
+    follows the Pattern variable → the pattern ink paired with the Color
+    variable's color, else with the mark's own Interval line color →
+    the default pattern ink. Unlike a connecting line's, it is OFF
+    until checked — no auto: the interval dashes always drew with empty
+    gaps, so an untouched chart is unchanged. Unchecking stores
+    nothing. The intervals' legend draws its line samples over the same
+    gap color (§8).
+  Both dot the Pattern row (and the card) only while a dash can draw,
+  and the range only while the dash varies by nothing — left behind on
+  a solid line they are no edits. Its Vary by also lists
   **Intervals** (§3.3) while two or more intervals draw a line: one dash
   row per interval (`intervalLineFieldSource`). A dash or an Interval
   fill pattern that varies by a variable draws in the intervals' legend
@@ -3280,7 +3358,10 @@ maps the SAME field as the hue encoding (there the dash restates the
 color split, so true gaps are the default and filling is opt-in).
 Toggling the checkbox back to the auto value clears the stored choice
 so the changed dot goes back out. Applies to scatter connection
-polylines and area line-mode edges alike.
+polylines and area line-mode edges alike. The Interval line has its
+own "Fill dash gaps" and "Apply pattern to range" (Pattern → Interval
+line, on `channelConfigs.interval`): the same controls, per interval
+mark, its gap fill off until checked (§4.2, "Interval line").
 
 ### 4.3 Shape, Saturation, Brightness, Opacity, Length, Angle, Size
 Each channel exposes scaling controls (min/max), per-value overrides
@@ -3394,6 +3475,8 @@ default length is set), the Length panel adds a collapsible **Segment
 properties** subsection, modeled on Connection → Line properties:
 - **Line cap** — a Round (default) / Square segmented toggle. Square
   maps to SVG's `butt` cap so segments end flush at their endpoints.
+  (The intervals' strokes don't read it: the Interval line has a Line
+  cap of its own, §4.4b.)
 - A link to **Size → Segment**, where the thickness is: "— none —"
   shows one **Thickness** input (px, default 3; 0 hides the segments).
   Picking a categorical / ordinal variable under **Vary by** swaps it
@@ -3573,6 +3656,29 @@ carries one line on what the row does. Mapped, top to bottom:
   is not a box (so its panel shows no Box width), the measure axis's row
   and its Distribution section leave the scale out of their dots
   (`axisConfigForDot`); with the computed box on, it counts there too.
+- **Line cap** — the Interval line's ends, a **Round** (default) /
+  **Square** segmented toggle: the same two choices, control and
+  wording as Length's segment Line cap (§4.3; Connection's Tick cap
+  isn't offered — an error bar's caps already are its ticks). Its own
+  setting, as Length's and Connection's caps sit in their own panels:
+  `channelConfigs.interval.lineCap`, absent = round (Round stores
+  nothing), so an untouched chart draws as before. Square is SVG's flush
+  (butt) end: the stroke stops at its end point instead of rounding half
+  a stroke past it, its dash ends included. Shown ONLY where the
+  Interval line has FREE ends (`intervalLineCapShown`):
+  - **Error bars** — each cap's tips, and a thick bar's two ends (with
+    two or three intervals the thick bar has no caps). The stems' own
+    ends sit inside their caps.
+  - **Ticks** — the high–low line's two ends and each open / close
+    tick's outer end.
+  Hidden — and a stored pick ignored — where it would change nothing:
+  **Segment** (its line ends at its two end points, under them; it stays
+  round), **Box** (a closed outline; the whisker stems meet the body and
+  their caps, and the box draws SVG's flush ends, as the computed box
+  does), **Bars** (a closed outline) and a **band** (no line). The
+  label turns bold and purple off Round, and the Interval row dots for
+  it while the control shows. The legend's line samples take the same
+  cap (§8).
 - With **Two variables…**: one group per stored pair, in stored order,
   headed **Interval N** and the role its STORED position gives it in
   what the chart draws ("Interval 1 · Box", "Interval 2 · Whiskers"; a
@@ -3594,7 +3700,8 @@ carries one line on what the row does. Mapped, top to bottom:
   rate plus margin." for a single variable, "Each interval runs from
   its From variable to its To variable along the Y axis." for pairs.
   Then where the intervals are STYLED, as jump links: the panel has no
-  color, opacity, pattern or thickness of its own. Every Draw as is
+  color, opacity, pattern or thickness of its own (its one styling
+  control is the Line cap above). Every Draw as is
   styled by the intervals' two parts, items of the menus that style
   parts (§4), and the help links the ones this Draw as draws:
   - **Interval fill** — a band's, a bar's or a box's body: **Color →
@@ -3619,15 +3726,19 @@ carries one line on what the row does. Mapped, top to bottom:
   pale version of its outline's color (so a box's median and the points
   on a bar stay visible), a band in its line's color — the theme's pale
   twin where it has a fill palette — at 0.3, a candlestick colored per
-  row by its Color variable. Several intervals share the two parts
+  row by its Color variable. With nothing on Color, a theme that sets
+  its own Interval line or Interval fill color (§12) draws that part
+  in it instead (§4.1). Several intervals share the two parts
   until one varies by **Intervals** (§3.3); untouched, a thick error bar
   differs from a thin one only in width (2.5 ×).
 
-While the intervals draw nothing (`intervalInertReason`), Draw as and
-Width are hidden — not shown disabled — and the help says why instead
+While the intervals draw nothing (`intervalInertReason`), Draw as,
+Width and Line cap are hidden — not shown disabled — and the help says why instead
 (`INTERVAL_INERT_HELP`): the chart type draws no intervals; no X or Y
 position is mapped; both are mapped and neither is quantitative; a
-single variable has no measure position to sit around; or no pair has
+single variable has no measure position to sit around; the single
+variable is no longer quantitative ("Pick a quantitative variable to
+draw the interval. The variable picked isn't quantitative."); or no pair has
 both sides picked yet (what the panel shows right after Two
 variables…) — a side whose variable is no longer quantitative counts
 as not picked, so the help adds "Both must be quantitative." The From
@@ -3640,7 +3751,11 @@ Every edit goes through `lib/intervalEncoding.ts` (`withSingleInterval`,
 spec's settings patch runs through (`intervalSettingsEffects`: sent
 pairs clear the single variable; a side that isn't a quantitative
 variable, more than three pairs, the same variable at both ends, or a
-Draw as that doesn't fit are reported as problems). The row and the
+Draw as that doesn't fit are reported as problems). The Line cap, and
+the Interval line dash's range and gap fill (§4.2), go through
+`withIntervalLineSettings` (lib/intervalLineStyle), which stores them
+sparsely — a value at its untouched state (Round, unchecked, no gap
+color) drops its key — for the panels and a settings patch alike. The row and the
 pairs are the encoding: picking them clears the quick start's
 "untouched scaffold" flag, like any shelf pick, and never lights the
 row's changed dot (as with Facet). Draw as and Width do (§4.6). The
@@ -3725,8 +3840,6 @@ the same `FacetConfig` either way. Controls:
   removes the list (and an entry left empty). The layout solver
   measures the replaced labels for the axis margin. Polar R ranges
   don't offer it.
-- **Horizontal gap / Vertical gap** — the distance in px between
-  neighbouring panels' plot areas (default 60). **0 means the plot areas
   **Replaced ticks show the values typed.** Under a Format with fixed
   decimals, a replaced tick the format would round prints with just
   enough extra decimals to show it, and no label gains a zero it doesn't
@@ -3738,6 +3851,8 @@ the same `FacetConfig` either way. Controls:
   exactly as set, and tooltips and data labels are unchanged. Formats
   that follow the value (Auto, Literal, dates, significant-digit types)
   already print replaced ticks at their own precision.
+- **Horizontal gap / Vertical gap** — the distance in px between
+  neighbouring panels' plot areas (default 60). **0 means the plot areas
   touch**; negative values slide them over each other (ridgeline plot
   territory). Tick labels, axis margins and panel titles that sit between
   two panels live inside this distance, so a gap narrower than them lets
@@ -3854,9 +3969,10 @@ is the user's pick and keeps its value. Mapping a field to a channel is
 NOT a change (no dot) — only customizing a setting is. Chart-type
 toggles (line ↔ area) DO count. So the Facet row never dots, and the
 Interval row dots only for its **Draw as** — a pick that draws and
-differs from the auto choice (`intervalDrawAsEdited`) — and its
-**Width** while the panel shows it and it isn't 1 ×, never for its
-variable or its From / To pairs. Width is stored on the measure axis's
+differs from the auto choice (`intervalDrawAsEdited`) — its
+**Width** while the panel shows it and it isn't 1 ×, and its **Line
+cap** while the panel shows it (error bars, ticks) and it isn't Round,
+never for its variable or its From / To pairs. Width is stored on the measure axis's
 config, but that axis's row does not dot for it: nothing in the axis's
 panel shows it — unless the axis's own computed box is on, whose Box
 width is the same number, and then the axis row dots for it as well
@@ -4740,11 +4856,22 @@ a drawn pair's From or To variable (not a Box's or the Ticks' undrawn
 third), or one of the ± variable's two bounds — sits at that value on the
 measure axis, row by row, at the row's category; a label showing several
 of them is placed against the span from the lowest to the highest value
-it shows. A label at an end draws only in a row whose interval is DRAWN
-— both its ends numbers: a row whose interval is skipped (a blank end)
-has no mark, so neither end gets a label there (a lone low bound used to
-float under the point); a composed label naming the blank end drops, as
-any label with a blank token does. A label that shows the measure
+it shows. A label shows the value of the variable it was asked to show,
+like every label: one at an end draws in every row where THAT end has a
+value, whether or not the row's interval draws. A row whose interval is
+skipped (one end blank: no mark draws there) still gets the label for
+the end that has a value, at that value; the label for the blank end
+draws nothing, and a composed label naming it prints the blank token
+empty, as any composed label does (`{lo}–{hi}` reads "4.3–"). With no
+mark to place against, the Placement pair places the label as against a
+mark of no extent at its value: Outside / Inside the end hang it the
+4 px pad from the value itself (not from a cap or a dot), on the side that
+end takes when its two ends are level — From below (left), To above
+(right) — and beside the mark puts it the pad from the category's
+center. A label showing several ends sits on the span of the values
+present, placed against the marks of the intervals the row does draw.
+A ± bound is computed from the measure and the ± variable, so it has a
+value exactly when its interval draws. A label that shows the measure
 (alone, or among other variables: `{rate} ({lo}–{hi})`), or nothing the
 Interval row names, stays on the point as it does today. A label that
 shows only variables of intervals that draw NOTHING — a pair with a side
@@ -6483,7 +6610,16 @@ sources are ranked and the first one with a format wins: **an axis**
 (x / y / r, the radar / pie angle axis, the chord ring axis), then a
 **quantitative legend's** break-label format, then a **data label's**
 per-variable format. Axes lead because they're the chart's own printed
-reference for that variable. A variable formatted nowhere prints its
+reference for that variable. Last, an **interval variable drawn on an
+axis** — a drawn From / To pair's variable (§3.3), on any interval chart
+— takes the Format of the measure axis it is drawn along, whether or not
+that axis has a variable of its own: range bars (`x` + a pair, Y
+empty) print `low` and `high` in the Y axis's Format, as its ticks do.
+Being last, it only fills in a variable with no format of its own (a
+data label's per-variable format, or its dollar / percent cell hint,
+keeps winning). A ± amount is not drawn on the axis — it is a distance —
+so it is left out; its bounds print in the measure's format (below).
+A variable formatted nowhere prints its
 raw cell, as before. The whole format grammar applies — number and
 time specs, `literal`, and the Before / After text around them (§5.1)
 — including inside a custom HTML template, so `{{Sales}}` reads
@@ -6515,7 +6651,9 @@ while the Interval variable's "Fields shown" checkbox is on, as the box
 statistics follow theirs; a row with a blank end shows neither, and a
 data set column already named so shows instead of the computed row. From /
 To pairs add nothing: their variables are the row's own columns and
-show like any other field. Hovering an interval mark shows its row.
+show like any other field (in the measure axis's Format, above). A ±
+variable that no longer draws (its type changed, §3.3) adds no rows.
+Hovering an interval mark shows its row.
 
 **Line charts snap to the nearest point.** On a connection (line)
 chart the user doesn't have to land on a marker: pointing anywhere
@@ -7566,6 +7704,25 @@ Theme settings:
   against them. Then the look of the optional data table under the
   chart (§10b), in the sidebar's order and wording: Title (family,
   size, weight — semibold by default — color, alignment), Header
+- **Intervals** (in the **Distribution, regression and intervals**
+  group, after Distribution overlay and Regression line) — an
+  **Interval line** and an **Interval fill** color: what the Interval
+  row's strokes (error bars and their caps, a Segment's line, the
+  Ticks, a box's or a bar's outline and median) and bodies (a band, a
+  bar, a box) draw in while nothing is mapped to Color, and what their
+  Color-following "Vary by" falls back to (§4.1). Both are empty by
+  default and on both System themes: empty follows the marks' color —
+  the line that color, the fill a pale version of it — which each row
+  shows as its placeholder (for a chart in the theme's own fill color).
+  Read live, like the legend swatch defaults: a chart that hasn't picked
+  an Interval color follows a theme edit, and the Color menu's Interval
+  swatches show the theme's color. Not theme-controlled, like their
+  siblings: the Interval line's thickness (3 px for strokes, 1 px for
+  an outline — as line segments, the violin / box outline and the
+  regression line have no theme thickness), its dash, line cap and gap
+  fill (as a connecting line's), the band's 0.3 opacity (as the
+  confidence band's 0.15), the Width, cap and tick lengths (as the box
+  width), and the label placement and its 4px pad (as bar labels').
   (family, size, weight — semibold by default — text
   color, background, and a Bottom line: thickness, 2px by default, and
   color), Table text (family, size, weight, color, Format first column

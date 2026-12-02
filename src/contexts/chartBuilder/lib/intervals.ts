@@ -97,8 +97,9 @@ export type IntervalPlan = {
 	/** The Draw-as choices that fit (`intervalDrawAsOptions`); one or none
 	 *  means the panel hides the control. */
 	options: IntervalDrawAs[]
-	/** The intervals that draw — complete ones only (a pair's two sides both
-	 *  quantitative variables), in stored order, at most `MAX_INTERVALS`. */
+	/** The intervals that draw — complete ones only (a pair's two sides, or
+	 *  the ± variable, quantitative variables), in stored order, at most
+	 *  `MAX_INTERVALS`. */
 	specs: IntervalSpec[]
 	/** Each spec's role, by its STORED slot (`IntervalSpec.index`), parallel
 	 *  to `specs` (`intervalRoles`). */
@@ -119,6 +120,10 @@ export type IntervalPlan = {
  *    quantitative, so there is no measure axis;
  *  - `singleNeedsMeasure`: a single ± variable with no measure position
  *    to sit around;
+ *  - `singleNotQuantitative`: the single ± variable is no longer a
+ *    quantitative variable (its type was changed after it was picked, or
+ *    its field is gone) — as a pair's side that stopped qualifying, it
+ *    draws nothing while the stored pick is kept as it is;
  *  - `incomplete`: "Two variables…" with no pair that has both sides, each
  *    a quantitative variable (a side whose type was changed later, or
  *    whose field is gone, counts as missing). */
@@ -127,6 +132,7 @@ export type IntervalInertReason =
 	| "noPosition"
 	| "noQuantitativeAxis"
 	| "singleNeedsMeasure"
+	| "singleNotQuantitative"
 	| "incomplete"
 
 /** A computed tooltip row — structurally `TooltipField` (HoverTooltip),
@@ -225,6 +231,8 @@ export const INTERVAL_INERT_HELP: Record<IntervalInertReason, string> = {
 		"An interval runs along a quantitative axis. Map a quantitative variable to X or Y position, or leave one of them empty for the interval to fill.",
 	singleNeedsMeasure:
 		"One variable draws the measure position plus and minus its value, so map the measure to X or Y position. To draw from one variable to another, pick Two variables… instead.",
+	singleNotQuantitative:
+		"Pick a quantitative variable to draw the interval. The variable picked isn't quantitative.",
 	incomplete: "Pick both variables of an interval to draw it. Both must be quantitative.",
 }
 
@@ -266,7 +274,11 @@ export const intervalMeasureField = (
 }
 
 /** The variables the single ± row offers: quantitative ones other than the
- * measure position — none while no measure position is mapped. */
+ * two positions — none while no measure position is mapped. A ± amount is a
+ * distance along the measure axis, so neither the measure itself nor the
+ * category position's variable (a scatter's X, which the intervals are laid
+ * out along) can be one. Only the list: one stored earlier keeps drawing and
+ * stays listed (EncodingShelf), and "Two variables…" still offers both. */
 export const intervalSingleOptions = (
 	fields: ReadonlyArray<{ name: string; type: FieldType }>,
 	enc: Encodings,
@@ -274,7 +286,11 @@ export const intervalSingleOptions = (
 ): string[] => {
 	const measure = intervalMeasureField(enc, getType)
 	if (!measure) return []
-	return fields.filter((f) => isIntervalVariable(f.type) && f.name !== measure).map((f) => f.name)
+	const axis = intervalMeasureAxis(enc, getType)
+	const category = axis ? (enc[axis === "x" ? "y" : "x"]?.field ?? null) : null
+	return fields
+		.filter((f) => isIntervalVariable(f.type) && f.name !== measure && f.name !== category)
+		.map((f) => f.name)
 }
 
 /** The variables a pair's From / To pickers offer: every quantitative one. */
@@ -434,7 +450,13 @@ export const intervalRoles = (drawAs: IntervalDrawAs, slots: readonly number[]):
 }
 
 /** Why the chart's mapped interval draws nothing, or null when it draws
- * (or nothing is mapped on Interval). */
+ * (or nothing is mapped on Interval). THE answer to "does this interval
+ * draw": `resolveIntervalPlan` is null exactly when this is non-null, and
+ * everything that keys off the intervals drawing (the parts listed in the
+ * menus, legends, label bounds, tooltip rows, changed dots, the measure
+ * axis's domain) reads the plan. A variable that stopped being quantitative
+ * — the ± variable, or a pair's side (`pairSpecs`) — draws nothing;
+ * without a type lookup the types can't be told and it is not vetoed. */
 export const intervalInertReason = (
 	mode: Pick<ChartModeDef, "canvas">,
 	enc: Encodings,
@@ -448,7 +470,10 @@ export const intervalInertReason = (
 	const typeOf: FieldTypeLookup = getType ?? (() => undefined)
 	const axis = intervalMeasureAxis(enc, typeOf)
 	if (!axis) return "noQuantitativeAxis"
-	if (single !== null) return intervalMeasureField(enc, typeOf) ? null : "singleNeedsMeasure"
+	if (single !== null) {
+		if (!intervalMeasureField(enc, typeOf)) return "singleNeedsMeasure"
+		return getType && !isIntervalVariable(getType(single)) ? "singleNotQuantitative" : null
+	}
 	return pairSpecs(cfg, axis, getType).length > 0 ? null : "incomplete"
 }
 

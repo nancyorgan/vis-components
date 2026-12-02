@@ -1,10 +1,12 @@
 import { useAtom, useAtomValue, useSetAtom } from "jotai"
 
 import { combine as c } from "../../../../../lib/cls"
+import { LABEL_COL } from "../../../../../components/ui/LabeledField"
 import { Segmented } from "../../../../../components/ui/Segmented"
 import { SidebarJumpText, channelJump } from "../../../../../components/ui/SidebarJumpLink"
 import { Slider } from "../../../../../components/ui/Slider"
 import { MAX_INTERVALS } from "../../../lib/channelConfig"
+import { intervalLineCapShown, withIntervalLineSettings } from "../../../lib/intervalLineStyle"
 import {
 	intervalPairsMapped,
 	withIntervalDrawAs,
@@ -28,6 +30,7 @@ import {
 } from "../../../store/atoms"
 import { useCurrentTheme } from "../../../store/useCurrentTheme"
 import { useIntervalPlan } from "../../../store/useIntervalPlan"
+import { LINE_CAP_SEGMENTS } from "./AngleLengthPanel"
 import { IntervalPairPickers } from "./IntervalPairPickers"
 import { sizeJumpId } from "./SizeThicknessSections"
 
@@ -39,11 +42,14 @@ import { sizeJumpId } from "./SizeThicknessSections"
  *     pair and "+ Add interval" (up to `MAX_INTERVALS`).
  *  Draw as shows only when more than one choice fits (`plan.options`; a
  *  Connection makes every interval a band), Width only for the kinds that
- *  have one (`intervalHasWidth`). While the interval draws nothing
- *  (`intervalInertReason`) both are hidden and the reason is said instead.
- *  No styling lives here: the intervals' two parts, Interval fill and
- *  Interval line, are items of the Color, Opacity, Saturation, Brightness,
- *  Pattern and Size menus, and the help links to them. */
+ *  have one (`intervalHasWidth`), and Line cap — the Interval line's ends,
+ *  its own, as Length's and Connection's caps sit in their panels — only
+ *  for the kinds whose ends are free (`intervalLineCapShown`: error bars,
+ *  ticks). While the interval draws nothing (`intervalInertReason`) all
+ *  are hidden and the reason is said instead. The rest of the styling is
+ *  not here: the intervals' two parts, Interval fill and Interval line,
+ *  are items of the Color, Opacity, Saturation, Brightness, Pattern and
+ *  Size menus, and the help links to them. */
 export const IntervalOptionsPanel = () => {
 	const encodings = useAtomValue(currentEncodingsAtom)
 	const [configs, setConfigs] = useAtom(currentChannelConfigsAtom)
@@ -66,6 +72,9 @@ export const IntervalOptionsPanel = () => {
 	const pairCount = configs.interval?.pairs?.length ?? 0
 	const drawAsShown = plan !== null && plan.options.length > 1
 	const widthShown = plan !== null && intervalHasWidth(plan.drawAs)
+	// The Interval line's ends: only where they are free (error bars, ticks).
+	const capShown = plan !== null && intervalLineCapShown(plan.drawAs)
+	const lineCap = configs.interval?.lineCap ?? "round"
 	const widthScale =
 		plan !== null ? (configs[plan.axis]?.distributionOverlay?.boxWidthScale ?? 1) : 1
 	// The fat side of a box is across the measure axis: wider on a vertical
@@ -108,8 +117,27 @@ export const IntervalOptionsPanel = () => {
 					resetLabel={`Reset ${widthLabel.toLowerCase()}`}
 				/>
 			)}
+			{capShown && (
+				<div className="flex items-center gap-2 text-sm">
+					<span
+						className={c(
+							"shrink-0",
+							LABEL_COL,
+							lineCap !== "round" && "font-semibold !text-vc-section-header"
+						)}
+					>
+						Line cap
+					</span>
+					<Segmented
+						ariaLabel="Line cap"
+						value={lineCap}
+						segments={LINE_CAP_SEGMENTS}
+						onChange={(next) => setConfigs((prev) => withIntervalLineSettings(prev, { lineCap: next }))}
+					/>
+				</div>
+			)}
 			{pairMode && (
-				<IntervalPairPickers plan={plan} dividerAbove={drawAsShown || widthShown} />
+				<IntervalPairPickers plan={plan} dividerAbove={drawAsShown || widthShown || capShown} />
 			)}
 			{pairMode && pairCount < MAX_INTERVALS && (
 				<button

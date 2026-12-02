@@ -2066,9 +2066,10 @@ export type IntervalPair = {
 	axis?: "x" | "y"
 }
 
-/** The Interval row's "Two variables…" intervals and its Draw-as pick. The
- * row's single ± variable (Y ± V) is the `interval` encoding instead; the
- * two are exclusive, so `pairs` is empty while that variable is mapped. */
+/** The Interval row's "Two variables…" intervals and its Draw-as pick, and
+ * the Interval line's own cap and dash options. The row's single ±
+ * variable (Y ± V) is the `interval` encoding instead; the two are
+ * exclusive, so `pairs` is empty while that variable is mapped. */
 export type IntervalConfig = {
 	/** Ordered From / To pairs, at most 3 (`MAX_INTERVALS`). The first is the
 	 * box, the inner band, the thick error bar or the open–close ticks.
@@ -2081,6 +2082,37 @@ export type IntervalConfig = {
 	 * mapped (always a band) and while the pick doesn't fit the intervals
 	 * (Segment needs a pair, Ticks two), which then draw as on auto. */
 	drawAs?: StoredIntervalDrawAs
+	/** The Interval line's end caps (the Interval panel's Line cap; absent =
+	 * "round"), its own — not Length's or Connection's. "square" ends each
+	 * stroke flush at its end point (SVG butt), dash ends included. Read only
+	 * where the Interval line has free ends: error bars (each cap's tips, a
+	 * thick bar's ends) and ticks (the high–low line's ends, each tick's
+	 * outer end) — `intervalLineCapShown`. A Segment's line ends under its
+	 * end points and stays round; a box's and a bar's strokes end flush, as
+	 * they always drew. */
+	lineCap?: "round" | "square"
+	/** "Fill dash gaps" for the Interval line's dash: true paints the gaps
+	 * between dashes with a solid underlay in the gap color; absent = off
+	 * (the gaps stay empty, as the interval dashes always drew). A dashed
+	 * interval stroke then reads as one connected two-color line, as a
+	 * connecting line's does (`connection.dashGapFill`). Read only while a
+	 * dash draws. */
+	dashGapFill?: boolean
+	/** The Interval line's gap color with no Color variable (one line color,
+	 * one swatch), like `connection.dashGapColor`. Absent = the pattern ink
+	 * paired with the line's color. */
+	dashGapColor?: string | null
+	/** Per-Color-category gap colors for the Interval line, keyed by the
+	 * Color variable's value, like `connection.dashAlternateColors`. */
+	dashAlternateColors?: Record<string, string>
+	/** "Apply pattern to range" for the Interval line's dash (absent = off):
+	 * only the interval marks whose POSITION on the category axis (not the
+	 * value axis) falls within [min, max] take the dash; the rest draw solid.
+	 * Raw axis values (numbers, dates, or category names); blank =
+	 * unbounded; From > To swaps. Read only while the dash varies by nothing
+	 * (one dash for every mark): a variable says where each dash applies.
+	 * The per-mark form of the connecting line's `connection.dashRange`. */
+	dashRange?: DashRangeConfig
 }
 
 /** Most intervals one chart draws ("+ Add interval" stops here). */
@@ -2160,8 +2192,10 @@ export type ChannelConfigs = Partial<{
 	angle: AngleConfig
 	connection: ConnectionConfig
 	/** The Interval row's From / To pairs ("Two variables…") and its
-	 * Draw-as pick. The single ± variable is the `interval` encoding, not
-	 * stored here. Absent = no pairs, Draw as on auto. */
+	 * Draw-as pick, and the Interval line's cap, dash-gap fill and dash
+	 * range. The single ± variable is the `interval` encoding, not stored
+	 * here. Absent = no pairs, Draw as on auto, round caps, no gap fill, no
+	 * range. */
 	interval: IntervalConfig
 	facet: FacetConfig
 	text: TextConfig

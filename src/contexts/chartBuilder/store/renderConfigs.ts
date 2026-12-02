@@ -18,7 +18,7 @@ import {
 	withIntervalBoundFormats,
 	type IntervalBoundNames,
 } from "../lib/intervalLabels"
-import { resolveIntervalPlan } from "../lib/intervals"
+import { intervalFieldNames, resolveIntervalPlan, type IntervalPlan } from "../lib/intervals"
 import type { LegendConfig } from "../lib/labelsConfig"
 import {
 	emptyDataLabelsEncodings,
@@ -115,23 +115,31 @@ export const renderLegendConfigAtom = atom(
 		),
 )
 
-/** The single ± Interval variable's two bounds as label values ("score
- * low" / "score high" — `lib/intervalLabels.ts`), while the chart's
- * intervals draw one; null otherwise. */
-const intervalBoundNamesAtom = atom((get): IntervalBoundNames | null => {
+/** The chart's intervals as they draw (`resolveIntervalPlan`, with the
+ * field types), for the render-side lookups below; null while none draw. */
+const intervalPlanAtom = atom((get): IntervalPlan | null => {
 	const encodings = get(currentEncodingsAtom)
-	if (!encodings.interval?.field) return null
+	const configs = get(currentChannelConfigsAtom)
+	if (intervalFieldNames(encodings, configs).length === 0) return null
 	const dataset = get(currentDatasetViewAtom)
 	if (!dataset) return null
 	const overrides = get(currentFieldOverridesAtom)
-	const configs = get(currentChannelConfigsAtom)
 	const getType = (name: string) => effectiveType(dataset, name, overrides)
-	const plan = resolveIntervalPlan(
+	return resolveIntervalPlan(
 		getChartModeDef(encodings, getType, configs, get(currentMapConfigAtom)),
 		encodings,
 		configs,
 		getType,
 	)
+})
+
+/** The single ± Interval variable's two bounds as label values ("score
+ * low" / "score high" — `lib/intervalLabels.ts`), while the chart's
+ * intervals draw one; null otherwise. */
+const intervalBoundNamesAtom = atom((get): IntervalBoundNames | null => {
+	const plan = get(intervalPlanAtom)
+	const dataset = get(currentDatasetViewAtom)
+	if (!plan || !dataset) return null
 	return intervalBoundNames(
 		plan,
 		dataset.fields.map((f) => f.name),
@@ -167,9 +175,10 @@ export const renderDataLabelsEncodingsAtom = atom(
 
 /** Field name → the format the TOOLTIP should print that field with,
  * inherited from wherever the user already set one (axis beats legend
- * beats data label — see `lib/tooltipFormats.ts`). Built from the
- * render-side configs, so the dollar / percent hints reach the tooltip on
- * the same terms they reach the axis. */
+ * beats data label, then the axis an interval's From / To are drawn along
+ * — see `lib/tooltipFormats.ts`). Built from the render-side configs, so
+ * the dollar / percent hints reach the tooltip on the same terms they
+ * reach the axis. */
 export const tooltipFieldFormatsAtom = atom(
 	(get): TooltipFormats =>
 		tooltipFieldFormats({
@@ -177,5 +186,6 @@ export const tooltipFieldFormatsAtom = atom(
 			channelConfigs: get(renderChannelConfigsAtom),
 			legendConfig: get(renderLegendConfigAtom),
 			dataLabels: get(renderDataLabelsConfigAtom),
+			interval: get(intervalPlanAtom),
 		}),
 )

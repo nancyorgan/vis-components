@@ -95,6 +95,70 @@ describe("tooltipFieldFormats", () => {
 	})
 })
 
+describe("tooltipFieldFormats — interval variables drawn on an axis", () => {
+	const rangeBars = {
+		axis: "y" as const,
+		specs: [{ kind: "pair" as const, index: 0, from: "low", to: "high" }],
+	}
+
+	it("a pair's From / To inherit the measure axis's Format, with nothing on that axis", () => {
+		const formats = tooltipFieldFormats({
+			encodings: encodingsWith({ x: "Hospital" }),
+			channelConfigs: { y: axis("$,.0f") } as ChannelConfigs,
+			interval: rangeBars,
+		})
+		expect(formats.get("low")).toBe("$,.0f")
+		expect(formats.get("high")).toBe("$,.0f")
+	})
+
+	it("on any interval chart: a measure on the axis keeps its own claim, the pairs inherit the same", () => {
+		const formats = tooltipFieldFormats({
+			encodings: encodingsWith({ x: "Hospital", y: "rate" }),
+			channelConfigs: { y: axis(".1%") } as ChannelConfigs,
+			interval: rangeBars,
+		})
+		expect(formats.get("rate")).toBe(".1%")
+		expect(formats.get("low")).toBe(".1%")
+	})
+
+	it("a variable with a format of its own keeps it", () => {
+		const formats = tooltipFieldFormats({
+			encodings: encodingsWith({ x: "Hospital" }),
+			channelConfigs: { y: axis("$,.0f") } as ChannelConfigs,
+			dataLabels: { fieldFormats: { low: "$,.2f" } },
+			interval: rangeBars,
+		})
+		expect(formats.get("low")).toBe("$,.2f")
+		expect(formats.get("high")).toBe("$,.0f")
+	})
+
+	it("only drawn pairs, and not the ± amount (a distance, not a position)", () => {
+		const formats = tooltipFieldFormats({
+			encodings: encodingsWith({ x: "Hospital", y: "rate" }),
+			channelConfigs: { y: axis(".1%") } as ChannelConfigs,
+			interval: { axis: "y", specs: [{ kind: "plusMinus", index: 0, around: "rate", amount: "se" }] },
+		})
+		expect(formats.has("se")).toBe(false)
+		// No intervals draw: nothing claimed.
+		expect(
+			tooltipFieldFormats({
+				encodings: encodingsWith({ x: "Hospital" }),
+				channelConfigs: { y: axis("$,.0f") } as ChannelConfigs,
+				interval: null,
+			}).size
+		).toBe(0)
+	})
+
+	it("an Auto axis Format claims nothing", () => {
+		const formats = tooltipFieldFormats({
+			encodings: encodingsWith({ x: "Hospital" }),
+			channelConfigs: { y: axis("") } as ChannelConfigs,
+			interval: rangeBars,
+		})
+		expect(formats.size).toBe(0)
+	})
+})
+
 describe("formatTooltipValue", () => {
 	it("applies a d3 number spec", () => {
 		expect(formatTooltipValue(1234.5, "$,.0f")).toBe("$1,235")

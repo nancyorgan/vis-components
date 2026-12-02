@@ -10,7 +10,9 @@ import {
 	type ChannelConfigs,
 	type StoredIntervalDrawAs,
 } from "../../../lib/channelConfig"
-import { emptyEncodings, type EncodingChannel, type Encodings } from "../../../lib/types"
+import { paleTint } from "../../../lib/colorSlotDefaults"
+import { LIGHT_THEME_BASE } from "../../../lib/systemThemes"
+import { emptyEncodings, type EncodingChannel, type Encodings, type Theme } from "../../../lib/types"
 import {
 	currentChannelConfigsAtom,
 	currentDatasetIdAtom,
@@ -19,6 +21,7 @@ import {
 	currentFieldOverridesAtom,
 	loadedDatasetsAtom,
 	previewVersionIdAtom,
+	themeAtom,
 } from "../../../store/atoms"
 
 import { CHANNEL_PANELS } from "./channelPanels"
@@ -41,7 +44,8 @@ const mount = (
 	channel: EncodingChannel,
 	drawAs: StoredIntervalDrawAs,
 	more: Partial<ChannelConfigs> = {},
-	encodings: Encodings = ENC
+	encodings: Encodings = ENC,
+	theme?: Theme
 ) => {
 	installInMemoryLocalStorage()
 	const dataset = buildDatasetFixture({
@@ -74,6 +78,7 @@ const mount = (
 		snap.set(currentChannelConfigsAtom, configs)
 		snap.set(currentFieldOverridesAtom, {})
 		snap.set(currentFieldLevelOrdersAtom, {})
+		if (theme) snap.set(themeAtom, theme)
 	}
 	return render(
 		<TestProvider initializeState={init}>{createElement(CHANNEL_PANELS[channel])}</TestProvider>
@@ -190,6 +195,31 @@ describe("the Interval items' changed dots and defaults", () => {
 		})
 		expect(dotted(edited, "Interval line")).toBe(true)
 		expect(dotted(edited, "Interval fill")).toBe(false)
+	})
+
+	/** The single-color swatch an Interval item shows, opened. */
+	const swatchOf = (c: HTMLElement, title: string): string | null => {
+		const header = [...c.querySelectorAll("button[aria-expanded]")].find(
+			(b) => b.textContent?.trim() === title
+		) as HTMLButtonElement
+		if (header.getAttribute("aria-expanded") === "false") fireEvent.click(header)
+		const card = header.closest(".vc-jump-target") as HTMLElement
+		return card.querySelector("[data-color]")?.getAttribute("data-color") ?? null
+	}
+
+	it("untouched, the swatches show the theme's Interval colors, or the marks' color and its pale version", () => {
+		const plain = mount("hue", "box", {}, ENC, LIGHT_THEME_BASE)
+		expect(swatchOf(plain, "Interval line")).toBe(LIGHT_THEME_BASE.defaultFill)
+		expect(swatchOf(plain, "Interval fill")).toBe(paleTint(LIGHT_THEME_BASE.defaultFill))
+		cleanup()
+		const themed = { ...LIGHT_THEME_BASE, intervalLineColor: "#222222", intervalFillColor: "#eeeeee" }
+		const c = mount("hue", "box", {}, ENC, themed)
+		expect(swatchOf(c, "Interval line")).toBe("#222222")
+		expect(swatchOf(c, "Interval fill")).toBe("#eeeeee")
+		// Following the theme is the untouched state: no dot, nothing stored.
+		expect(dotted(c, "Interval line")).toBe(false)
+		expect(dotted(c, "Interval fill")).toBe(false)
+		expect(store?.get(currentChannelConfigsAtom).colorSlots).toBeUndefined()
 	})
 })
 

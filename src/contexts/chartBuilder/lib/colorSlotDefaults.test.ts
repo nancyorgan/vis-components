@@ -8,6 +8,8 @@ import {
 	areaBodyAutoFill,
 	defaultColorSlot,
 	fillPaletteTwin,
+	intervalAutoColors,
+	intervalSingleColors,
 	isDefaultColorSlot,
 	paleTint,
 	withAreaBodyDefault,
@@ -259,6 +261,72 @@ describe("the Interval fill and Interval line", () => {
 		const picked = { field: null, singleColor: "#123456" }
 		const stored = { ...boxCfg, colorSlots: { intervalLine: picked } } as ChannelConfigs
 		expect(withColorSlotDefaults(stored, candle, "categorical", t).colorSlots?.intervalLine).toBe(picked)
+	})
+
+	describe("the theme's Interval line / Interval fill colors", () => {
+		const noHue = enc({ x: { field: "day" } })
+		const cfg = { ...boxCfg, defaultFill: "#00aa00" } as ChannelConfigs
+		const themed = (patch: Partial<Theme>, fill: string | null = null): Theme => ({
+			...theme(fill),
+			...patch,
+		})
+
+		it("absent: exactly the marks-derived colors (no theme changes)", () => {
+			for (const t of [theme(null), theme("tints")]) {
+				const auto = intervalAutoColors("#00aa00", "box", cfg, t)
+				expect(intervalSingleColors("#00aa00", "box", cfg, t)).toEqual(auto)
+				expect(defaultColorSlot("intervalLine", noHue, cfg, null, t)?.singleColor).toBe(auto.line)
+				expect(defaultColorSlot("intervalFill", noHue, cfg, null, t)?.singleColor).toBe(auto.fill)
+			}
+		})
+
+		it("with nothing on Color, each part draws its theme color", () => {
+			const t = themed({ intervalLineColor: "#222222", intervalFillColor: "#eeeeee" }, "tints")
+			expect(defaultColorSlot("intervalLine", noHue, cfg, null, t)).toEqual({
+				field: null,
+				singleColor: "#222222",
+			})
+			// It wins over the fill-palette twin and the computed pale tint, on
+			// a band too.
+			expect(defaultColorSlot("intervalFill", noHue, cfg, null, t)).toEqual({
+				field: null,
+				singleColor: "#eeeeee",
+			})
+			const line = enc({ x: { field: "day" }, y: { field: "v" }, connection: { field: "s" } })
+			expect(defaultColorSlot("intervalFill", line, cfg, null, t)?.singleColor).toBe("#eeeeee")
+		})
+
+		it("each part reads only its own field: a themed line keeps the fill's pale marks' color", () => {
+			const t = themed({ intervalLineColor: "#222222" })
+			expect(defaultColorSlot("intervalLine", noHue, cfg, null, t)?.singleColor).toBe("#222222")
+			expect(defaultColorSlot("intervalFill", noHue, cfg, null, t)?.singleColor).toBe(paleTint("#00aa00"))
+			const f = themed({ intervalFillColor: "#eeeeee" })
+			expect(defaultColorSlot("intervalLine", noHue, cfg, null, f)?.singleColor).toBe("#00aa00")
+		})
+
+		it("a Color variable still keys both parts; the theme color is their fallback", () => {
+			const t = themed({ intervalLineColor: "#222222", intervalFillColor: "#eeeeee" })
+			expect(defaultColorSlot("intervalLine", candle, boxCfg, "categorical", t)).toMatchObject({
+				field: "direction",
+				singleColor: "#222222",
+				palette: ["#aa0000", "#00aa00"],
+			})
+			expect(defaultColorSlot("intervalFill", candle, boxCfg, "categorical", t)).toMatchObject({
+				field: "direction",
+				singleColor: "#eeeeee",
+				palette: ["#aa0000", "#00aa00"].map(paleTint),
+			})
+		})
+
+		it("a part's color the user picked wins over the theme's", () => {
+			const t = themed({ intervalLineColor: "#222222" })
+			const picked = { field: null, singleColor: "#123456" }
+			const stored = { ...cfg, colorSlots: { intervalLine: picked } } as ChannelConfigs
+			expect(withColorSlotDefaults(stored, noHue, null, t).colorSlots?.intervalLine).toBe(picked)
+			// Picking the theme's own color back is the untouched state.
+			const dflt = defaultColorSlot("intervalLine", noHue, cfg, null, t)
+			expect(dflt && isDefaultColorSlot({ field: null, singleColor: "#222222" }, dflt)).toBe(true)
+		})
 	})
 })
 

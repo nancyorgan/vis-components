@@ -159,3 +159,81 @@ describe("Pattern panel — 'Interval line'", () => {
 		expect(savedPattern(store).intervalField).toBeUndefined()
 	})
 })
+
+/** The interval config as stored. */
+const savedInterval = (store: Map<string, string>): NonNullable<ChannelConfigs["interval"]> => {
+	const parsed = JSON.parse(store.get("vis-components:currentChannelConfigs") ?? "{}") as {
+		data?: { interval?: ChannelConfigs["interval"] }
+		interval?: ChannelConfigs["interval"]
+	}
+	return (parsed.data ?? parsed).interval ?? {}
+}
+
+describe("Pattern panel — 'Interval line': the dash's range and gap fill", () => {
+	const DASHED: Partial<ChannelConfigs> = {
+		...PAIRS(),
+		pattern: { overrides: {}, dashOverrides: {}, customDashOverrides: {}, inkColors: {}, backgroundColor: null, stackMode: "stack", intervalLineDash: "dashed" },
+	}
+
+	it("solid: neither is offered — there is no dash to window or gaps to fill", async () => {
+		seed(STRIP, PAIRS())
+		const { q: line } = card(await mount())
+		expect(line.queryByLabelText("Apply pattern to range")).toBeNull()
+		expect(line.queryByLabelText("Fill dash gaps")).toBeNull()
+	})
+
+	it("a dash picked: 'Apply pattern to range' with From / To, stored on the interval config", async () => {
+		const store = seed(STRIP, DASHED)
+		const q = await mount()
+		const { q: line } = card(q)
+		fireEvent.click(line.getByLabelText("Apply pattern to range"))
+		expect(savedInterval(store).dashRange).toEqual({ enabled: true, min: null, max: null })
+		// A category axis takes its categories' names.
+		fireEvent.change(line.getByLabelText("Pattern range from"), { target: { value: "B" } })
+		expect(savedInterval(store).dashRange).toEqual({ enabled: true, min: "B", max: null })
+		// The pairs stay; the connecting line's own window is untouched.
+		expect(savedInterval(store).pairs).toEqual([{ from: "lo", to: "hi" }])
+		expect(card(q).dotted()).toBe(true)
+	})
+
+	it("a dash picked: 'Fill dash gaps', off untouched, and one Gap color with no Color variable", async () => {
+		const store = seed(STRIP, DASHED)
+		const { q: line } = card(await mount())
+		const box = line.getByLabelText("Fill dash gaps") as HTMLInputElement
+		expect(box.checked).toBe(false)
+		expect(line.queryByText("Gap color")).toBeNull()
+		fireEvent.click(box)
+		expect(savedInterval(store).dashGapFill).toBe(true)
+		expect(line.getByText("Gap color")).toBeTruthy()
+		// Unchecked again: nothing stored.
+		fireEvent.click(line.getByLabelText("Fill dash gaps"))
+		expect(savedInterval(store)).not.toHaveProperty("dashGapFill")
+	})
+
+	it("with a Color variable: a gap color per category, keyed by its value", async () => {
+		const store = seed(
+			{ ...STRIP, hue: { field: "tier" } },
+			{ ...DASHED, interval: { ...DASHED.interval, dashGapFill: true } }
+		)
+		const { q: line } = card(await mount())
+		expect(line.getByText("gold")).toBeTruthy()
+		expect(line.getByText("tin")).toBeTruthy()
+		fireEvent.change(line.getByLabelText("tin hex"), { target: { value: "#00ff00" } })
+		expect(savedInterval(store).dashAlternateColors).toEqual({ tin: "#00FF00" })
+	})
+
+	it("the dash varying by a variable: gap fill once a level has a dash, no range (the variable says where)", async () => {
+		const base = { ...PAIRS(), pattern: { ...DASHED.pattern!, intervalLineDash: undefined } } as Partial<ChannelConfigs>
+		seed({ ...STRIP, pattern: { field: "tier" } }, base)
+		let line = card(await mount()).q
+		expect(line.queryByLabelText("Fill dash gaps")).toBeNull()
+		cleanup()
+		seed(
+			{ ...STRIP, pattern: { field: "tier" } },
+			{ ...base, pattern: { ...base.pattern!, intervalLineDashOverrides: { tin: 0 } } }
+		)
+		line = card(await mount()).q
+		expect(line.getByLabelText("Fill dash gaps")).toBeTruthy()
+		expect(line.queryByLabelText("Apply pattern to range")).toBeNull()
+	})
+})

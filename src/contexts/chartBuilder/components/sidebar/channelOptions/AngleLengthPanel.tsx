@@ -232,7 +232,9 @@ const PIE_DONUT_SEGMENTS = [
 	{ key: "donut", label: "Donut" },
 ] as const
 
-const LINE_CAP_SEGMENTS = [
+/** The Round / Square cap choices of a stroke with plain ends — Length's
+ *  segments, and the Interval line (IntervalOptionsPanel). */
+export const LINE_CAP_SEGMENTS = [
 	{ key: "round", label: "Round" },
 	{ key: "square", label: "Square" },
 ] as const

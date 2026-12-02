@@ -9,6 +9,7 @@ import {
 	type RegressionConfig,
 } from "../../../lib/channelConfig"
 import { DASH_CYCLE } from "../../../lib/dashPatterns"
+import { withIntervalLineSettings } from "../../../lib/intervalLineStyle"
 import {
 	axisConfigFromTheme,
 	connectionConfigFromTheme,
@@ -258,10 +259,12 @@ export const RegressionDashSubsection = () => {
 /** "Apply pattern to range" rows: gate a line's dash to a [From, To] window
  *  along the axis the line runs along — dash inside, solid outside (the
  *  known-vs-forecast look). Shared by the connection Line-dash sections
- *  (writes `connection.dashRange`) and the Regression line subheader
- *  (writes `x.regression.dashRange`). From/To are raw text inputs, not
- *  NumberInput: time axes take date strings, and clearing must yield null
- *  (the clear-to-null convention). */
+ *  (writes `connection.dashRange`), the Regression line subheader (writes
+ *  `x.regression.dashRange`) and the Interval line card (writes
+ *  `interval.dashRange`, a window over the marks' category positions).
+ *  From/To are raw text inputs, not NumberInput: time axes take date
+ *  strings, a category axis its names, and clearing must yield null (the
+ *  clear-to-null convention). */
 const DashRangeRows = ({
 	range,
 	onChange,
@@ -336,6 +339,23 @@ export const ConnectionDashRangeRows = () => {
 					: {}),
 			},
 		}))
+	return <DashRangeRows range={range} onChange={onChange} />
+}
+
+/** DashRangeRows wired to the Interval line's own window
+ *  (`interval.dashRange`): the interval marks whose position along the
+ *  category axis falls in [From, To] take the dash, the rest draw solid
+ *  (`intervalLineDashWindow`). Written sparsely, as a settings patch writes
+ *  it (`withIntervalLineSettings`). */
+export const IntervalDashRangeRows = () => {
+	const [configs, setConfigs] = useAtom(currentChannelConfigsAtom)
+	const range: DashRangeConfig = { ...DEFAULT_DASH_RANGE, ...configs.interval?.dashRange }
+	const onChange = (next: Partial<DashRangeConfig>) =>
+		setConfigs((prev) =>
+			withIntervalLineSettings(prev, {
+				dashRange: { ...DEFAULT_DASH_RANGE, ...prev.interval?.dashRange, ...next },
+			})
+		)
 	return <DashRangeRows range={range} onChange={onChange} />
 }
 
