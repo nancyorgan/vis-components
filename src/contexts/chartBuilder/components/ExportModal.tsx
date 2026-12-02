@@ -18,6 +18,7 @@ import {
 	renderExport,
 } from "../lib/exportImage"
 import type { ImageFormat } from "../lib/exportImage"
+import { announceUsage } from "../../../lib/usageEvents"
 import {
 	pxToUnit,
 	unitToPx,
@@ -1202,6 +1203,7 @@ const DownloadTab = ({
 				effectiveRatio
 			)
 			await writeSaveTarget(target, blob, filename)
+			announceUsage({ name: "export", kind: format })
 			// Remember the size this visual was exported at so the modal
 			// reopens with it next time (only on success — a failed capture
 			// shouldn't overwrite a size that previously worked).

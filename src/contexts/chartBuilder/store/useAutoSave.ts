@@ -1,3 +1,4 @@
+import { announceUsage } from "../../../lib/usageEvents"
 import { useEffect, useRef } from "react"
 import { useNavigate } from "@tanstack/react-router"
 import { useAtomValue, useSetAtom, useStore } from "jotai"
@@ -143,6 +144,7 @@ export const useAutoSave = () => {
 				inFlightRef.current -= 1
 			}
 			if (wasNew) {
+				announceUsage({ name: "visual-created" })
 				// A brand-new visual can't be published yet — nothing to republish.
 				await navigate({ to: "/editor/$visualId", params: { visualId: id } })
 				return

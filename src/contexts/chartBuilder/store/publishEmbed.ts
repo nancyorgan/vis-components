@@ -38,6 +38,7 @@ import {
 } from "../lib/exportImage"
 import { loadZctaTopology } from "../lib/geo/zctaTopology"
 import { withOffscreenEmbed } from "../lib/offscreenEmbed"
+import { announceUsage } from "../../../lib/usageEvents"
 import type { ExportSize } from "../lib/storage"
 import type { Visual } from "../lib/types"
 import { getStorageAdapter } from "../lib/storage/registry"
@@ -244,6 +245,10 @@ export const usePublishEmbed = () =>
 					}
 					return { ...prev, [args.visualId]: failures }
 				})
+
+				// Only a first publish is announced: republishing on every save
+				// would count one chart many times.
+				if (!existing?.publishId) announceUsage({ name: "publish" })
 
 				set(embedInstancesAtom, (prev) =>
 					recordEmbedPublish(prev, args.visualId, args.versionId, {
