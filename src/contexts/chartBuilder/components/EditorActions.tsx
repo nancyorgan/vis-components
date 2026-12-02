@@ -1,3 +1,4 @@
+import { announceUsage } from "../../../lib/usageEvents"
 import { useEffect, useRef, useState } from "react"
 import { useNavigate } from "@tanstack/react-router"
 import { useAtomValue } from "jotai"
@@ -190,6 +191,7 @@ export const EditorActions = ({ compact = false }: { compact?: boolean }) => {
 		try {
 			const id = await saveVisual()
 			if (!visualId) {
+				announceUsage({ name: "visual-created" })
 				await navigate({ to: "/editor/$visualId", params: { visualId: id } })
 			}
 		} finally {
