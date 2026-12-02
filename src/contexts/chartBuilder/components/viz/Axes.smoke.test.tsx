@@ -1451,6 +1451,34 @@ describe("Axis replaceTicks (facet panel Custom breaks)", () => {
 		expect(labelsOf(renderAxis([0.5, 33.25]))).toEqual(["0.5", "33.25"])
 	})
 
+	it("a fixed-decimal Format shows each typed tick, extra zeros trimmed — on that axis only", () => {
+		// The facet case: one panel's ticks replaced under a shared ".0%"
+		// Format. Its 0.5% steps print; the panel beside it, drawn from the
+		// same config without replaced ticks, keeps whole percents.
+		const pctScale = scaleLinear().domain([0, 0.02]).range([400, 0])
+		const pctConfig = { ...config, customFormat: ".0%", breaks: [] }
+		const renderPct = (replaceTicks: number[] | undefined) =>
+			labelsOf(
+				render(
+					wrapInSvg(
+						<Axis
+							scale={pctScale}
+							orientation="y"
+							inner={inner}
+							label="Y"
+							fieldType="quantitative"
+							config={pctConfig}
+							replaceTicks={replaceTicks}
+						/>
+					)
+				).container
+			)
+		expect(renderPct([0, 0.005, 0.01, 0.015, 0.02])).toEqual([
+			"0%", "0.5%", "1%", "1.5%", "2%",
+		])
+		for (const label of renderPct(undefined)) expect(label).toMatch(/^\d+%$/)
+	})
+
 	it('"Match tick count" gridlines follow the replaced ticks', () => {
 		// 25 / 75 on [0,100] → [400,0] sit at 300 / 100.
 		expect(gridYsOf(renderAxis([25, 75]))).toEqual([300, 100])

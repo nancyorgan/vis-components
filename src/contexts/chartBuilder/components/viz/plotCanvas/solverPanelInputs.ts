@@ -19,7 +19,11 @@ import { intervalExtent, resolveIntervalPlan } from "../../../lib/intervals"
 import { parseValue } from "../../../lib/scales"
 import { resolveTickFontSizePx } from "../../../lib/fontUnit"
 import { parseLocalDate } from "../../../lib/localDate"
-import { buildTickFormatter, formatLabelStep } from "../../../lib/formatTick"
+import {
+	buildReplacedTickFormatter,
+	buildTickFormatter,
+	formatLabelStep,
+} from "../../../lib/formatTick"
 import { uniformTimeFormat, uniformTimeLiteral } from "../../../lib/timeTickFormat"
 import { type DateColumnText, dateColumnText, literalTimeLabel } from "../../../lib/rawTextByTime"
 import { binnedCounts, computeHistogramBins } from "../../../lib/histogramBins"
@@ -169,11 +173,11 @@ export const buildSolverPanelInputs = ({
 		)
 	// Replaced ticks (facet Custom breaks) draw at their own precision
 	// with thousands separators (`Axis`'s ",~f" fallback), not d3's step
-	// precision — measure them the same way.
+	// precision, and widen a fixed-decimal Format to show each typed
+	// value — measure them the same way.
 	const replacedTickFmt = (axis: "x" | "y", ticks: readonly number[]) =>
-		buildTickFormatter(
+		buildReplacedTickFormatter(
 			{ customFormat: channelConfigs[axis]?.customFormat ?? "" },
-			"quantitative",
 			(v) => d3Format(",~f")(Number(v)),
 			{ tickValues: ticks },
 		)

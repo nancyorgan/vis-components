@@ -3656,6 +3656,17 @@ the same `FacetConfig` either way. Controls:
   don't offer it.
 - **Horizontal gap / Vertical gap** — the distance in px between
   neighbouring panels' plot areas (default 60). **0 means the plot areas
+  **Replaced ticks show the values typed.** Under a Format with fixed
+  decimals, a replaced tick the format would round prints with just
+  enough extra decimals to show it, and no label gains a zero it doesn't
+  need: Format `.0%` with ticks 0, 0.005, 0.01, 0.015, 0.02 reads 0%,
+  0.5%, 1%, 1.5%, 2% (not 0%, 1%, 1%, 2%, 2%). A label never drops below
+  the format's own decimals (`.1%` with 0.0125, 0.02 reads 1.25%, 2.0%),
+  and at most six decimals are added. This applies only to the panels
+  the Replace ticks entry covers: every other panel keeps the Format
+  exactly as set, and tooltips and data labels are unchanged. Formats
+  that follow the value (Auto, Literal, dates, significant-digit types)
+  already print replaced ticks at their own precision.
   touch**; negative values slide them over each other (ridgeline plot
   territory). Tick labels, axis margins and panel titles that sit between
   two panels live inside this distance, so a gap narrower than them lets

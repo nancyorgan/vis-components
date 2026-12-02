@@ -5,6 +5,7 @@ import {
 	buildTickFormatter,
 	buildTickFormatterWithAuto,
 	composeFormatSpec,
+	buildReplacedTickFormatter,
 	formatLabelStep,
 	parseFormatSpec,
 	YEAR_ENDS_FORMAT,
@@ -384,5 +385,44 @@ describe("formatLabelStep", () => {
 		expect(formatLabelStep("%Y-%m")).toBeNull()
 		expect(formatLabelStep(".2s")).toBeNull()
 		expect(formatLabelStep("not a spec")).toBeNull()
+	})
+})
+
+describe("buildReplacedTickFormatter", () => {
+	const auto = (v: unknown) => String(v)
+	const labels = (customFormat: string, ticks: number[]) =>
+		ticks.map(buildReplacedTickFormatter({ customFormat }, auto))
+
+	it("adds only the decimals a typed tick needs, zeros trimmed", () => {
+		expect(labels(".0%", [0, 0.005, 0.01, 0.015, 0.02])).toEqual([
+			"0%",
+			"0.5%",
+			"1%",
+			"1.5%",
+			"2%",
+		])
+		expect(labels(",.0f", [1, 2.5, 1000.25])).toEqual(["1", "2.5", "1,000.25"])
+		expect(labels(",d", [1, 2.5])).toEqual(["1", "2.5"])
+		expect(labels("$,.0fK", [1000, 1500])).toEqual(["$1K", "$1.5K"])
+	})
+
+	it("never drops below the format's own decimals", () => {
+		expect(labels(".1%", [0.0125, 0.02])).toEqual(["1.25%", "2.0%"])
+		expect(labels(".0%", [0.18, 0.28])).toEqual(["18%", "28%"])
+	})
+
+	it("keeps Before / After text and negative values", () => {
+		expect(labels("{.0f} pts", [-0.5, 1])).toEqual(["−0.5 pts", "1 pts"])
+	})
+
+	it("caps the extra decimals on a value that never ends", () => {
+		expect(labels(".0%", [1 / 300])).toEqual(["0.333333%"])
+	})
+
+	it("leaves formats that follow the value alone", () => {
+		expect(labels("", [0.005])).toEqual(["0.005"])
+		expect(labels("{}%", [0.5])).toEqual(["0.5%"])
+		expect(labels(".2s", [1500])).toEqual(["1.5k"])
+		expect(labels("literal", [0.005])).toEqual(["0.005"])
 	})
 })

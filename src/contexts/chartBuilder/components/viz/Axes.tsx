@@ -25,6 +25,7 @@ import { format as d3Format } from "d3-format"
 import { evenlySpacedTimeTicks, pinnedAxisTicks } from "../../lib/evenTicks"
 import {
 	buildTickFormatter,
+	buildReplacedTickFormatter,
 	formatLabelStep,
 	type TickFormatterOptions,
 } from "../../lib/formatTick"
@@ -387,12 +388,19 @@ export const Axis = ({
 			const sorted = values.sort((a, b) => toNum(a) - toNum(b))
 			// The sorted set goes to the formatter too: the `year-ends` format
 			// spells the first and last tick's years in full.
-			const fmt = formatterOver(fallback ?? ((v: unknown) => String(v)), {
-				tickValues: sorted,
-				...(dates
-					? { literalDate: literalTimeLabel(rawTextByValue, uniformTimeLiteral(dates)) }
-					: {}),
-			})
+			const auto = fallback ?? ((v: unknown) => String(v))
+			// Hand-typed replaced ticks show at their own precision even under
+			// a fixed-decimal Format (0.005 under ".0%" reads "0.5%", not a
+			// second "1%"). Only this axis's labels: no other panel changes.
+			const fmt =
+				replacedTicks && !dates && config
+					? buildReplacedTickFormatter(config, auto, { tickValues: sorted })
+					: formatterOver(auto, {
+							tickValues: sorted,
+							...(dates
+								? { literalDate: literalTimeLabel(rawTextByValue, uniformTimeLiteral(dates)) }
+								: {}),
+						})
 			const seen = new Set<string>()
 			return sorted
 				.map((v) => ({

@@ -359,6 +359,86 @@ export function buildTickFormatter(
 	return (v) => applyFormatAffixes(parts, base(v))
 }
 
+/** How many decimals past the format's own a replaced tick may add. */
+const REPLACED_TICK_EXTRA_DIGITS = 6
+
+/** A fixed-decimal spec (`.0%`, `,.1f`, `,d`, `$,.1~fK`) that prints each
+ * value with the FEWEST decimals that show it exactly, never fewer than
+ * the spec's own: under `.0%`, 0.005 → "0.5%" while 0.01 stays "1%";
+ * under `.1%`, 0.0125 → "1.25%" and 0.02 stays "2.0%". `null` for a spec
+ * that isn't fixed-decimal. */
+const ownPrecisionFormatter = (spec: string): ValueFormatter | null => {
+	try {
+		const scaled = parseScaledSpec(spec)
+		const parsed = formatSpecifier(scaled ? scaled.base : spec)
+		if (parsed.type !== "d" && parsed.type !== "f" && parsed.type !== "%")
+			return null
+		// d3 defaults fixed-point precision to 6 when the spec names none.
+		const base = parsed.type === "d" ? 0 : (parsed.precision ?? 6)
+		// Axis value → the number the spec prints (percent ×100, K ÷1000).
+		const shown = (parsed.type === "%" ? 100 : 1) / (scaled?.divisor ?? 1)
+		const plain = safeFormat(spec)
+		const wider = new Map<number, ValueFormatter>()
+		const at = (digits: number): ValueFormatter => {
+			const hit = wider.get(digits)
+			if (hit) return hit
+			const w = formatSpecifier(scaled ? scaled.base : spec)
+			// `d` rounds to a whole number whatever the precision.
+			if (w.type === "d") w.type = "f"
+			w.precision = digits
+			const f = safeFormat(`${w.toString()}${scaled?.suffix ?? ""}`)
+			wider.set(digits, f)
+			return f
+		}
+		return (v) => {
+			const n =
+				typeof v === "number"
+					? v
+					: typeof v === "string" && v.trim() !== ""
+						? Number(v)
+						: NaN
+			if (!Number.isFinite(n)) return plain(v)
+			const x = Math.abs(n * shown)
+			const most = base + REPLACED_TICK_EXTRA_DIGITS
+			for (let digits = base; digits < most; digits++) {
+				const up = x * 10 ** digits
+				// Whole at this many decimals, give or take float noise
+				// (0.015 × 100 is 1.4999999999999998).
+				if (Math.abs(up - Math.round(up)) <= 1e-9 * Math.max(1, up))
+					return digits === base ? plain(v) : at(digits)(v)
+			}
+			return at(most)(v)
+		}
+	} catch {
+		return null
+	}
+}
+
+/**
+ * The tick formatter for an axis whose ticks were REPLACED (a facet range
+ * entry's "Replace ticks"). The values were typed by hand, so a
+ * fixed-decimal Format must not round one onto its neighbor (0.005 as
+ * "1%" beside 0.01's "1%"): each label gets just enough extra decimals
+ * to show its value, and none it doesn't need. Scoped to the axis that
+ * draws those ticks; every other panel keeps the Format as set. Formats
+ * that follow the value (Auto, literal, dates, `s` / `g` / …) behave as
+ * `buildTickFormatter`.
+ */
+export const buildReplacedTickFormatter = (
+	config: Pick<AxisConfig, "customFormat">,
+	fallback: ValueFormatter,
+	opts?: TickFormatterOptions
+): ValueFormatter => {
+	const own =
+		formatLabelStep(config.customFormat) === null
+			? null
+			: ownPrecisionFormatter(parseFormatSpec(config.customFormat).spec.trim())
+	if (!own) return buildTickFormatter(config, "quantitative", fallback, opts)
+	const parts = parseFormatSpec(config.customFormat)
+	if (parts.prefix === "" && parts.suffix === "") return own
+	return (v) => applyFormatAffixes(parts, own(v))
+}
+
 /**
  * Variant for callers whose automatic text is only known per value — the
  * histogram binner picks an edge's precision from the bin width it has just
