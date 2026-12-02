@@ -16045,6 +16045,42 @@
 				"number"
 			]
 		},
+		"labelsConfig.fontOverrides.legend:dataLabelColor": {
+			"kinds": [
+				"object"
+			]
+		},
+		"labelsConfig.fontOverrides.legend:dataLabelColor.color": {
+			"color": true,
+			"kinds": [
+				"string"
+			]
+		},
+		"labelsConfig.fontOverrides.legend:dataLabelColor.family": {
+			"kinds": [
+				"string"
+			]
+		},
+		"labelsConfig.fontOverrides.legend:dataLabelColor.italic": {
+			"kinds": [
+				"boolean"
+			]
+		},
+		"labelsConfig.fontOverrides.legend:dataLabelColor.size": {
+			"kinds": [
+				"number"
+			]
+		},
+		"labelsConfig.fontOverrides.legend:dataLabelColor.underline": {
+			"kinds": [
+				"boolean"
+			]
+		},
+		"labelsConfig.fontOverrides.legend:dataLabelColor.weight": {
+			"kinds": [
+				"number"
+			]
+		},
 		"labelsConfig.fontOverrides.legend:densityCurve": {
 			"kinds": [
 				"object"
@@ -16365,6 +16401,474 @@
 			]
 		},
 		"labelsConfig.fontOverrides.legend:outlineWidth.weight": {
+			"kinds": [
+				"number"
+			]
+		},
+		"labelsConfig.fontOverrides.legend:partBody": {
+			"kinds": [
+				"object"
+			]
+		},
+		"labelsConfig.fontOverrides.legend:partBody.color": {
+			"color": true,
+			"kinds": [
+				"string"
+			]
+		},
+		"labelsConfig.fontOverrides.legend:partBody.family": {
+			"kinds": [
+				"string"
+			]
+		},
+		"labelsConfig.fontOverrides.legend:partBody.italic": {
+			"kinds": [
+				"boolean"
+			]
+		},
+		"labelsConfig.fontOverrides.legend:partBody.size": {
+			"kinds": [
+				"number"
+			]
+		},
+		"labelsConfig.fontOverrides.legend:partBody.underline": {
+			"kinds": [
+				"boolean"
+			]
+		},
+		"labelsConfig.fontOverrides.legend:partBody.weight": {
+			"kinds": [
+				"number"
+			]
+		},
+		"labelsConfig.fontOverrides.legend:partDensityFill": {
+			"kinds": [
+				"object"
+			]
+		},
+		"labelsConfig.fontOverrides.legend:partDensityFill.color": {
+			"color": true,
+			"kinds": [
+				"string"
+			]
+		},
+		"labelsConfig.fontOverrides.legend:partDensityFill.family": {
+			"kinds": [
+				"string"
+			]
+		},
+		"labelsConfig.fontOverrides.legend:partDensityFill.italic": {
+			"kinds": [
+				"boolean"
+			]
+		},
+		"labelsConfig.fontOverrides.legend:partDensityFill.size": {
+			"kinds": [
+				"number"
+			]
+		},
+		"labelsConfig.fontOverrides.legend:partDensityFill.underline": {
+			"kinds": [
+				"boolean"
+			]
+		},
+		"labelsConfig.fontOverrides.legend:partDensityFill.weight": {
+			"kinds": [
+				"number"
+			]
+		},
+		"labelsConfig.fontOverrides.legend:partDensityOutline": {
+			"kinds": [
+				"object"
+			]
+		},
+		"labelsConfig.fontOverrides.legend:partDensityOutline.color": {
+			"color": true,
+			"kinds": [
+				"string"
+			]
+		},
+		"labelsConfig.fontOverrides.legend:partDensityOutline.family": {
+			"kinds": [
+				"string"
+			]
+		},
+		"labelsConfig.fontOverrides.legend:partDensityOutline.italic": {
+			"kinds": [
+				"boolean"
+			]
+		},
+		"labelsConfig.fontOverrides.legend:partDensityOutline.size": {
+			"kinds": [
+				"number"
+			]
+		},
+		"labelsConfig.fontOverrides.legend:partDensityOutline.underline": {
+			"kinds": [
+				"boolean"
+			]
+		},
+		"labelsConfig.fontOverrides.legend:partDensityOutline.weight": {
+			"kinds": [
+				"number"
+			]
+		},
+		"labelsConfig.fontOverrides.legend:partLine": {
+			"kinds": [
+				"object"
+			]
+		},
+		"labelsConfig.fontOverrides.legend:partLine.color": {
+			"color": true,
+			"kinds": [
+				"string"
+			]
+		},
+		"labelsConfig.fontOverrides.legend:partLine.family": {
+			"kinds": [
+				"string"
+			]
+		},
+		"labelsConfig.fontOverrides.legend:partLine.italic": {
+			"kinds": [
+				"boolean"
+			]
+		},
+		"labelsConfig.fontOverrides.legend:partLine.size": {
+			"kinds": [
+				"number"
+			]
+		},
+		"labelsConfig.fontOverrides.legend:partLine.underline": {
+			"kinds": [
+				"boolean"
+			]
+		},
+		"labelsConfig.fontOverrides.legend:partLine.weight": {
+			"kinds": [
+				"number"
+			]
+		},
+		"labelsConfig.fontOverrides.legend:partMarkOutline": {
+			"kinds": [
+				"object"
+			]
+		},
+		"labelsConfig.fontOverrides.legend:partMarkOutline.color": {
+			"color": true,
+			"kinds": [
+				"string"
+			]
+		},
+		"labelsConfig.fontOverrides.legend:partMarkOutline.family": {
+			"kinds": [
+				"string"
+			]
+		},
+		"labelsConfig.fontOverrides.legend:partMarkOutline.italic": {
+			"kinds": [
+				"boolean"
+			]
+		},
+		"labelsConfig.fontOverrides.legend:partMarkOutline.size": {
+			"kinds": [
+				"number"
+			]
+		},
+		"labelsConfig.fontOverrides.legend:partMarkOutline.underline": {
+			"kinds": [
+				"boolean"
+			]
+		},
+		"labelsConfig.fontOverrides.legend:partMarkOutline.weight": {
+			"kinds": [
+				"number"
+			]
+		},
+		"labelsConfig.fontOverrides.legend:partPointFill": {
+			"kinds": [
+				"object"
+			]
+		},
+		"labelsConfig.fontOverrides.legend:partPointFill.color": {
+			"color": true,
+			"kinds": [
+				"string"
+			]
+		},
+		"labelsConfig.fontOverrides.legend:partPointFill.family": {
+			"kinds": [
+				"string"
+			]
+		},
+		"labelsConfig.fontOverrides.legend:partPointFill.italic": {
+			"kinds": [
+				"boolean"
+			]
+		},
+		"labelsConfig.fontOverrides.legend:partPointFill.size": {
+			"kinds": [
+				"number"
+			]
+		},
+		"labelsConfig.fontOverrides.legend:partPointFill.underline": {
+			"kinds": [
+				"boolean"
+			]
+		},
+		"labelsConfig.fontOverrides.legend:partPointFill.weight": {
+			"kinds": [
+				"number"
+			]
+		},
+		"labelsConfig.fontOverrides.legend:partPointOutline": {
+			"kinds": [
+				"object"
+			]
+		},
+		"labelsConfig.fontOverrides.legend:partPointOutline.color": {
+			"color": true,
+			"kinds": [
+				"string"
+			]
+		},
+		"labelsConfig.fontOverrides.legend:partPointOutline.family": {
+			"kinds": [
+				"string"
+			]
+		},
+		"labelsConfig.fontOverrides.legend:partPointOutline.italic": {
+			"kinds": [
+				"boolean"
+			]
+		},
+		"labelsConfig.fontOverrides.legend:partPointOutline.size": {
+			"kinds": [
+				"number"
+			]
+		},
+		"labelsConfig.fontOverrides.legend:partPointOutline.underline": {
+			"kinds": [
+				"boolean"
+			]
+		},
+		"labelsConfig.fontOverrides.legend:partPointOutline.weight": {
+			"kinds": [
+				"number"
+			]
+		},
+		"labelsConfig.fontOverrides.legend:partRegressionBand": {
+			"kinds": [
+				"object"
+			]
+		},
+		"labelsConfig.fontOverrides.legend:partRegressionBand.color": {
+			"color": true,
+			"kinds": [
+				"string"
+			]
+		},
+		"labelsConfig.fontOverrides.legend:partRegressionBand.family": {
+			"kinds": [
+				"string"
+			]
+		},
+		"labelsConfig.fontOverrides.legend:partRegressionBand.italic": {
+			"kinds": [
+				"boolean"
+			]
+		},
+		"labelsConfig.fontOverrides.legend:partRegressionBand.size": {
+			"kinds": [
+				"number"
+			]
+		},
+		"labelsConfig.fontOverrides.legend:partRegressionBand.underline": {
+			"kinds": [
+				"boolean"
+			]
+		},
+		"labelsConfig.fontOverrides.legend:partRegressionBand.weight": {
+			"kinds": [
+				"number"
+			]
+		},
+		"labelsConfig.fontOverrides.legend:partRegressionLine": {
+			"kinds": [
+				"object"
+			]
+		},
+		"labelsConfig.fontOverrides.legend:partRegressionLine.color": {
+			"color": true,
+			"kinds": [
+				"string"
+			]
+		},
+		"labelsConfig.fontOverrides.legend:partRegressionLine.family": {
+			"kinds": [
+				"string"
+			]
+		},
+		"labelsConfig.fontOverrides.legend:partRegressionLine.italic": {
+			"kinds": [
+				"boolean"
+			]
+		},
+		"labelsConfig.fontOverrides.legend:partRegressionLine.size": {
+			"kinds": [
+				"number"
+			]
+		},
+		"labelsConfig.fontOverrides.legend:partRegressionLine.underline": {
+			"kinds": [
+				"boolean"
+			]
+		},
+		"labelsConfig.fontOverrides.legend:partRegressionLine.weight": {
+			"kinds": [
+				"number"
+			]
+		},
+		"labelsConfig.fontOverrides.legend:partRug": {
+			"kinds": [
+				"object"
+			]
+		},
+		"labelsConfig.fontOverrides.legend:partRug.color": {
+			"color": true,
+			"kinds": [
+				"string"
+			]
+		},
+		"labelsConfig.fontOverrides.legend:partRug.family": {
+			"kinds": [
+				"string"
+			]
+		},
+		"labelsConfig.fontOverrides.legend:partRug.italic": {
+			"kinds": [
+				"boolean"
+			]
+		},
+		"labelsConfig.fontOverrides.legend:partRug.size": {
+			"kinds": [
+				"number"
+			]
+		},
+		"labelsConfig.fontOverrides.legend:partRug.underline": {
+			"kinds": [
+				"boolean"
+			]
+		},
+		"labelsConfig.fontOverrides.legend:partRug.weight": {
+			"kinds": [
+				"number"
+			]
+		},
+		"labelsConfig.fontOverrides.legend:partStem": {
+			"kinds": [
+				"object"
+			]
+		},
+		"labelsConfig.fontOverrides.legend:partStem.color": {
+			"color": true,
+			"kinds": [
+				"string"
+			]
+		},
+		"labelsConfig.fontOverrides.legend:partStem.family": {
+			"kinds": [
+				"string"
+			]
+		},
+		"labelsConfig.fontOverrides.legend:partStem.italic": {
+			"kinds": [
+				"boolean"
+			]
+		},
+		"labelsConfig.fontOverrides.legend:partStem.size": {
+			"kinds": [
+				"number"
+			]
+		},
+		"labelsConfig.fontOverrides.legend:partStem.underline": {
+			"kinds": [
+				"boolean"
+			]
+		},
+		"labelsConfig.fontOverrides.legend:partStem.weight": {
+			"kinds": [
+				"number"
+			]
+		},
+		"labelsConfig.fontOverrides.legend:partViolinFill": {
+			"kinds": [
+				"object"
+			]
+		},
+		"labelsConfig.fontOverrides.legend:partViolinFill.color": {
+			"color": true,
+			"kinds": [
+				"string"
+			]
+		},
+		"labelsConfig.fontOverrides.legend:partViolinFill.family": {
+			"kinds": [
+				"string"
+			]
+		},
+		"labelsConfig.fontOverrides.legend:partViolinFill.italic": {
+			"kinds": [
+				"boolean"
+			]
+		},
+		"labelsConfig.fontOverrides.legend:partViolinFill.size": {
+			"kinds": [
+				"number"
+			]
+		},
+		"labelsConfig.fontOverrides.legend:partViolinFill.underline": {
+			"kinds": [
+				"boolean"
+			]
+		},
+		"labelsConfig.fontOverrides.legend:partViolinFill.weight": {
+			"kinds": [
+				"number"
+			]
+		},
+		"labelsConfig.fontOverrides.legend:partViolinOutline": {
+			"kinds": [
+				"object"
+			]
+		},
+		"labelsConfig.fontOverrides.legend:partViolinOutline.color": {
+			"color": true,
+			"kinds": [
+				"string"
+			]
+		},
+		"labelsConfig.fontOverrides.legend:partViolinOutline.family": {
+			"kinds": [
+				"string"
+			]
+		},
+		"labelsConfig.fontOverrides.legend:partViolinOutline.italic": {
+			"kinds": [
+				"boolean"
+			]
+		},
+		"labelsConfig.fontOverrides.legend:partViolinOutline.size": {
+			"kinds": [
+				"number"
+			]
+		},
+		"labelsConfig.fontOverrides.legend:partViolinOutline.underline": {
+			"kinds": [
+				"boolean"
+			]
+		},
+		"labelsConfig.fontOverrides.legend:partViolinOutline.weight": {
 			"kinds": [
 				"number"
 			]
@@ -16770,6 +17274,11 @@
 				"boolean"
 			]
 		},
+		"labelsConfig.hiddenTitles.legend:dataLabelColor": {
+			"kinds": [
+				"boolean"
+			]
+		},
 		"labelsConfig.hiddenTitles.legend:densityCurve": {
 			"kinds": [
 				"boolean"
@@ -16811,6 +17320,71 @@
 			]
 		},
 		"labelsConfig.hiddenTitles.legend:outlineWidth": {
+			"kinds": [
+				"boolean"
+			]
+		},
+		"labelsConfig.hiddenTitles.legend:partBody": {
+			"kinds": [
+				"boolean"
+			]
+		},
+		"labelsConfig.hiddenTitles.legend:partDensityFill": {
+			"kinds": [
+				"boolean"
+			]
+		},
+		"labelsConfig.hiddenTitles.legend:partDensityOutline": {
+			"kinds": [
+				"boolean"
+			]
+		},
+		"labelsConfig.hiddenTitles.legend:partLine": {
+			"kinds": [
+				"boolean"
+			]
+		},
+		"labelsConfig.hiddenTitles.legend:partMarkOutline": {
+			"kinds": [
+				"boolean"
+			]
+		},
+		"labelsConfig.hiddenTitles.legend:partPointFill": {
+			"kinds": [
+				"boolean"
+			]
+		},
+		"labelsConfig.hiddenTitles.legend:partPointOutline": {
+			"kinds": [
+				"boolean"
+			]
+		},
+		"labelsConfig.hiddenTitles.legend:partRegressionBand": {
+			"kinds": [
+				"boolean"
+			]
+		},
+		"labelsConfig.hiddenTitles.legend:partRegressionLine": {
+			"kinds": [
+				"boolean"
+			]
+		},
+		"labelsConfig.hiddenTitles.legend:partRug": {
+			"kinds": [
+				"boolean"
+			]
+		},
+		"labelsConfig.hiddenTitles.legend:partStem": {
+			"kinds": [
+				"boolean"
+			]
+		},
+		"labelsConfig.hiddenTitles.legend:partViolinFill": {
+			"kinds": [
+				"boolean"
+			]
+		},
+		"labelsConfig.hiddenTitles.legend:partViolinOutline": {
 			"kinds": [
 				"boolean"
 			]
@@ -16886,6 +17460,12 @@
 				"string"
 			]
 		},
+		"labelsConfig.legendTitles.dataLabelColor": {
+			"color": true,
+			"kinds": [
+				"string"
+			]
+		},
 		"labelsConfig.legendTitles.densityCurve": {
 			"kinds": [
 				"string"
@@ -16928,6 +17508,74 @@
 			]
 		},
 		"labelsConfig.legendTitles.outlineWidth": {
+			"kinds": [
+				"string"
+			]
+		},
+		"labelsConfig.legendTitles.partBody": {
+			"kinds": [
+				"string"
+			]
+		},
+		"labelsConfig.legendTitles.partDensityFill": {
+			"color": true,
+			"kinds": [
+				"string"
+			]
+		},
+		"labelsConfig.legendTitles.partDensityOutline": {
+			"kinds": [
+				"string"
+			]
+		},
+		"labelsConfig.legendTitles.partLine": {
+			"kinds": [
+				"string"
+			]
+		},
+		"labelsConfig.legendTitles.partMarkOutline": {
+			"kinds": [
+				"string"
+			]
+		},
+		"labelsConfig.legendTitles.partPointFill": {
+			"color": true,
+			"kinds": [
+				"string"
+			]
+		},
+		"labelsConfig.legendTitles.partPointOutline": {
+			"kinds": [
+				"string"
+			]
+		},
+		"labelsConfig.legendTitles.partRegressionBand": {
+			"kinds": [
+				"string"
+			]
+		},
+		"labelsConfig.legendTitles.partRegressionLine": {
+			"kinds": [
+				"string"
+			]
+		},
+		"labelsConfig.legendTitles.partRug": {
+			"kinds": [
+				"string"
+			]
+		},
+		"labelsConfig.legendTitles.partStem": {
+			"kinds": [
+				"string"
+			]
+		},
+		"labelsConfig.legendTitles.partViolinFill": {
+			"color": true,
+			"kinds": [
+				"string"
+			]
+		},
+		"labelsConfig.legendTitles.partViolinOutline": {
 			"kinds": [
 				"string"
 			]
@@ -17043,6 +17691,16 @@
 				"right"
 			]
 		},
+		"labelsConfig.titleAlignments.legend:dataLabelColor": {
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"center",
+				"left",
+				"right"
+			]
+		},
 		"labelsConfig.titleAlignments.legend:densityCurve": {
 			"kinds": [
 				"string"
@@ -17124,6 +17782,136 @@
 			]
 		},
 		"labelsConfig.titleAlignments.legend:outlineWidth": {
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"center",
+				"left",
+				"right"
+			]
+		},
+		"labelsConfig.titleAlignments.legend:partBody": {
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"center",
+				"left",
+				"right"
+			]
+		},
+		"labelsConfig.titleAlignments.legend:partDensityFill": {
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"center",
+				"left",
+				"right"
+			]
+		},
+		"labelsConfig.titleAlignments.legend:partDensityOutline": {
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"center",
+				"left",
+				"right"
+			]
+		},
+		"labelsConfig.titleAlignments.legend:partLine": {
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"center",
+				"left",
+				"right"
+			]
+		},
+		"labelsConfig.titleAlignments.legend:partMarkOutline": {
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"center",
+				"left",
+				"right"
+			]
+		},
+		"labelsConfig.titleAlignments.legend:partPointFill": {
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"center",
+				"left",
+				"right"
+			]
+		},
+		"labelsConfig.titleAlignments.legend:partPointOutline": {
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"center",
+				"left",
+				"right"
+			]
+		},
+		"labelsConfig.titleAlignments.legend:partRegressionBand": {
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"center",
+				"left",
+				"right"
+			]
+		},
+		"labelsConfig.titleAlignments.legend:partRegressionLine": {
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"center",
+				"left",
+				"right"
+			]
+		},
+		"labelsConfig.titleAlignments.legend:partRug": {
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"center",
+				"left",
+				"right"
+			]
+		},
+		"labelsConfig.titleAlignments.legend:partStem": {
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"center",
+				"left",
+				"right"
+			]
+		},
+		"labelsConfig.titleAlignments.legend:partViolinFill": {
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"center",
+				"left",
+				"right"
+			]
+		},
+		"labelsConfig.titleAlignments.legend:partViolinOutline": {
 			"kinds": [
 				"string"
 			],
@@ -17274,6 +18062,11 @@
 				"number"
 			]
 		},
+		"labelsConfig.titleAngles.legend:dataLabelColor": {
+			"kinds": [
+				"number"
+			]
+		},
 		"labelsConfig.titleAngles.legend:densityCurve": {
 			"kinds": [
 				"number"
@@ -17315,6 +18108,71 @@
 			]
 		},
 		"labelsConfig.titleAngles.legend:outlineWidth": {
+			"kinds": [
+				"number"
+			]
+		},
+		"labelsConfig.titleAngles.legend:partBody": {
+			"kinds": [
+				"number"
+			]
+		},
+		"labelsConfig.titleAngles.legend:partDensityFill": {
+			"kinds": [
+				"number"
+			]
+		},
+		"labelsConfig.titleAngles.legend:partDensityOutline": {
+			"kinds": [
+				"number"
+			]
+		},
+		"labelsConfig.titleAngles.legend:partLine": {
+			"kinds": [
+				"number"
+			]
+		},
+		"labelsConfig.titleAngles.legend:partMarkOutline": {
+			"kinds": [
+				"number"
+			]
+		},
+		"labelsConfig.titleAngles.legend:partPointFill": {
+			"kinds": [
+				"number"
+			]
+		},
+		"labelsConfig.titleAngles.legend:partPointOutline": {
+			"kinds": [
+				"number"
+			]
+		},
+		"labelsConfig.titleAngles.legend:partRegressionBand": {
+			"kinds": [
+				"number"
+			]
+		},
+		"labelsConfig.titleAngles.legend:partRegressionLine": {
+			"kinds": [
+				"number"
+			]
+		},
+		"labelsConfig.titleAngles.legend:partRug": {
+			"kinds": [
+				"number"
+			]
+		},
+		"labelsConfig.titleAngles.legend:partStem": {
+			"kinds": [
+				"number"
+			]
+		},
+		"labelsConfig.titleAngles.legend:partViolinFill": {
+			"kinds": [
+				"number"
+			]
+		},
+		"labelsConfig.titleAngles.legend:partViolinOutline": {
 			"kinds": [
 				"number"
 			]
@@ -17515,6 +18373,26 @@
 				"number"
 			]
 		},
+		"labelsConfig.titleOffsets.legend:dataLabelColor": {
+			"kinds": [
+				"object"
+			]
+		},
+		"labelsConfig.titleOffsets.legend:dataLabelColor.distance": {
+			"kinds": [
+				"number"
+			]
+		},
+		"labelsConfig.titleOffsets.legend:dataLabelColor.x": {
+			"kinds": [
+				"number"
+			]
+		},
+		"labelsConfig.titleOffsets.legend:dataLabelColor.y": {
+			"kinds": [
+				"number"
+			]
+		},
 		"labelsConfig.titleOffsets.legend:densityCurve": {
 			"kinds": [
 				"object"
@@ -17691,6 +18569,266 @@
 			]
 		},
 		"labelsConfig.titleOffsets.legend:outlineWidth.y": {
+			"kinds": [
+				"number"
+			]
+		},
+		"labelsConfig.titleOffsets.legend:partBody": {
+			"kinds": [
+				"object"
+			]
+		},
+		"labelsConfig.titleOffsets.legend:partBody.distance": {
+			"kinds": [
+				"number"
+			]
+		},
+		"labelsConfig.titleOffsets.legend:partBody.x": {
+			"kinds": [
+				"number"
+			]
+		},
+		"labelsConfig.titleOffsets.legend:partBody.y": {
+			"kinds": [
+				"number"
+			]
+		},
+		"labelsConfig.titleOffsets.legend:partDensityFill": {
+			"kinds": [
+				"object"
+			]
+		},
+		"labelsConfig.titleOffsets.legend:partDensityFill.distance": {
+			"kinds": [
+				"number"
+			]
+		},
+		"labelsConfig.titleOffsets.legend:partDensityFill.x": {
+			"kinds": [
+				"number"
+			]
+		},
+		"labelsConfig.titleOffsets.legend:partDensityFill.y": {
+			"kinds": [
+				"number"
+			]
+		},
+		"labelsConfig.titleOffsets.legend:partDensityOutline": {
+			"kinds": [
+				"object"
+			]
+		},
+		"labelsConfig.titleOffsets.legend:partDensityOutline.distance": {
+			"kinds": [
+				"number"
+			]
+		},
+		"labelsConfig.titleOffsets.legend:partDensityOutline.x": {
+			"kinds": [
+				"number"
+			]
+		},
+		"labelsConfig.titleOffsets.legend:partDensityOutline.y": {
+			"kinds": [
+				"number"
+			]
+		},
+		"labelsConfig.titleOffsets.legend:partLine": {
+			"kinds": [
+				"object"
+			]
+		},
+		"labelsConfig.titleOffsets.legend:partLine.distance": {
+			"kinds": [
+				"number"
+			]
+		},
+		"labelsConfig.titleOffsets.legend:partLine.x": {
+			"kinds": [
+				"number"
+			]
+		},
+		"labelsConfig.titleOffsets.legend:partLine.y": {
+			"kinds": [
+				"number"
+			]
+		},
+		"labelsConfig.titleOffsets.legend:partMarkOutline": {
+			"kinds": [
+				"object"
+			]
+		},
+		"labelsConfig.titleOffsets.legend:partMarkOutline.distance": {
+			"kinds": [
+				"number"
+			]
+		},
+		"labelsConfig.titleOffsets.legend:partMarkOutline.x": {
+			"kinds": [
+				"number"
+			]
+		},
+		"labelsConfig.titleOffsets.legend:partMarkOutline.y": {
+			"kinds": [
+				"number"
+			]
+		},
+		"labelsConfig.titleOffsets.legend:partPointFill": {
+			"kinds": [
+				"object"
+			]
+		},
+		"labelsConfig.titleOffsets.legend:partPointFill.distance": {
+			"kinds": [
+				"number"
+			]
+		},
+		"labelsConfig.titleOffsets.legend:partPointFill.x": {
+			"kinds": [
+				"number"
+			]
+		},
+		"labelsConfig.titleOffsets.legend:partPointFill.y": {
+			"kinds": [
+				"number"
+			]
+		},
+		"labelsConfig.titleOffsets.legend:partPointOutline": {
+			"kinds": [
+				"object"
+			]
+		},
+		"labelsConfig.titleOffsets.legend:partPointOutline.distance": {
+			"kinds": [
+				"number"
+			]
+		},
+		"labelsConfig.titleOffsets.legend:partPointOutline.x": {
+			"kinds": [
+				"number"
+			]
+		},
+		"labelsConfig.titleOffsets.legend:partPointOutline.y": {
+			"kinds": [
+				"number"
+			]
+		},
+		"labelsConfig.titleOffsets.legend:partRegressionBand": {
+			"kinds": [
+				"object"
+			]
+		},
+		"labelsConfig.titleOffsets.legend:partRegressionBand.distance": {
+			"kinds": [
+				"number"
+			]
+		},
+		"labelsConfig.titleOffsets.legend:partRegressionBand.x": {
+			"kinds": [
+				"number"
+			]
+		},
+		"labelsConfig.titleOffsets.legend:partRegressionBand.y": {
+			"kinds": [
+				"number"
+			]
+		},
+		"labelsConfig.titleOffsets.legend:partRegressionLine": {
+			"kinds": [
+				"object"
+			]
+		},
+		"labelsConfig.titleOffsets.legend:partRegressionLine.distance": {
+			"kinds": [
+				"number"
+			]
+		},
+		"labelsConfig.titleOffsets.legend:partRegressionLine.x": {
+			"kinds": [
+				"number"
+			]
+		},
+		"labelsConfig.titleOffsets.legend:partRegressionLine.y": {
+			"kinds": [
+				"number"
+			]
+		},
+		"labelsConfig.titleOffsets.legend:partRug": {
+			"kinds": [
+				"object"
+			]
+		},
+		"labelsConfig.titleOffsets.legend:partRug.distance": {
+			"kinds": [
+				"number"
+			]
+		},
+		"labelsConfig.titleOffsets.legend:partRug.x": {
+			"kinds": [
+				"number"
+			]
+		},
+		"labelsConfig.titleOffsets.legend:partRug.y": {
+			"kinds": [
+				"number"
+			]
+		},
+		"labelsConfig.titleOffsets.legend:partStem": {
+			"kinds": [
+				"object"
+			]
+		},
+		"labelsConfig.titleOffsets.legend:partStem.distance": {
+			"kinds": [
+				"number"
+			]
+		},
+		"labelsConfig.titleOffsets.legend:partStem.x": {
+			"kinds": [
+				"number"
+			]
+		},
+		"labelsConfig.titleOffsets.legend:partStem.y": {
+			"kinds": [
+				"number"
+			]
+		},
+		"labelsConfig.titleOffsets.legend:partViolinFill": {
+			"kinds": [
+				"object"
+			]
+		},
+		"labelsConfig.titleOffsets.legend:partViolinFill.distance": {
+			"kinds": [
+				"number"
+			]
+		},
+		"labelsConfig.titleOffsets.legend:partViolinFill.x": {
+			"kinds": [
+				"number"
+			]
+		},
+		"labelsConfig.titleOffsets.legend:partViolinFill.y": {
+			"kinds": [
+				"number"
+			]
+		},
+		"labelsConfig.titleOffsets.legend:partViolinOutline": {
+			"kinds": [
+				"object"
+			]
+		},
+		"labelsConfig.titleOffsets.legend:partViolinOutline.distance": {
+			"kinds": [
+				"number"
+			]
+		},
+		"labelsConfig.titleOffsets.legend:partViolinOutline.x": {
+			"kinds": [
+				"number"
+			]
+		},
+		"labelsConfig.titleOffsets.legend:partViolinOutline.y": {
 			"kinds": [
 				"number"
 			]
@@ -18041,6 +19179,26 @@
 				"top"
 			]
 		},
+		"labelsConfig.titlePlacements.legend:dataLabelColor": {
+			"kinds": [
+				"object"
+			]
+		},
+		"labelsConfig.titlePlacements.legend:dataLabelColor.horizontal": {
+			"kinds": [
+				"boolean"
+			]
+		},
+		"labelsConfig.titlePlacements.legend:dataLabelColor.side": {
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"left",
+				"right",
+				"top"
+			]
+		},
 		"labelsConfig.titlePlacements.legend:densityCurve": {
 			"kinds": [
 				"object"
@@ -18212,6 +19370,266 @@
 			]
 		},
 		"labelsConfig.titlePlacements.legend:outlineWidth.side": {
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"left",
+				"right",
+				"top"
+			]
+		},
+		"labelsConfig.titlePlacements.legend:partBody": {
+			"kinds": [
+				"object"
+			]
+		},
+		"labelsConfig.titlePlacements.legend:partBody.horizontal": {
+			"kinds": [
+				"boolean"
+			]
+		},
+		"labelsConfig.titlePlacements.legend:partBody.side": {
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"left",
+				"right",
+				"top"
+			]
+		},
+		"labelsConfig.titlePlacements.legend:partDensityFill": {
+			"kinds": [
+				"object"
+			]
+		},
+		"labelsConfig.titlePlacements.legend:partDensityFill.horizontal": {
+			"kinds": [
+				"boolean"
+			]
+		},
+		"labelsConfig.titlePlacements.legend:partDensityFill.side": {
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"left",
+				"right",
+				"top"
+			]
+		},
+		"labelsConfig.titlePlacements.legend:partDensityOutline": {
+			"kinds": [
+				"object"
+			]
+		},
+		"labelsConfig.titlePlacements.legend:partDensityOutline.horizontal": {
+			"kinds": [
+				"boolean"
+			]
+		},
+		"labelsConfig.titlePlacements.legend:partDensityOutline.side": {
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"left",
+				"right",
+				"top"
+			]
+		},
+		"labelsConfig.titlePlacements.legend:partLine": {
+			"kinds": [
+				"object"
+			]
+		},
+		"labelsConfig.titlePlacements.legend:partLine.horizontal": {
+			"kinds": [
+				"boolean"
+			]
+		},
+		"labelsConfig.titlePlacements.legend:partLine.side": {
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"left",
+				"right",
+				"top"
+			]
+		},
+		"labelsConfig.titlePlacements.legend:partMarkOutline": {
+			"kinds": [
+				"object"
+			]
+		},
+		"labelsConfig.titlePlacements.legend:partMarkOutline.horizontal": {
+			"kinds": [
+				"boolean"
+			]
+		},
+		"labelsConfig.titlePlacements.legend:partMarkOutline.side": {
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"left",
+				"right",
+				"top"
+			]
+		},
+		"labelsConfig.titlePlacements.legend:partPointFill": {
+			"kinds": [
+				"object"
+			]
+		},
+		"labelsConfig.titlePlacements.legend:partPointFill.horizontal": {
+			"kinds": [
+				"boolean"
+			]
+		},
+		"labelsConfig.titlePlacements.legend:partPointFill.side": {
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"left",
+				"right",
+				"top"
+			]
+		},
+		"labelsConfig.titlePlacements.legend:partPointOutline": {
+			"kinds": [
+				"object"
+			]
+		},
+		"labelsConfig.titlePlacements.legend:partPointOutline.horizontal": {
+			"kinds": [
+				"boolean"
+			]
+		},
+		"labelsConfig.titlePlacements.legend:partPointOutline.side": {
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"left",
+				"right",
+				"top"
+			]
+		},
+		"labelsConfig.titlePlacements.legend:partRegressionBand": {
+			"kinds": [
+				"object"
+			]
+		},
+		"labelsConfig.titlePlacements.legend:partRegressionBand.horizontal": {
+			"kinds": [
+				"boolean"
+			]
+		},
+		"labelsConfig.titlePlacements.legend:partRegressionBand.side": {
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"left",
+				"right",
+				"top"
+			]
+		},
+		"labelsConfig.titlePlacements.legend:partRegressionLine": {
+			"kinds": [
+				"object"
+			]
+		},
+		"labelsConfig.titlePlacements.legend:partRegressionLine.horizontal": {
+			"kinds": [
+				"boolean"
+			]
+		},
+		"labelsConfig.titlePlacements.legend:partRegressionLine.side": {
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"left",
+				"right",
+				"top"
+			]
+		},
+		"labelsConfig.titlePlacements.legend:partRug": {
+			"kinds": [
+				"object"
+			]
+		},
+		"labelsConfig.titlePlacements.legend:partRug.horizontal": {
+			"kinds": [
+				"boolean"
+			]
+		},
+		"labelsConfig.titlePlacements.legend:partRug.side": {
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"left",
+				"right",
+				"top"
+			]
+		},
+		"labelsConfig.titlePlacements.legend:partStem": {
+			"kinds": [
+				"object"
+			]
+		},
+		"labelsConfig.titlePlacements.legend:partStem.horizontal": {
+			"kinds": [
+				"boolean"
+			]
+		},
+		"labelsConfig.titlePlacements.legend:partStem.side": {
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"left",
+				"right",
+				"top"
+			]
+		},
+		"labelsConfig.titlePlacements.legend:partViolinFill": {
+			"kinds": [
+				"object"
+			]
+		},
+		"labelsConfig.titlePlacements.legend:partViolinFill.horizontal": {
+			"kinds": [
+				"boolean"
+			]
+		},
+		"labelsConfig.titlePlacements.legend:partViolinFill.side": {
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"left",
+				"right",
+				"top"
+			]
+		},
+		"labelsConfig.titlePlacements.legend:partViolinOutline": {
+			"kinds": [
+				"object"
+			]
+		},
+		"labelsConfig.titlePlacements.legend:partViolinOutline.horizontal": {
+			"kinds": [
+				"boolean"
+			]
+		},
+		"labelsConfig.titlePlacements.legend:partViolinOutline.side": {
 			"kinds": [
 				"string"
 			],
@@ -18549,6 +19967,16 @@
 				"top"
 			]
 		},
+		"labelsConfig.titleVerticalAlignments.legend:dataLabelColor": {
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"bottom",
+				"middle",
+				"top"
+			]
+		},
 		"labelsConfig.titleVerticalAlignments.legend:densityCurve": {
 			"kinds": [
 				"string"
@@ -18630,6 +20058,136 @@
 			]
 		},
 		"labelsConfig.titleVerticalAlignments.legend:outlineWidth": {
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"bottom",
+				"middle",
+				"top"
+			]
+		},
+		"labelsConfig.titleVerticalAlignments.legend:partBody": {
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"bottom",
+				"middle",
+				"top"
+			]
+		},
+		"labelsConfig.titleVerticalAlignments.legend:partDensityFill": {
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"bottom",
+				"middle",
+				"top"
+			]
+		},
+		"labelsConfig.titleVerticalAlignments.legend:partDensityOutline": {
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"bottom",
+				"middle",
+				"top"
+			]
+		},
+		"labelsConfig.titleVerticalAlignments.legend:partLine": {
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"bottom",
+				"middle",
+				"top"
+			]
+		},
+		"labelsConfig.titleVerticalAlignments.legend:partMarkOutline": {
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"bottom",
+				"middle",
+				"top"
+			]
+		},
+		"labelsConfig.titleVerticalAlignments.legend:partPointFill": {
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"bottom",
+				"middle",
+				"top"
+			]
+		},
+		"labelsConfig.titleVerticalAlignments.legend:partPointOutline": {
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"bottom",
+				"middle",
+				"top"
+			]
+		},
+		"labelsConfig.titleVerticalAlignments.legend:partRegressionBand": {
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"bottom",
+				"middle",
+				"top"
+			]
+		},
+		"labelsConfig.titleVerticalAlignments.legend:partRegressionLine": {
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"bottom",
+				"middle",
+				"top"
+			]
+		},
+		"labelsConfig.titleVerticalAlignments.legend:partRug": {
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"bottom",
+				"middle",
+				"top"
+			]
+		},
+		"labelsConfig.titleVerticalAlignments.legend:partStem": {
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"bottom",
+				"middle",
+				"top"
+			]
+		},
+		"labelsConfig.titleVerticalAlignments.legend:partViolinFill": {
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"bottom",
+				"middle",
+				"top"
+			]
+		},
+		"labelsConfig.titleVerticalAlignments.legend:partViolinOutline": {
 			"kinds": [
 				"string"
 			],
@@ -18780,6 +20338,11 @@
 				"number"
 			]
 		},
+		"labelsConfig.titleWraps.legend:dataLabelColor": {
+			"kinds": [
+				"number"
+			]
+		},
 		"labelsConfig.titleWraps.legend:densityCurve": {
 			"kinds": [
 				"number"
@@ -18821,6 +20384,71 @@
 			]
 		},
 		"labelsConfig.titleWraps.legend:outlineWidth": {
+			"kinds": [
+				"number"
+			]
+		},
+		"labelsConfig.titleWraps.legend:partBody": {
+			"kinds": [
+				"number"
+			]
+		},
+		"labelsConfig.titleWraps.legend:partDensityFill": {
+			"kinds": [
+				"number"
+			]
+		},
+		"labelsConfig.titleWraps.legend:partDensityOutline": {
+			"kinds": [
+				"number"
+			]
+		},
+		"labelsConfig.titleWraps.legend:partLine": {
+			"kinds": [
+				"number"
+			]
+		},
+		"labelsConfig.titleWraps.legend:partMarkOutline": {
+			"kinds": [
+				"number"
+			]
+		},
+		"labelsConfig.titleWraps.legend:partPointFill": {
+			"kinds": [
+				"number"
+			]
+		},
+		"labelsConfig.titleWraps.legend:partPointOutline": {
+			"kinds": [
+				"number"
+			]
+		},
+		"labelsConfig.titleWraps.legend:partRegressionBand": {
+			"kinds": [
+				"number"
+			]
+		},
+		"labelsConfig.titleWraps.legend:partRegressionLine": {
+			"kinds": [
+				"number"
+			]
+		},
+		"labelsConfig.titleWraps.legend:partRug": {
+			"kinds": [
+				"number"
+			]
+		},
+		"labelsConfig.titleWraps.legend:partStem": {
+			"kinds": [
+				"number"
+			]
+		},
+		"labelsConfig.titleWraps.legend:partViolinFill": {
+			"kinds": [
+				"number"
+			]
+		},
+		"labelsConfig.titleWraps.legend:partViolinOutline": {
 			"kinds": [
 				"number"
 			]
@@ -19304,6 +20932,11 @@
 				"boolean"
 			]
 		},
+		"legendConfig.hidden.dataLabelColor": {
+			"kinds": [
+				"boolean"
+			]
+		},
 		"legendConfig.hidden.densityCurve": {
 			"kinds": [
 				"boolean"
@@ -19345,6 +20978,71 @@
 			]
 		},
 		"legendConfig.hidden.outlineWidth": {
+			"kinds": [
+				"boolean"
+			]
+		},
+		"legendConfig.hidden.partBody": {
+			"kinds": [
+				"boolean"
+			]
+		},
+		"legendConfig.hidden.partDensityFill": {
+			"kinds": [
+				"boolean"
+			]
+		},
+		"legendConfig.hidden.partDensityOutline": {
+			"kinds": [
+				"boolean"
+			]
+		},
+		"legendConfig.hidden.partLine": {
+			"kinds": [
+				"boolean"
+			]
+		},
+		"legendConfig.hidden.partMarkOutline": {
+			"kinds": [
+				"boolean"
+			]
+		},
+		"legendConfig.hidden.partPointFill": {
+			"kinds": [
+				"boolean"
+			]
+		},
+		"legendConfig.hidden.partPointOutline": {
+			"kinds": [
+				"boolean"
+			]
+		},
+		"legendConfig.hidden.partRegressionBand": {
+			"kinds": [
+				"boolean"
+			]
+		},
+		"legendConfig.hidden.partRegressionLine": {
+			"kinds": [
+				"boolean"
+			]
+		},
+		"legendConfig.hidden.partRug": {
+			"kinds": [
+				"boolean"
+			]
+		},
+		"legendConfig.hidden.partStem": {
+			"kinds": [
+				"boolean"
+			]
+		},
+		"legendConfig.hidden.partViolinFill": {
+			"kinds": [
+				"boolean"
+			]
+		},
+		"legendConfig.hidden.partViolinOutline": {
 			"kinds": [
 				"boolean"
 			]

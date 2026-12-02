@@ -268,6 +268,27 @@ export type LegendChannel =
 	| "outlineWidth"
 	| "segmentWidth"
 	| "lineWidth"
+	// A part's color / opacity / saturation / brightness while one varies by
+	// a variable (`lib/partLegend`), one key per part, and the data labels'
+	// text color.
+	| PartLegendChannel
+
+/** The part legends' keys (`PART_LEGEND_KEYS` in `lib/partLegend`). */
+export type PartLegendChannel =
+	| "partMarkOutline"
+	| "partPointOutline"
+	| "partPointFill"
+	| "partLine"
+	| "partBody"
+	| "partStem"
+	| "partRegressionLine"
+	| "partRegressionBand"
+	| "partViolinFill"
+	| "partViolinOutline"
+	| "partDensityFill"
+	| "partDensityOutline"
+	| "partRug"
+	| "dataLabelColor"
 
 // `outlineHue` follows `hue` here so its "Legends shown" / legend-title rows
 // sit next to the fill-color ones. It's a first-class legend candidate
@@ -280,7 +301,14 @@ export type LegendChannel =
 // this exclusion.
 export type EncodingLegendChannel = Exclude<
 	LegendChannel,
-	"rug" | "densityCurve" | "intervalFill" | "intervalLine" | "outlineWidth" | "segmentWidth" | "lineWidth"
+	| "rug"
+	| "densityCurve"
+	| "intervalFill"
+	| "intervalLine"
+	| "outlineWidth"
+	| "segmentWidth"
+	| "lineWidth"
+	| PartLegendChannel
 >
 
 export const LEGEND_CHANNELS: EncodingLegendChannel[] = [
@@ -316,6 +344,22 @@ export const LEGEND_FRIENDLY_NAME: Record<LegendChannel, string> = {
 	outlineWidth: "Outline thickness",
 	segmentWidth: "Segment thickness",
 	lineWidth: "Line thickness",
+	// Generic names; the sidebar names each for the chart's part and what
+	// varies ("Line color", "Point outline opacity").
+	partMarkOutline: "Outline",
+	partPointOutline: "Point outline",
+	partPointFill: "Point fill",
+	partLine: "Line",
+	partBody: "Polygon fill",
+	partStem: "Stem",
+	partRegressionLine: "Regression line",
+	partRegressionBand: "Confidence interval",
+	partViolinFill: "Violin / box fill",
+	partViolinOutline: "Violin / box outline",
+	partDensityFill: "Density curve fill",
+	partDensityOutline: "Density curve outline",
+	partRug: "Rug style",
+	dataLabelColor: "Data label color",
 }
 
 /** The slice of a chart mode's `legend` traits that drives DEFAULT legend

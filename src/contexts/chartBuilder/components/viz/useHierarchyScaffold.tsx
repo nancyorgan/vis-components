@@ -253,6 +253,12 @@ export const useHierarchyScaffold = (props: ChartRendererBaseProps = {}) => {
 				? legendHighlight.resolve(legendHighlight.value)
 				: unmatchedHighlight(legendHighlight)
 		}
+		// A legend on another derived source (Saturation by depth beside
+		// Color by group, say) lights the nodes at its level.
+		const derivedSource = [satSource, briSource, opaSource, patternSource].find(
+			(s) => s !== null && hierarchyHighlightField(s) === legendHighlight.field
+		)
+		if (derivedSource) return legendHighlight.resolve(hierarchyDerivedValueOf(derivedSource, node))
 		if (hueSource) {
 			return legendHighlight.field === highlightField
 				? legendHighlight.resolve(hierarchyDerivedValueOf(hueSource, node))

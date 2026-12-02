@@ -54,6 +54,8 @@ import {
 } from "../../store/atoms"
 import {
 	renderChannelConfigsAtom,
+	renderDataLabelsConfigAtom,
+	renderDataLabelsEncodingsAtom,
 	renderLegendConfigAtom,
 } from "../../store/renderConfigs"
 import { useCurrentDatasetView } from "../../store/useCurrentDatasetView"
@@ -184,6 +186,10 @@ export const Legend = ({
 		legendCfg.auxLegendSwatchStroke ?? theme.legendSwatchStroke ?? "#ffffff"
 	const dataset = useCurrentDatasetView()
 	const levelOrders = useAtomValue(currentFieldLevelOrdersAtom)
+	// The data labels as they draw: their text color's "Vary by" decodes in
+	// the legend too (lib/partLegend).
+	const dataLabelsCfg = useAtomValue(renderDataLabelsConfigAtom)
+	const dataLabelsEncodings = useAtomValue(renderDataLabelsEncodingsAtom)
 	// Publish the inner box's rendered width so the sidebar's "Legend width"
 	// input can show the auto width as its placeholder (and step from it).
 	// Hooks stay above the early returns below. No deps: cheap, and the width changes with data, fonts, and every
@@ -288,6 +294,7 @@ export const Legend = ({
 		swatchTheme: theme,
 		themePadding: theme.legendPadding,
 		measureText: measureMaxLabelWidth,
+		dataLabels: { cfg: dataLabelsCfg, encodings: dataLabelsEncodings },
 	})
 	if (!plan) return null
 	const {
@@ -325,6 +332,14 @@ export const Legend = ({
 		}),
 		glyphMarks: modeDef.canvas.shapeRole === "glyph",
 	}
+	// How a part legend draws the chart's parts (lib/partLegend): as the
+	// thickness legend does, a color that says nothing there in the legend's
+	// swatch color.
+	const partCtx = {
+		paint: thicknessCtx.paint,
+		glyphMarks: thicknessCtx.glyphMarks,
+		neutral: resolvedAuxSwatchColor,
+	}
 
 	return (
 		// data-legend-root: image export walks this subtree to recreate the
@@ -360,7 +375,9 @@ export const Legend = ({
 										? `interval:${s.highlightField}`
 										: s.kind === "thickness"
 											? `thickness:${s.highlightField}`
-											: `slot:${s.legendKey}`
+											: s.kind === "part"
+												? `part:${s.highlightField}`
+												: `slot:${s.legendKey}`
 						// Categorical sections publish their field so each entry can
 						// highlight matching marks on hover. Quantitative / temporal
 						// (gradient) and slot sections opt out — there are no discrete
@@ -368,12 +385,24 @@ export const Legend = ({
 						// derived-source section (tree modes' Top-level group / depth,
 						// Interval ends) carries its own sentinel key instead of a
 						// column name.
+						// A part section hovers like the rest, but for the rug and the
+						// density curve, which (like their color legends) light
+						// nothing on the chart.
+						const partHovers =
+							s.kind === "part" &&
+							s.members.some(
+								(m) =>
+									m.family !== "rug" &&
+									m.family !== "densityCurveFill" &&
+									m.family !== "densityCurveStroke"
+							)
 						const highlightField =
 							legendHighlightEnabled &&
 							(s.kind === "single" ||
 								s.kind === "combined" ||
 								s.kind === "interval" ||
-								s.kind === "thickness") &&
+								s.kind === "thickness" ||
+								partHovers) &&
 							s.type !== "quantitative" &&
 							s.type !== "temporal"
 								? (s.highlightField ?? s.field)
@@ -396,12 +425,23 @@ export const Legend = ({
 									: s.kind === "single"
 										? s.channel
 										: null
+						// A part section's lone opacity / saturation / brightness on a
+						// number draws as that menu's legend does.
+						const partRamp =
+							s.kind === "part" &&
+							s.members.length === 1 &&
+							s.members[0]?.kind !== "color" &&
+							(s.type === "quantitative" || s.type === "temporal")
+								? s.members[0]?.kind
+								: null
 						const rampStyle =
 							rampSolo === "saturation" ||
 							rampSolo === "brightness" ||
 							rampSolo === "opacity"
 								? resolveRampLegendStyle(legendCfg, rampSolo, s.kind === "single")
-								: null
+								: partRamp === "saturation" || partRamp === "brightness" || partRamp === "opacity"
+									? resolveRampLegendStyle(legendCfg, partRamp, false)
+									: null
 						const node = (
 							<LegendSection
 								rampStyle={rampStyle}
@@ -584,6 +624,7 @@ export const Legend = ({
 								entryColumns={entryColumns}
 								thicknessCtx={thicknessCtx}
 								thicknessPoints={pointsDrawn}
+								partCtx={partCtx}
 							/>
 						)
 						return node

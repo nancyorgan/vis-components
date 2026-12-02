@@ -25,7 +25,8 @@ export const LegendPanel = () => {
 				m.rugLegendMapped ||
 				m.densityCurveLegendMapped ||
 				m.intervalLegendMapped.length > 0 ||
-				m.thicknessLegendMapped.length > 0) && <LegendsShownSection m={m} />}
+				m.thicknessLegendMapped.length > 0 ||
+				m.partLegendMapped.length > 0) && <LegendsShownSection m={m} />}
 
 			{m.anyLegendVisible && <LegendPropertiesSection m={m} />}
 

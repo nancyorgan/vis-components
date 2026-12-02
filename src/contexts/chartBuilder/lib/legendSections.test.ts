@@ -411,6 +411,35 @@ describe("planLegendSections — hierarchy-derived Color", () => {
 		expect(hidden.map((s) => s.field)).toEqual(["Parent"])
 	})
 
+	it("Saturation / Opacity by a derived source draw a section too; channels on one source combine", () => {
+		const e = treeEncodings("rootGroup")
+		e.saturation = { field: null, measureSource: "rootGroup" }
+		e.opacity = { field: null, measureSource: "depth" }
+		const dataset = view(TREE_FIELDS, TREE_ROWS)
+		const sections = sectionsOf({
+			encodings: e,
+			dataset,
+			modeDef: PackedCirclesMode,
+			legendCfg: legendCfg({ hidden: { area: true } }),
+		})
+		expect(sections.map((s) => [s.field, s.kind === "combined" ? s.channels.join("+") : s.kind])).toEqual([
+			["Top-level group", "hue+saturation"],
+			["Nesting depth", "opacity"],
+		])
+		expect(sections[1]?.kind === "combined" && sections[1].highlightField).toBe(hierarchyHighlightField("depth"))
+		// Combine off: one section per channel; a hidden channel drops out.
+		const apart = sectionsOf({
+			encodings: e,
+			dataset,
+			modeDef: PackedCirclesMode,
+			legendCfg: legendCfg({ hidden: { area: true, opacity: true }, combineSameVariable: false }),
+		})
+		expect(apart.map((s) => (s.kind === "combined" ? s.channels.join("+") : s.kind === "single" ? s.channel : s.kind))).toEqual([
+			"hue",
+			"saturation",
+		])
+	})
+
 	it("outside the tree modes a derived hue source adds nothing", () => {
 		expect(
 			plan({

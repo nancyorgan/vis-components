@@ -1491,8 +1491,9 @@ variable gets, and draws the usual legend: one section titled
 outline's color, Opacity, Shape, Size, Saturation and Brightness like
 any shared variable, its entries hovering the ends of their variable
 — and the data labels sitting at those ends (§6.5) — (the outline's own
-opacity, saturation, brightness and thickness draw no legend, as for a
-real variable). It styles ONLY the end glyphs: the
+opacity, saturation, brightness and thickness decode there too, as for a
+real variable: drawn around those swatches, else a section of their own
+titled "Interval ends" — §8). It styles ONLY the end glyphs: the
 line stays the Interval line, the chart's other points draw as if it
 were unmapped, and a row or part mapped to a real variable keeps
 styling both ends by the row (Color on a variable with Shape on
@@ -1864,14 +1865,22 @@ ordinal — never a gradient), so each offers a per-value editor:
   tree position, so any STYLED mark patterns — implicit containers
   included when a derived color styles them.
 
+Every derived channel decodes in the legend, not only Fill color: the
+Opacity, Saturation, Brightness and Pattern rows varied by Top-level
+group / Nesting depth draw the same kind of section over the same
+domain, and channels on ONE derived variable combine into one section of
+composed swatches, as channels sharing a field do ("Combine legends with
+same variables" off: one section each). Each has its channel's "Legends
+shown" toggle and legend-title row; hovering an entry highlights that
+group / level's marks.
+
 When any derived variable drives Fill color, containers join the
 scale (replacing the gray wash) at the SAME opacity resolution as
 every other circle — there is no automatic container translucency;
 distinguishing nested levels (depth-driven opacity / brightness /
 saturation, or nothing) is the user's choice. Derived variables are
 mutually exclusive with a field on the same channel (picking one
-clears the other), and produce no legend section (containers are
-already labeled in-chart).
+clears the other).
 
 **Hexbins** are the scatter analogue of the histogram's derived
 measure: when x and y are both quantitative, the Fill color dropdowns
@@ -2008,15 +2017,6 @@ source column itself). None of the four roll opportunistic extras —
 their hue is variation-seeded, and random pattern/shape fields
 wouldn't land on anything these renderers draw.
 
----
-
-## 4. Per-channel customization (sidebar panels)
-
-**Options belong to the part, not the chart.** A chart is made of
-parts — the points' fill and outline, a line, the area or polygon under
-it, bars, slices, cells, regions, and the overlays drawn over them. Every
-options menu lists the parts it styles as subsections, and the same three
-rules hold in all of them (`lib/markParts.ts`):
 **Already summarised data.** A data set can hold a summary rather than
 the rows it summarises: a median with its quartiles per category, a mean
 with a confidence interval, a ± margin, one measure in two years, a
@@ -2112,6 +2112,15 @@ FIRST when both it and the ordinary variations can be drawn
 On data with no summary every button behaves exactly as before, and
 every ordinary variation still drops the previous chart's intervals.
 
+---
+
+## 4. Per-channel customization (sidebar panels)
+
+**Options belong to the part, not the chart.** A chart is made of
+parts — the points' fill and outline, a line, the area or polygon under
+it, bars, slices, cells, regions, and the overlays drawn over them. Every
+options menu lists the parts it styles as subsections, and the same three
+rules hold in all of them (`lib/markParts.ts`):
 
 1. **A control shows only when the part it styles is drawn.** What a chart
    draws now is one question with one answer (`drawnParts`): point
@@ -2592,6 +2601,16 @@ only when Color maps a variable the part can key by:
   On a band the fill lists only what is constant along its series
   (§3.3).
 
+**Every part's "Vary by" decodes in the legend.** The same holds for
+every other color target — the Line, Polygon fill, the point fills,
+Stem, Regression line, Confidence interval, Violin / box fill and
+outline — and for each part's Opacity, Saturation and Brightness "Vary
+by", the marks' own Outline included (§8, "Part legends"). Untouched,
+or following Color (a line chart's Line, stored on Color's variable and
+palette when Color is mapped), a part adds nothing; given a variable or
+colors of its own, it draws a section, or is drawn through the swatches
+of the section on its variable.
+
 With NO Color variable, the marks draw their single default color. When
 that color is an entry of the categorical palette (the visual's, else
 the theme default) and the theme sets a fill palette, the violin / box
@@ -2717,7 +2736,10 @@ It is a seeded default, so the Palette dropdown below re-picks freely
 ("Match chart colors" included), a palette already chosen is never
 overwritten by a later re-mapping, and ordinal fields keep their
 ordered ramp (the order carries meaning the text palette doesn't
-encode).
+encode). Labels colored by Color's own variable take Color's palette
+POSITIONS in their palette, so they add nothing to the legend; colored
+by another variable (or with picks of their own), they draw a section
+whose swatches are "Aa" in each level's color (§8, "Part legends").
 
 The theme's **Default fill palette** (Settings → Theme → Palettes,
 `Theme.defaultFillPaletteId`, unset = the default categorical palette)
@@ -5913,8 +5935,8 @@ more of its members (see "Thickness legends", below): each swatch's line
 draws at its level's thickness (`IntervalSwatch.lineWidth`) — through
 Color's swatches when the thickness varies by Color's variable, in a
 section of its own when it varies by one no other section shows. The
-Violin / box parts draw no legend section even when varied by a
-variable — a gap, not yet closed.
+other parts' "Vary by"s — the Violin / box parts among them — are the
+part legends' (below).
 
 **Thickness legends.** A thickness varying by a variable is an encoding
 too, so it decodes in the legend (`lib/thicknessLegend.ts`): every
@@ -5951,7 +5973,10 @@ draw none.
   legends with same variables" off, a title of its own on the thickness
   legend, or a variable no such section shows (a Size or Length legend
   cannot carry it) gives it a section of its own, placed right after the
-  section on its variable, else after the rest — one per variable,
+  section on its variable, else after the rest — unless a part legend
+  on the variable already draws the stroke (the Line's color, the
+  Outline's opacity: "Part legends", below), whose swatches then take
+  each level's thickness too — one per variable,
   however many strokes vary by it, titled by the variable ("Interval
   ends" for the derived one), its entries the levels in the order the
   Size section lists them.
@@ -5990,6 +6015,95 @@ draw none.
 This is a deliberate change to saved charts: one that already varied a
 thickness by a variable, with levels that differ, gains the legend on
 load. Nothing is stored for it; "Legends shown" hides it.
+
+**Part legends.** Every other "Vary by" a part takes decodes in the
+legend too (`lib/partLegend.ts`): the Color, Opacity, Saturation and
+Brightness items of the Line (a line chart's, a combo's, a radar's
+outline; an area chart's Line through Saturation / Brightness), Polygon
+fill, Point fill and Point outline (an area chart's, a combo's, a bubble
+map's), Stem, Regression line, Confidence interval, Violin / box fill
+and outline, the density curve's fill and outline (their shading), the
+Rug (its opacity and shading — its color is the Rug legend) and the
+marks' own Outline (its opacity and shading, by a variable or "Interval
+ends"; its color is the Outline color legend); the Violin / box fill's
+own pattern "Vary by" (Pattern menu); and the data labels' text color —
+the label layer's Color and a multi-variable label's (or a split
+variable's) own color. The intervals' parts stay the intervals' legend.
+- **What counts**: an explicit pick only — the visual's STORED item names
+  a variable. An untouched part draws one color or follows Color (a
+  violin / box, a polygon, a confidence band in the fill palette, points
+  in their line's color, a regression line in its group's), which the
+  Color legend decodes, so an untouched chart gains nothing. So is a
+  color item that varies by Color's own variable in Color's own colors —
+  what a line chart stores for its Line when Color is mapped, and labels
+  on Color's variable in any palette at Color's palette POSITIONS (the
+  default text palette): it follows Color and adds nothing, whatever the
+  combine toggle or Color's own "Legends shown" box says.
+- **When it shows**: once two of its levels draw differently — two
+  different resolved colors (rules and per-value picks included),
+  opacities, saturation or brightness levels, or patterns; a number's or
+  a date's at two of its legend breaks. Levels all picked alike, or a
+  flat range, add nothing — the thickness legend's rule. A pattern counts
+  once some level has a pick (a level with none draws plain).
+- **Combined, not duplicated**: on the variable of a section that shows
+  the same thing (a Line opacity equal to the Opacity legend's, say) it
+  folds away. One that differs is drawn THROUGH that section's swatches
+  where the part is drawn through the mark — the Line of a line chart or
+  a combo across each swatch in its level's color and opacity (the dash
+  route, with the point glyph where points are drawn), the marks' Outline
+  around each glyph or rectangle in its level's outline color, opacity
+  and shading (`CombinedSection.parts`) — as the Outline color and the
+  Interval line compose. Any other part (a body, a point on another part,
+  an overlay, the labels) keeps a section of its own, right after the
+  section on its variable, else after the rest: one per variable,
+  whatever parts and menus vary by it. "Combine legends with same
+  variables" off, or a title of its own, keeps it apart.
+- **Swatches**, drawn as the part looks through the same slots the layers
+  paint with: a line sample for the Line, a Stem, the Regression line and
+  the density curve's outline (in the part's dash and thickness while one
+  for every mark, or each level's when its thickness varies by the
+  variable too); a body for Polygon fill, Confidence interval, the Violin
+  / box fill and the density fill (its pattern tiled over it), outlined
+  for the Violin / box outline; a point glyph for the point fills, its
+  ring for their outlines and for a chart of glyphs' Outline, a rectangle
+  outlined for bars, slices, cells and regions; a tick for the Rug;
+  "Aa" in each level's color for the data labels. Opacity, saturation and
+  brightness apply as on the marks. A part's color says something only
+  while it is one color or varies by the section's variable; otherwise
+  it draws in the neutral colors, as thickness swatches do (a fill in the
+  Length · Angle · Size swatch color, a stroke in the legend's text
+  color). On a number or a date a lone color draws as Color's does (the
+  gradient bar, or stepped swatches in the "swatches" style); a lone
+  opacity, saturation or brightness as that menu's legend does (stepped
+  swatches, or its ramp bar); several draw stepped swatches at the
+  breaks.
+- **Like any section**: each part has a "Legends shown" toggle named for
+  the chart's part and what varies — **Line color**, **Point outline
+  opacity and brightness**, **Violin / box fill color and pattern**,
+  **Data label color** — stored in the same `hidden` map, one key per
+  part (`partLine`, `partPointOutline`, `partMarkOutline`, `partPointFill`,
+  `partBody`, `partStem`, `partRegressionLine`, `partRegressionBand`,
+  `partViolinFill`, `partViolinOutline`, `partDensityFill`,
+  `partDensityOutline`, `partRug`, `dataLabelColor`); a member that only
+  folds into another legend adds no toggle. A section of its own has a
+  legend-title row and a "Titles shown" box; one drawn through another is
+  titled by its host. Hovering an entry lights the marks drawn with that
+  level and fades the rest: points, stems and labels by their row; a
+  line, a radar polygon and an area layer by the row its parts resolve
+  off; a regression fit and a violin / box by their group's first row
+  (their colors' row), so a fit or a body lights by its group and by any
+  variable its parts vary by. The Rug and density-curve parts, like their
+  color legends, light nothing. Horizontal orientation lays each section
+  in one row, and exports draw them like every section.
+
+This is a deliberate change to saved charts: one that already varied a
+part's color, opacity, saturation, brightness or pattern by a variable
+(or its labels' color), with levels that differ, gains the legend on
+load. Nothing is stored for it; "Legends shown" hides it.
+
+**Draw order** ("Draw order" → by a variable) has no legend: it decides
+which marks sit on top, not how any mark looks, so there is nothing for
+a reader to decode — every level draws exactly as it would otherwise.
 
 **Hover to highlight.** Hovering a categorical legend entry publishes
 `{ field, value }` to `hoveredLegendEntryAtom`; the plot renderers read
@@ -6038,7 +6152,8 @@ highlights that node's series.
 Per-channel visibility lives in the "Legends shown" toggles. A channel
 counts as mapped when it has a field OR a derived source that renders a
 legend (histogram Count/Density, the tree modes' Top-level group /
-Nesting depth on Fill color). Every
+Nesting depth on Fill color, Opacity, Saturation, Brightness or
+Pattern). Every
 mapped channel defaults to shown, EXCEPT the Size (area) legend in
 the flow and hierarchy modes (sankey, chord, packed circles, treemap,
 sunburst): there the size encoding IS the diagram's geometry, so the
@@ -6049,7 +6164,10 @@ resolved through `resolveLegendHidden` in `lib/labelsConfig.ts`).
 
 Legend column width is dynamic — sized to the longest stringified
 value, capped at 360px. Below that cap, labels fit without ellipsis;
-above it, they truncate.
+above it, they truncate. With Horizontal entries the column is sized to
+its longest ROW: every entry's swatch, the gap and its label (measured
+at the entry font), one entry per level — so a side legend's rows sit
+in one line inside it rather than running past its edge.
 
 In line-chart context (combined legend with pattern in the section),
 swatches include both the shape pattern and a dash line passing
@@ -8192,6 +8310,36 @@ one the encodings can't make (a line chart without a series field on
 `connection`, a choropleth with `x` still mapped) is refused naming what
 it needs. A family alone on an edit is only checked, not applied.
 
+**Summarised data through the API.** The interval readings (§3.4,
+"Already summarised data") are variations like any other, with names a
+program asks for: "Box plot from summary values", "Points with error
+bars", "Line with band", "Candlestick", "OHLC", "Range bars", "Dumbbell
+from two columns", and each one's horizontal or vertical twin. The
+vocabulary lists them with an `interval` entry saying which summaries
+each finds, in priority order, and where it puts them (`category`,
+`center` or the axis it leaves `empty`, a `series` on `connection`,
+its `drawAs` and `hue`). They read the data set's rows (`specReadsRows`)
+and are placed the way the Quickstart bar places them
+(`placeIntervals`, through `detectIntervalSummaries`): the channels the
+spec maps win, a mapped center picks the summary around it, and the
+rest is placed from the data with a note naming what was found
+(`"x" maps "service_line", "y" maps "los_median"; the intervals are
+los_q1 → los_q3 (box), los_min → los_max (whiskers), found from the
+columns' names and values`). Intervals the spec SENDS — From / To pairs
+in `settings.channelConfigs.interval.pairs`, or one ± variable on
+`interval` — win over the rows, which then aren't needed. With no rows
+and nothing sent, or rows that hold no summary the reading draws, the
+spec is refused saying what was looked for; so is a reading whose Draw
+as the intervals can't take (an OHLC with one pair). A family alone
+picks its first reading the mapped positions fit (`{"family":
+"errorBars", "encodings": {"y": "service_line"}}` is the horizontal
+one); the Violin / box and Dumbbell families named alone stay ordinary
+unless the spec maps an interval. An edit naming a reading keeps the
+intervals the chart holds and draws them its way (its Draw as, or the
+untouched default), placing a summary from the rows only when it holds
+none; an edit naming an ordinary variation keeps the intervals as
+before.
+
 **Derived variables through the API.** A spec's encoding names a field;
 `hue`, `outlineHue`, `opacity`, `area`, `shape`, `saturation` or
 `brightness` may instead take the structured marker
@@ -8310,36 +8458,6 @@ in the library:
   failure (a server rejecting a PUT) is reported as such, with a
   prompt to reload, rather than as "Imported N visualizations" over
   work that will be gone on the next load.
-**Summarised data through the API.** The interval readings (§3.4,
-"Already summarised data") are variations like any other, with names a
-program asks for: "Box plot from summary values", "Points with error
-bars", "Line with band", "Candlestick", "OHLC", "Range bars", "Dumbbell
-from two columns", and each one's horizontal or vertical twin. The
-vocabulary lists them with an `interval` entry saying which summaries
-each finds, in priority order, and where it puts them (`category`,
-`center` or the axis it leaves `empty`, a `series` on `connection`,
-its `drawAs` and `hue`). They read the data set's rows (`specReadsRows`)
-and are placed the way the Quickstart bar places them
-(`placeIntervals`, through `detectIntervalSummaries`): the channels the
-spec maps win, a mapped center picks the summary around it, and the
-rest is placed from the data with a note naming what was found
-(`"x" maps "service_line", "y" maps "los_median"; the intervals are
-los_q1 → los_q3 (box), los_min → los_max (whiskers), found from the
-columns' names and values`). Intervals the spec SENDS — From / To pairs
-in `settings.channelConfigs.interval.pairs`, or one ± variable on
-`interval` — win over the rows, which then aren't needed. With no rows
-and nothing sent, or rows that hold no summary the reading draws, the
-spec is refused saying what was looked for; so is a reading whose Draw
-as the intervals can't take (an OHLC with one pair). A family alone
-picks its first reading the mapped positions fit (`{"family":
-"errorBars", "encodings": {"y": "service_line"}}` is the horizontal
-one); the Violin / box and Dumbbell families named alone stay ordinary
-unless the spec maps an interval. An edit naming a reading keeps the
-intervals the chart holds and draws them its way (its Draw as, or the
-untouched default), placing a summary from the rows only when it holds
-none; an edit naming an ordinary variation keeps the intervals as
-before.
-
 
 The same import is also reachable from anywhere: the header's **New
 visualization** control is a split button. Its main segment starts a

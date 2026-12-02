@@ -19,6 +19,7 @@ import {
 	slotModulationUnitsResolver,
 } from "../../../lib/resolveLayerColor"
 import { OPACITY_SLOT_DEFS } from "../../../lib/opacitySlots"
+import { partSlotFields } from "../../../lib/partLegend"
 import {
 	applyPositionScale,
 	modulateColor,
@@ -209,7 +210,7 @@ export const overlayPatternDef = (
  * (`PatternConfig.violinField`): absent = the Pattern variable's scale, as
  * for the points; null = no variable (the default violin pattern alone); a
  * name = the body's own scale (`AestheticScales.violinPattern`). */
-const bodyPatternScales = (
+export const bodyPatternScales = (
 	aestheticScales: AestheticScales,
 	channelConfigs: ChannelConfigs
 ): AestheticScales => {
@@ -375,6 +376,21 @@ export const renderDistributionOverlays = (args: {
 	const { categoryField, valueField } = stripAxes
 	const toPx = (v: number) =>
 		applyPositionScale(stripAxes.valueScale, v, stripAxes.valueType)
+	// The variables the violin / box parts vary by (their color, opacity,
+	// shading, pattern): each body resolves them off its category's first
+	// row, so a legend hover on one lights the bodies drawn with its level.
+	const partFields = partSlotFields(channelConfigs, ["violinFill", "violinStroke"])
+	// The body's pattern varies by its own variable, or — on Auto, with picks
+	// of its own — by the Pattern variable.
+	const violinPatternField = bodyPatternScales(aestheticScales, channelConfigs).pattern?.field.name ?? null
+	const violinPicks = Object.values(channelConfigs.pattern?.violinOverrides ?? {}).some((v) => v !== "none")
+	if (violinPatternField && violinPicks && !partFields.includes(violinPatternField)) partFields.push(violinPatternField)
+	const firstRowOf = new Map<string, Row>()
+	if (categoryField && partFields.length > 0)
+		for (const r of rowsForChart) {
+			const cat = coerceCategory(r[categoryField])
+			if (cat !== null && !firstRowOf.has(cat)) firstRowOf.set(cat, r)
+		}
 
 	return (
 		<g aria-hidden>
@@ -387,6 +403,8 @@ export const renderDistributionOverlays = (args: {
 				// the category fades the other categories' parts and one on any
 				// other variable leaves them untouched.
 				const identity: Row = categoryField ? { [categoryField]: s.category } : {}
+				const first = firstRowOf.get(s.category)
+				for (const f of partFields) if (f !== categoryField && first && f in first) identity[f] = first[f]
 				// A "Violin / box fill" pattern tiles over the body's fill
 				// (`<PatternDefs>` emitted the def upfront, see
 				// `buildOverlayPatternDefs`).

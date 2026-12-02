@@ -1,0 +1,659 @@
+/** The legend a part's "Vary by" draws — "Encodings get legends".
+ *
+ * Every part the Color, Opacity, Saturation and Brightness menus style on its
+ * own (`lib/partTargets`) can vary by a variable: the Line, a radar's Polygon
+ * fill, the points on an area chart, a combo or a bubble map, Stems, the
+ * Regression line and its Confidence interval, the Violin / box fill and
+ * outline, the density curve's fill and outline, the Rug, and the marks' own
+ * Outline (its opacity, saturation and brightness — its color is the Outline
+ * color encoding, which has a legend of its own). So can the data labels'
+ * text color. Each such "Vary by" decodes in the legend (`planLegendSections`):
+ *  - **What counts** (`partLegendMembers`): an EXPLICIT pick only — the
+ *    visual's STORED slot names a variable (or, for the marks' Outline,
+ *    "Interval ends" while a Segment draws). An untouched part has no stored
+ *    slot: it draws one color, or follows the Color variable (a violin body,
+ *    a polygon, a confidence band, the points on a line take their series'
+ *    color), which the Color legend already decodes, so an untouched chart
+ *    gains nothing. The menus delete a stored slot that says only its
+ *    default, so a stored one is an edit — but for a color that varies by
+ *    Color's variable in Color's own colors, which FOLLOWS Color (a line
+ *    chart stores its Line that way when Color is mapped; labels take
+ *    Color's palette positions): the planner drops it like the untouched
+ *    default it is, whatever the combine toggle says. The intervals' parts are
+ *    the interval legend's (`lib/intervalLegend`); the Rug's and the density
+ *    curve's COLOR are the slot legends' (`legendSections`).
+ *  - **When it shows** (`partMemberVaries`): once two of its levels draw
+ *    differently — two different resolved colors, opacities, saturation or
+ *    brightness levels (a gradient's: two of its legend breaks). A "Vary by"
+ *    whose levels all resolve alike (every level picked the same color, a
+ *    flat range) adds nothing, the rule the thickness legend follows.
+ *  - **Combined** (`partMemberFolds`, `partComposes`): a member on a variable
+ *    another section shows FOLDS into it while it shows the same thing (a
+ *    Line picked "Vary by" Color's variable on Color's palette — what a line
+ *    chart stores when Color is mapped); the data labels fold while they take
+ *    Color's palette POSITIONS (their own palette, the default, at Color's
+ *    positions). One that differs is drawn THROUGH that section's swatches
+ *    where the part is drawn through the mark (the Line across a line
+ *    chart's point glyph, the marks' Outline around the swatch — as the
+ *    Outline color and the Interval line compose), else it keeps a section
+ *    of its own right after that one. "Combine legends with same variables"
+ *    off: nothing folds or composes.
+ *
+ * Pure: no store, no React. */
+
+import type {
+	ChannelConfigs,
+	ColorSlotKey,
+	DataLabelsConfig,
+	HueConfig,
+	ModulationSlotKey,
+	OpacitySlotKey,
+	TextColorRule,
+} from "./channelConfig"
+import { resolveLabelFill, labelHueScaleParts } from "./dataLabelsStyle"
+import { labelKeysFor, sectionKeysFor } from "./dataLabelsSelection"
+import { INTERVAL_ENDS_KEY } from "./intervalEnds"
+import { labelEntry } from "./labelPieces"
+import { resolveLegendBreaks } from "./legendBreaks"
+import { colorLinkSource, linkedCategoryColors, withLinkedColors } from "./linkedHueColors"
+import {
+	colorSections,
+	modulationSections,
+	opacitySections,
+	type PartsContext,
+} from "./markParts"
+import { opacityDefaultLevel, OPACITY_SLOT_DEFS } from "./opacitySlots"
+import type { PartId } from "./partTargets"
+import {
+	applyHueScale,
+	makeBrightnessScale,
+	makeHueScale,
+	makeOpacityScale,
+	makeSaturationScale,
+} from "./scales"
+import { resolveRuleColor } from "./textColorRules"
+import type { DataLabelsEncodings, Encodings, FieldType } from "./types"
+
+/** What a member varies. "pattern" is the Violin / box fill's own pattern
+ *  "Vary by" (the Pattern menu's), the one part pattern no other legend
+ *  decodes (the Interval fill's is the interval legend's). */
+export type PartLegendKind = "color" | "opacity" | "saturation" | "brightness" | "pattern"
+
+/** The part a member styles, and so the legend key it answers to (its
+ *  "Legends shown" toggle, title and title font): the menus' parts
+ *  (`PartId`), plus the data labels. */
+export type PartLegendPart =
+	| Extract<
+			PartId,
+			| "markOutline"
+			| "pointOutline"
+			| "pointFill"
+			| "line"
+			| "body"
+			| "stem"
+			| "regressionLine"
+			| "regressionBand"
+			| "violinFill"
+			| "violinOutline"
+			| "densityFill"
+			| "densityOutline"
+			| "rug"
+	  >
+	| "dataLabels"
+
+/** The legend key each part answers to. One per part, covering every menu
+ *  that varies it (its color, opacity, saturation and brightness), as the
+ *  Interval fill's and Interval line's keys do. */
+export const PART_LEGEND_KEYS = {
+	markOutline: "partMarkOutline",
+	pointOutline: "partPointOutline",
+	pointFill: "partPointFill",
+	line: "partLine",
+	body: "partBody",
+	stem: "partStem",
+	regressionLine: "partRegressionLine",
+	regressionBand: "partRegressionBand",
+	violinFill: "partViolinFill",
+	violinOutline: "partViolinOutline",
+	densityFill: "partDensityFill",
+	densityOutline: "partDensityOutline",
+	rug: "partRug",
+	dataLabels: "dataLabelColor",
+} as const satisfies Record<PartLegendPart, string>
+export type PartLegendKey = (typeof PART_LEGEND_KEYS)[PartLegendPart]
+
+/** The parts in the menus' one order (`PART_ORDER`), the data labels last. */
+export const PART_LEGEND_ORDER: readonly PartLegendPart[] = [
+	"markOutline",
+	"line",
+	"body",
+	"pointFill",
+	"pointOutline",
+	"stem",
+	"regressionLine",
+	"regressionBand",
+	"violinFill",
+	"violinOutline",
+	"densityFill",
+	"densityOutline",
+	"rug",
+	"dataLabels",
+]
+
+/** The stored slots one part keeps, by menu: the "family" a member belongs
+ *  to. The marks' own outline keeps its opacity under `border` and its
+ *  shading under `outline` (its color is the Outline color encoding). */
+export type PartFamily =
+	| "ownOutline"
+	| "line"
+	| "polygonFill"
+	| "areaPointFill"
+	| "areaPointOutline"
+	| "comboPointFill"
+	| "geoPointFill"
+	| "geoPointStroke"
+	| "stem"
+	| "regressionStroke"
+	| "regressionCiFill"
+	| "violinFill"
+	| "violinStroke"
+	| "rug"
+	| "densityCurveFill"
+	| "densityCurveStroke"
+	| "dataLabels"
+
+/** A family's slot key in each menu (null = that menu keeps none). */
+export const PART_FAMILY_SLOTS: Record<
+	PartFamily,
+	{ color: ColorSlotKey | null; opacity: OpacitySlotKey | null; modulation: ModulationSlotKey | null }
+> = {
+	ownOutline: { color: null, opacity: "border", modulation: "outline" },
+	line: { color: "line", opacity: "line", modulation: "line" },
+	polygonFill: { color: "polygonFill", opacity: "polygonFill", modulation: "polygonFill" },
+	areaPointFill: { color: "areaPointFill", opacity: "areaPointFill", modulation: "areaPointFill" },
+	areaPointOutline: { color: null, opacity: "areaPointOutline", modulation: "areaPointOutline" },
+	comboPointFill: { color: "comboPointFill", opacity: "comboPointFill", modulation: "comboPointFill" },
+	geoPointFill: { color: "geoPointFill", opacity: "geoPointFill", modulation: "geoPointFill" },
+	geoPointStroke: { color: "geoPointStroke", opacity: "geoPointStroke", modulation: "geoPointStroke" },
+	stem: { color: "stem", opacity: "stem", modulation: "stem" },
+	regressionStroke: { color: "regressionStroke", opacity: "regressionStroke", modulation: "regressionStroke" },
+	regressionCiFill: { color: "regressionCiFill", opacity: "regressionCiFill", modulation: "regressionCiFill" },
+	violinFill: { color: "violinFill", opacity: "violinFill", modulation: "violinFill" },
+	violinStroke: { color: "violinStroke", opacity: "violinStroke", modulation: "violinStroke" },
+	rug: { color: "rug", opacity: "rug", modulation: "rug" },
+	densityCurveFill: { color: "densityCurveFill", opacity: "densityCurveFill", modulation: "densityCurveFill" },
+	densityCurveStroke: {
+		color: "densityCurveStroke",
+		opacity: "densityCurveStroke",
+		modulation: "densityCurveStroke",
+	},
+	dataLabels: { color: null, opacity: null, modulation: null },
+}
+
+/** How a family draws in a swatch: a LINE across it (the Line, a Stem, the
+ *  Regression line, the density curve's outline), a rug's TICK, a BODY (a
+ *  polygon, a confidence band, a violin / box, the density curve's fill)
+ *  or its OUTLINE, a POINT glyph or its outline, the marks' own OUTLINE (a
+ *  glyph on a chart of glyphs, else a rectangle), or TEXT for the labels. */
+export type PartSwatchForm =
+	| "line"
+	| "tick"
+	| "body"
+	| "bodyOutline"
+	| "point"
+	| "pointOutline"
+	| "markOutline"
+	| "text"
+
+export const PART_SWATCH_FORM: Record<PartFamily, PartSwatchForm> = {
+	ownOutline: "markOutline",
+	line: "line",
+	polygonFill: "body",
+	areaPointFill: "point",
+	areaPointOutline: "pointOutline",
+	comboPointFill: "point",
+	geoPointFill: "point",
+	geoPointStroke: "pointOutline",
+	stem: "line",
+	regressionStroke: "line",
+	regressionCiFill: "body",
+	violinFill: "body",
+	violinStroke: "bodyOutline",
+	rug: "tick",
+	densityCurveFill: "body",
+	densityCurveStroke: "line",
+	dataLabels: "text",
+}
+
+/** One part's "Vary by" that draws a legend. */
+export type PartLegendMember = {
+	family: PartFamily
+	/** The part (its legend key: `PART_LEGEND_KEYS`). */
+	part: PartLegendPart
+	kind: PartLegendKind
+	/** The stored key: the slot in its menu's map, or — for the data labels —
+	 *  "" for the label layer's own Color, else the composed label's key (an
+	 *  in-memory piece key for a split label's variable; never stored). */
+	slot: string
+	/** The variable: its name, or Interval ends' in-memory key. */
+	field: string
+	/** The part as the menus title it on this chart ("Line", "Point outline",
+	 *  "Bar outline", "Polygon fill"). */
+	title: string
+}
+
+/** The families the menus' slot keys belong to (the marks' own outline under
+ *  two keys). Keys the part legend leaves to another legend are absent: the
+ *  intervals' parts (the interval legend), the regions of a dot map and a
+ *  flow diagram's nodes and ribbons (one level each, no "Vary by"). */
+const FAMILY_OF_KEY: Partial<Record<string, PartFamily>> = {
+	border: "ownOutline",
+	outline: "ownOutline",
+	line: "line",
+	polygonFill: "polygonFill",
+	areaPointFill: "areaPointFill",
+	areaPointOutline: "areaPointOutline",
+	comboPointFill: "comboPointFill",
+	geoPointFill: "geoPointFill",
+	geoPointStroke: "geoPointStroke",
+	stem: "stem",
+	regressionStroke: "regressionStroke",
+	regressionCiFill: "regressionCiFill",
+	violinFill: "violinFill",
+	violinStroke: "violinStroke",
+	rug: "rug",
+	densityCurveFill: "densityCurveFill",
+	densityCurveStroke: "densityCurveStroke",
+}
+
+/** Color slots whose "Vary by" another legend already decodes: the Rug's
+ *  and the density curve's colors draw the slot legends. */
+const COLOR_SLOT_LEGENDS: ReadonlySet<string> = new Set(["rug", "densityCurveFill", "densityCurveStroke"])
+
+/** The part a family is on this chart, from the part a menu section names
+ *  (`colorSections` & co. resolve the marks' own outline per chart). */
+const partOf = (family: PartFamily, sectionPart: PartId): PartLegendPart | null => {
+	if (family === "dataLabels") return "dataLabels"
+	return (PART_LEGEND_ORDER as readonly string[]).includes(sectionPart)
+		? (sectionPart as PartLegendPart)
+		: null
+}
+
+/** Every part "Vary by" that is an explicit pick (see the header), in the
+ *  menus' order — color, then opacity, saturation, brightness — for the
+ *  parts the chart draws and offers a "Vary by" for (`colorSections` & co.,
+ *  asked of the RENDER configs in `ctx`). `stored` is the visual's own
+ *  channel configs (an untouched part has no entry there). */
+export const partLegendMembers = (args: {
+	ctx: PartsContext
+	stored: ChannelConfigs
+	hasField: (name: string) => boolean
+	/** Interval ends' levels while a Segment draws (`intervalEndLevels`). */
+	endLevels: readonly string[]
+}): PartLegendMember[] => {
+	const { ctx, stored, hasField, endLevels } = args
+	const out: PartLegendMember[] = []
+	const push = (
+		key: string,
+		sectionPart: PartId,
+		title: string,
+		kind: PartLegendKind,
+		slot: { field?: string | null; measureSource?: string } | undefined
+	) => {
+		const family = FAMILY_OF_KEY[key]
+		if (!family || !slot) return
+		const part = partOf(family, sectionPart)
+		if (!part) return
+		let field: string | null = null
+		if (slot.field && hasField(slot.field)) field = slot.field
+		else if (
+			family === "ownOutline" &&
+			slot.measureSource === "intervalEnds" &&
+			endLevels.length > 0
+		)
+			field = INTERVAL_ENDS_KEY
+		if (field === null) return
+		out.push({ family, part, kind, slot: key, field, title })
+	}
+	for (const s of colorSections(ctx)) {
+		if (s.kind !== "slot" || !s.def.acceptsFieldMapping || COLOR_SLOT_LEGENDS.has(s.def.key)) continue
+		push(s.def.key, s.part, s.def.label, "color", stored.colorSlots?.[s.def.key])
+	}
+	for (const s of opacitySections(ctx)) {
+		if (s.kind !== "slot" || s.hideVaryBy || !s.def.acceptsFieldMapping) continue
+		push(s.def.key, s.part, s.def.label, "opacity", stored.opacitySlots?.[s.def.key])
+	}
+	for (const s of modulationSections(ctx)) {
+		if (s.kind !== "slot" || s.def.acceptsFieldMapping === false) continue
+		push(s.def.key, s.part, s.def.label, "saturation", stored.saturationSlots?.[s.def.key])
+		push(s.def.key, s.part, s.def.label, "brightness", stored.brightnessSlots?.[s.def.key])
+	}
+	// The Violin / box fill's pattern (the Pattern menu's "Vary by"): Auto
+	// follows the Pattern variable with picks of its own, a name its own
+	// variable, null none. A level with no pick draws plain (or the default
+	// body pattern), so it encodes something once some level has a pick.
+	const violin = colorSections(ctx).find((s) => s.kind === "slot" && s.def.key === "violinFill")
+	const pattern = stored.pattern
+	if (violin && hasPick(pattern?.violinOverrides)) {
+		const varyBy = pattern?.violinField
+		const field = varyBy === undefined ? (ctx.encodings.pattern?.field ?? null) : varyBy
+		const title = violin.kind === "slot" ? violin.def.label : "Violin / box fill"
+		if (field) push("violinFill", violin.part, title, "pattern", { field })
+	}
+	const rank = (m: PartLegendMember) => PART_LEGEND_ORDER.indexOf(m.part)
+	const kindRank = (m: PartLegendMember) => KIND_ORDER.indexOf(m.kind)
+	return out
+		.map((m, i) => ({ m, i }))
+		.sort((a, b) => rank(a.m) - rank(b.m) || kindRank(a.m) - kindRank(b.m) || a.i - b.i)
+		.map(({ m }) => m)
+}
+
+const KIND_ORDER: readonly PartLegendKind[] = ["color", "opacity", "saturation", "brightness", "pattern"]
+
+const hasPick = (map: Record<string, unknown> | undefined): boolean =>
+	!!map && Object.values(map).some((v) => v !== undefined && v !== null && v !== "none" && v !== "")
+
+/** The data labels' text-color "Vary by"s that are explicit picks: the label
+ *  layer's own Color (`dataLabelsEncodings.hue.field`) and, for a
+ *  multi-variable Value, each composed label's (and a split label's each
+ *  variable's) color slot that varies by a variable (`fieldColors` /
+ *  `pieces`). Only while labels draw at all (a Value mapped). */
+export const dataLabelColorMembers = (args: {
+	cfg: DataLabelsConfig
+	encodings: Pick<DataLabelsEncodings, "hue" | "value">
+	hasField: (name: string) => boolean
+}): PartLegendMember[] => {
+	const { cfg, encodings, hasField } = args
+	const value = encodings.value
+	const labelsDraw =
+		!!value?.field || (value?.multiField === true && (value.fields?.length ?? 0) > 0)
+	if (!labelsDraw) return []
+	const out: PartLegendMember[] = []
+	const member = (slot: string, field: string): PartLegendMember => ({
+		family: "dataLabels",
+		part: "dataLabels",
+		kind: "color",
+		slot,
+		field,
+		title: "Data labels",
+	})
+	const hue = encodings.hue?.field ?? null
+	if (hue && hasField(hue)) out.push(member("", hue))
+	if (value?.multiField === true) {
+		const keys = labelKeysFor(cfg, value)
+		for (const id of keys.keys) {
+			for (const key of sectionKeysFor(cfg, id, keys.pieces[id] ?? [], "color")) {
+				const field = labelEntry(cfg, "fieldColors", key)?.field
+				if (field && hasField(field)) out.push(member(key, field))
+			}
+		}
+	}
+	return out
+}
+
+/** A member's resolved look at a value: a color, or a level. */
+export type PartLook = string | number | null
+
+const normColor = (c: PartLook): PartLook => (typeof c === "string" ? c.trim().toLowerCase() : c)
+
+/** What the chart needs to resolve a member's look at a value. */
+export type PartLookContext = {
+	/** RENDER configs (the parts' palettes linked to Color's positions). */
+	configs: ChannelConfigs
+	/** Every value of the member's variable in the data (its scale's
+	 *  domain), or Interval ends' levels. */
+	values: readonly unknown[]
+	type: FieldType
+	/** The data labels, for a label member. */
+	dataLabels?: {
+		cfg: DataLabelsConfig
+		chartEncodings: Pick<Encodings, "hue">
+		/** The chart's Color variable's type (null = none). */
+		chartHueType: FieldType | null
+	}
+}
+
+/** The data labels' color at a value of `field`, as `DataLabelsLayer`
+ *  colors them: the label layer's own Color through its palette (Color's
+ *  palette positions linked in, `linkedCategoryColors`) or gradient, its
+ *  per-value overrides on top; a composed label's color slot through its
+ *  own scale. */
+const dataLabelColorAt = (
+	member: PartLegendMember,
+	ctx: PartLookContext
+): ((v: unknown) => string | null) => {
+	const dl = ctx.dataLabels
+	if (!dl) return () => null
+	const { cfg, chartEncodings, chartHueType } = dl
+	const { values, type, configs } = ctx
+	const link =
+		chartHueType && chartEncodings.hue?.field
+			? colorLinkSource(chartEncodings, configs, chartHueType)
+			: null
+	const linkHue = (hue: HueConfig | undefined, palette: readonly string[] | undefined) =>
+		withLinkedColors(hue, linkedCategoryColors(link, member.field, palette))
+	if (member.slot === "") {
+		const { hueConfig, customPalette } = labelHueScaleParts(cfg, type, configs)
+		const scale = hueConfig
+			? makeHueScale([...values], type, linkHue(hueConfig, customPalette), customPalette)
+			: null
+		return (v) => resolveLabelFill(cfg, v, scale ? applyHueScale(scale, v, type) : null, undefined)
+	}
+	const slot = labelEntry(cfg, "fieldColors", member.slot)
+	if (!slot?.field) return () => null
+	const palette = slot.palette && slot.palette.length > 0 ? slot.palette : undefined
+	const scale = makeHueScale([...values], type, linkHue(slot.hue, palette), palette)
+	return (v) => applyHueScale(scale, v, type) ?? slot.singleColor ?? cfg.color
+}
+
+/** A member's look at a value, as its part draws it: a color through the
+ *  slot's rules and scale (else its single color), an opacity / level
+ *  through the slot's scale (else its level). */
+export const partMemberResolver = (
+	member: PartLegendMember,
+	ctx: PartLookContext
+): ((v: unknown) => PartLook) => {
+	const { configs, values, type } = ctx
+	const domain = [...values]
+	if (member.family === "dataLabels") return dataLabelColorAt(member, ctx)
+	switch (member.kind) {
+		case "color": {
+			const slot = configs.colorSlots?.[member.slot as ColorSlotKey]
+			if (!slot) return () => null
+			const scale = makeHueScale(domain, type, slot.hue, slot.palette ?? undefined)
+			const rules: readonly TextColorRule[] | undefined = slot.colorRules
+			return (v) => resolveRuleColor(rules, v) ?? applyHueScale(scale, v, type) ?? slot.singleColor
+		}
+		case "opacity": {
+			const key = member.slot as OpacitySlotKey
+			const slot = configs.opacitySlots?.[key]
+			const scale = makeOpacityScale(domain, type, slot?.opacity)
+			const fallback = slot?.level ?? OPACITY_SLOT_DEFS[key]?.defaultLevel ?? 1
+			return (v) => scale(v as never) ?? fallback
+		}
+		case "saturation":
+		case "brightness": {
+			const map = member.kind === "saturation" ? "saturationSlots" : "brightnessSlots"
+			const slot = configs[map]?.[member.slot as ModulationSlotKey]
+			const make = member.kind === "saturation" ? makeSaturationScale : makeBrightnessScale
+			const scale = make(domain, type, slot?.range)
+			return (v) => scale(v as never) ?? slot?.level ?? null
+		}
+		case "pattern": {
+			// The level's pick, else the default body pattern (or none).
+			const pattern = configs.pattern
+			const fallback = `default:${pattern?.defaultViolinPattern ?? "none"}`
+			return (v) => {
+				const pick = pattern?.violinOverrides?.[String(v)]
+				return pick === undefined || pick === null ? fallback : String(pick)
+			}
+		}
+	}
+}
+
+/** The values a member is compared at: its variable's levels (categorical,
+ *  ordinal, Interval ends), or a gradient's legend breaks. */
+export const partProbes = (
+	values: readonly unknown[],
+	type: FieldType,
+	levels: readonly string[]
+): unknown[] =>
+	type === "quantitative" || type === "temporal"
+		? resolveLegendBreaks([...values], type, undefined, 5, 2)
+		: [...levels]
+
+/** THE rule: a part "Vary by" draws a legend once two of its levels resolve
+ *  to different looks. */
+export const partMemberVaries = (resolve: (v: unknown) => PartLook, probes: readonly unknown[]): boolean => {
+	const seen = new Set<PartLook>()
+	for (const p of probes) {
+		const look = normColor(resolve(p))
+		if (look === null) continue
+		seen.add(look)
+		if (seen.size > 1) return true
+	}
+	return false
+}
+
+/** The section a member could fold into: its channels (a Color / Opacity /
+ *  Saturation / Brightness / … section on the member's variable). */
+export type FoldTarget = { channels: readonly string[] }
+
+/** The palette Color draws a type with. */
+const huePaletteOf = (configs: ChannelConfigs, type: FieldType): readonly string[] | undefined =>
+	(type === "ordinal" ? (configs.ordinalPalette ?? configs.categoricalPalette) : configs.categoricalPalette) ??
+	undefined
+
+/** The look a section on the variable shows for a member's kind, at a
+ *  value: Color's color (its fill rules on top, as its swatches draw them),
+ *  the Opacity / Saturation / Brightness level. Null when the section shows
+ *  no such channel. */
+const targetResolver = (
+	kind: PartLegendKind,
+	target: FoldTarget,
+	ctx: PartLookContext
+): ((v: unknown) => PartLook) | null => {
+	const { configs, values, type } = ctx
+	const domain = [...values]
+	// A part's pattern is its own picks, never the points': it never folds.
+	if (kind === "pattern") return null
+	const channel = kind === "color" ? "hue" : kind
+	if (!target.channels.includes(channel)) return null
+	switch (kind) {
+		case "color": {
+			const scale = makeHueScale(domain, type, configs.hue, huePaletteOf(configs, type))
+			return (v) => resolveRuleColor(configs.fillColorRules, v) ?? applyHueScale(scale, v, type)
+		}
+		case "opacity": {
+			const scale = makeOpacityScale(domain, type, configs.opacity)
+			return (v) => scale(v as never) ?? null
+		}
+		case "saturation": {
+			const scale = makeSaturationScale(domain, type, configs.saturation)
+			return (v) => scale(v as never) ?? null
+		}
+		case "brightness": {
+			const scale = makeBrightnessScale(domain, type, configs.brightness)
+			return (v) => scale(v as never) ?? null
+		}
+		default:
+			return null
+	}
+}
+
+/** A member the reader already decodes from the section on its variable:
+ *  every probe resolves to the same look there. The data labels fold while
+ *  each level's label color is Color's — or the entry of the labels' own
+ *  palette at the POSITION Color's color holds in Color's palette (the
+ *  default: a label varying by Color's variable takes Color's positions in
+ *  the text palette). */
+export const partMemberFolds = (args: {
+	member: PartLegendMember
+	target: FoldTarget
+	probes: readonly unknown[]
+	ctx: PartLookContext
+}): boolean => {
+	const { member, target, probes, ctx } = args
+	const own = partMemberResolver(member, ctx)
+	const theirs = targetResolver(member.kind, target, ctx)
+	if (!theirs || probes.length === 0) return false
+	if (member.family === "dataLabels") {
+		const huePalette = (huePaletteOf(ctx.configs, ctx.type) ?? []).map((c) => c.trim().toLowerCase())
+		const labelPalette = labelPaletteOf(member, ctx)
+		return probes.every((p) => {
+			const mine = normColor(own(p))
+			const color = normColor(theirs(p))
+			if (mine === color) return true
+			const pos = typeof color === "string" ? huePalette.indexOf(color) : -1
+			if (pos < 0 || labelPalette.length === 0) return false
+			return normColor(labelPalette[pos % labelPalette.length] ?? null) === mine
+		})
+	}
+	return probes.every((p) => normColor(own(p)) === normColor(theirs(p)))
+}
+
+/** The palette a data-label member's colors come from (empty = none). */
+const labelPaletteOf = (member: PartLegendMember, ctx: PartLookContext): readonly string[] => {
+	const dl = ctx.dataLabels
+	if (!dl) return []
+	if (member.slot === "") return labelHueScaleParts(dl.cfg, ctx.type, ctx.configs).customPalette ?? []
+	return labelEntry(dl.cfg, "fieldColors", member.slot)?.palette ?? []
+}
+
+/** Members drawn THROUGH a section's swatches when they differ from it: the
+ *  connecting Line of a line chart or a combo (the line across the point
+ *  glyph, the swatch's dash route) and the marks' own Outline (around the
+ *  glyph or rectangle). Every other part — a body, a point on another part,
+ *  an overlay — can't be drawn through a mark's swatch and keeps a section
+ *  of its own. */
+export const partComposes = (
+	member: PartLegendMember,
+	canvas: { connectionRole?: string | null }
+): boolean =>
+	member.family === "ownOutline" || (member.family === "line" && canvas.connectionRole === "line")
+
+/** The level an opacity member's part draws at with none of its own, for the
+ *  chart at hand (`opacityDefaultLevel`). */
+export const partOpacityDefault = (key: OpacitySlotKey, ctx: PartsContext): number => {
+	const def = OPACITY_SLOT_DEFS[key]
+	if (!def) return 1
+	return opacityDefaultLevel(def, {
+		canvas: ctx.modeDef.canvas,
+		encodings: ctx.encodings,
+		configs: ctx.configs,
+		intervalDrawAs: ctx.interval?.drawAs ?? null,
+		computedOverlay: ctx.overlay,
+	})
+}
+
+/** The variables a group of parts (`families`) varies by in `configs`, for a
+ *  mark drawn once per group (a violin / box per category, a regression line
+ *  per group, an area layer): what a legend hover on one of their levels
+ *  matches against the group's representative row. */
+export const partSlotFields = (configs: ChannelConfigs, families: readonly PartFamily[]): string[] => {
+	const out = new Set<string>()
+	for (const family of families) {
+		const keys = PART_FAMILY_SLOTS[family]
+		const add = (f: string | null | undefined) => {
+			if (f) out.add(f)
+		}
+		if (keys.color) add(configs.colorSlots?.[keys.color]?.field)
+		if (keys.opacity) add(configs.opacitySlots?.[keys.opacity]?.field)
+		if (keys.modulation) {
+			add(configs.saturationSlots?.[keys.modulation]?.field)
+			add(configs.brightnessSlots?.[keys.modulation]?.field)
+		}
+	}
+	return [...out]
+}
+
+/** "Point outline color and opacity": a part's "Legends shown" toggle name,
+ *  for the chart's part title and what varies. */
+export const partLegendLabel = (title: string, kinds: readonly PartLegendKind[]): string => {
+	const ordered = KIND_ORDER.filter((k) => kinds.includes(k))
+	const list =
+		ordered.length <= 1
+			? (ordered[0] ?? "color")
+			: `${ordered.slice(0, -1).join(", ")} and ${ordered.at(-1) ?? ""}`
+	return `${title} ${list}`
+}

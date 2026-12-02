@@ -16,6 +16,7 @@ import {
 	slotModulationResolver,
 } from "../../../lib/resolveLayerColor"
 import { OPACITY_SLOT_DEFS } from "../../../lib/opacitySlots"
+import { partSlotFields } from "../../../lib/partLegend"
 import {
 	applyHueScale,
 	applyPositionScale,
@@ -26,6 +27,7 @@ import type { PlotInner } from "../../../lib/plotLayout"
 import { splitPolylineAtRange } from "../../../lib/dashRange"
 import { fitPolynomial, sampleRange } from "../../../lib/regression"
 import type { AestheticScales } from "../../../store/useAestheticScales"
+import { rowHighlight, type LegendHighlight } from "../../../store/useLegendHighlight"
 
 /** Regression line + optional pointwise-CI band over a two-quantitative
  * scatter. One fit over all rows, or one per value of the configured
@@ -43,6 +45,7 @@ export const RegressionLayer = ({
 	channelConfigs,
 	aestheticScales,
 	inner,
+	highlight = null,
 }: {
 	rows: Array<Record<string, unknown>>
 	xField: string
@@ -53,6 +56,10 @@ export const RegressionLayer = ({
 	channelConfigs: ChannelConfigs
 	aestheticScales: AestheticScales
 	inner: PlotInner
+	/** The hovered legend entry: a fit lights when its group, or a variable
+	 *  its line or band varies by (read off its first row, as the colors
+	 *  are), carries the hovered value, and fades otherwise. */
+	highlight?: LegendHighlight | null
 }) => {
 	const clipId = useId()
 	const reg = { ...DEFAULT_REGRESSION_CONFIG, ...regression }
@@ -120,6 +127,9 @@ export const RegressionLayer = ({
 		regDashArray !== null &&
 		(regMinPx !== null || regMaxPx !== null)
 
+	// The variables the line and the band vary by: a legend hover on one
+	// matches each fit's first row, the row its colors resolve off.
+	const partFields = partSlotFields(channelConfigs, ["regressionStroke", "regressionCiFill"])
 	const shadeLine = slotModulationResolver("regressionStroke", channelConfigs, aestheticScales)
 	const shadeBand = slotModulationResolver("regressionCiFill", channelConfigs, aestheticScales)
 	const shapes: React.ReactNode[] = []
@@ -252,8 +262,11 @@ export const RegressionLayer = ({
 			lineSegments.push({ key: "line", d: linePath, dashed: true })
 		}
 
+		const identity: Record<string, unknown> = groupField !== null ? { [groupField]: groupKey } : {}
+		for (const f of partFields) if (f !== groupField && f in slotRow) identity[f] = slotRow[f]
+		const mh = rowHighlight(highlight, identity)
 		shapes.push(
-			<g key={groupKey ?? "__all__"}>
+			<g key={groupKey ?? "__all__"} opacity={mh.opacityMul === 1 ? undefined : mh.opacityMul}>
 				{bandPath && (
 					<path d={bandPath} fill={bandFill} fillOpacity={bandOpacity} stroke="none" />
 				)}

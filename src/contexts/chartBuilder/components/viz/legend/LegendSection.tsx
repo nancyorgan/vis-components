@@ -24,6 +24,7 @@ import { OpacityLegend } from "./OpacityLegend"
 import { PatternLegend } from "./PatternLegend"
 import type { SegmentPatternContext } from "../../../lib/segmentPattern"
 import { ShapeLegend } from "./ShapeLegend"
+import { PartLegend, WithPartLooks, type PartSwatchContext } from "./PartLegend"
 import { ThicknessLegend, type ThicknessSwatchContext } from "./ThicknessLegend"
 import { DEFAULT_GRADIENT_BAR_STYLE } from "./swatches"
 
@@ -147,6 +148,9 @@ export type LegendSectionProps = {
 	/** Point markers sit on the chart's line: a line thickness folded into a
 	 *  swatch draws the point glyph across it. */
 	thicknessPoints?: boolean
+	/** How a part legend draws the chart's parts (its own section, or drawn
+	 *  through this one's swatches — `lib/partLegend`). */
+	partCtx?: PartSwatchContext | null
 }
 
 export const LegendSection = ({
@@ -190,6 +194,7 @@ export const LegendSection = ({
 	alignEntriesStart = false,
 	thicknessCtx = null,
 	thicknessPoints = false,
+	partCtx = null,
 }: LegendSectionProps) => {
 	const { field, type, values } = section
 	// User-pinned level ordering for this section's field (Fields reorder
@@ -338,10 +343,12 @@ export const LegendSection = ({
 				{section.kind === "combined" &&
 					(() => {
 						const combined = (
-							intervalLineFor?: Parameters<typeof CombinedGroupLegend>[0]["intervalLineFor"]
+							intervalLineFor?: Parameters<typeof CombinedGroupLegend>[0]["intervalLineFor"],
+							partLooksFor?: Parameters<typeof CombinedGroupLegend>[0]["partLooksFor"]
 						) => (
 							<CombinedGroupLegend
 								intervalLineFor={intervalLineFor}
+								partLooksFor={partLooksFor}
 								thickness={section.thickness}
 								thicknessPaint={thicknessCtx?.paint ?? null}
 								thicknessPoints={thicknessPoints}
@@ -398,11 +405,29 @@ export const LegendSection = ({
 							/>
 						)
 						// The Interval line on this variable with a look of its own:
-						// drawn through these swatches (lib/intervalLegend).
+						// drawn through these swatches (lib/intervalLegend); so are
+						// the Line and the marks' Outline (lib/partLegend).
+						const withParts = (
+							intervalLineFor?: Parameters<typeof CombinedGroupLegend>[0]["intervalLineFor"]
+						) =>
+							section.parts && section.parts.length > 0 && partCtx ? (
+								<WithPartLooks
+									section={section}
+									configs={configs}
+									ctx={partCtx}
+									render={(lookFor) => combined(intervalLineFor, lookFor)}
+								/>
+							) : (
+								combined(intervalLineFor)
+							)
 						return section.intervalLine ? (
-							<WithIntervalLine section={section} configs={configs} render={combined} />
+							<WithIntervalLine
+								section={section}
+								configs={configs}
+								render={(lineFor) => withParts(lineFor)}
+							/>
 						) : (
-							combined()
+							withParts()
 						)
 					})()}
 				{section.kind === "single" && section.channel === "hue" && (
@@ -527,6 +552,22 @@ export const LegendSection = ({
 						orientation={orientation}
 						entryColumns={entryColumns}
 						highlightField={highlightField}
+					/>
+				)}
+				{section.kind === "part" && partCtx && (
+					<PartLegend
+						section={section}
+						configs={configs}
+						ctx={partCtx}
+						swatchSize={hueSwatchSize}
+						pinnedOrder={pinnedOrder}
+						reverseCategorical={reverseCategorical}
+						orientation={orientation}
+						entryColumns={entryColumns}
+						highlightField={highlightField}
+						gradientLegendStyle={gradientLegendStyle}
+						gradientBarStyle={gradientBarStyle}
+						rampStyle={rampStyle}
 					/>
 				)}
 				{section.kind === "interval" && (

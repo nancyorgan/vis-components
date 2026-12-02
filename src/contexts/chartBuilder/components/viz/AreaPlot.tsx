@@ -15,6 +15,7 @@ import {
 	type PatternDefOptions,
 } from "../../lib/buildPatternDefs"
 import { buildLinePath } from "../../lib/linePath"
+import { partSlotFields } from "../../lib/partLegend"
 import {
 	DEFAULT_CONNECTION_CONFIG,
 	DEFAULT_RADIUS,
@@ -784,9 +785,22 @@ const buildAreas = ({
 }: BuildAreasArgs): React.ReactNode[] => {
 	// Legend-hover highlight: dim a layer whose group value doesn't match the
 	// hovered legend entry, mapping the hovered field back to its group channel.
+	// A variable the layer's Line or points vary by (a part "Vary by") reads
+	// the layer's first row, as their colors do: a legend hover on it
+	// matches that row.
+	const partFields = partSlotFields(channelConfigs, [
+		"line",
+		"areaPointFill",
+		"areaPointOutline",
+	])
 	const layerHighlight = (
-		groupValues: Partial<Record<string, string>>
-	): MarkHighlight => groupHighlight(highlight, groupValues, aestheticScales)
+		groupValues: Partial<Record<string, string>>,
+		firstRow?: Record<string, unknown>
+	): MarkHighlight => {
+		const partRow: Record<string, unknown> = {}
+		if (firstRow) for (const f of partFields) if (f in firstRow) partRow[f] = firstRow[f]
+		return groupHighlight(highlight, groupValues, aestheticScales, partRow)
+	}
 	const defaultFill = channelConfigs.defaultFill ?? FALLBACK_FILL
 	const patternBgOverride = channelConfigs.pattern?.backgroundColor ?? null
 	const thickness =
@@ -1087,12 +1101,12 @@ const buildAreas = ({
 	layerKeys.forEach((layerKey, layerIdx) => {
 		const meta = layerMeta.get(layerKey)
 		const groupValues = meta?.groupValues ?? {}
-		const mh = layerHighlight(groupValues)
 		// One polygon spans the layer across every stack: `{Variable}` fill,
 		// outline, and line-color rules test all of its rows.
 		const layerRows = aggregation.stacks.flatMap((st) =>
 			st.slices.flatMap((sl) => (sl.key === layerKey ? (sl.rows ?? []) : []))
 		)
+		const mh = layerHighlight(groupValues, layerRows[0])
 		const layerResolved = resolveLayerColor({
 			groupValues: groupValues as Partial<
 				Record<

@@ -51,6 +51,7 @@ export const planLegendSwatches = (base: LegendPanelBase) => {
 		densityCurveLegendMapped,
 		intervalLegendFields,
 		thicknessLegendFields,
+		partLegendFields,
 		coalescedSlots,
 		quantChannelGroups,
 		opacityMeasureActive,
@@ -409,6 +410,8 @@ export const planLegendSwatches = (base: LegendPanelBase) => {
 		// swatches under the same toggle (lib/thicknessLegend): one count per
 		// variable, however many strokes vary by it.
 		for (const f of thicknessLegendFields) count(f)
+		// A part's color / opacity / shading likewise (lib/partLegend).
+		for (const f of partLegendFields) count(f)
 		for (const n of byField.values()) if (n >= 2) return true
 		return false
 	})()

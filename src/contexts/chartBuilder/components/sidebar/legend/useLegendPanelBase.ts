@@ -35,6 +35,7 @@ import { useChartModeDef } from "../../../store/useChartModeDef"
 import { useCurrentDatasetView } from "../../../store/useCurrentDatasetView"
 import { useCurrentTheme } from "../../../store/useCurrentTheme"
 import { useIntervalLegend } from "../../../store/useIntervalLegend"
+import { usePartLegend } from "../../../store/usePartLegend"
 import { useThicknessLegend } from "../../../store/useThicknessLegend"
 
 /** What every Legend subsection reads: the legend config merged over its
@@ -154,9 +155,17 @@ export const useLegendPanelBase = () => {
 	const mappedLegendChannels = LEGEND_CHANNELS.filter((ch) => {
 		// A measure source (Count/Density) counts as "mapped" for hue / opacity
 		// even though it has no field — as does a hierarchy-derived hue.
+		// So does any channel the tree modes vary by Top-level group /
+		// Nesting depth (legendSections' derived sections).
+		const derivedMapped =
+			(ch === "saturation" || ch === "brightness" || ch === "opacity" || ch === "pattern") &&
+			isHierarchyModeId(modeDef.id) &&
+			!!encodings.connection?.field &&
+			packedSourceOf(encodings[ch]) !== null
 		const measureMapped =
 			(ch === "hue" && (hueMeasureActive || hueDerivedActive)) ||
-			(ch === "opacity" && opacityMeasureActive)
+			(ch === "opacity" && opacityMeasureActive) ||
+			derivedMapped
 		if (!encodings[ch]?.field && !measureMapped) return false
 		if (ch === "length" && modeDef.legend.hideLengthInThisMode) return false
 		if (ch === "angle" && modeDef.legend.hideAngleInThisMode) return false
@@ -193,6 +202,7 @@ export const useLegendPanelBase = () => {
 					dataset,
 					overrides,
 					labels,
+					storedConfigs: configs,
 					legendCfg: { ...merged, hidden: effHidden },
 					modeDef,
 					insideExtras: { top: 0, right: 0, bottom: 0, left: 0 },
@@ -207,6 +217,9 @@ export const useLegendPanelBase = () => {
 	// A stroke's thickness varying by a variable draws a legend too
 	// (lib/thicknessLegend): one "Legends shown" toggle per stroke.
 	const thicknessLegend = useThicknessLegend()
+	// A part's color / opacity / saturation / brightness varying by a
+	// variable draws a legend too (lib/partLegend): one toggle per part.
+	const partLegend = usePartLegend()
 
 	// When every mapped legend channel is hidden via the "Legends shown"
 	// toggles, the legend won't render at all — so the position / border /
@@ -218,7 +231,8 @@ export const useLegendPanelBase = () => {
 		(rugLegendMapped && !effHidden.rug) ||
 		(densityCurveLegendMapped && !effHidden.densityCurve) ||
 		intervalLegend.sections.length > 0 ||
-		thicknessLegend.sections.length > 0
+		thicknessLegend.sections.length > 0 ||
+		partLegend.mapped.some(({ key }) => !effHidden[key])
 
 	// Quantitative-legend channels that are mapped to a quant/temporal/
 	// ordinal-numeric field AND not user-hidden via the "Legends shown"
@@ -311,6 +325,8 @@ export const useLegendPanelBase = () => {
 		intervalLegendFields: intervalLegend.fields,
 		thicknessLegendMapped: thicknessLegend.mapped,
 		thicknessLegendFields: thicknessLegend.fields,
+		partLegendMapped: partLegend.mapped,
+		partLegendFields: partLegend.fields,
 		coalescedSlots,
 		anyLegendVisible,
 		quantChannelGroups,

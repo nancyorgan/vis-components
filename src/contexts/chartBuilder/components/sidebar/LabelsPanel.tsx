@@ -63,6 +63,7 @@ import { useCurrentTheme } from "../../store/useCurrentTheme"
 import { useFacetTitleLinkedColors } from "../../store/useFacetTitleLinkedColors"
 import { useIntervalPlan } from "../../store/useIntervalPlan"
 import { useIntervalLegend } from "../../store/useIntervalLegend"
+import { usePartLegend } from "../../store/usePartLegend"
 import { useThicknessLegend } from "../../store/useThicknessLegend"
 import {
 	useFamilyDisplayName,
@@ -244,6 +245,13 @@ export const LabelsPanel = () => {
 	if (derivedHueSource && encodings.connection?.field) {
 		derivedLegendLabels.hue = PACKED_DERIVED_LABELS[derivedHueSource]
 	}
+	// Saturation / Brightness / Opacity / Pattern by a derived source draw
+	// their sections too.
+	if (isHierarchyModeId(modeDef.id) && encodings.connection?.field)
+		for (const ch of ["saturation", "brightness", "opacity", "pattern"] as const) {
+			const source = packedSourceOf(encodings[ch])
+			if (source) derivedLegendLabels[ch] = PACKED_DERIVED_LABELS[source]
+		}
 	const histMeasure = dataset
 		? resolveHistogramMeasure(
 				encodings,
@@ -292,8 +300,14 @@ export const LabelsPanel = () => {
 	const legendTitleGroups: LegendChannel[][] = []
 	if (combineLegends) {
 		const byField = new Map<string, number>()
+		// Channels varying by one hierarchy-derived source share its section.
+		const derivedKey = (ch: EncodingLegendChannel): string | null => {
+			if (!isHierarchyModeId(modeDef.id)) return null
+			const source = packedSourceOf(encodings[ch])
+			return source ? `derived:${source}` : null
+		}
 		for (const ch of activeLegendChannels) {
-			const f = legendEncodings[ch]?.field
+			const f = legendEncodings[ch]?.field ?? derivedKey(ch)
 			const idx = f ? byField.get(f) : undefined
 			if (f && idx !== undefined) {
 				legendTitleGroups[idx].push(ch)
@@ -321,6 +335,15 @@ export const LabelsPanel = () => {
 	const legendRowName: Partial<Record<LegendChannel, string>> = {}
 	for (const { key, label } of thicknessLegend.mapped) legendRowName[key] = label
 	for (const section of thicknessLegend.sections) {
+		legendTitleGroups.push([...section.legendKeys])
+		for (const key of section.legendKeys) intervalTitleFallback[key] = section.field
+	}
+	// The part legends drawn on their own (lib/partLegend): one row each,
+	// named for the chart's part ("Line color"). One folded into, or drawn
+	// through, another legend is titled by that one's.
+	const partLegend = usePartLegend()
+	for (const { key, label } of partLegend.mapped) legendRowName[key] = label
+	for (const section of partLegend.sections) {
 		legendTitleGroups.push([...section.legendKeys])
 		for (const key of section.legendKeys) intervalTitleFallback[key] = section.field
 	}

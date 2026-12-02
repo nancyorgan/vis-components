@@ -3,6 +3,7 @@ import type { CSSProperties } from "react"
 import type {
 	ChannelConfigs,
 	ColorSlotKey,
+	DataLabelsConfig,
 	HueConfig,
 } from "./channelConfig"
 import { densityCurveGroupField, densityCurveOn } from "./colorSlots"
@@ -16,6 +17,7 @@ import {
 	isHierarchyModeId,
 	PACKED_DERIVED_LABELS,
 	packedSourceOf,
+	type PackedDerivedSource,
 	topLevelGroupNames,
 } from "./packedMeasure"
 import { LEGEND_CANDIDATE_CHANNELS } from "./channels"
@@ -106,9 +108,27 @@ import {
 	makeShapeIndexer,
 } from "./scales"
 import type { HueScale } from "./scales"
+import {
+	PART_LEGEND_KEYS,
+	dataLabelColorMembers,
+	partComposes,
+	partLegendMembers,
+	partMemberFolds,
+	partMemberResolver,
+	partMemberVaries,
+	partProbes,
+	type PartLegendKey,
+	type PartLegendMember,
+} from "./partLegend"
 import { applyLevelOrder } from "./smartSort"
 import { SWATCH_BOX_PAD, swatchGlyphBox } from "./swatchBox"
-import type { DatasetView, EncodingChannel, Encodings, FieldType } from "./types"
+import type {
+	DataLabelsEncodings,
+	DatasetView,
+	EncodingChannel,
+	Encodings,
+	FieldType,
+} from "./types"
 import { uniqueValues } from "./uniqueFieldValues"
 import {
 	isGlyphSection,
@@ -278,6 +298,11 @@ export type CombinedSection = {
 	 *  glyph or bar outlined, at its level's thickness
 	 *  (`lib/thicknessLegend`). */
 	thickness?: ThicknessFold[]
+	/** Parts varying by this section's variable with a look of their own
+	 *  that are drawn through its swatches (`lib/partLegend`'s
+	 *  `partComposes`): the Line across each swatch in its level's color /
+	 *  opacity / shading, the marks' Outline around it. */
+	parts?: PartLegendMember[]
 }
 /** A color slot (e.g. the rug) mapped to a field. Slots live outside the
  * encodings map, so they're built separately and rendered as a categorical
@@ -342,12 +367,36 @@ export type ThicknessSection = {
 	highlightField: string
 	members: ThicknessLegendMember[]
 }
+/** Parts whose color / opacity / saturation / brightness varies by a
+ *  variable no other section shows the same way (`lib/partLegend`): one
+ *  section per variable — a real one, or Interval ends — each swatch drawn
+ *  as the part looks (a line, a body, a point, an outline, text). */
+export type PartSection = {
+	kind: "part"
+	/** The legend key the title / font answer to: its first member's part. */
+	legendKey: PartLegendKey
+	/** Every member's part key, for its "Legends shown" / title rows. */
+	legendKeys: PartLegendKey[]
+	/** The variable's name, or "Interval ends". */
+	field: string
+	type: FieldType
+	/** The variable's values (a gradient's domain), or Interval ends'
+	 *  levels. */
+	values: unknown[]
+	/** Hover-highlight key: the variable, or Interval ends' in-memory key. */
+	highlightField: string
+	members: PartLegendMember[]
+	/** Strokes whose thickness varies by this variable too, drawn in the
+	 *  same swatches (the Line's, the marks' Outline's). */
+	thickness?: ThicknessFold[]
+}
 export type SectionInfo =
 	| SingleSection
 	| CombinedSection
 	| SlotSection
 	| IntervalSection
 	| ThicknessSection
+	| PartSection
 
 /** The key a section's swatch settings (shape / size / outline) live
  *  under: its LEAD channel — the first group channel on the field, which is
@@ -372,13 +421,14 @@ export const sectionTitleKey = (s: SectionInfo): LegendChannel =>
 			: s.legendKey
 
 /** Every channel a section's swatches depict (see legendSwatchControls). An
- * interval or thickness section's swatch IS the mark: no swatch controls. */
+ * interval, thickness or part section's swatch IS the mark: no swatch
+ * controls. */
 export const sectionSwatchMembers = (s: SectionInfo): SwatchMember[] =>
 	s.kind === "combined"
 		? [...s.channels]
 		: s.kind === "single"
 			? [s.channel as SwatchMember]
-			: s.kind === "interval" || s.kind === "thickness"
+			: s.kind === "interval" || s.kind === "thickness" || s.kind === "part"
 				? []
 				: ["rug"]
 
@@ -493,6 +543,9 @@ export type PlanLegendSectionsInput = {
 	 *  measurement, outside the editor's inside layout) leaves the position
 	 *  exactly as the coords place it. */
 	insideSize?: { width: number; height: number }
+	/** The data labels as they draw (RENDER config and encodings), for their
+	 *  text-color "Vary by" (`lib/partLegend`). Omitted = no labels. */
+	dataLabels?: { cfg: DataLabelsConfig; encodings: DataLabelsEncodings } | null
 	/** User-pinned per-field level orders (Fields reorder UI). Only consulted
 	 *  to resolve the facet panel partition for the histogram measure-color
 	 *  domain — ordering decides WHICH wrap-mode panels survive grid
@@ -569,6 +622,7 @@ export const planLegendSections = ({
 	swatchTheme,
 	themePadding,
 	measureText,
+	dataLabels,
 }: PlanLegendSectionsInput): LegendPlan | null => {
 	// Interval ends (lib/intervalEnds): Color / Shape / Size varying a
 	// Segment's ends by it read as one more variable, keyed on its in-memory
@@ -780,21 +834,29 @@ export const planLegendSections = ({
 		})
 	}
 
-	// --- Hierarchy-derived Color (Top-level group / Nesting depth) ---
-	// In the tree modes Fill color can vary by a DERIVED source instead of a
-	// field (see packedMeasure.ts); that has no `encodings.hue.field`, so the
-	// loop above skips it. Add a discrete Color section over the same STABLE
+	// --- Hierarchy-derived channels (Top-level group / Nesting depth) ---
+	// In the tree modes Fill color — and Saturation, Brightness, Opacity and
+	// Pattern — can vary by a DERIVED source instead of a field (see
+	// packedMeasure.ts); that has no `encodings[ch].field`, so the loop above
+	// skips it. Add a discrete section per source over the same STABLE
 	// dataset-order domain the renderer scales with (`topLevelGroupNames` /
 	// `hierarchyDepthLevels` — the recipe useHierarchyScaffold and the Color
 	// panel share), so palette slots line up with the marks and the sidebar's
-	// override swatches. It leads the legend like a field-backed Color
-	// section would, honors the "Legends shown" toggle, and keys hover on the
-	// scaffold's derived sentinel since no column carries the value.
-	const derivedHueSource = isHierarchyModeId(modeDef.id)
-		? packedSourceOf(encodings.hue)
-		: null
+	// override swatches: Color alone as the Color section it always was, the
+	// channels on one source combined into composed swatches like channels
+	// sharing a field ("Combine legends with same variables" off: one each).
+	// They lead the legend like field-backed sections would, honor the
+	// "Legends shown" toggles, and key hover on the scaffold's derived
+	// sentinel since no column carries the value.
 	const derivedParentField = encodings.connection?.field
-	if (derivedHueSource && derivedParentField && !legendCfg.hidden.hue) {
+	const derivedBySource = new Map<PackedDerivedSource, GroupChannel[]>()
+	if (isHierarchyModeId(modeDef.id) && derivedParentField)
+		for (const ch of ["hue", "saturation", "brightness", "opacity", "pattern"] as const) {
+			const source = packedSourceOf(encodings[ch])
+			if (!source || legendCfg.hidden[ch]) continue
+			derivedBySource.set(source, [...(derivedBySource.get(source) ?? []), ch])
+		}
+	if (derivedParentField && derivedBySource.size > 0) {
 		const valueField = encodings.area?.field ?? null
 		const idField = resolveHierarchyIdField(
 			configs.connection?.hierarchyIdField ?? null,
@@ -803,21 +865,30 @@ export const planLegendSections = ({
 			derivedParentField,
 			valueField
 		)
-		const values =
-			derivedHueSource === "rootGroup"
-				? topLevelGroupNames(dataset.rows, derivedParentField, idField, valueField)
-				: hierarchyDepthLevels(dataset.rows, derivedParentField, idField, valueField)
-		if (values.length > 0) {
-			sections.unshift({
-				kind: "single",
-				channel: "hue",
-				field: PACKED_DERIVED_LABELS[derivedHueSource],
+		const derived: SectionInfo[] = []
+		for (const [source, chans] of derivedBySource) {
+			const values =
+				source === "rootGroup"
+					? topLevelGroupNames(dataset.rows, derivedParentField, idField, valueField)
+					: hierarchyDepthLevels(dataset.rows, derivedParentField, idField, valueField)
+			if (values.length === 0) continue
+			const base = {
+				field: PACKED_DERIVED_LABELS[source],
 				// rootGroup is categorical; depth is ORDINAL (ordered levels,
 				// colored through the ordinal palettes) — same as the marks.
-				type: derivedHueSource === "rootGroup" ? "categorical" : "ordinal",
+				type: (source === "rootGroup" ? "categorical" : "ordinal") as FieldType,
 				values,
-				highlightField: hierarchyHighlightField(derivedHueSource),
-			})
+				highlightField: hierarchyHighlightField(source),
+			}
+			const groups = legendCfg.combineSameVariable !== false ? [chans] : chans.map((c) => [c])
+			for (const g of groups) {
+				if (g.length === 1 && g[0] === "hue") derived.push({ kind: "single", channel: "hue", ...base })
+				else derived.push({ kind: "combined", channels: g, ...base, titleChannel: g[0] })
+			}
+		}
+		for (let i = derived.length - 1; i >= 0; i--) {
+			const s = derived[i]
+			if (s) sections.unshift(s)
 		}
 	}
 
@@ -993,6 +1064,127 @@ export const planLegendSections = ({
 		}
 	}
 
+	// The chart's parts as the menus see them (what draws, what each is
+	// called), for the part and thickness legends below.
+	const partsCtx: PartsContext = {
+		modeDef,
+		encodings: storedEncodings,
+		configs,
+		pureDensityCurve: isPureDensityCurve(modeDef, storedEncodings, configs, typeOfField),
+		interval: intervalPlan,
+		overlay: resolveComputedOverlay(modeDef.canvas, storedEncodings, configs, typeOfField, intervalPlan),
+	}
+	const legendTitleOf = (k: LegendChannel): string => labels.legendTitles?.[k]?.trim() ?? ""
+	const carrierTitleKey = (t: CombinedSection | SingleSection): LegendChannel =>
+		(t.kind === "combined" ? (t.titleChannel ?? t.channels[0]) : (t.titleChannel ?? t.channel)) as LegendChannel
+
+	// --- Parts (lib/partLegend) ---
+	// Every part whose color / opacity / saturation / brightness the user
+	// varied by a variable (an explicit pick, with levels that differ), and
+	// the data labels' text color. A member the section on its variable
+	// already shows folds away; the Line of a line chart and the marks'
+	// Outline that differ are drawn through that section's swatches; the
+	// rest is one section per variable, right after the section on its
+	// variable (with none, after the rest).
+	{
+		const combine = legendCfg.combineSameVariable !== false
+		const chartHueField = storedEncodings.hue?.field ?? null
+		const members: PartLegendMember[] = [
+			...partLegendMembers({ ctx: partsCtx, stored: storedConfigs ?? configs, hasField, endLevels }),
+			...(dataLabels
+				? dataLabelColorMembers({ cfg: dataLabels.cfg, encodings: dataLabels.encodings, hasField })
+				: []),
+		].filter((m) => !legendCfg.hidden[PART_LEGEND_KEYS[m.part]])
+		const groups: { field: string; members: PartLegendMember[] }[] = []
+		for (const m of members) {
+			const group = groups.find((g) => g.field === m.field)
+			if (group) group.members.push(m)
+			else groups.push({ field: m.field, members: [m] })
+		}
+		for (const group of groups) {
+			const ends = group.field === INTERVAL_ENDS_KEY
+			const type: FieldType = ends ? intervalEndsType("hue") : typeOfField(group.field)
+			const name = group.field
+			const values: unknown[] = ends ? [...endLevels] : dataset.rows.map((r) => r[name])
+			const probes = partProbes(values, type, ends ? endLevels : levelsOf(name))
+			const lookCtx = {
+				configs,
+				values,
+				type,
+				...(dataLabels
+					? {
+							dataLabels: {
+								cfg: dataLabels.cfg,
+								chartEncodings: storedEncodings,
+								chartHueType: chartHueField ? typeOfField(chartHueField) : null,
+							},
+						}
+					: {}),
+			}
+			// Appears only when it shows: two levels draw differently. A color
+			// on Color's variable in Color's own colors FOLLOWS Color — what a
+			// line chart stores for its Line when Color is mapped, labels at
+			// Color's palette positions: the untouched default, which adds
+			// nothing whether or not legends combine (or Color's shows).
+			let kept = group.members.filter(
+				(m) =>
+					partMemberVaries(partMemberResolver(m, lookCtx), probes) &&
+					!(
+						m.kind === "color" &&
+						chartHueField === group.field &&
+						partMemberFolds({ member: m, target: { channels: ["hue"] }, probes, ctx: lookCtx })
+					)
+			)
+			if (kept.length === 0) continue
+			const atIndex = sections.findIndex(
+				(t) => (t.kind === "combined" || t.kind === "single") && (t.highlightField ?? t.field) === group.field
+			)
+			const target = atIndex >= 0 ? sections[atIndex] : undefined
+			const carrier = target?.kind === "combined" || target?.kind === "single" ? target : null
+			if (combine && carrier) {
+				const channels = carrier.kind === "combined" ? carrier.channels : [carrier.channel]
+				kept = kept.filter((member) => !partMemberFolds({ member, target: { channels }, probes, ctx: lookCtx }))
+				if (kept.length === 0) continue
+			}
+			// Drawn through the section's swatches: the Line across them, the
+			// marks' Outline around them — while combining, on a list of
+			// levels, under the section's own title.
+			if (combine && carrier?.kind === "combined" && type !== "quantitative" && type !== "temporal") {
+				const hostTitle = legendTitleOf(carrierTitleKey(carrier))
+				const through = kept.filter((m) => {
+					const own = legendTitleOf(PART_LEGEND_KEYS[m.part])
+					return partComposes(m, modeDef.canvas) && (own === "" || own === hostTitle)
+				})
+				if (through.length > 0) {
+					carrier.parts = [...(carrier.parts ?? []), ...through]
+					kept = kept.filter((m) => !through.includes(m))
+				}
+				if (kept.length === 0) continue
+			}
+			const legendKeys = [...new Set(kept.map((m) => PART_LEGEND_KEYS[m.part]))]
+			const section: PartSection = {
+				kind: "part",
+				legendKey: legendKeys[0] as PartLegendKey,
+				legendKeys,
+				field: ends ? INTERVAL_ENDS_LABEL : name,
+				type,
+				values,
+				highlightField: group.field,
+				members: kept,
+			}
+			let after = atIndex
+			while (
+				after >= 0 &&
+				(sections[after + 1]?.kind === "interval" ||
+					sections[after + 1]?.kind === "thickness" ||
+					sections[after + 1]?.kind === "part")
+			)
+				after++
+			if (atIndex >= 0) sections.splice(after + 1, 0, section)
+			else sections.push(section)
+		}
+	}
+
 	// --- Thickness (lib/thicknessLegend) ---
 	// Every stroke whose thickness varies by a variable, by the thickness
 	// rule — the marks' outline, segments, the line (the Interval line's is
@@ -1005,14 +1197,6 @@ export const planLegendSections = ({
 	// the rest). "Combine legends with same variables" off, or a distinct
 	// title given to the thickness legend, keeps it a section of its own.
 	{
-		const partsCtx: PartsContext = {
-			modeDef,
-			encodings: storedEncodings,
-			configs,
-			pureDensityCurve: isPureDensityCurve(modeDef, storedEncodings, configs, typeOfField),
-			interval: intervalPlan,
-			overlay: resolveComputedOverlay(modeDef.canvas, storedEncodings, configs, typeOfField, intervalPlan),
-		}
 		const members = thicknessLegendMembers({
 			sizeSections: sizeSections(partsCtx),
 			configs,
@@ -1022,7 +1206,7 @@ export const planLegendSections = ({
 			endLevels,
 		}).filter((m) => !legendCfg.hidden[THICKNESS_LEGEND_KEYS[m.stroke]])
 		const combine = legendCfg.combineSameVariable !== false
-		const titleOfKey = (k: LegendChannel): string => labels.legendTitles?.[k]?.trim() ?? ""
+		const titleOfKey = legendTitleOf
 		const groups: { field: string; members: ThicknessLegendMember[] }[] = []
 		for (const m of members) {
 			const group = groups.find((g) => g.field === m.field)
@@ -1062,6 +1246,32 @@ export const planLegendSections = ({
 				]
 				continue
 			}
+			// No section draws the marks on this variable, but a part section
+			// does draw the stroke (the Line, the marks' Outline): its
+			// swatches take each level's thickness too.
+			const partHost = combine
+				? sections.find(
+						(t): t is PartSection =>
+							t.kind === "part" &&
+							t.highlightField === group.field &&
+							group.members.every((m) =>
+								t.members.some((pm) =>
+									m.stroke === "line" ? pm.family === "line" : m.stroke === "outline" && pm.family === "ownOutline"
+								)
+							) &&
+							group.members.every((m) => {
+								const own = titleOfKey(THICKNESS_LEGEND_KEYS[m.stroke])
+								return own === "" || own === titleOfKey(t.legendKey)
+							})
+					)
+				: undefined
+			if (partHost) {
+				partHost.thickness = [
+					...(partHost.thickness ?? []),
+					...group.members.map((m) => ({ stroke: m.stroke, widths: m.widths })),
+				]
+				continue
+			}
 			const legendKeys = group.members.map((m) => THICKNESS_LEGEND_KEYS[m.stroke])
 			const section: ThicknessSection = {
 				kind: "thickness",
@@ -1074,7 +1284,12 @@ export const planLegendSections = ({
 				members: group.members,
 			}
 			let after = atIndex
-			while (after >= 0 && (sections[after + 1]?.kind === "interval" || sections[after + 1]?.kind === "thickness"))
+			while (
+				after >= 0 &&
+				(sections[after + 1]?.kind === "interval" ||
+					sections[after + 1]?.kind === "thickness" ||
+					sections[after + 1]?.kind === "part")
+			)
 				after++
 			if (atIndex >= 0) sections.splice(after + 1, 0, section)
 			else sections.push(section)
@@ -1147,7 +1362,7 @@ export const planLegendSections = ({
 	if (legendCfg.combineSameVariable !== false) {
 		const titleOf = (s: SectionInfo): string =>
 			labels.legendTitles?.[
-				s.kind === "slot" || s.kind === "interval" || s.kind === "thickness"
+				s.kind === "slot" || s.kind === "interval" || s.kind === "thickness" || s.kind === "part"
 					? s.legendKey
 					: ((s.kind === "combined"
 							? (s.titleChannel ?? s.channels[0])
@@ -1214,6 +1429,9 @@ export const planLegendSections = ({
 	// truncating its label.
 	const COMPOSED_SWATCH_W = 22
 	const INTERVAL_SWATCH_W = 22
+	// A part section's swatch (`PartSwatch`): a line, body, point or text
+	// sample in a fixed box.
+	const PART_SWATCH_W = 24
 	const SWATCH_PAD = 4
 	const ANGLE_SWATCH_W = 24
 	const OPACITY_SWATCH_W = 22
@@ -1357,6 +1575,8 @@ export const planLegendSections = ({
 	const sectionSwatchW = (s: SectionInfo): number => {
 		const key = sectionKeyOf(s)
 		if (s.kind === "thickness") return strokeSwatchW(s.members)
+		if (s.kind === "part")
+			return Math.max(PART_SWATCH_W, s.thickness ? strokeSwatchW(s.thickness) : 0)
 		if (s.kind === "single") {
 			switch (s.channel) {
 				case "length":
@@ -1457,6 +1677,16 @@ export const planLegendSections = ({
 							s.channels.includes(c as never),
 						) as QuantitativeLegendChannel | undefined) ?? null)
 					: null
+		// A part section on a number or a date lists its legend breaks.
+		if (s.kind === "part" && (s.type === "quantitative" || s.type === "temporal")) {
+			uniques.clear()
+			const breaks = resolveLegendBreaks(s.values, s.type, undefined, 5, 2)
+			const fmt = buildLegendFormatter("", defaultLegendFormatter(breaks, s.type), {
+				values: breaks,
+				type: s.type,
+			})
+			for (const b of breaks) uniques.add(fmt(b))
+		}
 		if (channelKey && (s.type === "quantitative" || s.type === "temporal")) {
 			const cfg = legendCfg.channels?.[channelKey]
 			const breaks = resolveLegendBreaks(s.values, s.type, cfg, 5, 2)
@@ -1542,6 +1772,20 @@ export const planLegendSections = ({
 	let horizontalRowEstimate = 0
 	if (legendCfg.orientation === "horizontal") {
 		const HORIZONTAL_INTER_SWATCH_GAP = 12
+		// A horizontal entry is its swatch, a 6 px gap (`gap-1.5`) and its
+		// label beside it, in one row that grows rather than wraps — so the
+		// row's estimate counts every label, measured at the entry font.
+		const HORIZONTAL_LABEL_GAP = 6
+		const labelPx = (text: string): number => {
+			const m = measureText?.([text], textFont.family, textFont.size, textFont.weight, textFont.italic) ?? 0
+			return m > 0 ? m : text.length * textFont.size * 0.55
+		}
+		const withLabels = (widths: number[], texts: readonly string[]): number[] =>
+			widths.map((w, i) => {
+				const t = texts[i]
+				return t === undefined ? w : w + HORIZONTAL_LABEL_GAP + labelPx(t)
+			})
+		const listed = (s: SectionInfo) => s.type !== "quantitative" && s.type !== "temporal"
 		for (const s of sections) {
 			const channelKey =
 				s.kind === "single"
@@ -1571,7 +1815,28 @@ export const planLegendSections = ({
 				// One entry per level, each as wide as the section's widest
 				// stroke swatch (the thickest line runs longest).
 				const w = sectionSwatchW(s)
-				perStopWidths = s.values.map(() => w)
+				perStopWidths = withLabels(
+					s.values.map(() => w),
+					s.values
+				)
+			} else if (s.kind === "part") {
+				// One entry per level (a gradient's: per break), each the
+				// section's swatch and its label.
+				const w = sectionSwatchW(s)
+				const texts = listed(s)
+					? uniqueValues(s.values, { type: s.type })
+					: (() => {
+							const breaks = resolveLegendBreaks(s.values, s.type, undefined, 5, 2)
+							const fmt = buildLegendFormatter("", defaultLegendFormatter(breaks, s.type), {
+								values: breaks,
+								type: s.type,
+							})
+							return breaks.map((b) => fmt(b))
+						})()
+				perStopWidths = withLabels(
+					texts.map(() => w),
+					texts
+				)
 			} else if (channelKey === "area") {
 				const domain = resolveLegendDomain(
 					s.values,
@@ -1614,11 +1879,19 @@ export const planLegendSections = ({
 					return Math.max(24, Math.ceil(len) + 4)
 				})
 			} else {
-				// Angle / shape / etc.: every swatch the same fixed width.
+				// Angle / shape / etc.: every swatch the same fixed width, and —
+				// for a list of levels — each one's label beside it.
 				const uniques = uniqueValues(s.values, { skipBlank: false })
-				const stopCount = Math.max(uniques.length, 5)
+				// A gradient's swatches are its (up to five) breaks; a list's,
+				// one per level.
+				const stopCount = listed(s) ? uniques.length : Math.max(uniques.length, 5)
 				const w = channelSwatchW(channelKey)
 				perStopWidths = Array.from({ length: stopCount }, () => w)
+				if (listed(s))
+					perStopWidths = withLabels(
+						perStopWidths,
+						s.kind === "interval" && s.labels ? uniques.map((u) => s.labels?.[u] ?? u) : uniques
+					)
 			}
 			if (perStopWidths.length === 0) continue
 			const row =

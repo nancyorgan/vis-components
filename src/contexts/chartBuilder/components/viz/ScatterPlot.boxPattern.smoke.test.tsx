@@ -75,10 +75,12 @@ const mount = () =>
 
 // The box bodies are the only <rect>s painted with the overlay fill — plain
 // (the default box fill) or a pattern reference. A pattern def's own tile
-// rect carries the same fill color, so rects inside <pattern> are skipped.
+// rect carries the same fill color, so rects inside <pattern> are skipped,
+// and so is the legend: a body pattern varying by a variable draws a
+// section whose swatches are bodies too (lib/partLegend).
 const bodyFills = (container: HTMLElement): string[] =>
 	[...container.querySelectorAll("rect")]
-		.filter((r) => r.closest("pattern") === null)
+		.filter((r) => r.closest("pattern") === null && r.closest("[data-legend-root]") === null)
 		.map((r) => r.getAttribute("fill") ?? "")
 		.filter(
 			(f) =>

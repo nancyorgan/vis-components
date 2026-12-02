@@ -1017,6 +1017,7 @@ export const ScatterPlot = (props: ScatterPlotProps = {}) => {
 					channelConfigs={channelConfigs}
 					aestheticScales={aestheticScales}
 					inner={ctx.inner}
+					highlight={legendHighlight}
 				/>
 			) : null
 		const regressionInFront =

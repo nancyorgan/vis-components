@@ -197,6 +197,14 @@ type CombinedGroupLegendProps = ReversibleLegendProps & {
 	/** Point markers sit on the chart's line, so a folded line draws its
 	 *  point glyph across it. */
 	thicknessPoints?: boolean
+	/** Parts varying by this section's variable with a look of their own,
+	 *  drawn through its swatches (`CombinedSection.parts`): the Line across
+	 *  each swatch in its level's color / opacity, the marks' Outline around
+	 *  it. */
+	partLooksFor?: (value: string) => {
+		line?: { stroke: string; opacity: number }
+		outline?: { stroke: string }
+	}
 }
 
 // Exported so smoke tests can prop-drive the component without spinning
@@ -238,6 +246,7 @@ export const CombinedGroupLegend = ({
 	thickness,
 	thicknessPaint = null,
 	thicknessPoints = false,
+	partLooksFor,
 }: CombinedGroupLegendProps) => {
 	const hasHue = channels.includes("hue")
 	const hasOutline = channels.includes("outlineHue")
@@ -611,6 +620,19 @@ export const CombinedGroupLegend = ({
 					...(line.width !== undefined ? { strokeWidth: line.width } : {}),
 				}
 		}
+		// The Line varying by this variable with a look of its own: drawn
+		// across the swatch (the dash route) in its level's color / opacity —
+		// over the dash, thickness or Interval line already there.
+		const partLooks = partLooksFor?.(v)
+		if (partLooks?.line)
+			dash = dash
+				? { ...dash, stroke: partLooks.line.stroke, strokeOpacity: partLooks.line.opacity }
+				: {
+						strokeDashArray: thicknessPaint?.lineDash ?? null,
+						stroke: partLooks.line.stroke,
+						strokeOpacity: partLooks.line.opacity,
+						glyph: thicknessPoints,
+					}
 		// Segment scatter with pattern in the section: the swatch is the
 		// segment itself. Fill mode keeps `pattern` as the stroke paint; dash
 		// mode drops the tile and carries the category's dash (same
@@ -713,7 +735,19 @@ export const CombinedGroupLegend = ({
 			thicknessOutline !== null && !shape
 				? (outlineRuleColor ?? outlineScaleColor ?? shapeOutlineColor)
 				: (splitStroke ?? (shape ? null : (swatchOutline?.color ?? null)))
-		const outlineWidth = splitStroke ? null : (swatchOutline?.width ?? null)
+		let outlineWidth = splitStroke ? null : (swatchOutline?.width ?? null)
+		// The marks' Outline varying by this variable with a look of its own
+		// (its opacity, saturation, brightness): the glyph or the rectangle
+		// outlined in it, at least 1 px so it shows.
+		let partOutlineStroke: string | null = null
+		if (partLooks?.outline) {
+			const width = Math.max(1, thicknessOutline ?? configs.shape?.outlineWidth ?? 1)
+			if (shape) shape = { ...shape, stroke: partLooks.outline.stroke, strokeWidth: shape.strokeWidth ?? width }
+			else {
+				partOutlineStroke = partLooks.outline.stroke
+				outlineWidth = thicknessOutline ?? Math.max(outlineWidth ?? 0, width)
+			}
+		}
 		return {
 			color,
 			opacity,
@@ -721,7 +755,7 @@ export const CombinedGroupLegend = ({
 			shape,
 			dash,
 			segment,
-			outlineStroke,
+			outlineStroke: partOutlineStroke ?? outlineStroke,
 			outlineWidth,
 			...(thicknessOutline !== null ? { thicknessOutline } : {}),
 		}
