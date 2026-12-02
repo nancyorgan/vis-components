@@ -28,11 +28,11 @@ import type { Migration } from "./versioning"
  *   v0 = pre-versioning (unwrapped JSON; no `_v` field). Existing user
  *        data lives here, so the v0→v1 migration must be tolerant of
  *        the existing on-disk shape. */
-export const VISUALS_VERSION = 15
+export const VISUALS_VERSION = 16
 export const DATASETS_VERSION = 1
 export const CHANNEL_CONFIGS_VERSION = 8
 export const LABELS_VERSION = 1
-export const LEGEND_VERSION = 2
+export const LEGEND_VERSION = 3
 export const TOOLTIP_VERSION = 1
 export const DATA_LABELS_ENCODINGS_VERSION = 1
 export const DATA_LABELS_CONFIG_VERSION = 2
@@ -458,7 +458,78 @@ export const visualsMigrations: Migration[] = [
 		if (!Array.isArray(raw)) return raw
 		return raw.map((v) => hidePointsOnLegacyFilledArea(v))
 	},
+	// v15 -> v16: every "Vary by" gained a legend section, shown unless its
+	// own key is hidden; a chart that already hides a legend keeps the new
+	// sections hidden too — see `keepNewLegendSectionsHidden`.
+	(raw) => {
+		if (!Array.isArray(raw)) return raw
+		return raw.map((v) => keepNewLegendSectionsHiddenInVisual(v))
+	},
 ]
+
+/** The legend keys added with the "every Vary by gets a legend" work
+ *  (visuals v16): the interval's two parts, the three stroke thicknesses,
+ *  each part's color, and the data labels' text color. Frozen here per
+ *  this file's conventions. */
+const V16_NEW_LEGEND_KEYS = [
+	"intervalFill",
+	"intervalLine",
+	"outlineWidth",
+	"segmentWidth",
+	"lineWidth",
+	"partMarkOutline",
+	"partPointOutline",
+	"partPointFill",
+	"partLine",
+	"partBody",
+	"partStem",
+	"partRegressionLine",
+	"partRegressionBand",
+	"partViolinFill",
+	"partViolinOutline",
+	"partDensityFill",
+	"partDensityOutline",
+	"partRug",
+	"dataLabelColor",
+] as const
+/** Exports from before those sections existed: a bundle stamped earlier
+ *  than this gets the same step on import; a later one was saved with the
+ *  sections on screen, so its absent keys mean "shown" and must stay.
+ *  (Bundles carry no storage version, only this stamp.) */
+export const VARY_BY_LEGENDS_ADDED_AT = "2026-12-03T00:00:00.000Z"
+
+/** One `LegendConfig` record, v2 → v3 of the draft slice (the visuals
+ *  v15→v16 step). Until v16 a part's color, a stroke's thickness or the
+ *  data labels' color could vary by a variable without a legend; now each
+ *  draws a section unless its own key is set in `hidden`, and no chart
+ *  saved before then has those keys. So a chart whose owner hid its legend
+ *  would gain one. A config that hides AT LEAST ONE legend (any key stored
+ *  `true`) gets every new key hidden, so it keeps drawing what it drew;
+ *  its owner turns a new section on under "Legends shown". A key already
+ *  stored (true or false) is the owner's choice and stays. A config that
+ *  hides nothing gains the sections. Storage-version step ONLY: a chart
+ *  saved at v16+ with a new section shown has no key for it either.
+ *  Returns the input reference when nothing changed. */
+export const keepNewLegendSectionsHidden = (raw: unknown): unknown => {
+	const cfg = recordOrNull(raw)
+	const hidden = cfg ? recordOrNull(cfg.hidden) : null
+	if (!cfg || !hidden) return raw
+	if (!Object.values(hidden).some((flag) => flag === true)) return raw
+	const missing = V16_NEW_LEGEND_KEYS.filter((key) => !(key in hidden))
+	if (missing.length === 0) return raw
+	const next = { ...hidden }
+	for (const key of missing) next[key] = true
+	return { ...cfg, hidden: next }
+}
+
+/** The same step over a whole visual (its `legendConfig`). Returns the
+ *  input reference when nothing changed. */
+export const keepNewLegendSectionsHiddenInVisual = <T>(visual: T): T => {
+	const vis = recordOrNull(visual)
+	if (!vis) return visual
+	const next = keepNewLegendSectionsHidden(vis.legendConfig)
+	return next === vis.legendConfig ? visual : ({ ...vis, legendConfig: next } as T)
+}
 
 /** Until v15 a FILLED area chart never drew point markers, whatever
  *  Connection → "Show points" said — and nearly every save stored the
@@ -1156,6 +1227,8 @@ export const legendMigrations: Migration[] = [
 		const o = raw as Record<string, unknown>
 		return { ...o, insideX: 0.02, insideY: 0.98 }
 	},
+	// v2 -> v3: the visuals v15→v16 step, for the draft slice.
+	(raw) => keepNewLegendSectionsHidden(raw),
 ]
 export const tooltipMigrations = identityMigrations
 export const captionMigrations = identityMigrations

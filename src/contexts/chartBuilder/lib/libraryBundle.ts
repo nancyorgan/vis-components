@@ -29,10 +29,12 @@ import {
 	followMarkFillForLegacyPatternDefaultsInVisual,
 	foldRadarSpineSlotsInVisual,
 	followMarkFillForLegacyThemePatternBackground,
+	keepNewLegendSectionsHiddenInVisual,
 	measureFacetGapsFromPlotEdges,
 	rebaseCustomGlyphRefs,
 	retireStraightStripesInVisual,
 	STRAIGHT_STRIPES_RETIRED_AT,
+	VARY_BY_LEGENDS_ADDED_AT,
 } from "./storage/migrations"
 import { getStorageAdapter } from "./storage/registry"
 import { normalizeSavedTheme } from "./systemThemes"
@@ -742,10 +744,14 @@ export const mergeBundleIntoLibrary = (
 		// spine's Color / Opacity slots. All seven steps are idempotent;
 		// apply them to every import. The pre-v14 straight-stripe step is
 		// NOT (slots 2 and 3 mean the wave and zig-zag now), so it runs only
-		// for exports stamped before the slots changed hands.
+		// for exports stamped before the slots changed hands. Nor is the
+		// pre-v16 legend step (an absent key means "shown" in a chart saved
+		// since), so it runs only for exports from before those sections.
 		const { templateId: _incomingTemplateId, ...incoming } = v
 		const exportedBeforeStripesRetired =
 			bundle.exportedAt !== null && bundle.exportedAt < STRAIGHT_STRIPES_RETIRED_AT
+		const exportedBeforeVaryByLegends =
+			bundle.exportedAt !== null && bundle.exportedAt < VARY_BY_LEGENDS_ADDED_AT
 		const structured = foldFlowNodeTitles(
 			structureVisualKeys(
 				foldRadarSpineSlotsInVisual(
@@ -759,10 +765,13 @@ export const mergeBundleIntoLibrary = (
 				)
 			)
 		)
+		const stripesRetired = exportedBeforeStripesRetired
+			? retireStraightStripesInVisual(structured)
+			: structured
 		imported.push({
-			...(exportedBeforeStripesRetired
-				? retireStraightStripesInVisual(structured)
-				: structured),
+			...(exportedBeforeVaryByLegends
+				? keepNewLegendSectionsHiddenInVisual(stripesRetired)
+				: stripesRetired),
 			id,
 			...(templateId ? { templateId } : {}),
 			datasetId,

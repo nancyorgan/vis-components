@@ -528,6 +528,25 @@ describe("mergeBundleIntoLibrary — visuals", () => {
 
 /* -------------------------------- data sets ------------------------------ */
 
+describe("mergeBundleIntoLibrary — legends hidden before every Vary by had one", () => {
+	const hiddenAfter = (exportedAt: string | null) => {
+		const v = vis({ id: "a", legendConfig: { hidden: { hue: true } } } as Partial<Visual> & {
+			id: string
+		})
+		const out = merge(bundle({ exportedAt, visuals: [v] }), library())
+		return (out.visuals[0]!.legendConfig as { hidden: Record<string, boolean> }).hidden
+	}
+
+	it("keeps the new sections hidden for an export from before them", () => {
+		expect(hiddenAfter("2026-11-20T00:00:00.000Z").dataLabelColor).toBe(true)
+	})
+
+	it("leaves a later export as saved: an absent key means shown", () => {
+		expect(hiddenAfter("2026-12-10T00:00:00.000Z")).toEqual({ hue: true })
+		expect(hiddenAfter(null)).toEqual({ hue: true })
+	})
+})
+
 describe("mergeBundleIntoLibrary — data sets", () => {
 	it("dedupes byte-identical data and repoints the visual, versions included", () => {
 		const existing = library({ datasets: { "ds-mine": ds({ id: "ds-mine" }) } })

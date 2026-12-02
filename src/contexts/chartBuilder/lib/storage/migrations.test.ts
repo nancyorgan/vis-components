@@ -20,6 +20,9 @@ import {
 	retireStraightStripes,
 	retireStraightStripesInVisual,
 	hidePointsOnLegacyFilledArea,
+	keepNewLegendSectionsHidden,
+	keepNewLegendSectionsHiddenInVisual,
+	legendMigrations,
 	resetVisualFontSizesV1ToV2,
 	themesMigrations,
 	visualsMigrations,
@@ -1084,5 +1087,84 @@ describe("visuals v14 -> v15: filled areas saved before they drew points", () =>
 			visual(AREA, { fill: "area", pointSampling: "all" }),
 		]) as Array<{ channelConfigs: { connection: { pointSampling: string } } }>
 		expect(out[0]!.channelConfigs.connection.pointSampling).toBe("none")
+	})
+})
+
+describe("keepNewLegendSectionsHidden (visuals v15 → v16, legend v2 → v3)", () => {
+	const NEW_KEYS = [
+		"intervalFill",
+		"intervalLine",
+		"outlineWidth",
+		"segmentWidth",
+		"lineWidth",
+		"partMarkOutline",
+		"partPointOutline",
+		"partPointFill",
+		"partLine",
+		"partBody",
+		"partStem",
+		"partRegressionLine",
+		"partRegressionBand",
+		"partViolinFill",
+		"partViolinOutline",
+		"partDensityFill",
+		"partDensityOutline",
+		"partRug",
+		"dataLabelColor",
+	]
+	const hiddenOf = (out: unknown) => (out as { hidden: Record<string, boolean> }).hidden
+
+	it("hides every new section on a chart that hides a legend", () => {
+		const out = keepNewLegendSectionsHidden({ preset: "right", hidden: { hue: true } })
+		expect((out as { preset: string }).preset).toBe("right")
+		expect(hiddenOf(out).hue).toBe(true)
+		for (const key of NEW_KEYS) expect(hiddenOf(out)[key], key).toBe(true)
+		expect(Object.keys(hiddenOf(out))).toHaveLength(NEW_KEYS.length + 1)
+	})
+
+	it("keeps a new key the owner already set, shown or hidden", () => {
+		const out = keepNewLegendSectionsHidden({
+			hidden: { hue: true, dataLabelColor: false, lineWidth: true },
+		})
+		expect(hiddenOf(out).dataLabelColor).toBe(false)
+		expect(hiddenOf(out).lineWidth).toBe(true)
+		expect(hiddenOf(out).partLine).toBe(true)
+	})
+
+	it("leaves a chart that hides nothing alone (same reference)", () => {
+		const untouched = [
+			{ preset: "right", hidden: {} },
+			// A stored `false` is a legend turned ON (Size, hidden by default).
+			{ hidden: { area: false } },
+			{ preset: "right" },
+			{ hidden: null },
+			null,
+			"legend",
+		]
+		for (const cfg of untouched) expect(keepNewLegendSectionsHidden(cfg)).toBe(cfg)
+	})
+
+	it("is idempotent", () => {
+		const once = keepNewLegendSectionsHidden({ hidden: { hue: true } })
+		expect(keepNewLegendSectionsHidden(once)).toBe(once)
+	})
+
+	it("runs over a visual's legendConfig", () => {
+		const v = { id: "v", name: "Chart", legendConfig: { hidden: { hue: true } } }
+		const out = keepNewLegendSectionsHiddenInVisual(v)
+		expect(out.id).toBe("v")
+		expect(hiddenOf(out.legendConfig).dataLabelColor).toBe(true)
+		const plain = { id: "w", legendConfig: { hidden: {} } }
+		expect(keepNewLegendSectionsHiddenInVisual(plain)).toBe(plain)
+		const none = { id: "x" }
+		expect(keepNewLegendSectionsHiddenInVisual(none)).toBe(none)
+	})
+
+	it("is the visuals v15 step and the legend v2 step", () => {
+		const visuals = visualsMigrations[15]!([
+			{ id: "v", legendConfig: { hidden: { hue: true } } },
+		]) as Array<{ legendConfig: unknown }>
+		expect(hiddenOf(visuals[0]!.legendConfig).partMarkOutline).toBe(true)
+		expect(hiddenOf(legendMigrations[2]!({ hidden: { hue: true } })).partMarkOutline).toBe(true)
 	})
 })
