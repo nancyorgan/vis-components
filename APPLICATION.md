@@ -3674,6 +3674,9 @@ the same `FacetConfig` either way. Controls:
   labels and the next panel's title would land on each other (panels
   with their own x axes), the gap is widened until both fit. Text is
   never drawn over text unless the gap is negative (LAYOUT.md §10).
+  When the last row is short, the columns that end a row early draw
+  their tick labels there; every row gap is then widened by the same
+  amount, so the rows stay evenly spaced (shared x axis or not).
   Panels expand or contract to keep the total
   layout area constant down to 0; below 0 they keep their touching size
   and only overlap. (Before 2026-10-20 the gap ran between whole cells,

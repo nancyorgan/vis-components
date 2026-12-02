@@ -1061,13 +1061,27 @@ const cellMargins = (
 	// column's axis panel lands on it (e.g. uneven wrap where row 3 col 1
 	// is the last filled panel of col 1 but row 4 col 0 still exists for
 	// col 0 — both rows 3 and 4 carry the axis).
+	//
+	// More than one row carries it when the last row is short: the columns
+	// that end a row early draw their tick labels there. Only the row at
+	// the grid's edge needs the full chrome (it holds the shared title);
+	// the other needs room for tick labels alone, like any un-shared
+	// interior row. Giving it the full chrome widened the gap under it
+	// (`gapHoldingText`) more than the other row gaps. Under a SHARED axis
+	// every other row takes that same labels-only room, label or not, so
+	// every boundary widens alike and the row gaps stay equal.
 	const rowCarriesXAxis = edges.rowsCarryingXAxis.has(row)
+	const shortEdgeRow = edges.rowsCarryingXAxis.size > 1
+	const isEdgeRow = row === (xAxisTop ? 0 : _rows - 1)
 	const colCarriesYAxis = edges.colsCarryingYAxis.has(col)
-	const xChrome = rowCarriesXAxis
-		? cellMargin.bottom + bottomFloor
-		: shareX
-			? SHARED_INTERIOR_AXIS_RESERVE
-			: (interiorBottomChromePerRow[row] ?? 0)
+	const xChrome =
+		rowCarriesXAxis && (isEdgeRow || !shortEdgeRow)
+			? cellMargin.bottom + bottomFloor
+			: !shareX
+				? (interiorBottomChromePerRow[row] ?? 0)
+				: shortEdgeRow
+					? (max(interiorBottomChromePerRow) ?? 0)
+					: SHARED_INTERIOR_AXIS_RESERVE
 	const yChrome = colCarriesYAxis
 		? cellMargin.left + leftFloor
 		: shareY
@@ -1086,7 +1100,7 @@ const cellMargins = (
 	// that holds text counts in full — the title band sits at the cell's
 	// outer edge, so the pad between it and its plot is part of the room it
 	// needs. Two neighbours' text never shares space (`computeGridChrome`).
-	const xText = rowCarriesXAxis || !shareX
+	const xText = rowCarriesXAxis || !shareX || shortEdgeRow
 	const yText = colCarriesYAxis || !shareY
 	return {
 		top,

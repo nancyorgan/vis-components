@@ -844,6 +844,21 @@ counted in full (`cellMargins` → `text`). `cellGaps`, the panel sizes
 distance, so the room comes out of the plots and the canvas stays the
 container.
 
+**Short last row (2026-12-02).** In a wrap whose last row is short, the
+columns that end a row early draw their tick labels there, so two rows
+carry the x axis. Both used to take the full axis chrome
+(`cellMargin.bottom + bottomFloor`, which includes the shared title's
+room), so the boundary under the upper one widened more than the others:
+a 3 × 3 wrap of 7 panels had a larger gap above its last row than above
+its second, under Share X axis "All panels" (105 vs 90 px at the default
+gap) and, less visibly, under "None". Now only the row at the grid's edge
+takes the full chrome. When more than one row carries the axis,
+`cellMargins` gives the others the labels-only interior estimate
+(`interiorBottomChromePerRow`): their own under an un-shared axis, and
+under a SHARED axis the max across rows for EVERY other row, counted as
+text whether or not the row draws labels. Every boundary then widens
+alike and the row gaps are equal. A full grid is unchanged.
+
 Everything else about the gap is unchanged, on purpose: with one kind of
 text between two plots, or none, the gap is taken as given — a small gap
 still closes the plots up, 0 still makes them touch (panel titles then

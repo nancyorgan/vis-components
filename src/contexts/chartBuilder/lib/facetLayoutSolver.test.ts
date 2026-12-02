@@ -3479,3 +3479,61 @@ describe("solveFacetLayout — facet-title keep-in-view (LAYOUT.md §8)", () => 
 		expect(nudged.panels[0]!.inner.y).toBeGreaterThan(base.panels[0]!.inner.y)
 	})
 })
+
+describe("solveFacetLayout — short last row", () => {
+	// 3 × 3 wrap of 7 panels: columns 1 and 2 end on row 1, so rows 1 and 2
+	// both carry the x axis.
+	const solve = (shareX: boolean, count = 7) =>
+		solveFacetLayout(
+			baseline({
+				rows: 3,
+				cols: 3,
+				shareX,
+				panels: makePanels(3, 3, { xLabels: ["Before", "After"] }).slice(0, count),
+			})
+		)
+	const rowGaps = (spec: ReturnType<typeof solveFacetLayout>) => {
+		const col0 = spec.panels.filter((p) => p.col === 0).sort((a, b) => a.row - b.row)
+		return col0.slice(1).map((p, i) => {
+			const above = col0[i]!
+			return p.inner.y - (above.inner.y + above.inner.height)
+		})
+	}
+
+	it("keeps the row gaps equal", () => {
+		const [first, second] = rowGaps(solve(true))
+		expect(first).toBeCloseTo(second!, 6)
+	})
+
+	it("keeps them equal when each panel draws its own x axis", () => {
+		const [first, second] = rowGaps(solve(false))
+		expect(first).toBeCloseTo(second!, 6)
+	})
+
+	it("widens every boundary alike when the gap is narrower than the text", () => {
+		const spec = solveFacetLayout(
+			baseline({
+				rows: 3,
+				cols: 3,
+				shareX: true,
+				gapY: 0,
+				panels: makePanels(3, 3, { xLabels: ["Before", "After"] }).slice(0, 7),
+			})
+		)
+		const [first, second] = rowGaps(spec)
+		expect(first).toBeGreaterThan(0)
+		expect(first).toBeCloseTo(second!, 6)
+	})
+
+	it("still draws tick labels only on each column's last panel", () => {
+		const shown = solve(true)
+			.panels.filter((p) => p.showXTicks)
+			.map((p) => p.key)
+			.sort()
+		expect(shown).toEqual(["1-1", "1-2", "2-0"])
+	})
+
+	it("leaves a full grid at the user's gap", () => {
+		for (const gap of rowGaps(solve(true, 9))) expect(gap).toBeCloseTo(60, 6)
+	})
+})
