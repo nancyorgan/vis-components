@@ -453,15 +453,15 @@ const MISSING_TYPE_HINT: Record<QuickStartChartType, string> = {
 	bar: "Needs at least one categorical field.",
 	combo: "Needs a categorical field and a quantitative field for the bars and the line.",
 	rangeBars:
-		"Needs low and high (or min and max) columns with no center column, one row per category.",
+		"Needs a low and a high column with no center column between them, one row per category.",
 	scatter: "Needs at least two quantitative fields.",
 	errorBars:
-		"Needs a center column (mean, median, estimate) with lower and upper columns or a ± column, one row per category.",
+		"Needs a center column between a lower and an upper column (or with a ± column), one row per category.",
 	hexbin: "Needs quantitative x and y fields.",
 	dumbbell: "Needs a categorical field and a quantitative field.",
 	line: "Needs a quantitative/temporal field plus a categorical connection field.",
 	lineBand:
-		"Needs a center column with lower and upper columns over dates or years, and a series column.",
+		"Needs a center column between a lower and an upper column over dates or years, and a series column.",
 	area: "Needs a quantitative/temporal field plus a categorical connection field.",
 	pie: "Needs a categorical field and a quantitative field.",
 	radar: "Needs a categorical field and a quantitative field.",
@@ -518,8 +518,9 @@ export const QuickStartIconBar = () => {
 	)
 
 	// Summarised data drives the interval readings the same way: a summary
-	// is found from the columns' names AND confirmed on every row's values
-	// (`detectIntervalSummaries`), never from field types alone.
+	// is found from the columns' names, or from their values alone where they
+	// keep one order on every row (`detectIntervalSummaries`), never from
+	// field types alone.
 	const intervalDetection = useMemo(
 		() =>
 			dataset

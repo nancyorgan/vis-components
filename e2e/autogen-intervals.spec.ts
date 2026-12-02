@@ -4,10 +4,17 @@ import { fileURLToPath } from "node:url"
 import { expect, test, type Page } from "@playwright/test"
 
 import {
+	DAILY_PRICES_CLOSE_PENDING_CSV,
 	DAILY_PRICES_CSV,
+	DAILY_PRICES_OUT_OF_ORDER_CSV,
+	DAILY_PRICES_UNNAMED_CSV,
 	MONTHLY_WAITS_CSV,
 	SERVICE_LINES_CSV,
+	SERVICE_LINES_OUT_OF_ORDER_CSV,
+	SERVICE_LINES_UNNAMED_CSV,
+	SITE_FORECASTS_TWO_CENTERS_CSV,
 	YEARLY_PROJECTION_CSV,
+	YEARLY_PROJECTION_OUT_OF_ORDER_CSV,
 } from "../src/testSupport/intervalSummaryFixtures"
 import {
 	blockingIssues,
@@ -28,7 +35,14 @@ import {
  *   - the Interval panel's role headings ("Interval 1 · Box", "Interval 2 ·
  *     Whiskers") and each pair's From / To — the pairs in the right slots.
  *  And per file: the interval-only buttons that don't fit are greyed out
- *  (aria-disabled), as the Map icon is on data with no geography.
+ *  (aria-disabled), as the Map icon is on data with no geography. Three of
+ *  the files come again with rows out of order (a low above its high, a
+ *  close above the high, …): names are enough, so the same buttons light
+ *  up, the same pairs land in the same slots, and the broken rows draw as
+ *  they are without an error. Four more: a part of a summary that can't be
+ *  used leaves the rest offered (low / high with no usable close, limits
+ *  whose two centers tie), and names no rule knows are found from the
+ *  values alone (Spanish column names).
  *  Results land in `e2e/screenshots/autogen-intervals/index.html`. */
 
 const __filename = fileURLToPath(import.meta.url)
@@ -43,7 +57,9 @@ type Click = {
 	intervals: Array<[heading: string, from: string, to: string]>
 }
 
-const FILES: Array<{ name: string; csv: string; enabled: readonly string[]; clicks: Click[] }> = [
+type SummaryFile = { name: string; csv: string; enabled: readonly string[]; clicks: Click[] }
+
+const CLEAN_FILES: SummaryFile[] = [
 	{
 		name: "1-monthly-waits-by-region.csv",
 		csv: MONTHLY_WAITS_CSV,
@@ -117,6 +133,58 @@ const FILES: Array<{ name: string; csv: string; enabled: readonly string[]; clic
 			},
 		],
 	},
+]
+
+/** The out-of-order copies: each behaves exactly like its clean file. */
+const OUT_OF_ORDER: Array<[name: string, csv: string, like: string]> = [
+	["5-service-line-summary-out-of-order.csv", SERVICE_LINES_OUT_OF_ORDER_CSV, "2-service-line-summary.csv"],
+	["6-daily-prices-out-of-order.csv", DAILY_PRICES_OUT_OF_ORDER_CSV, "3-daily-prices.csv"],
+	["7-yearly-projection-out-of-order.csv", YEARLY_PROJECTION_OUT_OF_ORDER_CSV, "4-yearly-projection.csv"],
+]
+
+/** What's left when a part can't be used, and what the values alone find. */
+const PARTS_AND_VALUES: SummaryFile[] = [
+	{
+		name: "8-daily-prices-close-pending.csv",
+		csv: DAILY_PRICES_CLOSE_PENDING_CSV,
+		enabled: ["Range bars"],
+		clicks: [{ button: "Range bars", intervals: [["Interval 1", "low", "high"]] }],
+	},
+	{
+		name: "9-site-forecasts-two-centers.csv",
+		csv: SITE_FORECASTS_TWO_CENTERS_CSV,
+		enabled: ["Range bars"],
+		clicks: [{ button: "Range bars", intervals: [["Interval 1", "lower", "upper"]] }],
+	},
+	{
+		name: "10-service-lines-unnamed.csv",
+		csv: SERVICE_LINES_UNNAMED_CSV,
+		enabled: ["Error bars"],
+		clicks: [{ button: "Error bars", intervals: [["Interval 1", "banda_inf", "banda_sup"]] }],
+	},
+	{
+		name: "11-daily-prices-unnamed.csv",
+		csv: DAILY_PRICES_UNNAMED_CSV,
+		enabled: ["Candlestick chart"],
+		clicks: [
+			{
+				button: "Candlestick chart",
+				intervals: [
+					["Interval 1 · Box", "apertura", "cierre"],
+					["Interval 2 · Whiskers", "minimo", "maximo"],
+				],
+			},
+		],
+	},
+]
+
+const FILES: SummaryFile[] = [
+	...CLEAN_FILES,
+	...OUT_OF_ORDER.flatMap(([name, csv, like]) => {
+		const clean = CLEAN_FILES.find((f) => f.name === like)
+		return clean ? [{ ...clean, name, csv }] : []
+	}),
+	...PARTS_AND_VALUES,
 ]
 
 const results: ScaffoldResult[] = []

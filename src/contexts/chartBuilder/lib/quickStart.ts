@@ -174,16 +174,21 @@ export const pickIntervalSummary = (
 ): IntervalSummary | null => intervalSummariesFor(reading, detection)[0] ?? null
 
 /** Every summary an interval reading could draw, in its priority order
- * (`pickIntervalSummary` takes the first). */
+ * (`pickIntervalSummary` takes the first): the ones the names found, by the
+ * reading's kinds, then the ones found from the values alone, by the same —
+ * a name-found summary always wins its reading. */
 export const intervalSummariesFor = (
 	reading: QuickStartIntervalReading,
 	detection: IntervalDetection | null | undefined
 ): IntervalSummary[] => {
 	if (!detection) return []
 	const out: IntervalSummary[] = []
-	for (const kind of reading.summaries) {
-		for (const s of detection.summaries) {
-			if (s.kind === kind && summaryFitsReading(s, reading)) out.push(s)
+	for (const fromValues of [false, true]) {
+		for (const kind of reading.summaries) {
+			for (const s of detection.summaries) {
+				if ((s.fromValues === true) !== fromValues) continue
+				if (s.kind === kind && summaryFitsReading(s, reading)) out.push(s)
+			}
 		}
 	}
 	return out
@@ -281,12 +286,16 @@ const placeIntervalReading = (
  *    (`wait_2019` → `wait_2024`: what a dumbbell shows, named so), or when
  *    the long-form dumbbell has nothing to connect — no categorical /
  *    ordinal field holds a value on two or more rows. A low / high pair
- *    beside a genuine long-form series follows the ordinary dumbbells. */
+ *    beside a genuine long-form series follows the ordinary dumbbells.
+ * A summary found from the values alone (`fromValues`) never leads: the
+ * order of a few columns may be a coincidence, so the ordinary variations
+ * come first and it is one more stop after them. */
 export const intervalReadingLeads = (
 	chartType: QuickStartChartType,
 	detection: IntervalDetection | null | undefined,
 	summary: IntervalSummary
 ): boolean => {
+	if (summary.fromValues) return false
 	if (chartType === "dumbbell")
 		return summary.kind === "twoValues" || (detection?.groupFields.length ?? 0) === 0
 	return true

@@ -1,10 +1,17 @@
 import { describe, expect, it } from "vitest"
 
 import {
+	DAILY_PRICES_CLOSE_PENDING_CSV,
 	DAILY_PRICES_CSV,
+	DAILY_PRICES_OUT_OF_ORDER_CSV,
+	DAILY_PRICES_UNNAMED_CSV,
 	MONTHLY_WAITS_CSV,
 	SERVICE_LINES_CSV,
+	SERVICE_LINES_OUT_OF_ORDER_CSV,
+	SERVICE_LINES_UNNAMED_CSV,
+	SITE_FORECASTS_TWO_CENTERS_CSV,
 	YEARLY_PROJECTION_CSV,
+	YEARLY_PROJECTION_OUT_OF_ORDER_CSV,
 } from "../../../testSupport/intervalSummaryFixtures"
 import type { ChannelConfigs } from "./channelConfig"
 import { getChartModeDef } from "./chartMode"
@@ -89,11 +96,12 @@ const scaffold = (
 }
 
 describe("the new buttons are greyed out on plain data", () => {
-	const plain = load(`region,product,sales,profit,units
-North,a,100,10,5
-South,b,120,12,6
-East,c,140,9,7
-West,d,90,8,4
+	// Two measures that cross: no name gives a role, and no order holds.
+	const plain = load(`region,product,sales,target
+North,a,100,110
+South,b,120,115
+East,c,140,150
+West,d,90,85
 `)
 	it.each(["rangeBars", "errorBars", "lineBand", "candlestick"] as const)("%s", (type) => {
 		expect(cycle(plain, type)).toEqual([])
@@ -108,6 +116,68 @@ West,d,90,8,4
 			const without = satisfiableVariationIndices(type, plain.fields, {}, null)
 			expect(withDetection, type).toEqual(without)
 		}
+	})
+})
+
+describe("values alone light a button too (an accepted risk)", () => {
+	it("sales / profit / units in one order on every row: Error bars, profit the center", () => {
+		const coincidence = load(`region,product,sales,profit,units
+North,a,100,10,5
+South,b,120,12,6
+East,c,140,9,7
+West,d,90,8,4
+`)
+		expect(cycle(coincidence, "errorBars")).toEqual(["Points with error bars", "Points with error bars (horizontal)"])
+		expect(scaffold(coincidence, "errorBars", "Points with error bars").mapped).toEqual({ x: "region", y: "profit" })
+		for (const type of ["rangeBars", "lineBand", "candlestick"] as const) expect(cycle(coincidence, type)).toEqual([])
+	})
+
+	it("Violin / box and Dumbbell keep their ordinary variations first when the summary comes from the values", () => {
+		const unnamed = load(`team,league,a,b,c,d,e
+Ash,North,1,2,3,4,5
+Birch,North,2,3,4,5,6
+Cedar,South,3,4,5,6,7
+Dogwood,South,1,3,5,7,9
+`)
+		expect(cycle(unnamed, "violin")).toEqual([
+			"Violin (vertical)",
+			"Box plot (vertical)",
+			"Violin (horizontal)",
+			"Box plot from summary values",
+			"Box plot from summary values (horizontal)",
+		])
+		const pair = load(`team,league,lo_bd,hi_bd
+Ash,North,1,4
+Birch,North,2,5
+Cedar,South,3,6
+`)
+		expect(cycle(pair, "dumbbell")).toEqual([
+			"Dumbbell",
+			"Dumbbell (vertical)",
+			"Dumbbell from two columns",
+			"Dumbbell from two columns (vertical)",
+		])
+		// Even where the ordinary dumbbell has nothing to connect (a name-found
+		// pair would lead there), a summary from the values comes last.
+		const single = load(`team,lo_bd,hi_bd
+Ash,1,4
+Birch,2,5
+Cedar,3,6
+`)
+		expect(cycle(single, "dumbbell").slice(-2)).toEqual([
+			"Dumbbell from two columns",
+			"Dumbbell from two columns (vertical)",
+		])
+	})
+
+	it("a name-found summary wins its reading over one from the values", () => {
+		// ci_low / ci_high around mean by name; a, b, c in order by value.
+		const both = load(`team,mean,ci_low,ci_high,a,b,c
+Ash,5,4,6,10,20,30
+Birch,6,5,7,11,21,31
+Cedar,7,6,8,12,22,32
+`)
+		expect(scaffold(both, "errorBars", "Points with error bars").mapped).toEqual({ x: "team", y: "mean" })
 	})
 })
 
@@ -158,6 +228,60 @@ describe("each button's cycle on the four example files", () => {
 		expect(cycle(PROJECTION, "lineBand")).toEqual(["Line with band", "Line with band (horizontal)"])
 		expect(cycle(PROJECTION, "rangeBars")).toEqual([])
 		expect(cycle(PROJECTION, "dumbbell")).toEqual(["Dumbbell", "Dumbbell (vertical)"])
+	})
+
+	it("rows out of order change nothing: the same buttons, cycles and pairs (names are enough)", () => {
+		for (const [broken, clean] of [
+			[load(SERVICE_LINES_OUT_OF_ORDER_CSV), SERVICE],
+			[load(DAILY_PRICES_OUT_OF_ORDER_CSV), PRICES],
+			[load(YEARLY_PROJECTION_OUT_OF_ORDER_CSV), PROJECTION],
+		] as const) {
+			for (const type of QUICK_START_CHART_TYPES) {
+				expect(cycle(broken, type), type).toEqual(cycle(clean, type))
+				for (const name of cycle(clean, type)) {
+					if (!name || !QUICK_START_VARIATIONS[type].find((v) => v.name === name)?.interval) continue
+					expect(scaffold(broken, type, name).headings, name).toEqual(scaffold(clean, type, name).headings)
+				}
+			}
+		}
+	})
+
+	it("5 close pending: Range bars from low / high, no candlestick", () => {
+		const data = load(DAILY_PRICES_CLOSE_PENDING_CSV)
+		expect(cycle(data, "rangeBars")).toEqual(["Range bars", "Range bars (horizontal)"])
+		expect(cycle(data, "candlestick")).toEqual([])
+		expect(scaffold(data, "rangeBars", "Range bars").headings).toEqual(["Interval 1: low → high"])
+	})
+
+	it("6 two centers: Range bars and the dumbbell, no error bars", () => {
+		const data = load(SITE_FORECASTS_TWO_CENTERS_CSV)
+		expect(cycle(data, "rangeBars")).toEqual(["Range bars", "Range bars (horizontal)"])
+		expect(cycle(data, "errorBars")).toEqual([])
+		expect(cycle(data, "dumbbell")).toEqual([
+			"Dumbbell",
+			"Dumbbell (vertical)",
+			"Dumbbell from two columns",
+			"Dumbbell from two columns (vertical)",
+		])
+		expect(scaffold(data, "rangeBars", "Range bars").headings).toEqual(["Interval 1: lower → upper"])
+	})
+
+	it("7 / 8 named in Spanish: Error bars and the candlestick from the values", () => {
+		const service = load(SERVICE_LINES_UNNAMED_CSV)
+		expect(cycle(service, "errorBars")).toEqual(["Points with error bars", "Points with error bars (horizontal)"])
+		const bars = scaffold(service, "errorBars", "Points with error bars")
+		expect(bars.mapped).toEqual({ x: "servicio", y: "estimacion" })
+		expect(bars.headings).toEqual(["Interval 1: banda_inf → banda_sup"])
+		const prices = load(DAILY_PRICES_UNNAMED_CSV)
+		expect(cycle(prices, "candlestick")).toEqual([
+			"Candlestick",
+			"OHLC",
+			"Candlestick (horizontal)",
+			"OHLC (horizontal)",
+		])
+		const candle = scaffold(prices, "candlestick", "Candlestick")
+		expect(candle.mapped).toEqual({ x: "fecha", hue: "sentido" })
+		expect(candle.headings).toEqual(["Interval 1 · Box: apertura → cierre", "Interval 2 · Whiskers: minimo → maximo"])
 	})
 
 	it("keeps the ordinary variations reachable by cycling", () => {

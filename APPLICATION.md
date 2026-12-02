@@ -2022,10 +2022,13 @@ the rows it summarises: a median with its quartiles per category, a mean
 with a confidence interval, a ± margin, one measure in two years, a
 day's open / high / low / close. Like the Map icon, the bar finds these
 from the data (`lib/intervalSummaries.ts`, `detectIntervalSummaries`),
-never from field types alone — and NAMES PROPOSE, VALUES CONFIRM, both
-required, because order alone finds "summaries" everywhere (a P&L's
-revenue ≥ cost ≥ profit holds on every row). Only quantitative columns
-take part. A column's name, split on `_`, `-`, `.`, spaces and
+never from field types alone — by NAMES OR VALUES: a column's name
+proposes a summary, and so do values alone, so neither a name the rules
+don't know nor a data error the chart would help find blocks a button.
+Only quantitative columns take part.
+
+*By names.* Once the names propose a summary, no value vetoes it. A
+column's name, split on `_`, `-`, `.`, spaces and
 camelCase, gives it a role: a center (median, mean, estimate, … or a
 column named exactly like the family's stem: `yhat` beside
 `yhat_lower`), a ranked lower / upper (min / max, q1 / q3, p10 / p90,
@@ -2039,32 +2042,96 @@ data (open, high, low, close). Neutral words (ci, conf, interval,
 bound, limit, range) and confidence levels (`lower_80` with
 `upper_80`) don't split a family. Columns pair only within one stem
 (`los_q1` with `los_q3`, never with `wait_2019`); bare names (p25,
-ci_low) attach to any center. The values must then confirm the role on
-EVERY row — lower ≤ center ≤ upper, a blank skipping its row, one row
-strictly lower, at least three complete rows; two time points may cross
-— with zero exceptions: one exception means the columns aren't what
-their names say, or the data has an error a chart should show rather
-than hide, and missing a match costs one manual mapping where a wrong
-one draws a chart that looks authoritative and isn't. Nested pairs sort
-inner first and join only while each holds the ones before it on every
-row (at most three). The center is one that sits inside on every row,
-then the same stem, then a median for percentile pairs and a mean or
-estimate for limits and ± columns; still tied, there is no summary. The
-columns of one summary share one $ / % format and typical values within
-100× of each other, and a ± column is never negative and smaller than
-its center. Business words are guarded: q1–q4 side by side are quarters
+ci_low) attach to any center. The button lights up from the names, and
+a row whose values break the order the names promise — a low above its
+high, a center outside its interval, a q1 above its q3, an open or close
+outside low–high, an inner pair outside an outer one; two time points
+may cross anyway — is a data error the chart draws as it is, not a
+reason to grey the button. A From above its To spans the same values
+either way round (an error bar, a bar, a box body look as usual; the
+tooltip shows the cells as they are), so what shows is the break across
+columns: a point or a median line outside its bar or box, a whisker cap
+inside the box, a candle's body past its wick, an OHLC tick off its
+line, a band that twists where its ends cross. Values only arrange what
+the names found and guard what isn't order: a summary needs at least
+three rows holding all of a pair's (or the two time points', or the
+OHLC's) columns, a blank skipping its row. A part of a summary that
+can't be used is left out rather than taking the rest down with it:
+open / high / low / close that can't draw a candlestick (too few rows
+hold all four, mixed units) claim nothing, so low → high is still
+offered as a plain range (Range bars, the two-column dumbbell); a usable
+set claims all four, so its low / high make no range of their own and
+Range bars stays greyed on clean price data. Nested pairs sort inner first
+(at most three): ranked pairs by their names alone (p25–p75 inside
+p10–p90, q1–q3 inside min–max, whatever the rows say), unranked ones by
+their typical (median) width, then their level (80 inside 95, none
+outermost), then field order. The center is the one of the same stem,
+then a median for percentile pairs and a mean or estimate for limits and
+± columns, then the one inside the inner pair on the most rows; still
+tied, there is no center. The columns of one summary share one $ / %
+format and typical values within 100× of each other — pairs that don't
+are no summary, while a center that doesn't go with its pairs (or ties
+with another) is left out and the pairs stay a summary WITHOUT a center,
+so the buttons that need none (Range bars, the two-column dumbbell)
+still draw them — and a ± column is
+never negative and smaller than its center — not an order: the chart
+draws ± its size, so a negative one would look right and hide the error,
+and a signed `…_error` column is a residual, not a margin. Business words are guarded: q1–q4 side by side are quarters
 (q1 / q3 count as quartiles only beside a min, max or median), and a
 stem with two or more siblings ending in other words (`sales_ne`,
-`sales_sw`) is a category, so `sales_se` is no standard error. A
-candlestick's direction is an existing two-valued column that matches
-"close above open" on every row; the bar never creates one. Where a
+`sales_sw`) is a category, so `sales_se` is no standard error (nor are
+its siblings anything but categories), and "pm" beside "am" is a time
+of day.
+
+*By values alone* (`valueSummaries`), over the quantitative columns the
+names left: no role, in no summary the names found (names win), not
+spoken for by a guard above, and not named as something else — an id or
+code (`id`, `code`, `zip`, `fips`, `key`, `index`), a coordinate
+(`lat`, `lon`), a year (named so, or whole numbers 1800–2200), or one of
+three or more names that differ in a single category word (`pct_white`,
+`pct_black`, `pct_other`; `commercial_rate`, `medicare_rate`,
+`medicaid_rate` — one measure per category). A name the rules merely
+don't know never blocks (`banda_inf`, `col_a`: a letter or a number is
+no category word). Here the values are the only evidence, so they must
+keep ONE order on EVERY row — zero exceptions, strictly on at least one
+row, at least three rows holding them (two copies of one column are no
+pair) — share one $ / % format and typical values within 100×, and never
+mix a rate (named or formatted so) with a count (named so, or whole
+numbers). By their count, low → high: two columns are a range (Range
+bars; the two-column dumbbell); three a center inside a range (Error
+bars; Line with band over a date or year with a series); four two nested
+ranges; five min / q1 / median / q3 / max (a box); six three nested
+ranges and seven a center inside three. Two columns bracketing two that
+cross (lo ≤ {o, c} ≤ hi on every row, o and c each above the other
+somewhere) are open / high / low / close — the first of the crossing two
+in field order is the open — and the candlestick's up / down column is
+found as below. More than seven columns in one order are a cascade (a
+P&L's lines), not a summary, and take every column in order with them.
+Several groups can qualify: the largest goes first, then — between
+groups of one size — one whose names share a first or last word, then
+the one spanning the fewest columns, then field order; its columns leave
+the pool and the next group is found, so groups never share a column.
+Order alone finds "summaries" where there are none — many unrelated
+pairs of measures sit one below the other on every row (profit below
+sales, units below profit) — an accepted risk in favour of never
+blocking a summary: a summary found from the values never wins a reading
+over one the names found, and on the buttons with ordinary readings
+(Violin / box plot, Dumbbell chart) it comes after them in the cycle,
+never first.
+
+A candlestick's direction is an existing two-valued column that matches
+"close above open" on every row — strict, since it only picks Color and
+without one the chart is an OHLC; the bar never creates one. Where a
 summary sits: a field that picks out one row per value (no blank, no
 repeat) is a category axis; a date, an ordinal or a year-like number
 (whole numbers 1800–2200 named year / fy / …) is a time axis; a time
 field that, with a series column, picks out one row draws a line per
-series. Detection reads only names until one proposes a role, then
-passes each matched column once (plain loops, early exit at the first
-violation), in a `useMemo` like the Map's.
+series. Detection reads only names until one proposes a role or two
+columns are left for the values, then parses each matched column once
+(plain loops; the row count stops at three, widths and typical values
+read a sample); the values path compares at most 60 columns on an even
+sample of 1,000 rows first and reads a whole column only for a pair the
+sample leaves in order — in a `useMemo` like the Map's.
 
 What a summary draws goes through the Interval channel (§3.3),
 written by the Interval row's own edits (`withIntervalSummary`: "Two
@@ -2074,11 +2141,13 @@ whiskers second, the inner band first — and the scaffold never adds a
 random size, shape or color. Four buttons exist only for summarised
 data and are greyed out, with their reason in the tooltip, until it
 holds one ("Needs open, high, low and close columns, one row per
-date."):
+date."). The reasons say what the data needs, never what to name it
+("Needs a center column between a lower and an upper column (or with a
+± column), one row per category."):
 
 | Button | Its cycle | Maps |
 |---|---|---|
-| **Range bars** | Range bars, then horizontal | A low / high (or min / max) pair with NO center, one row per category: the category on X, the pair (the outermost one) as the interval, Y empty, drawn as bars (the untouched Draw as). |
+| **Range bars** | Range bars, then horizontal | A low / high (or min / max) pair with NO center — none named, one left out, or two columns in one order — one row per category: the category on X, the pair (the outermost one) as the interval, Y empty, drawn as bars (the untouched Draw as). |
 | **Error bars** | Points with error bars, then horizontal | A center with a CI, else a ± column, else nested percentiles (a thick inner bar, thin outer ones), one row per category: the category on X, the center on Y. |
 | **Line with band** | Line with band, then horizontal | A center with one to three nested bands (percentiles, else limits, else a ± column) over a date or year, with a series column that picks out one row with it: time on X, the center on Y, the series on Connection and Color. |
 | **Candlestick chart** | Candlestick, OHLC, then their horizontal twins | Open / high / low / close per date: the date on X, open → close the 1st interval, low → high the 2nd. Candlestick draws as Box with the up / down column on Color; without one only OHLC (Ticks) is offered, and the button stays on. |
@@ -2126,6 +2195,8 @@ rules hold in all of them (`lib/markParts.ts`):
    draws now is one question with one answer (`drawnParts`): point
    markers, glyphs that take a shape and turn, line segments, an outline,
    a connecting line, stems, a rug. It is read from the mode's declared
+- On both, a summary found from the values alone never leads: the
+  ordinary variations come first and it follows them.
    traits (`canvas.*Role`, never a list of chart types) and the settings
    that switch a part on. So:
    - **Connection** shows the line's smoothing and cap only once a line
@@ -8349,7 +8420,9 @@ spec maps win, a mapped center picks the summary around it, and the
 rest is placed from the data with a note naming what was found
 (`"x" maps "service_line", "y" maps "los_median"; the intervals are
 los_q1 → los_q3 (box), los_min → los_max (whiskers), found from the
-columns' names and values`). Intervals the spec SENDS — From / To pairs
+columns' names and values`; a summary from the values alone says "found
+from the columns' values alone (they keep one order on every row)").
+Intervals the spec SENDS — From / To pairs
 in `settings.channelConfigs.interval.pairs`, or one ± variable on
 `interval` — win over the rows, which then aren't needed. With no rows
 and nothing sent, or rows that hold no summary the reading draws, the

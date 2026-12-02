@@ -4,10 +4,26 @@
  * found the way the Map icon finds geography (`detectGeoFields`): from the
  * data itself, never from the field types alone.
  *
- * NAMES PROPOSE, VALUES CONFIRM, and both are required. Order alone finds
- * "summaries" everywhere (a P&L's revenue ≥ cost ≥ profit on every row), so
- * a column takes part only when its name gives it a role AND its values
- * confirm that role on every row:
+ * NAMES OR VALUES: either one finds a summary, so neither a name the rules
+ * don't know nor a data error the chart would show blocks one.
+ *  - Names (rules 1–8). A column's name gives it a role, and once the names
+ *    propose a summary its values never veto it: a row whose values break
+ *    the order (a low above its high, a center outside its interval, a close
+ *    above the high) is a data error the chart draws as it is, not a reason
+ *    to grey the button. Values only ARRANGE what the names found (which
+ *    pair is inner, which of several centers) and guard a few things that
+ *    aren't order (rules 3 and 6). A part that can't be used is left out
+ *    rather than losing the rest: an open / high / low / close set that
+ *    can't draw a candlestick leaves its low / high a plain range, and a
+ *    center that can't go with its pairs leaves the pairs a summary
+ *    without one.
+ *  - Values (rule 9), for the columns the names left. Order alone finds
+ *    "summaries" where there are none (a P&L's revenue ≥ cost ≥ profit on
+ *    every row) — an accepted risk, kept small: here the values are the only
+ *    evidence, so they must keep one order on EVERY row, the guards of the
+ *    names still apply, and the buttons that have ordinary readings (Violin
+ *    / box, Dumbbell) put those first (`intervalReadingLeads`).
+ * The names' rules:
  *  1. Names give roles. Split on `_`, `-`, `.`, spaces and camelCase, case
  *     ignored: a center (median, mean, estimate, … or a column named exactly
  *     like the family's stem: `yhat` with `yhat_lower`), a ranked lower /
@@ -23,32 +39,51 @@
  *  2. Columns pair only inside one stem (the words left once the roles and
  *     neutral words are taken out): `los_q1` with `los_q3`, never with
  *     `wait_2019`. Bare names (p25, ci_low, lower_95) attach to any center.
- *  3. Values confirm on EVERY row: lower ≤ center ≤ upper, a blank cell
- *     skipping its row; ties are fine, but one row must be strictly lower;
- *     at least `MIN_ROWS` complete rows. One exception means the columns
- *     probably aren't what their names say (or the data has an error the
- *     chart should show rather than hide), so there are none. Two time
- *     points may cross — only their names count. OHLC needs low ≤ open ≤
- *     high and low ≤ close ≤ high.
- *  4. Pairs nest inner first (narrowest first); a pair joins only if it
- *     contains the ones before it on every row; at most `MAX_PAIRS`.
- *  5. The center: one that sits inside the pairs on every row, then the same
- *     stem, then a median for percentile pairs and a mean / estimate for
- *     limits and ± spreads; still tied → no summary.
+ *  3. Enough rows to draw: a pair, two time points or an OHLC needs at least
+ *     `MIN_ROWS` rows holding all its columns (a blank cell skips its row).
+ *     No order is checked: on any row a lower may sit above its upper, a
+ *     center outside its pair, an open or close outside low–high, an inner
+ *     pair outside an outer one, and two time points may cross.
+ *  4. Pairs nest inner first, all of a family's pairs, at most `MAX_PAIRS`:
+ *     ranked pairs by their names (p25–p75 inside p10–p90, q1–q3 inside
+ *     min–max); unranked ones by their typical (median) width, then their
+ *     level (80 inside 95), then field order.
+ *  5. The center: the same stem, then a median for percentile pairs and a
+ *     mean / estimate for limits and ± spreads, then the one inside the
+ *     inner pair on the most rows; still tied → no center (the pairs stay a
+ *     summary without one).
  *  6. Units agree: one $ / % format across the summary's columns, typical
- *     values within 100× of each other, a ± spread never negative and
- *     smaller than its center.
+ *     values within 100× of each other, a ± spread never negative (the chart
+ *     draws ± |amount|, so a negative one would hide, not show) and smaller
+ *     than its center. Pairs that disagree are no summary; a center that
+ *     disagrees with its pairs is left out.
  *  7. Business words: q1–q4 side by side are quarters, not quartiles (q1 /
  *     q3 count only alongside a min, max or median); a stem with two or more
  *     sibling columns ending in non-role words (`sales_ne`, `sales_sw`) is a
- *     category, so `sales_se` is no standard error.
+ *     category, so `sales_se` is no standard error; "pm" beside "am" is a
+ *     time of day. The columns a guard speaks for take no part in rule 9.
  *  8. A candlestick's direction: an existing column of exactly two values
- *     that tells "close above open" on every row.
+ *     that tells "close above open" on every row. It only picks a Color
+ *     column (without one the chart is an OHLC), so it stays strict. A set
+ *     too short or of mixed units to draw claims nothing.
+ *  9. Values alone (`valueSummaries`): quantitative columns with no role,
+ *     no guard, in no summary the names found, and not named as something
+ *     else (an id or code, a coordinate, a year — by name or by whole
+ *     values 1800–2200 —, one of three or more names that differ in one
+ *     category word: `pct_white`, `pct_black`, `pct_other`). Columns in ONE
+ *     order on every row (zero exceptions, strictly on one row, at least
+ *     `MIN_ROWS` rows), of one format, within 100× and never a rate beside a
+ *     count are a summary by their count (see `valueSummaries`).
  *
- * Cost: step 1 reads names only, so most data sets stop without reading a
- * row. The value checks are one full pass per matched column (a sample
- * can't promise zero violations), plain loops, an early exit at the first
- * violation, no spreads. Deterministic: field order breaks every tie.
+ * Cost: rules 1–8 read names only, so a data set with no role and fewer
+ * than two free quantitative columns stops without reading a row. Each
+ * matched column is parsed once; the row count stops at `MIN_ROWS`, widths
+ * and typical values read an even sample, and the remaining passes (a ±
+ * spread's sign, a center tie, the direction column) are plain loops with
+ * no spreads. Rule 9 compares the free columns (at most
+ * `MAX_VALUE_COLUMNS`) on an even sample of `SAMPLE_ROWS` rows first, and
+ * reads a whole column only for a pair the sample leaves in order.
+ * Deterministic: field order breaks every tie.
  *
  * Pure: no store, no React (programs import it). */
 
@@ -69,8 +104,10 @@ export type SummaryPair = { from: string; to: string }
  *  - `plusMinus`: a center and a ± spread column;
  *  - `twoValues`: one measure at two time points, earlier → later by NAME;
  *  - `ohlc`: open, high, low and close, with an up / down column when one
- *    exists. */
-export type IntervalSummary =
+ *    exists.
+ * `fromValues`: found from the values alone (`valueSummaries`) — no name
+ * gave its columns a role. Absent: the names found it. */
+export type IntervalSummary = (
 	| { kind: "box"; center: string; pairs: SummaryPair[] }
 	| { kind: "quantiles"; center: string | null; pairs: SummaryPair[] }
 	| { kind: "limits"; center: string | null; pairs: SummaryPair[] }
@@ -84,6 +121,7 @@ export type IntervalSummary =
 			close: string
 			direction: string | null
 	  }
+) & { fromValues?: true }
 
 export type IntervalSummaryKind = IntervalSummary["kind"]
 
@@ -113,7 +151,7 @@ export const EMPTY_INTERVAL_DETECTION: IntervalDetection = {
 	timeSeries: [],
 }
 
-/** At least this many complete rows confirm a role. */
+/** A summary draws from at least this many rows holding all its columns. */
 const MIN_ROWS = 3
 
 /** A chart draws at most three intervals (`MAX_INTERVALS`). */
@@ -339,6 +377,10 @@ type Column = {
 	roleAt: number
 	/** Open / high / low / close, by any one word of the name. */
 	ohlc: "open" | "high" | "low" | "close" | null
+	/** A business-word guard (rule 7) says the name is something else — a
+	 * quarter, a category beside its siblings, a time of day: no role, and
+	 * no part in a summary found from the values either. */
+	guarded: boolean
 }
 
 const roleOf = (w: Word): Role | null => {
@@ -437,17 +479,21 @@ const columnOf = (field: Field, index: number, type: FieldType): Column => {
 		roleAt,
 		ohlc:
 			ohlcWords.length === 1 ? (ohlcWords[0] as "open" | "high" | "low" | "close") : null,
+		guarded: false,
 	}
 }
 
-/** Business-word guards (rule 7), applied to the columns in place. */
+/** Business-word guards (rule 7), applied to the columns in place. A
+ * column a guard speaks for is marked `guarded`, so the values can't make
+ * it a summary either (`valueSummaries`). */
 const applyNameGuards = (columns: Column[], all: readonly Column[]): void => {
 	// Siblings: a role word whose place, in a name with a stem, is taken by
-	// non-role words in two or more other columns is a category label.
+	// non-role words in two or more other columns is a category label — and
+	// so are those siblings.
 	for (const c of columns) {
 		if (!c.role || c.tokens.length < 2) continue
-		let siblings = 0
-		let am = false
+		const siblings: Column[] = []
+		const am: Column[] = []
 		for (const other of all) {
 			if (other === c || other.tokens.length !== c.tokens.length) continue
 			let same = true
@@ -456,12 +502,16 @@ const applyNameGuards = (columns: Column[], all: readonly Column[]): void => {
 			}
 			if (!same) continue
 			const at = other.words[c.roleAt]
-			if (at && at.t === "word") siblings++
-			if (other.tokens[c.roleAt] === "am") am = true
+			if (at && at.t === "word") siblings.push(other)
+			if (other.tokens[c.roleAt] === "am") am.push(other)
 		}
-		// "pm" beside "am" is the afternoon.
-		const afternoon = c.role.kind === "spread" && c.tokens[c.roleAt] === "pm" && am
-		if (siblings >= 2 || afternoon) c.role = null
+		// "pm" beside "am" is the afternoon (and "am" the morning).
+		const afternoon = c.role.kind === "spread" && c.tokens[c.roleAt] === "pm" && am.length > 0
+		if (siblings.length >= 2 || afternoon) {
+			c.role = null
+			c.guarded = true
+			for (const s of afternoon ? am : siblings) s.guarded = true
+		}
 	}
 	// Quarters: q1–q4 side by side are quarters; q1 / q3 are quartiles only
 	// alongside a min, max or median of the same stem.
@@ -481,6 +531,7 @@ const applyNameGuards = (columns: Column[], all: readonly Column[]): void => {
 				!quarterly && anchored && (q === 1 || q === 3)
 					? { kind: "ranked", side: q === 1 ? "lower" : "upper", rank: q === 1 ? 25 : 75 }
 					: null
+			if (c.role === null) c.guarded = true
 		}
 	}
 }
@@ -520,68 +571,48 @@ const valueReader = (rows: ReadonlyArray<Record<string, string>>): Values => {
 }
 
 const tolerance = (a: number, b: number): number => EPSILON * Math.max(Math.abs(a), Math.abs(b))
-const atMost = (a: number, b: number): boolean => a - b <= tolerance(a, b)
 const strictlyBelow = (a: number, b: number): boolean => b - a > tolerance(a, b)
 
-/** lo ≤ hi on every row both hold, strictly on at least one, on at least
- * `MIN_ROWS` rows. */
-const ordered = (lo: Float64Array, hi: Float64Array): boolean => {
+/** At least `MIN_ROWS` rows hold every one of `columns` (a blank cell skips
+ * its row). Counts no further than `MIN_ROWS`. */
+const heldTogether = (columns: readonly Float64Array[]): boolean => {
+	const n = columns[0]?.length ?? 0
 	let complete = 0
-	let strict = false
-	for (let i = 0; i < lo.length; i++) {
-		const a = lo[i] ?? Number.NaN
-		const b = hi[i] ?? Number.NaN
-		if (Number.isNaN(a) || Number.isNaN(b)) continue
-		if (!atMost(a, b)) return false
-		complete++
-		if (!strict && strictlyBelow(a, b)) strict = true
+	for (let i = 0; i < n && complete < MIN_ROWS; i++) {
+		let all = true
+		for (const column of columns) {
+			if (Number.isNaN(column[i] ?? Number.NaN)) {
+				all = false
+				break
+			}
+		}
+		if (all) complete++
 	}
-	return strict && complete >= MIN_ROWS
+	return complete >= MIN_ROWS
 }
 
-/** lo ≤ c ≤ hi on every row all three hold, on at least `MIN_ROWS` rows. */
-const inside = (c: Float64Array, lo: Float64Array, hi: Float64Array): boolean => {
-	let complete = 0
+/** How many rows put `c` between the pair's two ends, whichever end is
+ * lower (float noise counts as a tie): what breaks a tie between centers
+ * the names leave equal. Never a veto. */
+const rowsBetween = (c: Float64Array, a: Float64Array, b: Float64Array): number => {
+	let count = 0
 	for (let i = 0; i < c.length; i++) {
 		const v = c[i] ?? Number.NaN
-		const a = lo[i] ?? Number.NaN
-		const b = hi[i] ?? Number.NaN
-		if (Number.isNaN(v) || Number.isNaN(a) || Number.isNaN(b)) continue
-		if (!atMost(a, v) || !atMost(v, b)) return false
-		complete++
+		const x = a[i] ?? Number.NaN
+		const y = b[i] ?? Number.NaN
+		if (Number.isNaN(v) || Number.isNaN(x) || Number.isNaN(y)) continue
+		const lo = x < y ? x : y
+		const hi = x < y ? y : x
+		if (!strictlyBelow(v, lo) && !strictlyBelow(hi, v)) count++
 	}
-	return complete >= MIN_ROWS
-}
-
-/** The outer pair holds the inner one on every row all four hold. */
-const contains = (
-	outerLo: Float64Array,
-	outerHi: Float64Array,
-	innerLo: Float64Array,
-	innerHi: Float64Array
-): boolean => {
-	for (let i = 0; i < outerLo.length; i++) {
-		const a = outerLo[i] ?? Number.NaN
-		const b = outerHi[i] ?? Number.NaN
-		const c = innerLo[i] ?? Number.NaN
-		const d = innerHi[i] ?? Number.NaN
-		if (Number.isNaN(a) || Number.isNaN(b) || Number.isNaN(c) || Number.isNaN(d)) continue
-		if (!atMost(a, c) || !atMost(d, b)) return false
-	}
-	return true
-}
-
-/** At least `MIN_ROWS` rows hold both columns. */
-const bothHeld = (a: Float64Array, b: Float64Array): boolean => {
-	let complete = 0
-	for (let i = 0; i < a.length && complete < MIN_ROWS; i++) {
-		if (!Number.isNaN(a[i] ?? Number.NaN) && !Number.isNaN(b[i] ?? Number.NaN)) complete++
-	}
-	return complete >= MIN_ROWS
+	return count
 }
 
 /** A ± spread on every row its center holds: never negative, above zero on
- * at least one, on at least `MIN_ROWS` rows. */
+ * at least one, on at least `MIN_ROWS` rows. Not an order check: the chart
+ * draws center ± |amount|, so a negative amount would draw exactly like a
+ * positive one, hiding the error rather than showing it — and a column
+ * named `…_error` with signs is a residual, not a ± margin. */
 const spreadHolds = (amount: Float64Array, center: Float64Array): boolean => {
 	let complete = 0
 	let positive = false
@@ -589,7 +620,7 @@ const spreadHolds = (amount: Float64Array, center: Float64Array): boolean => {
 		const m = amount[i] ?? Number.NaN
 		const c = center[i] ?? Number.NaN
 		if (Number.isNaN(m) || Number.isNaN(c)) continue
-		if (!atMost(0, m)) return false
+		if (m < 0) return false
 		if (m > 0) positive = true
 		complete++
 	}
@@ -610,14 +641,15 @@ const typical = (values: Float64Array): number => {
 	return sample[Math.floor(sample.length / 2)] ?? 0
 }
 
-/** Typical width of a pair (median of hi − lo over an even sample). */
+/** Typical width of a pair: the median of |hi − lo| over an even sample (a
+ * row out of order is as wide as it is either way round). */
 const typicalWidth = (lo: Float64Array, hi: Float64Array): number => {
 	const stride = Math.max(1, Math.ceil(lo.length / 1000))
 	const sample: number[] = []
 	for (let i = 0; i < lo.length; i += stride) {
 		const a = lo[i] ?? Number.NaN
 		const b = hi[i] ?? Number.NaN
-		if (!Number.isNaN(a) && !Number.isNaN(b)) sample.push(b - a)
+		if (!Number.isNaN(a) && !Number.isNaN(b)) sample.push(Math.abs(b - a))
 	}
 	if (sample.length === 0) return 0
 	sample.sort((a, b) => a - b)
@@ -628,56 +660,91 @@ const typicalWidth = (lo: Float64Array, hi: Float64Array): number => {
 // Detection
 // ---------------------------------------------------------------------------
 
-type CandidatePair = { lo: Column; hi: Column; rank: number | null; width: number }
+/** A lower / upper pair of one family; `rank` is a ranked lower's (p10 →
+ * 10, min → 0), null for an unranked one. */
+type CandidatePair = { lo: Column; hi: Column; rank: number | null }
 
 const pairOf = (p: CandidatePair): SummaryPair => ({ from: p.lo.name, to: p.hi.name })
 
-/** The pairs of one family nested inner first: the narrowest, then each
- * one that holds all before it on every row, at most `MAX_PAIRS`. */
-const nest = (pairs: CandidatePair[], values: Values): CandidatePair[] => {
-	const sorted = pairs.slice().sort((a, b) => {
-		const ra = a.rank === null ? a.width : Math.abs(50 - a.rank)
-		const rb = b.rank === null ? b.width : Math.abs(50 - b.rank)
-		return ra - rb || a.lo.index - b.lo.index
-	})
-	const out: CandidatePair[] = []
-	for (const p of sorted) {
-		if (out.length >= MAX_PAIRS) break
-		const ok = out.every((q) => contains(values(p.lo.name), values(p.hi.name), values(q.lo.name), values(q.hi.name)))
-		if (ok) out.push(p)
-	}
-	return out
+/** An unranked pair's confidence level, for nesting: 80 inside 95, a pair
+ * with none outermost. */
+const levelRank = (p: CandidatePair): number =>
+	p.lo.level === "" ? Number.POSITIVE_INFINITY : Number(p.lo.level)
+
+/** The pairs of one family nested inner first, at most `MAX_PAIRS`. Ranked
+ * pairs by their names alone — the rank nearest 50 is innermost, so p25–p75
+ * sits inside p10–p90 and q1–q3 inside min–max whatever the rows say.
+ * Unranked pairs by their typical (median) width, then their level, then
+ * field order. Values never drop a pair: one that fails to hold the inner
+ * pair on some row draws as it is. */
+const nest = (pairs: readonly CandidatePair[], ranked: boolean, values: Values): CandidatePair[] => {
+	if (ranked)
+		return pairs
+			.slice()
+			.sort((a, b) => Math.abs(50 - (a.rank ?? 50)) - Math.abs(50 - (b.rank ?? 50)) || a.lo.index - b.lo.index)
+			.slice(0, MAX_PAIRS)
+	const width = new Map<CandidatePair, number>()
+	for (const p of pairs) width.set(p, typicalWidth(values(p.lo.name), values(p.hi.name)))
+	return pairs
+		.slice()
+		.sort(
+			(a, b) =>
+				(width.get(a) ?? 0) - (width.get(b) ?? 0) ||
+				compareLevels(levelRank(a), levelRank(b)) ||
+				a.lo.index - b.lo.index
+		)
+		.slice(0, MAX_PAIRS)
 }
+
+/** Two levels in order, two missing ones (both infinite) a tie. */
+const compareLevels = (a: number, b: number): number => (a === b ? 0 : a < b ? -1 : 1)
 
 /** The column named exactly like a stem stands for its center (`yhat` with
  * `yhat_lower`). */
 const namesStem = (c: Column, stem: string): boolean => stem !== "" && c.role === null && c.tokens.join(" ") === stem
 
-/** A center for `stem`'s pairs or spread: inside on every row (`fits`), then
- * the same stem, then the preferred statistic; still tied → `"tied"`. No
- * candidate by name → null. Every candidate failing the values → `"tied"`
- * as well: a center named so that doesn't fit means the columns aren't
- * what they say. */
-const chooseCenter = (
+/** The columns whose names may make them `stem`'s center: a center of that
+ * stem or a bare one (any center, for a bare family), and the column named
+ * exactly like the stem. */
+const centerCandidates = (
 	stem: string,
 	centers: readonly Column[],
-	everyColumn: readonly Column[],
+	everyColumn: readonly Column[]
+): Column[] => [
+	...centers.filter((c) => stem === "" || c.stem === stem || c.stem === ""),
+	...everyColumn.filter((c) => namesStem(c, stem)),
+]
+
+/** The center among `candidates`, by name first: the same stem, then the
+ * preferred statistic; still tied, the one `rowsInside` (when given) finds
+ * inside the inner pair on the most rows; still tied → `"tied"` (two
+ * centers equally good are no summary). No candidate → null. */
+const pickCenter = (
+	stem: string,
+	candidates: readonly Column[],
 	prefer: "median" | "mean",
-	fits: (c: Column) => boolean
+	rowsInside?: (c: Column) => number
 ): Column | null | "tied" => {
-	const named = [
-		...centers.filter((c) => stem === "" || c.stem === stem || c.stem === ""),
-		...everyColumn.filter((c) => namesStem(c, stem)),
-	]
-	if (named.length === 0) return null
-	let pool = named.filter(fits)
-	if (pool.length === 0) return "tied"
+	if (candidates.length === 0) return null
+	let pool = candidates.slice()
 	const sameStem = pool.filter((c) => c.stem === stem || namesStem(c, stem))
 	if (sameStem.length > 0) pool = sameStem
 	const preferred = pool.filter((c) =>
 		c.role?.kind === "center" ? c.role.stat === prefer : prefer === "mean"
 	)
 	if (preferred.length > 0) pool = preferred
+	if (pool.length > 1 && rowsInside) {
+		let most = -1
+		let best: Column[] = []
+		for (const c of pool) {
+			const n = rowsInside(c)
+			if (n > most) {
+				most = n
+				best = [c]
+			} else if (n === most) best.push(c)
+		}
+		pool = best
+	}
 	return pool.length === 1 ? (pool[0] ?? null) : "tied"
 }
 
@@ -791,6 +858,375 @@ const directionField = (
 	return null
 }
 
+// ---------------------------------------------------------------------------
+// Values alone
+// ---------------------------------------------------------------------------
+
+/** Name words that say a column is no measure: an identifier or a code, a
+ * coordinate. */
+const ID_WORDS = new Set(["id", "code", "zip", "zipcode", "fips", "key", "idx", "index"])
+const COORDINATE_WORDS = new Set(["lat", "latitude", "lon", "lng", "longitude"])
+/** Name words of a rate and of a count: one summary never mixes the two. */
+const RATE_WORDS = new Set([
+	"rate",
+	"rates",
+	"pct",
+	"percent",
+	"percentage",
+	"share",
+	"ratio",
+	"prop",
+	"proportion",
+])
+const COUNT_WORDS = new Set(["count", "counts", "n", "num", "number", "total", "volume", "freq", "frequency"])
+
+/** The most columns one summary draws from: a center and `MAX_PAIRS` pairs. */
+const MAX_GROUP = 1 + 2 * MAX_PAIRS
+/** The values path compares at most this many free columns, in field order. */
+const MAX_VALUE_COLUMNS = 60
+/** The first order check reads an even sample of at most this many rows. */
+const SAMPLE_ROWS = 1000
+
+/** A word that can name a category: two letters or more (`ne`, `white`) —
+ * not a letter or a number, which number columns (`col_a`, `x1`). */
+const isCategoryWord = (t: string | undefined): boolean => !!t && /^[a-z]{2,}$/.test(t)
+
+/** Three or more names that differ in one word only, each a category word
+ * (`pct_white`, `pct_black`, `pct_other`; `commercial_rate`,
+ * `medicare_rate`, `medicaid_rate`): one measure per category — the
+ * sibling rule of the names (rule 7) — not one summary. */
+const inCategoryFamily = (c: Column, all: readonly Column[]): boolean => {
+	if (c.tokens.length < 2) return false
+	for (let at = 0; at < c.tokens.length; at++) {
+		if (!isCategoryWord(c.tokens[at])) continue
+		let members = 1
+		for (const other of all) {
+			if (other === c || other.tokens.length !== c.tokens.length) continue
+			if (other.tokens[at] === c.tokens[at] || !isCategoryWord(other.tokens[at])) continue
+			let same = true
+			for (let i = 0; i < c.tokens.length && same; i++) {
+				if (i !== at && other.tokens[i] !== c.tokens[i]) same = false
+			}
+			if (same) members++
+		}
+		if (members >= 3) return true
+	}
+	return false
+}
+
+/** A free column as the values path reads it: an even sample of its cells
+ * first, the whole column (`Values`) only once a sample says it may be in
+ * order with another. */
+type FreeColumn = {
+	col: Column
+	sample: Float64Array
+	typical: number
+	/** Named or formatted as a rate / percentage. */
+	rate: boolean
+	/** Named as a count, or whole numbers only (and no rate). */
+	count: boolean
+}
+
+/** `a` at or below `b` on every row holding both (float noise a tie): no
+ * row above. */
+const neverAbove = (a: Float64Array, b: Float64Array): boolean => {
+	for (let i = 0; i < a.length; i++) {
+		const x = a[i] ?? Number.NaN
+		const y = b[i] ?? Number.NaN
+		if (Number.isNaN(x) || Number.isNaN(y)) continue
+		if (strictlyBelow(y, x)) return false
+	}
+	return true
+}
+
+/** `a` at or below `b` on EVERY row holding both, strictly below on at least
+ * one, on at least `MIN_ROWS` rows — the values are the only evidence, so no
+ * exception is allowed (and two copies of one column are no pair). */
+const orderedEverywhere = (a: Float64Array, b: Float64Array): boolean => {
+	let complete = 0
+	let strict = false
+	for (let i = 0; i < a.length; i++) {
+		const x = a[i] ?? Number.NaN
+		const y = b[i] ?? Number.NaN
+		if (Number.isNaN(x) || Number.isNaN(y)) continue
+		if (strictlyBelow(y, x)) return false
+		complete++
+		if (!strict && strictlyBelow(x, y)) strict = true
+	}
+	return strict && complete >= MIN_ROWS
+}
+
+/** Each is strictly above the other on some row: an open and a close. */
+const cross = (a: Float64Array, b: Float64Array): boolean => {
+	let below = false
+	let above = false
+	for (let i = 0; i < a.length && !(below && above); i++) {
+		const x = a[i] ?? Number.NaN
+		const y = b[i] ?? Number.NaN
+		if (Number.isNaN(x) || Number.isNaN(y)) continue
+		if (strictlyBelow(x, y)) below = true
+		else if (strictlyBelow(y, x)) above = true
+	}
+	return below && above
+}
+
+/** The median magnitude of a sample; 0 with none. */
+const sampleTypical = (sample: Float64Array): number => {
+	const out: number[] = []
+	for (let i = 0; i < sample.length; i++) {
+		const v = sample[i] ?? Number.NaN
+		if (!Number.isNaN(v)) out.push(Math.abs(v))
+	}
+	if (out.length === 0) return 0
+	out.sort((a, b) => a - b)
+	return out[Math.floor(out.length / 2)] ?? 0
+}
+
+/** Ranks two groups of columns (`valueSummaries`): true when `a` beats `b`. */
+type Better = (a: readonly number[], b: readonly number[]) => boolean
+
+/** The best chain among `remaining` — each column at or below every later
+ * one on every row — as `better` ranks them, low → high: a longest path
+ * through the order, grown in a topological order (Kahn's, the lowest
+ * index first among ties), each step checked against every column already
+ * in the chain (a blank cell can break transitivity). Grown to at most one
+ * past `MAX_GROUP`, enough to tell a cascade. */
+const longestChain = (
+	remaining: ReadonlySet<number>,
+	le: (i: number, j: number) => boolean,
+	better: Better
+): number[] => {
+	const nodes = [...remaining].sort((a, b) => a - b)
+	const indegree = new Map<number, number>()
+	for (const i of nodes) indegree.set(i, 0)
+	for (const i of nodes) for (const j of nodes) if (i !== j && le(i, j)) indegree.set(j, (indegree.get(j) ?? 0) + 1)
+	const order: number[] = []
+	const ready = nodes.filter((i) => indegree.get(i) === 0)
+	while (ready.length > 0) {
+		ready.sort((a, b) => a - b)
+		const i = ready.shift() as number
+		order.push(i)
+		for (const j of nodes) {
+			if (i === j || !le(i, j)) continue
+			const d = (indegree.get(j) ?? 0) - 1
+			indegree.set(j, d)
+			if (d === 0) ready.push(j)
+		}
+	}
+	const best = new Map<number, number[]>()
+	let top: number[] = []
+	for (const i of order) {
+		let chain = [i]
+		for (const j of order) {
+			if (j === i) break
+			const prev = best.get(j)
+			if (!prev || prev.length > MAX_GROUP || !le(j, i) || !prev.every((k) => le(k, i))) continue
+			const next = [...prev, i]
+			if (better(next, chain)) chain = next
+		}
+		best.set(i, chain)
+		if (better(chain, top)) top = chain
+	}
+	return top
+}
+
+/** The best open / high / low / close among `remaining`, as [low, open,
+ * close, high]: a low at or below and a high at or above two columns that
+ * `cross` (each above the other on some row), the first of those two by
+ * field order the open. Null when there is none. */
+const crossingPair = (
+	remaining: ReadonlySet<number>,
+	le: (i: number, j: number) => boolean,
+	better: Better,
+	crosses: (i: number, j: number) => boolean
+): number[] | null => {
+	const nodes = [...remaining].sort((a, b) => a - b)
+	let best: number[] | null = null
+	for (const lo of nodes) {
+		for (const hi of nodes) {
+			if (lo === hi || !le(lo, hi)) continue
+			const between = nodes.filter((x) => x !== lo && x !== hi && le(lo, x) && le(x, hi))
+			for (let a = 0; a < between.length; a++) {
+				for (let b = a + 1; b < between.length; b++) {
+					const open = between[a] as number
+					const close = between[b] as number
+					if (le(open, close) || le(close, open) || !crosses(open, close)) continue
+					const group = [lo, open, close, hi]
+					if (!best || better(group, best)) best = group
+				}
+			}
+		}
+	}
+	return best
+}
+
+/** A chain of columns, low → high, as the summary it is: inner pairs
+ * first; the middle one, with an odd count, the center (5 → a box, 7 →
+ * percentiles, 3 → a center inside its limits). */
+const chainSummary = (names: readonly string[]): IntervalSummary => {
+	const n = names.length
+	const pairs: SummaryPair[] = []
+	if (n % 2 === 1) {
+		const mid = (n - 1) / 2
+		for (let k = 1; k <= mid; k++) pairs.push({ from: names[mid - k] ?? "", to: names[mid + k] ?? "" })
+		const center = names[mid] ?? ""
+		if (n === 5) return { kind: "box", center, pairs, fromValues: true }
+		if (n === 7) return { kind: "quantiles", center, pairs, fromValues: true }
+		return { kind: "limits", center, pairs, fromValues: true }
+	}
+	const lo = n / 2 - 1
+	for (let k = 0; k <= lo; k++) pairs.push({ from: names[lo - k] ?? "", to: names[lo + 1 + k] ?? "" })
+	return { kind: "limits", center: null, pairs, fromValues: true }
+}
+
+/** The summaries the values alone show, among the quantitative columns no
+ * name gave a role, no guard speaks for and no name-found summary uses
+ * (rule 9). Columns are a summary when they keep ONE order on every row —
+ * strict: here the values are the only evidence — share one $ / % format,
+ * typical values within 100×, and don't mix a rate with a count. By count,
+ * low → high: 2 → a range; 3 → a center inside a range; 4 → two nested
+ * ranges; 5 → min / q1 / median / q3 / max (a box); 6 → three nested
+ * ranges; 7 → a center inside three. Two columns bracketing two that cross
+ * (lo ≤ {o, c} ≤ hi on every row, o and c each above the other somewhere)
+ * → open / high / low / close, the first of the crossing two by field order
+ * the open. More than seven in one order is a cascade (a P&L's lines), not
+ * a summary. The largest group goes first, then — among groups of one size
+ * — one whose names share a first or last word, then the one spanning the
+ * fewest columns, then field order; its columns leave the pool and the
+ * next group is found, so groups never share a column. */
+const valueSummaries = (
+	all: readonly Column[],
+	free: readonly Column[],
+	rows: ReadonlyArray<Record<string, string>>,
+	values: Values
+): IntervalSummary[] => {
+	const pool = free.slice(0, MAX_VALUE_COLUMNS)
+	if (pool.length < 2) return []
+	// An even sample of each column: the cheap first look.
+	const stride = Math.max(1, Math.ceil(rows.length / SAMPLE_ROWS))
+	const read: FreeColumn[] = []
+	for (const col of pool) {
+		const n = Math.ceil(rows.length / stride)
+		const sample = new Float64Array(n)
+		let held = 0
+		let whole = true
+		let yearLike = true
+		for (let k = 0; k < n; k++) {
+			const v = parseNumericCell(rows[k * stride]?.[col.name])
+			sample[k] = v === null ? Number.NaN : v
+			if (v === null) continue
+			held++
+			if (!Number.isInteger(v)) whole = false
+			if (!Number.isInteger(v) || v < 1800 || v > 2200) yearLike = false
+		}
+		// Too few values, or whole numbers 1800–2200: a year, not a measure.
+		if (held < MIN_ROWS || yearLike) continue
+		const rate = col.formatHint === "percent" || col.tokens.some((t) => RATE_WORDS.has(t))
+		const count = !rate && (whole || col.tokens.some((t) => COUNT_WORDS.has(t)))
+		read.push({ col, sample, typical: sampleTypical(sample), rate, count })
+	}
+	const m = read.length
+	if (m < 2) return []
+	// below[i * m + j]: column i at or below column j on every row.
+	const below = new Uint8Array(m * m)
+	const fits = (a: FreeColumn, b: FreeColumn): boolean => {
+		if (a.col.formatHint !== b.col.formatHint) return false
+		if ((a.rate && b.count) || (a.count && b.rate)) return false
+		const lo = Math.min(a.typical, b.typical)
+		const hi = Math.max(a.typical, b.typical)
+		return lo === 0 || hi / lo <= MAX_SCALE_RATIO
+	}
+	for (let i = 0; i < m; i++) {
+		for (let j = i + 1; j < m; j++) {
+			const a = read[i] as FreeColumn
+			const b = read[j] as FreeColumn
+			if (!fits(a, b)) continue
+			const up = neverAbove(a.sample, b.sample)
+			const down = neverAbove(b.sample, a.sample)
+			if (!up && !down) continue
+			const va = values(a.col.name)
+			const vb = values(b.col.name)
+			if (up && orderedEverywhere(va, vb)) below[i * m + j] = 1
+			else if (down && orderedEverywhere(vb, va)) below[j * m + i] = 1
+		}
+	}
+	const le = (i: number, j: number): boolean => below[i * m + j] === 1
+	const index = (i: number): number => read[i]?.col.index ?? 0
+	// Tie-breakers between groups of one size: names that share a first or
+	// last word, then the narrowest span of columns, then field order.
+	const sharesName = (members: readonly number[]): boolean => {
+		const tokens = members.map((i) => read[i]?.col.tokens ?? [])
+		if (tokens.some((t) => t.length < 2)) return false
+		const first = tokens[0]?.[0]
+		const last = tokens[0]?.[(tokens[0]?.length ?? 1) - 1]
+		return tokens.every((t) => t[0] === first) || tokens.every((t) => t[t.length - 1] === last)
+	}
+	const span = (members: readonly number[]): number => {
+		let lo = Number.POSITIVE_INFINITY
+		let hi = Number.NEGATIVE_INFINITY
+		for (const i of members) {
+			if (index(i) < lo) lo = index(i)
+			if (index(i) > hi) hi = index(i)
+		}
+		return hi - lo
+	}
+	const better = (a: readonly number[], b: readonly number[]): boolean => {
+		if (a.length !== b.length) return a.length > b.length
+		const sa = sharesName(a)
+		if (sa !== sharesName(b)) return sa
+		const wa = span(a)
+		const wb = span(b)
+		if (wa !== wb) return wa < wb
+		const fa = [...a].map(index).sort((x, y) => x - y)
+		const fb = [...b].map(index).sort((x, y) => x - y)
+		for (let k = 0; k < fa.length; k++) if (fa[k] !== fb[k]) return (fa[k] ?? 0) < (fb[k] ?? 0)
+		return false
+	}
+	const nameOf = (i: number): string => read[i]?.col.name ?? ""
+	const crossed = new Map<number, boolean>()
+	const crosses = (i: number, j: number): boolean => {
+		const key = i * m + j
+		let hit = crossed.get(key)
+		if (hit === undefined) {
+			hit = cross(values(nameOf(i)), values(nameOf(j)))
+			crossed.set(key, hit)
+		}
+		return hit
+	}
+	const out: IntervalSummary[] = []
+	const remaining = new Set<number>(Array.from({ length: m }, (_, i) => i))
+	const discrete = all.filter((c) => c.type === "categorical" || c.type === "ordinal")
+	for (;;) {
+		const chain = longestChain(remaining, le, better)
+		const ohlc = crossingPair(remaining, le, better, crosses)
+		const takeOhlc = ohlc !== null && (chain.length < 4 || (chain.length === 4 && better(ohlc, chain)))
+		const group = takeOhlc && ohlc ? ohlc : chain
+		if (group.length < 2) break
+		for (const i of group) remaining.delete(i)
+		// A cascade — more columns in one order than a chart draws — takes
+		// every column in order with it along: no part of it is a summary.
+		if (group.length > MAX_GROUP) {
+			for (const i of [...remaining]) if (group.some((g) => le(g, i) || le(i, g))) remaining.delete(i)
+			continue
+		}
+		const names = group.map(nameOf)
+		if (!heldTogether(names.map((n) => values(n)))) continue
+		if (takeOhlc) {
+			const [low, open, close, high] = names as [string, string, string, string]
+			out.push({
+				kind: "ohlc",
+				open,
+				high,
+				low,
+				close,
+				direction: directionField(rows, discrete, values(open), values(close)),
+				fromValues: true,
+			})
+		} else out.push(chainSummary(names))
+	}
+	return out
+}
+
 /** Columns a summary draws from. */
 export const summaryFields = (s: IntervalSummary): string[] => {
 	switch (s.kind) {
@@ -871,17 +1307,21 @@ export const detectIntervalSummaries = (
 		const low = part("low")
 		const close = part("close")
 		if (!open || !high || !low || !close) continue
-		// Named as market data, the four are claimed by it whether or not
-		// their values confirm it: low / high that fail an OHLC are no range.
-		for (const c of [open, high, low, close]) taken.add(c.name)
 		const [vo, vh, vl, vc] = [open, high, low, close].map((c) => values(c.name)) as [
 			Float64Array,
 			Float64Array,
 			Float64Array,
 			Float64Array,
 		]
-		if (!ordered(vl, vh) || !inside(vo, vl, vh) || !inside(vc, vl, vh)) continue
+		// A set that can't draw a candlestick (too few rows holding all four,
+		// mixed units) claims nothing: its low / high stay a plain range by
+		// their names (Range bars, a dumbbell). A close above the high draws
+		// as it is.
+		if (!heldTogether([vo, vh, vl, vc])) continue
 		if (!unitsAgree([open, high, low, close], values)) continue
+		// A usable one claims all four: its low / high are no range of their
+		// own.
+		for (const c of [open, high, low, close]) taken.add(c.name)
 		const discrete = all.filter((c) => c.type === "categorical" || c.type === "ordinal")
 		summaries.push({
 			kind: "ohlc",
@@ -907,7 +1347,7 @@ export const detectIntervalSummaries = (
 		const ra = a.role?.kind === "time" ? a.role : null
 		const rb = b.role?.kind === "time" ? b.role : null
 		if (!ra || !rb || ra.scheme !== rb.scheme || ra.order === rb.order) continue
-		if (!bothHeld(values(a.name), values(b.name)) || !unitsAgree([a, b], values)) continue
+		if (!heldTogether([values(a.name), values(b.name)]) || !unitsAgree([a, b], values)) continue
 		const [early, late] = ra.order < rb.order ? [a, b] : [b, a]
 		summaries.push({ kind: "twoValues", pair: { from: early.name, to: late.name } })
 	}
@@ -926,8 +1366,8 @@ export const detectIntervalSummaries = (
 			const his = group.filter((c) => c.role?.kind === "ranked" && c.role.rank === 100 - rank)
 			const hi = his[0]
 			if (los.length !== 1 || his.length !== 1 || !hi) continue
-			if (!ordered(values(lo.name), values(hi.name))) continue
-			pairs.push({ lo, hi, rank, width: typicalWidth(values(lo.name), values(hi.name)) })
+			if (!heldTogether([values(lo.name), values(hi.name)])) continue
+			pairs.push({ lo, hi, rank })
 		}
 		if (pairs.length > 0) families.push({ stem, ranked: true, pairs })
 	}
@@ -942,25 +1382,31 @@ export const detectIntervalSummaries = (
 			const lo = los[0]
 			const hi = his[0]
 			if (los.length !== 1 || his.length !== 1 || !lo || !hi) continue
-			if (!ordered(values(lo.name), values(hi.name))) continue
-			pairs.push({ lo, hi, rank: null, width: typicalWidth(values(lo.name), values(hi.name)) })
+			if (!heldTogether([values(lo.name), values(hi.name)])) continue
+			pairs.push({ lo, hi, rank: null })
 		}
 		if (pairs.length > 0) families.push({ stem, ranked: false, pairs })
 	}
 	for (const family of families) {
-		const nested = nest(family.pairs, values)
+		const nested = nest(family.pairs, family.ranked, values)
 		const inner = nested[0]
 		if (!inner) continue
-		const center = chooseCenter(
+		const innerLo = values(inner.lo.name)
+		const innerHi = values(inner.hi.name)
+		// The pairs must agree among themselves; a center that can't go with
+		// them (two equally good, another format, 100× off) is left out and
+		// the pairs stay a summary without one — Range bars and the dumbbell
+		// still draw them.
+		const pairColumns = nested.flatMap((p) => [p.lo, p.hi])
+		if (!unitsAgree(pairColumns, values)) continue
+		const picked = pickCenter(
 			family.stem,
-			centers,
-			untaken,
+			centerCandidates(family.stem, centers, untaken),
 			family.ranked ? "median" : "mean",
-			(c) => inside(values(c.name), values(inner.lo.name), values(inner.hi.name))
+			(c) => rowsBetween(values(c.name), innerLo, innerHi)
 		)
-		if (center === "tied") continue
-		const columns = [...(center ? [center] : []), ...nested.flatMap((p) => [p.lo, p.hi])]
-		if (!unitsAgree(columns, values)) continue
+		const center =
+			picked === "tied" || (picked && !unitsAgree([picked, ...pairColumns], values)) ? null : picked
 		const pairs = nested.map(pairOf)
 		if (family.ranked) {
 			const boxShaped =
@@ -973,24 +1419,37 @@ export const detectIntervalSummaries = (
 		} else summaries.push({ kind: "limits", center: center?.name ?? null, pairs })
 	}
 
-	// ± spreads, each around one center.
+	// ± spreads, each around one center: a candidate only where the spread
+	// is a ± margin around it (never negative, smaller, the same units).
 	for (const spread of free.filter((c) => c.role?.kind === "spread")) {
 		const amount = values(spread.name)
-		const center = chooseCenter(
-			spread.stem,
-			centers,
-			untaken,
-			"mean",
+		const candidates = centerCandidates(spread.stem, centers, untaken).filter(
 			(c) =>
 				spreadHolds(amount, values(c.name)) &&
 				typical(amount) < typical(values(c.name)) &&
 				unitsAgree([c, spread], values)
 		)
+		const center = pickCenter(spread.stem, candidates, "mean")
 		if (center === null || center === "tied") continue
 		summaries.push({ kind: "plusMinus", center: center.name, amount: spread.name })
 	}
 
-	if (summaries.length === 0) return EMPTY_INTERVAL_DETECTION
+	// Values alone (rule 9), over the columns the names left: no role, no
+	// guard, in no summary the names found (names win), and not named as
+	// something else — an identifier or code, a coordinate, a year, one of a
+	// family of categories.
+	const used = new Set(summaries.flatMap(summaryFields))
+	const unnamed = numeric.filter(
+		(c) =>
+			c.role === null &&
+			!c.guarded &&
+			!used.has(c.name) &&
+			!c.tokens.some((t) => ID_WORDS.has(t) || COORDINATE_WORDS.has(t) || YEAR_NAME_WORDS.has(t)) &&
+			!inCategoryFamily(c, all)
+	)
+	const fromValues = valueSummaries(all, unnamed, rows, values)
+
+	if (summaries.length === 0 && fromValues.length === 0) return EMPTY_INTERVAL_DETECTION
 
 	const firstIndex = (s: IntervalSummary): number => {
 		let min = Number.POSITIVE_INFINITY
@@ -1000,9 +1459,12 @@ export const detectIntervalSummaries = (
 		}
 		return min
 	}
+	// The names' summaries first, by kind then field order; the values' after
+	// them, in the order they were found (the best group first).
 	summaries.sort(
 		(a, b) => KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind) || firstIndex(a) - firstIndex(b)
 	)
+	for (const s of fromValues) summaries.push(s)
 
 	// Where a summary can sit: row keys, time, series.
 	const timeFields = all

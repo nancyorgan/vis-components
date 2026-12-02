@@ -1,10 +1,17 @@
 import { describe, expect, it } from "vitest"
 
 import {
+	DAILY_PRICES_CLOSE_PENDING_CSV,
 	DAILY_PRICES_CSV,
+	DAILY_PRICES_OUT_OF_ORDER_CSV,
+	DAILY_PRICES_UNNAMED_CSV,
 	MONTHLY_WAITS_CSV,
 	SERVICE_LINES_CSV,
+	SERVICE_LINES_OUT_OF_ORDER_CSV,
+	SERVICE_LINES_UNNAMED_CSV,
+	SITE_FORECASTS_TWO_CENTERS_CSV,
 	YEARLY_PROJECTION_CSV,
+	YEARLY_PROJECTION_OUT_OF_ORDER_CSV,
 } from "../../../testSupport/intervalSummaryFixtures"
 import { inferFields } from "./datasetFromRows"
 import {
@@ -74,8 +81,9 @@ describe("detectIntervalSummaries — the four example files", () => {
 				],
 			},
 			{ kind: "limits", center: "los_mean", pairs: [{ from: "ci_low", to: "ci_high" }] },
-			// readmit_rate falls outside rate_low–rate_high on some rows and is no
-			// center by name: the range has nothing in the middle.
+			// readmit_rate is no center by name (its values, outside rate_low–
+			// rate_high on some rows, don't matter): the range has nothing in the
+			// middle.
 			{ kind: "limits", center: null, pairs: [{ from: "rate_low", to: "rate_high" }] },
 			{ kind: "plusMinus", center: "los_mean", amount: "margin" },
 			{ kind: "twoValues", pair: { from: "wait_2019", to: "wait_2024" } },
@@ -113,10 +121,46 @@ describe("detectIntervalSummaries — the four example files", () => {
 	})
 })
 
-describe("detectIntervalSummaries — the verdict table's counter-examples (no match)", () => {
+describe("detectIntervalSummaries — the further example files", () => {
+	it("5 close pending: no candlestick, low → high a plain range", () => {
+		expect(detect(DAILY_PRICES_CLOSE_PENDING_CSV).summaries).toEqual<IntervalSummary[]>([
+			{ kind: "limits", center: null, pairs: [{ from: "low", to: "high" }] },
+		])
+	})
+
+	it("6 two centers: the limits without one", () => {
+		expect(detect(SITE_FORECASTS_TWO_CENTERS_CSV).summaries).toEqual<IntervalSummary[]>([
+			{ kind: "limits", center: null, pairs: [{ from: "lower", to: "upper" }] },
+		])
+	})
+
+	it("7 service lines named in Spanish: the values find the estimate inside its bands", () => {
+		const d = detect(SERVICE_LINES_UNNAMED_CSV)
+		expect(d.summaries).toEqual<IntervalSummary[]>([
+			{ kind: "limits", center: "estimacion", pairs: [{ from: "banda_inf", to: "banda_sup" }], fromValues: true },
+		])
+		expect(d.rowKeys).toEqual(["servicio"])
+	})
+
+	it("8 daily prices named in Spanish: the values find open / high / low / close and the up / down column", () => {
+		expect(detect(DAILY_PRICES_UNNAMED_CSV).summaries).toEqual<IntervalSummary[]>([
+			{
+				kind: "ohlc",
+				open: "apertura",
+				high: "maximo",
+				low: "minimo",
+				close: "cierre",
+				direction: "sentido",
+				fromValues: true,
+			},
+		])
+	})
+})
+
+describe("detectIntervalSummaries — the verdict table's counter-examples", () => {
 	const rows = (n: number, f: (i: number) => number) => Array.from({ length: n }, (_, i) => f(i))
 
-	it("a P&L ordered on every row is no box plot", () => {
+	it("a P&L ordered on every row: no name proposes a box, but the values alone do (an accepted risk)", () => {
 		expect(
 			summariesOf({
 				revenue: rows(6, (i) => 1000 + i * 50),
@@ -125,10 +169,20 @@ describe("detectIntervalSummaries — the verdict table's counter-examples (no m
 				operating_income: rows(6, (i) => 200 + i * 10),
 				net_income: rows(6, (i) => 100 + i * 5),
 			})
-		).toEqual([])
+		).toEqual<IntervalSummary[]>([
+			{
+				kind: "box",
+				center: "gross_profit",
+				pairs: [
+					{ from: "operating_income", to: "cost" },
+					{ from: "net_income", to: "revenue" },
+				],
+				fromValues: true,
+			},
+		])
 	})
 
-	it("lat / lon (lon < lat on every row)", () => {
+	it("lat / lon (lon < lat on every row): coordinates by name", () => {
 		expect(summariesOf({ lat: rows(5, (i) => 40 + i), lon: rows(5, (i) => -100 + i) })).toEqual([])
 	})
 
@@ -162,9 +216,15 @@ describe("detectIntervalSummaries — the verdict table's counter-examples (no m
 		).toEqual([])
 	})
 
-	it("low_income_pct / high_income_pct: low / high only count as the last word", () => {
+	it("low_income_pct / high_income_pct: low / high only count as the last word — the values alone pair them", () => {
 		expect(
 			summariesOf({ county: ["a", "b", "c", "d"], low_income_pct: [10, 12, 9, 14], high_income_pct: [30, 32, 29, 40] })
+		).toEqual<IntervalSummary[]>([
+			{ kind: "limits", center: null, pairs: [{ from: "low_income_pct", to: "high_income_pct" }], fromValues: true },
+		])
+		// Crossing on one row: neither names nor values.
+		expect(
+			summariesOf({ county: ["a", "b", "c", "d"], low_income_pct: [10, 12, 9, 41], high_income_pct: [30, 32, 29, 40] })
 		).toEqual([])
 	})
 
@@ -189,16 +249,103 @@ describe("detectIntervalSummaries — the verdict table's counter-examples (no m
 		).toEqual([])
 	})
 
-	it("five ordered columns a–e: a deliberate miss", () => {
-		expect(summariesOf({ a: [1, 2, 3], b: [2, 3, 4], c: [3, 4, 5], d: [4, 5, 6], e: [5, 6, 7] })).toEqual([])
+	it("five ordered columns a–e: no names, so the values make the box (formerly a deliberate miss)", () => {
+		expect(summariesOf({ a: [1, 2, 3], b: [2, 3, 4], c: [3, 4, 5], d: [4, 5, 6], e: [5, 6, 7] })).toEqual<
+			IntervalSummary[]
+		>([
+			{
+				kind: "box",
+				center: "c",
+				pairs: [
+					{ from: "b", to: "d" },
+					{ from: "a", to: "e" },
+				],
+				fromValues: true,
+			},
+		])
+	})
+})
+
+describe("detectIntervalSummaries — names are enough: a row out of order draws as it is", () => {
+	const base = { group: ["a", "b", "c", "d"], mean: [5, 6, 7, 8] }
+	const ci: IntervalSummary = { kind: "limits", center: "mean", pairs: [{ from: "ci_low", to: "ci_high" }] }
+
+	it("the example files with rows out of order hold exactly the clean files' summaries", () => {
+		for (const [broken, clean] of [
+			[SERVICE_LINES_OUT_OF_ORDER_CSV, SERVICE_LINES_CSV],
+			[DAILY_PRICES_OUT_OF_ORDER_CSV, DAILY_PRICES_CSV],
+			[YEARLY_PROJECTION_OUT_OF_ORDER_CSV, YEARLY_PROJECTION_CSV],
+		] as const) {
+			expect(detect(broken)).toEqual(detect(clean))
+		}
 	})
 
-	it("mean / ci_low / ci_high with one swapped row: a deliberate miss", () => {
-		const base = { group: ["a", "b", "c", "d"], mean: [5, 6, 7, 8] }
-		expect(summariesOf({ ...base, ci_low: [4, 5, 9, 7], ci_high: [6, 7, 6, 9] })).toEqual([])
-		// One row where the mean falls outside its interval: no center, and a
-		// center named so that doesn't fit means no summary at all.
-		expect(summariesOf({ ...base, ci_low: [4, 5, 7.5, 7], ci_high: [6, 7, 8, 9] })).toEqual([])
+	it("a CI with one swapped row (formerly a deliberate miss)", () => {
+		expect(summariesOf({ ...base, ci_low: [4, 5, 9, 7], ci_high: [6, 7, 6, 9] })).toEqual([ci])
+	})
+
+	it("a mean outside its CI on one row is still its center (formerly no summary at all)", () => {
+		expect(summariesOf({ ...base, ci_low: [4, 5, 7.5, 7], ci_high: [6, 7, 8, 9] })).toEqual([ci])
+	})
+
+	it("a low above its high on every row: the names decide", () => {
+		expect(summariesOf({ ...base, ci_low: [6, 7, 8, 9], ci_high: [4, 5, 6, 7] })).toEqual([ci])
+	})
+
+	it("a pair equal on every row (no row strictly lower)", () => {
+		expect(summariesOf({ mean: [5, 6, 7], lower: [5, 6, 7], upper: [5, 6, 7] })).toEqual([
+			{ kind: "limits", center: "mean", pairs: [{ from: "lower", to: "upper" }] },
+		])
+	})
+
+	it("a box whose q1 is above its q3 on one row and whose median leaves the box on another", () => {
+		expect(
+			summariesOf({
+				min: [1, 1, 1, 1],
+				q1: [3, 4, 7, 5],
+				median: [5, 6, 6, 9],
+				q3: [7, 8, 6, 8],
+				max: [10, 10, 10, 10],
+			})
+		).toEqual([
+			{
+				kind: "box",
+				center: "median",
+				pairs: [
+					{ from: "q1", to: "q3" },
+					{ from: "min", to: "max" },
+				],
+			},
+		])
+	})
+
+	it("an outer pair that fails to hold the inner one on a row still nests outside it", () => {
+		expect(
+			summariesOf({
+				median: [5, 6, 7, 8],
+				p25: [4, 5, 6, 7],
+				p75: [6, 7, 8, 9],
+				// p10 above p25 on one row: drawn as it is.
+				p10: [3, 4, 6.5, 6],
+				p90: [8, 9, 10, 11],
+			})
+		).toEqual([
+			{
+				kind: "box",
+				center: "median",
+				pairs: [
+					{ from: "p25", to: "p75" },
+					{ from: "p10", to: "p90" },
+				],
+			},
+		])
+	})
+
+	it("OHLC with a close above the high (and an open below the low)", () => {
+		const ohlc = { day: ["a", "b", "c", "d"], open: [10, 11, 12, 9], high: [12, 13, 13, 12], low: [9, 10, 11, 10], close: [11, 12, 14, 10] }
+		expect(summariesOf(ohlc)).toEqual([
+			{ kind: "ohlc", open: "open", high: "high", low: "low", close: "close", direction: null },
+		])
 	})
 })
 
@@ -297,8 +444,10 @@ describe("detectIntervalSummaries — names", () => {
 		expect(summariesOf({ sales: [100, 120, 140], sales_am: [60, 70, 80], sales_pm: [40, 50, 60] })).toEqual([])
 	})
 
-	it("two centers equally good: no summary", () => {
-		expect(summariesOf({ mean_a: [5, 6, 7], mean_b: [5, 6, 7], lower: [4, 5, 6], upper: [6, 7, 8] })).toEqual([])
+	it("two centers equally good: the pairs without a center", () => {
+		expect(summariesOf({ mean_a: [5, 6, 7], mean_b: [5, 6, 7], lower: [4, 5, 6], upper: [6, 7, 8] })).toEqual([
+			{ kind: "limits", center: null, pairs: [{ from: "lower", to: "upper" }] },
+		])
 	})
 
 	it("before / after is one measure at two times, earlier first whatever the column order", () => {
@@ -313,29 +462,94 @@ describe("detectIntervalSummaries — names", () => {
 	})
 })
 
-describe("detectIntervalSummaries — values", () => {
-	it("needs one strictly lower row and three complete rows", () => {
-		expect(summariesOf({ mean: [5, 6, 7], lower: [5, 6, 7], upper: [5, 6, 7] })).toEqual([])
+describe("detectIntervalSummaries — values arrange, and guard what isn't order", () => {
+	it("needs three rows holding all of a pair's columns", () => {
 		expect(summariesOf({ mean: [5, 6, "", ""], lower: [4, 5, "", ""], upper: [6, 7, "", ""] })).toEqual([])
+		expect(summariesOf({ day: ["a", "b"], open: [1, 2], high: [3, 4], low: [0, 1], close: [2, 3] })).toEqual([])
 	})
 
-	it("counts float noise as a tie", () => {
-		expect(summariesOf({ mean: [0.3, 0.6, 0.9], lower: [0.1 + 0.2, 0.5, 0.8], upper: [0.4, 0.7, 1] })).toEqual([
-			{ kind: "limits", center: "mean", pairs: [{ from: "lower", to: "upper" }] },
+	it("nests ranked pairs by their names, whatever their widths", () => {
+		expect(
+			summariesOf({
+				median: [5, 6, 7],
+				// p10–p90 narrower than p25–p75 on every row: still the outer pair.
+				p10: [4.5, 5.5, 6.5],
+				p90: [5.5, 6.5, 7.5],
+				p25: [3, 4, 5],
+				p75: [7, 8, 9],
+			})
+		).toEqual([
+			{
+				kind: "box",
+				center: "median",
+				pairs: [
+					{ from: "p25", to: "p75" },
+					{ from: "p10", to: "p90" },
+				],
+			},
 		])
 	})
 
-	it("nests only pairs that hold the inner one on every row", () => {
+	it("nests unranked pairs by typical width, equal widths by level (none outermost)", () => {
+		// The level-less pair is wider: it is outer, though it comes first.
 		expect(
 			summariesOf({
-				median: [5, 6, 7, 8],
-				p25: [4, 5, 6, 7],
-				p75: [6, 7, 8, 9],
-				// p10 above p25 on one row: not nested, so left out.
-				p10: [3, 4, 6.5, 6],
-				p90: [8, 9, 10, 11],
+				estimate: [10, 11, 12],
+				lower: [6, 7, 8],
+				upper: [14, 15, 16],
+				lower_80: [9, 10, 11],
+				upper_80: [11, 12, 13],
 			})
+		).toEqual([
+			{
+				kind: "limits",
+				center: "estimate",
+				pairs: [
+					{ from: "lower_80", to: "upper_80" },
+					{ from: "lower", to: "upper" },
+				],
+			},
+		])
+		// Equal typical widths: 80 inside 95, whatever the field order.
+		expect(
+			summariesOf({
+				estimate: [10, 11, 12],
+				lower_95: [9, 10, 11],
+				upper_95: [11, 12, 13],
+				lower_80: [9, 10, 11],
+				upper_80: [11, 12, 13],
+			})[0]
+		).toMatchObject({
+			pairs: [
+				{ from: "lower_80", to: "upper_80" },
+				{ from: "lower_95", to: "upper_95" },
+			],
+		})
+	})
+
+	it("the center by name first: a median leaving its box on a row still beats a mean that fits", () => {
+		expect(
+			summariesOf({ median: [5, 6, 9, 8], mean: [5, 6, 7, 8], p25: [4, 5, 6, 7], p75: [6, 7, 8, 9] })
 		).toEqual([{ kind: "box", center: "median", pairs: [{ from: "p25", to: "p75" }] }])
+	})
+
+	it("centers the names leave tied: the one inside the inner pair on the most rows", () => {
+		expect(
+			summariesOf({ value: [1, 2, 7, 20], estimate: [5, 6, 7, 8], lower: [4, 5, 6, 7], upper: [6, 7, 8, 9] })
+		).toEqual([{ kind: "limits", center: "estimate", pairs: [{ from: "lower", to: "upper" }] }])
+	})
+
+	it("counts float noise as a tie when it counts rows inside", () => {
+		// estimate sits on lower's float-noisy end in the first row; without
+		// the tolerance both candidates would count two rows and tie.
+		expect(
+			summariesOf({
+				estimate: [0.3, 0.6, 0.9],
+				value: [0.35, 0.6, 0.95],
+				lower: [0.1 + 0.2, 0.5, 0.8],
+				upper: [0.4, 0.7, 0.9],
+			})
+		).toEqual([{ kind: "limits", center: "estimate", pairs: [{ from: "lower", to: "upper" }] }])
 	})
 
 	it("refuses a ± spread that goes negative or outgrows its center", () => {
@@ -343,33 +557,214 @@ describe("detectIntervalSummaries — values", () => {
 		expect(summariesOf({ mean: [1, 2, 1.5], sd: [10, 12, 14] })).toEqual([])
 	})
 
-	it("refuses columns of different formats or scales", () => {
+	it("a center of another format or scale is left out; the pairs stay a summary without one", () => {
 		const fields: Field[] = [
 			{ name: "mean", inferredType: "quantitative", formatHint: "dollar" },
 			{ name: "lower", inferredType: "quantitative" },
 			{ name: "upper", inferredType: "quantitative" },
 		]
 		const rows = [5, 6, 7].map((v) => ({ mean: String(v), lower: String(v - 1), upper: String(v + 1) }))
-		expect(detectIntervalSummaries(fields, rows).summaries).toEqual([])
+		expect(detectIntervalSummaries(fields, rows).summaries).toEqual([
+			{ kind: "limits", center: null, pairs: [{ from: "lower", to: "upper" }] },
+		])
+		// A median 100× its quartiles: no box, the quartiles a range.
+		expect(summariesOf({ median: [5000, 6000, 7000], p25: [40, 50, 60], p75: [60, 70, 80] })).toEqual([
+			{ kind: "quantiles", center: null, pairs: [{ from: "p25", to: "p75" }] },
+		])
+	})
+
+	it("refuses pairs of different scales", () => {
 		expect(summariesOf({ median: [500, 600, 700], p25: [1, 2, 3], p75: [900, 900, 900] })).toEqual([])
 	})
 
-	it("OHLC: low ≤ open, close ≤ high on every row; no up / down column → direction null", () => {
+	it("an OHLC set that can't draw (too few rows, mixed units) claims nothing: its low / high are a plain range", () => {
+		// close posted on two days only: no candlestick, low → high still a range.
+		const pending = {
+			day: ["a", "b", "c", "d"],
+			open: [10, 11, 12, 11],
+			high: [12, 13, 13, 12],
+			low: [9, 10, 11, 10],
+			close: [11, "", 11, ""],
+		}
+		expect(summariesOf(pending)).toEqual([{ kind: "limits", center: null, pairs: [{ from: "low", to: "high" }] }])
+		// close in dollars beside plain numbers.
+		const fields: Field[] = [
+			{ name: "day", inferredType: "categorical" },
+			...(["open", "high", "low"] as const).map((name): Field => ({ name, inferredType: "quantitative" })),
+			{ name: "close", inferredType: "quantitative", formatHint: "dollar" },
+		]
+		const rows = [0, 1, 2, 3].map((i) => ({
+			day: `d${i}`,
+			open: String(10 + i),
+			high: String(12 + i),
+			low: String(9 + i),
+			close: String(11 + i),
+		}))
+		expect(detectIntervalSummaries(fields, rows).summaries).toEqual([
+			{ kind: "limits", center: null, pairs: [{ from: "low", to: "high" }] },
+		])
+		// One of the four missing: the same.
+		const { close: _close, ...noClose } = pending
+		expect(summariesOf(noClose)).toEqual([{ kind: "limits", center: null, pairs: [{ from: "low", to: "high" }] }])
+	})
+
+	it("a usable OHLC claims its low / high: no range of their own", () => {
+		const ohlc = { day: ["a", "b", "c", "d"], open: [10, 11, 12, 11], high: [12, 13, 13, 12], low: [9, 10, 11, 10], close: [11, 12, 11, 10] }
+		expect(summariesOf(ohlc).map((s) => s.kind)).toEqual(["ohlc"])
+	})
+
+	it("OHLC: no up / down column → direction null; the direction column stays strict", () => {
 		const ohlc = { day: ["a", "b", "c", "d"], open: [10, 11, 12, 11], high: [12, 13, 13, 12], low: [9, 10, 11, 10], close: [11, 12, 11, 10] }
 		expect(summariesOf(ohlc)).toEqual([
 			{ kind: "ohlc", open: "open", high: "high", low: "low", close: "close", direction: null },
 		])
-		expect(summariesOf({ ...ohlc, close: [11, 12, 14, 10] })).toEqual([])
 		// A two-valued column that disagrees with close vs open on one row is
-		// no direction.
+		// no direction: it only picks Color, and the chart is an OHLC without.
 		expect(summariesOf({ ...ohlc, move: ["up", "up", "up", "down"] })[0]).toMatchObject({ direction: null })
 		expect(summariesOf({ ...ohlc, move: ["up", "up", "down", "down"] })[0]).toMatchObject({ direction: "move" })
 	})
 })
 
+describe("detectIntervalSummaries — values alone (names OR values)", () => {
+	const rows = (n: number, f: (i: number) => number) => Array.from({ length: n }, (_, i) => f(i))
+	const values = (s: readonly IntervalSummary[]) => s.filter((x) => x.fromValues)
+
+	it("names a rule doesn't know never block: two columns in one order are a range", () => {
+		expect(summariesOf({ clinic: ["a", "b", "c"], banda_inf: [4, 5, 6], banda_sup: [6, 7, 9] })).toEqual([
+			{ kind: "limits", center: null, pairs: [{ from: "banda_inf", to: "banda_sup" }], fromValues: true },
+		])
+		// Letters and numbers number columns; they never make a category family.
+		expect(summariesOf({ col_a: [1, 2, 3], col_b: [2, 3, 4], col_c: [3, 4, 5] })).toEqual([
+			{ kind: "limits", center: "col_b", pairs: [{ from: "col_a", to: "col_c" }], fromValues: true },
+		])
+	})
+
+	it("by count: 3 a center inside a range, 4 two nested ranges, 6 three, 7 a center inside three", () => {
+		const chain = (n: number) =>
+			Object.fromEntries(Array.from({ length: n }, (_, k) => [`v${String.fromCharCode(97 + k)}`, rows(4, (i) => 10 + k + i)]))
+		expect(summariesOf(chain(3))).toEqual([
+			{ kind: "limits", center: "vb", pairs: [{ from: "va", to: "vc" }], fromValues: true },
+		])
+		expect(summariesOf(chain(4))).toEqual([
+			{
+				kind: "limits",
+				center: null,
+				pairs: [
+					{ from: "vb", to: "vc" },
+					{ from: "va", to: "vd" },
+				],
+				fromValues: true,
+			},
+		])
+		expect(summariesOf(chain(6))[0]).toMatchObject({
+			kind: "limits",
+			center: null,
+			pairs: [
+				{ from: "vc", to: "vd" },
+				{ from: "vb", to: "ve" },
+				{ from: "va", to: "vf" },
+			],
+		})
+		expect(summariesOf(chain(7))[0]).toMatchObject({
+			kind: "quantiles",
+			center: "vd",
+			pairs: [
+				{ from: "vc", to: "ve" },
+				{ from: "vb", to: "vf" },
+				{ from: "va", to: "vg" },
+			],
+		})
+		// More than seven in one order is a cascade, not a summary.
+		expect(summariesOf(chain(8))).toEqual([])
+	})
+
+	it("is strict: one row out of order, two copies of one column, or under three rows — nothing", () => {
+		expect(summariesOf({ x1: [4, 5, 6, 9], x2: [6, 7, 9, 8] })).toEqual([])
+		expect(summariesOf({ x1: [4, 5, 6], x2: [4, 5, 6] })).toEqual([])
+		expect(summariesOf({ x1: [4, 5, "", ""], x2: [6, 7, 9, 8] })).toEqual([])
+	})
+
+	it("two columns bracketing two that cross: open / high / low / close, the first of the two the open", () => {
+		const prices = {
+			day: ["d1", "d2", "d3", "d4"],
+			apertura: [10, 11, 12, 11],
+			maximo: [12, 13, 13, 12],
+			minimo: [9, 10, 11, 10],
+			cierre: [11, 12, 11, 10],
+			sentido: ["sube", "sube", "baja", "baja"],
+		}
+		expect(summariesOf(prices)).toEqual([
+			{
+				kind: "ohlc",
+				open: "apertura",
+				high: "maximo",
+				low: "minimo",
+				close: "cierre",
+				direction: "sentido",
+				fromValues: true,
+			},
+		])
+	})
+
+	it("names win: a column a name-found summary uses is not the values' to take", () => {
+		const s = summariesOf({ mean: [5, 6, 7], lower: [4, 5, 6], upper: [6, 7, 8], other: [9, 10, 11] })
+		expect(s).toEqual([{ kind: "limits", center: "mean", pairs: [{ from: "lower", to: "upper" }] }])
+	})
+
+	it("the names' guards hold: quarters, a category family, am / pm, ids, coordinates, years", () => {
+		expect(summariesOf({ q1_sales: [1, 2, 3], q2_sales: [2, 3, 4], q3_sales: [3, 4, 5] })).toEqual([])
+		expect(summariesOf({ pct_white: [60, 50, 70], pct_black: [30, 30, 20], pct_other: [10, 20, 10] })).toEqual([])
+		expect(
+			summariesOf({ commercial_rate: [30, 32, 35], medicare_rate: [20, 21, 22], medicaid_rate: [10, 11, 12] })
+		).toEqual([])
+		expect(summariesOf({ sales: [100, 120, 140], sales_am: [60, 70, 80], sales_pm: [40, 50, 60] })).toEqual([])
+		expect(summariesOf({ store_id: [1, 2, 3], visits: [40, 50, 60] })).toEqual([])
+		expect(summariesOf({ lat: [40, 41, 42], lon: [-100, -99, -98] })).toEqual([])
+		expect(summariesOf({ built: [1950, 1960, 1970], renovated: [1990, 2000, 2010] })).toEqual([])
+		expect(summariesOf({ year_built: [1, 2, 3], value: [5, 6, 7] })).toEqual([])
+	})
+
+	it("never a rate beside a count, nor columns 100× apart or of another format", () => {
+		expect(summariesOf({ readmit_rate: [9.7, 11.6, 13.4], discharges: [320, 540, 760] })).toEqual([])
+		expect(summariesOf({ small: [1, 2, 3], big: [500, 600, 700] })).toEqual([])
+	})
+
+	it("the largest group first; groups never share a column", () => {
+		const s = summariesOf({
+			a1: [1, 2, 3],
+			a2: [2, 3, 4],
+			b1: [10.5, 20.5, 30.5],
+			a3: [3, 4, 5],
+			b2: [15.5, 25.5, 35.5],
+		})
+		// a1 ≤ a2 ≤ a3 ≤ b1 ≤ b2 on every row: one chain of five.
+		expect(s).toHaveLength(1)
+		expect(s[0]).toMatchObject({ kind: "box", center: "a3" })
+	})
+
+	it("between groups of one size: shared names first, then adjacent columns, then field order", () => {
+		// Two unrelated ordered pairs that cross each other.
+		const s = summariesOf({
+			x: [1, 9, 1],
+			cost_floor: [5, 5, 5],
+			y: [2, 10, 2],
+			cost_cap: [7, 8, 9],
+		})
+		expect(values(s).map((v) => (v.kind === "limits" ? v.pairs[0] : null))).toEqual([
+			{ from: "cost_floor", to: "cost_cap" },
+			{ from: "x", to: "y" },
+		])
+		const adjacent = summariesOf({ p: [1, 9, 1], r: [5, 5, 5], s: [7, 8, 9], q: [2, 10, 2] })
+		expect(values(adjacent).map((v) => (v.kind === "limits" ? v.pairs[0] : null))).toEqual([
+			{ from: "r", to: "s" },
+			{ from: "p", to: "q" },
+		])
+	})
+})
+
 describe("detectIntervalSummaries — cost", () => {
-	it("reads no row when no name proposes a role", () => {
-		const fields: Field[] = ["revenue", "cost", "region"].map((name) => ({
+	it("reads no row when no name proposes a role and fewer than two columns are left for the values", () => {
+		const fields: Field[] = ["revenue", "customer_id", "region"].map((name) => ({
 			name,
 			inferredType: name === "region" ? "categorical" : "quantitative",
 		}))
@@ -381,6 +776,25 @@ describe("detectIntervalSummaries — cost", () => {
 			},
 		})
 		expect(detectIntervalSummaries(fields, rows)).toBe(EMPTY_INTERVAL_DETECTION)
+	})
+
+	it("the values compare a sample first: unrelated columns read no more than it", () => {
+		const fields: Field[] = ["revenue", "cost"].map((name) => ({ name, inferredType: "quantitative" }))
+		let reads = 0
+		const rows = new Proxy([] as Array<Record<string, string>>, {
+			get: (target, key) => {
+				if (key === "length") return 1_000_000
+				if (typeof key === "string" && /^\d+$/.test(key)) {
+					reads++
+					const i = Number(key)
+					// cost crosses revenue on every third row.
+					return { revenue: "100", cost: String(i % 3 === 0 ? 101 : 99) }
+				}
+				return Reflect.get(target, key)
+			},
+		})
+		expect(detectIntervalSummaries(fields, rows)).toBe(EMPTY_INTERVAL_DETECTION)
+		expect(reads).toBeLessThanOrEqual(2 * 1000 + 2)
 	})
 
 	it("runs over 300,000 rows without spreading them into a call", () => {
@@ -400,6 +814,19 @@ describe("detectIntervalSummaries — cost", () => {
 		const d = detectIntervalSummaries(fields, rows)
 		expect(d.summaries).toEqual([{ kind: "limits", center: "mean", pairs: [{ from: "lower", to: "upper" }] }])
 		expect(d.rowKeys).toEqual(["id"])
+		// …and the values alone, over every row.
+		const unnamed = Array.from({ length: n }, (_, i) => ({ id: `r${i}`, a: String(i % 7), b: String(1 + (i % 7)) }))
+		const byValues = detectIntervalSummaries(
+			[
+				{ name: "id", inferredType: "categorical" },
+				{ name: "a", inferredType: "quantitative" },
+				{ name: "b", inferredType: "quantitative" },
+			],
+			unnamed
+		)
+		expect(byValues.summaries).toEqual([
+			{ kind: "limits", center: null, pairs: [{ from: "a", to: "b" }], fromValues: true },
+		])
 	})
 })
 

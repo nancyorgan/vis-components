@@ -184,7 +184,7 @@ export const SPEC_KEYS: Readonly<Record<keyof ChartSpec, string>> = {
 	name: `The visual's name; falls back to title, then "${UNTITLED_VISUAL_NAME}".`,
 	family: "A quick-start chart family the encodings should make.",
 	variation:
-		'A quick-start variation by name (it implies its family). A map finds its region (or longitude / latitude) columns from their values; a flow its target column. An interval reading of summarised data (the variations listing "interval": a box from summary values, error bars, a line with a band, a candlestick, OHLC, range bars, a dumbbell from two columns) finds its summary in the rows — a column\'s name proposes its role, its values must confirm it on every row — and places the category, the center and the From / To pairs; pairs sent in settings.channelConfigs.interval.pairs (or one ± variable on "interval") win over the rows. On an edit, re-shapes the chart as that variation, keeping titles, legend, labels and theme (and stored intervals).',
+		'A quick-start variation by name (it implies its family). A map finds its region (or longitude / latitude) columns from their values; a flow its target column. An interval reading of summarised data (the variations listing "interval": a box from summary values, error bars, a line with a band, a candlestick, OHLC, range bars, a dumbbell from two columns) finds its summary in the rows — a column\'s name gives its role, and a row whose values break the order (a low above its high) draws as it is; columns no name gives a role are a summary when their values alone keep one order on every row — and places the category, the center and the From / To pairs; pairs sent in settings.channelConfigs.interval.pairs (or one ± variable on "interval") win over the rows. On an edit, re-shapes the chart as that variation, keeping titles, legend, labels and theme (and stored intervals).',
 	encodings: `Required. Channel → field name (null unmaps, in an edit). ${INTERVAL_ENDS_CHANNELS.map((c) => `"${c}"`).join(", ")} may instead take {"measureSource": "intervalEnds"} ("${INTERVAL_ENDS_LABEL}"): the ends of intervals drawn as Segment vary by the variable each end shows, styled per level (the variable's name) like a categorical variable's levels. The point outline's own opacity, saturation, brightness and thickness take it in settings: channelConfigs.opacitySlots.border, saturationSlots.outline and brightnessSlots.outline .measureSource, and shape.outlineWidthMeasureSource.`,
 	fieldTypes: "Field → type overrides, as the Fields panel sets them.",
 	title: "The chart title.",
@@ -816,7 +816,10 @@ const placeIntervals = (
 				summary ? `the intervals are ${describeIntervals(summary, r)}` : "",
 			]
 				.filter(Boolean)
-				.join("; ") + ", found from the columns' names and values"
+				.join("; ") +
+				(summary?.fromValues
+					? ", found from the columns' values alone (they keep one order on every row)"
+					: ", found from the columns' names and values")
 		)
 	return { add, summary }
 }

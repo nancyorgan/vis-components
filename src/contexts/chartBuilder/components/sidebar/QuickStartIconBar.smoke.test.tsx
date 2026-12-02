@@ -4,10 +4,17 @@ import { afterEach, describe, expect, it } from "vitest"
 
 import { buildDataset } from "../../../../testSupport/fixtures"
 import {
+	DAILY_PRICES_CLOSE_PENDING_CSV,
 	DAILY_PRICES_CSV,
+	DAILY_PRICES_OUT_OF_ORDER_CSV,
+	DAILY_PRICES_UNNAMED_CSV,
 	MONTHLY_WAITS_CSV,
 	SERVICE_LINES_CSV,
+	SERVICE_LINES_OUT_OF_ORDER_CSV,
+	SERVICE_LINES_UNNAMED_CSV,
+	SITE_FORECASTS_TWO_CENTERS_CSV,
 	YEARLY_PROJECTION_CSV,
+	YEARLY_PROJECTION_OUT_OF_ORDER_CSV,
 } from "../../../../testSupport/intervalSummaryFixtures"
 import { installInMemoryLocalStorage } from "../../../../testSupport/localStorageShim"
 import { TestProvider } from "../../../../testSupport/TestProvider"
@@ -27,11 +34,13 @@ import { QuickStartIconBar } from "./QuickStartIconBar"
 const DATASET_ID = "ds-quickstart-intervals"
 const NEW_BUTTONS = ["Range bars", "Error bars", "Line with band", "Candlestick chart"] as const
 
-const PLAIN_CSV = `region,product,sales,profit,units
-North,a,100,10,5
-South,b,120,12,6
-East,c,140,9,7
-West,d,90,8,4
+// Two measures that cross: no name gives a role and no order holds (sales
+// / profit / units would: values alone light a button too).
+const PLAIN_CSV = `region,product,sales,target
+North,a,100,110
+South,b,120,115
+East,c,140,150
+West,d,90,85
 `
 
 const seed = (csv: string) => {
@@ -123,6 +132,17 @@ describe("QuickStartIconBar — the interval-only buttons", () => {
 			[SERVICE_LINES_CSV, ["Range bars", "Error bars"]],
 			[DAILY_PRICES_CSV, ["Candlestick chart"]],
 			[YEARLY_PROJECTION_CSV, ["Error bars", "Line with band"]],
+			// Rows out of order grey nothing out: the names are enough.
+			[SERVICE_LINES_OUT_OF_ORDER_CSV, ["Range bars", "Error bars"]],
+			[DAILY_PRICES_OUT_OF_ORDER_CSV, ["Candlestick chart"]],
+			[YEARLY_PROJECTION_OUT_OF_ORDER_CSV, ["Error bars", "Line with band"]],
+			// A part that can't be used leaves the rest: low / high without
+			// their candlestick, the limits without a tied center.
+			[DAILY_PRICES_CLOSE_PENDING_CSV, ["Range bars"]],
+			[SITE_FORECASTS_TWO_CENTERS_CSV, ["Range bars"]],
+			// Names no rule knows: the values alone light the button.
+			[SERVICE_LINES_UNNAMED_CSV, ["Error bars"]],
+			[DAILY_PRICES_UNNAMED_CSV, ["Candlestick chart"]],
 		]
 		for (const [csv, enabled] of expected) {
 			const q = await mount(csv)
@@ -156,6 +176,20 @@ describe("QuickStartIconBar — the interval-only buttons", () => {
 		fireEvent.click(button(q, "Line with band"))
 		expect(text(q, "mapped")).toBe("connection=region hue=region x=month y=median_days")
 		expect(text(q, "pairs")).toBe("p25→p75, p10→p90")
+	})
+
+	it("Range bars from the low / high of prices with no usable close", async () => {
+		const q = await mount(DAILY_PRICES_CLOSE_PENDING_CSV)
+		fireEvent.click(button(q, "Range bars"))
+		expect(text(q, "mapped")).toBe("x=date")
+		expect(text(q, "pairs")).toBe("low→high")
+	})
+
+	it("Error bars from the values alone: the estimate between its bands", async () => {
+		const q = await mount(SERVICE_LINES_UNNAMED_CSV)
+		fireEvent.click(button(q, "Error bars"))
+		expect(text(q, "mapped")).toBe("x=servicio y=estimacion")
+		expect(text(q, "pairs")).toBe("banda_inf→banda_sup")
 	})
 
 	it("Candlestick chart: candlestick (Box, Color = direction), then OHLC (Ticks)", async () => {
