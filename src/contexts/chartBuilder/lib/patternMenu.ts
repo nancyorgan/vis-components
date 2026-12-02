@@ -6,8 +6,9 @@
  *  pattern on marks that are bodies, a dash on a line, both on a line with
  *  points. Pure: no store, no React. */
 
-import { intervalDrawsFill, intervalDrawsLine } from "./intervals"
+import { intervalDrawsFill, intervalDrawsLine, intervalKeepsPoints } from "./intervals"
 import {
+	drawnParts,
 	inPartOrder,
 	isLayered,
 	ownParts,
@@ -15,7 +16,7 @@ import {
 	type PartsContext,
 } from "./markParts"
 import { LINE_TITLE, markPartTitles, partTitle } from "./markPartTitles"
-import { overlayOn, regressionOn } from "./partTargets"
+import { regressionOn } from "./partTargets"
 import { resolveSegmentPatternContext, type SegmentPatternContext } from "./segmentPattern"
 
 /** How the Pattern menu reads the chart — what a "pattern" IS there:
@@ -96,22 +97,25 @@ export const patternMenu = (ctx: PartsContext, patternMapped: boolean): PatternM
 	const titles = markPartTitles(modeDef, configs, encodings)
 	const own = ownParts(modeDef)
 	const layered = isLayered(modeDef)
-	// Connection draws a line except where it is a KEY — a map's region
-	// join, a tree's parent, a flow's source. There the marks take fill
-	// patterns only.
-	const lineDrawn =
-		!!encodings.connection?.field &&
-		!(canvas.coordFamily === "geo" || canvas.connectionRole === "key")
-	const pointsHidden = (configs.connection?.pointSampling ?? "all") === "none"
 	// Intervals drawn as a Box hide the marks — points or segments — and
 	// draw a box per row in their place (each box's median line stands in
-	// for them): the marks' own fill or dash picks have nothing to pattern,
-	// and the boxes take the Interval fill's.
-	const marksHiddenByBox = ctx.interval?.hidesPoints === true
+	// for them), and with nothing on the measure axis the intervals draw
+	// alone (a Segment's ends aside): the marks' own fill or dash picks have
+	// nothing to pattern, and the bodies take the Interval fill's.
+	const marksHidden = ctx.interval !== null && !intervalKeepsPoints(ctx.interval)
+	// Connection draws a line except where it is a KEY — a map's region
+	// join, a tree's parent, a flow's source. There the marks take fill
+	// patterns only. (Nor while the intervals draw alone: a line joins the
+	// marks.)
+	const lineDrawn =
+		!!encodings.connection?.field &&
+		!(canvas.coordFamily === "geo" || canvas.connectionRole === "key") &&
+		!marksHidden
+	const pointsHidden = (configs.connection?.pointSampling ?? "all") === "none"
 	// With a line drawn the line owns the dash; segments are asked about
 	// only without one (and only while they draw).
 	const segments =
-		lineDrawn || marksHiddenByBox
+		lineDrawn || marksHidden
 			? null
 			: resolveSegmentPatternContext({
 					lengthRole: canvas.lengthRole,
@@ -136,10 +140,16 @@ export const patternMenu = (ctx: PartsContext, patternMapped: boolean): PatternM
 	// area has none. Its points, while they draw, are a part of their own.
 	const areaFilled = layered && configs.connection?.fill === "area"
 	const areaPoints = layered && lineDrawn && !pointsHidden
-	// The violin / box body: listed exactly when the chart draws one — the
-	// overlay is switched on, on a chart that draws overlays. (A switch left
-	// on from when the chart was a scatter draws nothing on a bar chart.)
-	const violin = canvas.statOverlays && overlayOn(configs)
+	// The violin / box body: listed exactly when the chart draws the
+	// computed overlay — the one gate every Violin / box item shares
+	// (`violinOverlayDrawn`, through `drawnParts`). A switch left on where
+	// nothing draws it (a bar chart, the category axis) lists nothing, and
+	// neither does an interval Box: its body is the Interval fill.
+	const parts = drawnParts(ctx)
+	const violin = parts.violin
+	// A Segment's ends drawn alone (nothing on the measure axis) take no
+	// pattern tile: the marks' own picks have nothing to fill.
+	const endsOnly = parts.endsOnly
 	// The intervals' bodies — a band, bars, boxes — whatever they draw as,
 	// with picks of their own.
 	const intervalFill = intervalDrawsFill(ctx.interval?.drawAs)
@@ -191,7 +201,7 @@ export const patternMenu = (ctx: PartsContext, patternMapped: boolean): PatternM
 			// Beside the Interval fill, the Interval line or the Violin / box
 			// fill the marks' own picks get a header too, so they read as
 			// peers; alone they are listed bare.
-			if (!marksHiddenByBox)
+			if (!marksHidden && !endsOnly)
 				add(own.fill, "fill", titles.fill, violin || intervalFill || intervalLine)
 			addBodies()
 			break

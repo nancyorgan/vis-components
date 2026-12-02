@@ -102,6 +102,7 @@ export const buildAccessibilityInput = (
 		...state.redundantEncoding,
 		dataLabels: dataLabelsShown && state.labelsNameHueField,
 	}
+	input.secondCues = state.secondCues
 	input.dataLabelsShown = dataLabelsShown
 	input.tooltipsEnabled = state.tooltipsEnabled
 	input.marks = state.marks

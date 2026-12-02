@@ -9,6 +9,7 @@ import {
 	defaultColorSlot,
 	fillPaletteTwin,
 	isDefaultColorSlot,
+	paleTint,
 	withAreaBodyDefault,
 	withColorSlotDefaults,
 } from "./colorSlotDefaults"
@@ -113,52 +114,89 @@ describe("the Interval fill and Interval line", () => {
 			})
 	})
 
-	it("the fill varies by it on the theme's fill palette, else as the line", () => {
+	it("the fill varies by it on the theme's fill palette, else on the line's palette made pale", () => {
+		// A fill palette: its twins, as before.
 		expect(defaultColorSlot("intervalFill", candle, boxCfg, "categorical", theme("tints"))).toMatchObject({
 			field: "direction",
 			paletteId: "tints",
 			palette: TINTS.colors,
 		})
-		// No fill palette of its own: the marks' colors, as the band drew
-		// them before (a color with no twin is the mark's).
-		expect(defaultColorSlot("intervalFill", candle, boxCfg, "categorical", theme(null))).toMatchObject({
+		// None (the shipped themes): each of the line's colors, computed pale —
+		// never the line's own, which would hide a box's outline and median.
+		const fill = defaultColorSlot("intervalFill", candle, boxCfg, "categorical", theme(null))
+		expect(fill).toMatchObject({
 			field: "direction",
 			paletteId: "visual-pick",
+			palette: ["#aa0000", "#00aa00"].map(paleTint),
+		})
+		const line = defaultColorSlot("intervalLine", candle, boxCfg, "categorical", theme(null))
+		fill?.palette?.forEach((c, i) => expect(c).not.toBe(line?.palette?.[i]))
+	})
+
+	it("an ordinal Color variable: the line on Color's ordinal palette, the fill on its pale version", () => {
+		const cfg = { ...boxCfg, ordinalPalette: ["#111111", "#222222"], ordinalPaletteId: "ramp" } as ChannelConfigs
+		expect(defaultColorSlot("intervalLine", candle, cfg, "ordinal", theme("tints"))).toMatchObject({
+			field: "direction",
+			paletteId: "ramp",
+			palette: ["#111111", "#222222"],
+		})
+		expect(defaultColorSlot("intervalFill", candle, cfg, "ordinal", theme("tints"))).toMatchObject({
+			field: "direction",
+			paletteId: "ramp",
+			palette: ["#111111", "#222222"].map(paleTint),
 		})
 	})
 
-	it("an ordinal Color variable: both on Color's ordinal palette", () => {
-		const cfg = { ...boxCfg, ordinalPalette: ["#111111", "#222222"], ordinalPaletteId: "ramp" } as ChannelConfigs
-		for (const key of ["intervalFill", "intervalLine"] as const)
-			expect(defaultColorSlot(key, candle, cfg, "ordinal", theme("tints")), key).toMatchObject({
-				field: "direction",
-				paletteId: "ramp",
-				palette: ["#111111", "#222222"],
-			})
-	})
-
-	it("a number or a date on Color: both take Color's gradient", () => {
+	it("a number or a date on Color: the line takes Color's gradient, the fill its pale version", () => {
 		const gradient = {
 			kind: "quantitative",
-			palette: "viridis",
+			palette: "customLinear",
 			lowColor: "#000000",
 			lowValue: null,
 			midColor: null,
 			midValue: null,
-			highColor: "#ffffff",
+			highColor: "#ef476f",
 			highValue: null,
 			stackMode: "stack",
 		} as const
 		const cfg = { ...boxCfg, hue: gradient } as ChannelConfigs
-		for (const type of ["quantitative", "temporal"] as const)
-			for (const key of ["intervalFill", "intervalLine"] as const)
-				expect(defaultColorSlot(key, candle, cfg, type, theme("tints")), `${key} ${type}`).toMatchObject({
-					field: "direction",
-					hue: gradient,
-				})
+		for (const type of ["quantitative", "temporal"] as const) {
+			expect(defaultColorSlot("intervalLine", candle, cfg, type, theme("tints")), type).toMatchObject({
+				field: "direction",
+				hue: gradient,
+			})
+			expect(defaultColorSlot("intervalFill", candle, cfg, type, theme("tints")), type).toMatchObject({
+				field: "direction",
+				hue: { ...gradient, lowColor: paleTint("#000000"), highColor: paleTint("#ef476f") },
+			})
+		}
 	})
 
-	it("with nothing on Color: the marks' color, the fill its pale twin", () => {
+	it("a preset gradient's pale version: sampled stops, a diverging one keeping its middle on 0", () => {
+		const preset = (palette: "viridis" | "RdBu") =>
+			({
+				...boxCfg,
+				hue: {
+					kind: "quantitative",
+					palette,
+					lowColor: "#000000",
+					lowValue: null,
+					midColor: null,
+					midValue: null,
+					highColor: "#ffffff",
+					highValue: null,
+					stackMode: "stack",
+				},
+			}) as ChannelConfigs
+		const seq = defaultColorSlot("intervalFill", candle, preset("viridis"), "quantitative", theme(null))?.hue
+		expect(seq?.kind === "quantitative" && seq.palette).toBe("custom")
+		expect(seq?.kind === "quantitative" && seq.customStops?.length).toBeGreaterThan(2)
+		const div = defaultColorSlot("intervalFill", candle, preset("RdBu"), "quantitative", theme(null))?.hue
+		expect(div).toMatchObject({ palette: "customDiverging", midValue: null })
+		expect(div?.kind === "quantitative" && div.midColor).not.toBeNull()
+	})
+
+	it("with nothing on Color: the marks' color, the fill its pale twin — the theme's, else computed", () => {
 		const noHue = enc({ x: { field: "day" } })
 		const cfg = { ...boxCfg, defaultFill: "#00aa00" } as ChannelConfigs
 		expect(defaultColorSlot("intervalLine", noHue, cfg, null, theme("tints"))).toEqual({
@@ -169,8 +207,22 @@ describe("the Interval fill and Interval line", () => {
 			field: null,
 			singleColor: "#ffd8b1",
 		})
-		// No twin: the marks' color.
-		expect(defaultColorSlot("intervalFill", noHue, cfg, null, theme(null))?.singleColor).toBe("#00aa00")
+		// No twin: a pale version of the marks' color, not the color itself.
+		expect(defaultColorSlot("intervalFill", noHue, cfg, null, theme(null))?.singleColor).toBe(
+			paleTint("#00aa00")
+		)
+	})
+
+	it("a band is translucent, so it keeps the line's colors where the theme has no twin", () => {
+		const line = enc({ x: { field: "day" }, y: { field: "v" }, connection: { field: "s" } })
+		const cfg = { ...boxCfg, defaultFill: "#00aa00" } as ChannelConfigs
+		expect(defaultColorSlot("intervalFill", line, cfg, null, theme(null))?.singleColor).toBe("#00aa00")
+		expect(defaultColorSlot("intervalFill", line, cfg, null, theme("tints"))?.singleColor).toBe("#ffd8b1")
+		const byDirection = enc({ ...line, hue: { field: "direction" } })
+		expect(defaultColorSlot("intervalFill", byDirection, cfg, "categorical", theme(null))?.palette).toEqual([
+			"#aa0000",
+			"#00aa00",
+		])
 	})
 
 	it("whatever the intervals draw as — switching Draw as keeps their colors", () => {
@@ -207,6 +259,18 @@ describe("the Interval fill and Interval line", () => {
 		const picked = { field: null, singleColor: "#123456" }
 		const stored = { ...boxCfg, colorSlots: { intervalLine: picked } } as ChannelConfigs
 		expect(withColorSlotDefaults(stored, candle, "categorical", t).colorSlots?.intervalLine).toBe(picked)
+	})
+})
+
+describe("paleTint", () => {
+	it("lifts a color toward white, its hue kept: what it draws as at 0.3 on white", () => {
+		expect(paleTint("#EF476F")).toBe("#fac8d4")
+		// The shipped themes' own pale tint of their yellow.
+		expect(paleTint("#FFD166")).toBe("#fff1d1")
+	})
+	it("a string that isn't a color comes back as it is", () => {
+		expect(paleTint("none")).toBe("none")
+		expect(paleTint("not a color")).toBe("not a color")
 	})
 })
 

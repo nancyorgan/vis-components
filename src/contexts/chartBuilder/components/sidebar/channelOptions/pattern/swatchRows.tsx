@@ -65,20 +65,22 @@ export type DefaultSwatchTarget = {
 
 /** A fill target's twin of the default point-fill row: same swatches,
  *  writing the target's own default (`pattern.defaultPolygonPattern` /
- *  `defaultViolinPattern`) instead. */
+ *  `defaultViolinPattern`) instead. `preview`: the body's tile and the ink
+ *  the chart pairs on it while the target has none of its own
+ *  (`bodyPatternPreview`); absent = the points' tile and ink. */
 export const targetDefaultRow = (
 	p: PatternPanel,
 	t: FillTargetState,
 	ariaName: string,
-	tile?: string
+	preview?: { tile: string; ink: string }
 ): DefaultSwatchTarget => ({
 	activeIdx: t.defaultIdx,
 	setIdx: t.setDefaultIdx,
-	ink: t.defaultInk ?? (tile ? p.pairedInkForTile(tile) : p.defaultInk),
+	ink: t.defaultInk ?? preview?.ink ?? p.defaultInk,
 	scale: t.defaultScale ?? DEFAULT_PATTERN_SCALE,
 	rotation: t.defaultRotation ?? DEFAULT_PATTERN_ROTATION,
 	ariaName,
-	bg: tile,
+	bg: preview?.tile,
 })
 
 /** The default (no Pattern variable) swatch row: None + the palette + the

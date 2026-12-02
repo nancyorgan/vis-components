@@ -14,6 +14,7 @@ import {
 import { modulationSlotEdited } from "./modulationSlots"
 import type { PatternDefSpec } from "./patternDefs"
 import {
+	DEFAULT_PATTERN_INK,
 	inkForHueColor,
 	inkPaletteForHue,
 	resolveDefaultPatternForMark,
@@ -205,6 +206,21 @@ export const patternTile = (
 	inkKeyColor: item.preModulationHue,
 })
 
+/** The ink a pattern pairs on `inkKeyColor` — a mark's PRE-modulation fill
+ *  (`patternTile`) — while no ink is picked for its category: the paired
+ *  ink of the palette the hue scale uses, then the cross-palette table;
+ *  null when neither pairs that color (the built-in ink then). ONE lookup
+ *  for the marks (`resolvePatternDefForItem`) and the Pattern menu's body
+ *  chips (`fillTargetPreview`), so a chip shows the ink its body draws. */
+export const pairedPatternInk = (
+	inkKeyColor: string,
+	aestheticScales: Pick<AestheticScales, "hue" | "themeInkFallback">,
+	channelConfigs: ChannelConfigs
+): string | null => {
+	const { palette, inks } = inkPaletteForHue(channelConfigs, aestheticScales.hue?.field.type)
+	return inkForHueColor(inkKeyColor, palette, inks, aestheticScales.themeInkFallback)
+}
+
 export type PatternDefOptions = {
 	/** Line-chart context (a connection field is mapped): treat the ABSENCE
 	 *  of a per-category override as "no pattern" instead of auto-cycling
@@ -258,13 +274,7 @@ export const resolvePatternDefForItem = (
 		const catStr = String(raw)
 		const catIdx = patternCategories.indexOf(catStr)
 		if (catIdx === -1) return null
-		const huePalette = inkPaletteForHue(channelConfigs, hueG?.type)
-		const preferredInk = inkForHueColor(
-			inkKeyColor,
-			huePalette.palette,
-			huePalette.inks,
-			aestheticScales.themeInkFallback
-		)
+		const preferredInk = pairedPatternInk(inkKeyColor, aestheticScales, channelConfigs)
 		return resolvePatternForMark(
 			catStr,
 			catIdx,
@@ -423,6 +433,39 @@ const resolveFillTargetPatternDef = (
 		patternBgOverride,
 		{ defaultToNone: true, includeDefaultPattern: true }
 	)
+
+/** What the Pattern menu's swatches for a fill target preview, for ONE body
+ *  the target styles (a violin / box, an interval's band, bar or box): the
+ *  tile the body's pattern sits on, and the inks it pairs while none is
+ *  picked — exactly as `resolveFillTargetPatternDef` resolves them for that
+ *  body (`patternTile`, `pairedPatternInk`, `resolveDefaultPatternInk`), so
+ *  a chip previews the body it styles:
+ *  - `tile`: the body's fill as drawn (after its Saturation / Brightness);
+ *  - `categoryInk`: a category's ink with none picked for it, paired on the
+ *    PRE-modulation fill;
+ *  - `defaultInk`: the no-variable default pattern's ink with the target's
+ *    own default ink unset (the points' default ink, else the pairing,
+ *    else the theme's pattern ink). */
+export const fillTargetPreview = (
+	item: Pick<PatternDefItem, "fill" | "preModulationHue" | "satUnit" | "briUnit">,
+	aestheticScales: Pick<AestheticScales, "hue" | "themeInkFallback">,
+	channelConfigs: ChannelConfigs
+): { tile: string; categoryInk: string; defaultInk: string } => {
+	const { bgColor, inkKeyColor } = patternTile(item, aestheticScales.hue !== null, null)
+	return {
+		tile: bgColor,
+		categoryInk:
+			pairedPatternInk(inkKeyColor, aestheticScales, channelConfigs) ?? DEFAULT_PATTERN_INK,
+		// The target's view (`fillTargetPatternView`) with its own default ink
+		// unset is the configs' own.
+		defaultInk: resolveDefaultPatternInk(
+			channelConfigs,
+			inkKeyColor,
+			aestheticScales.hue?.field.type,
+			aestheticScales.themeInkFallback
+		),
+	}
+}
 
 /** The def for a radar series POLYGON body. The polygon fill has its own
  *  pattern pick, separate from the points' (the Pattern menu's "Polygon

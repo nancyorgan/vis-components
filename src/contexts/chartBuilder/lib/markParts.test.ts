@@ -25,6 +25,23 @@ import { patternMenu } from "./patternMenu"
 import { LIGHT_THEME_BASE } from "./systemThemes"
 import { explainChannelCustomization } from "./themeConfig"
 
+type ContextInputs = Parameters<typeof partsContext>[0]
+
+/** What each context was built from, so a test can rebuild it with other
+ *  configs (`withChannelConfigs`). */
+const builtFrom = new WeakMap<PartsContext, Omit<ContextInputs, "configs">>()
+
+/** `ctx` with other channel configs, rebuilt through `partsContext` so what
+ *  the configs switch on — the computed violin / box overlay, the
+ *  intervals — resolves again, with the field types, as the editor does. */
+const withChannelConfigs = (ctx: PartsContext, configs: PartsContext["configs"]): PartsContext => {
+	const inputs = builtFrom.get(ctx)
+	if (!inputs) throw new Error("context not built by contextFor")
+	const next = partsContext({ ...inputs, configs })
+	builtFrom.set(next, inputs)
+	return next
+}
+
 /** The parts context for one of the sweep charts — the same charts the
  *  options matrix snapshot and the browser sweep use. */
 const contextFor = (chart: SweepChart): PartsContext => {
@@ -47,12 +64,14 @@ const contextFor = (chart: SweepChart): PartsContext => {
 		}
 	)
 	expect(problems, `${chart.id} should compose`).toEqual([])
-	return partsContext({
+	const inputs = {
 		encodings: visual.encodings,
-		configs: visual.channelConfigs,
 		mapConfig: visual.mapConfig,
-		getType: (name) => dataset.fields.find((f) => f.name === name)?.inferredType,
-	})
+		getType: (name: string) => dataset.fields.find((f) => f.name === name)?.inferredType,
+	}
+	const ctx = partsContext({ ...inputs, configs: visual.channelConfigs })
+	builtFrom.set(ctx, inputs)
+	return ctx
 }
 
 const chart = (id: string): SweepChart => {
@@ -647,17 +666,23 @@ describe("mark parts — intervals", () => {
 	 *  Weight) or From / To pairs, and a Draw-as pick. */
 	const withInterval = (
 		id: string,
-		interval: { single?: string; pairs?: Array<{ from: string; to: string }>; drawAs?: "box" | "bars" | "ticks" | "segment" }
+		interval: {
+			single?: string
+			pairs?: Array<{ from: string; to: string }>
+			drawAs?: "box" | "bars" | "ticks" | "segment" | "errorBars"
+		},
+		more: { encodings?: Partial<PartsContext["encodings"]>; configs?: Partial<PartsContext["configs"]> } = {}
 	): PartsContext => {
 		const ctx = contextFor(chart(id))
 		const dataset = SWEEP_DATASETS[chart(id).dataset]
 		// Rebuilt through `partsContext`, so the intervals resolve (with the
 		// field types) the way the editor resolves them.
 		return partsContext({
-			encodings: { ...ctx.encodings, interval: { field: interval.single ?? null } },
+			encodings: { ...ctx.encodings, interval: { field: interval.single ?? null }, ...more.encodings },
 			configs: {
 				...ctx.configs,
 				...(interval.pairs || interval.drawAs ? { interval: { pairs: interval.pairs, drawAs: interval.drawAs } } : {}),
+				...more.configs,
 			},
 			getType: (name) => dataset.fields.find((f) => f.name === name)?.inferredType,
 		})
@@ -735,6 +760,122 @@ describe("mark parts — intervals", () => {
 		expect(patternMenu(box, false).sections.map((s) => s.title)).not.toContain("Violin / box fill")
 	})
 
+	describe("an interval Box is never the Violin / box overlay", () => {
+		const PAIRS = [
+			{ from: "Age", to: "Score" },
+			{ from: "Height", to: "Weight" },
+		]
+		/** A box plot from precomputed statistics: a category on X, the
+		 *  median on Y, quartile and min / max pairs drawn as Box. */
+		const statsBox = (configs: Partial<PartsContext["configs"]> = {}) =>
+			withInterval("scatter-plain", { pairs: PAIRS, drawAs: "box" }, { encodings: { x: { field: "Group" } }, configs })
+		const violinTitles = (ctx: PartsContext): string[] => [
+			...Object.values(partsOffered(ctx)).flat(),
+			...sizeSections(ctx).map((s) => s.title),
+			...patternMenu(ctx, false).sections.map((s) => s.title),
+		].filter((t) => t.startsWith("Violin / box"))
+		const sizeCauses = (ctx: PartsContext): string[] =>
+			explainChannelCustomization("area", ctx.configs, LIGHT_THEME_BASE, false, null, offeredTargets(ctx))
+
+		it("no Violin / box item in any menu, nor after the Interval Width wrote the axis's width scale", () => {
+			expect(drawnParts(statsBox()).violin).toBe(false)
+			expect(violinTitles(statsBox())).toEqual([])
+			// The Width (`withIntervalWidth`) writes the measure axis's
+			// overlay config with the switches off.
+			const widened = statsBox({
+				y: { distributionOverlay: { showBoxPlot: false, showDensityViolin: false, boxWidthScale: 2 } } as never,
+			})
+			expect(violinTitles(widened)).toEqual([])
+		})
+
+		it("a leftover Violin / box outline thickness lights no Size dot while its section is hidden", () => {
+			const leftover = statsBox({ shape: { distributionOutlineWidth: 8.5 } as never })
+			expect(sizeCauses(leftover)).not.toContain("violin / box outline thickness")
+			// It is kept: with the computed box switched on it is listed, and dots.
+			const on = statsBox({
+				shape: { distributionOutlineWidth: 8.5 } as never,
+				y: { distributionOverlay: { showBoxPlot: true, showDensityViolin: false } } as never,
+			})
+			expect(sizeCauses(on)).toContain("violin / box outline thickness")
+		})
+
+		it("the computed box switched on too: both draw, both sets are listed", () => {
+			const both = statsBox({ y: { distributionOverlay: { showBoxPlot: true, showDensityViolin: false } } as never })
+			expect(drawnParts(both)).toMatchObject({ violin: true, intervalFill: true, intervalLine: true })
+			for (const [menu, titles] of Object.entries(partsOffered(both)))
+				expect(titles, menu).toEqual(["Interval fill", "Interval line", "Violin / box fill", "Violin / box outline"])
+			expect(sizeSections(both).map((s) => s.title)).toEqual(["Interval line", "Violin / box outline"])
+			expect(patternMenu(both, false).sections.map((s) => s.title)).toEqual(["Interval fill", "Interval line", "Violin / box fill"])
+		})
+
+		it("a switch left on the category axis draws nothing and lists nothing", () => {
+			const stale = statsBox({ x: { distributionOverlay: { showBoxPlot: true, showDensityViolin: false } } as never })
+			expect(violinTitles(stale)).toEqual([])
+		})
+	})
+
+	describe("nothing on the measure axis: the intervals draw alone, but for a Segment's ends", () => {
+		/** Range bars: a category on X, a pair, nothing on Y. */
+		const alone = (drawAs: "bars" | "errorBars" | "ticks" | "segment" | "box") =>
+			withInterval(
+				"scatter-plain",
+				{
+					pairs: [
+						{ from: "Age", to: "Score" },
+						{ from: "Height", to: "Weight" },
+					],
+					drawAs,
+				},
+				{ encodings: { x: { field: "Group" }, y: { field: null } } }
+			)
+
+		it("Bars, Error bars, Ticks and Box draw no points: no Point parts, no point size, no glyphs", () => {
+			for (const drawAs of ["bars", "errorBars", "ticks", "box"] as const) {
+				const ctx = alone(drawAs)
+				expect(ctx.interval?.measureField, drawAs).toBeNull()
+				expect(drawnParts(ctx), drawAs).toMatchObject({ marks: false, points: false, glyphs: false, outline: false })
+				for (const titles of Object.values(partsOffered(ctx)))
+					expect(titles.filter((t) => t.startsWith("Point")), drawAs).toEqual([])
+				expect(sizeSections(ctx).map((s) => s.title), drawAs).not.toContain("Point outline")
+				expect(patternMenu(ctx, false).sections.map((s) => s.title), drawAs).not.toContain("Point fill")
+			}
+		})
+
+		it("a Segment's ends are points: their parts stay — but they take no pattern, no turn, no stems", () => {
+			const segment = alone("segment")
+			expect(drawnParts(segment)).toMatchObject({
+				marks: true,
+				points: true,
+				glyphs: true,
+				endsOnly: true,
+				turns: false,
+				stems: false,
+			})
+			expect(partsOffered(segment).color).toEqual(["Point fill", "Point outline", "Interval line"])
+			expect(sizeSections(segment).map((s) => s.title)).toEqual(["Point outline", "Interval line"])
+			// The ends draw no pattern tile: Pattern styles only the line's dash.
+			expect(patternMenu(segment, false).sections.map((s) => s.title)).toEqual(["Interval line"])
+			// With a measure position the chart's own points draw beside the
+			// ends, and take all of it.
+			const withMeasure = withInterval("scatter-plain", { pairs: [{ from: "Age", to: "Score" }], drawAs: "segment" })
+			expect(drawnParts(withMeasure)).toMatchObject({ endsOnly: false, turns: true })
+			expect(patternMenu(withMeasure, false).sections.map((s) => s.title)).toContain("Point fill")
+		})
+
+		it("a Connection makes them bands, and with no points there is no Line to join them", () => {
+			const band = withInterval(
+				"scatter-plain",
+				{ pairs: [{ from: "Age", to: "Score" }] },
+				{ encodings: { x: { field: "Group" }, y: { field: null }, connection: { field: "Sex" } } }
+			)
+			expect(band.interval?.drawAs).toBe("band")
+			expect(drawnParts(band)).toMatchObject({ marks: false, line: false, intervalFill: true })
+			expect(partsOffered(band).color).toEqual(["Interval fill"])
+			expect(patternMenu(band, false)).toMatchObject({ mode: "fill" })
+			expect(patternMenu(band, false).sections.map((s) => s.title)).toEqual(["Interval fill"])
+		})
+	})
+
 	it("a Box hides the points: their parts leave every menu, the Interval ones stay", () => {
 		const box = withInterval("scatter-plain", { pairs: [{ from: "Age", to: "Score" }], drawAs: "box" })
 		expect(box.interval?.hidesPoints).toBe(true)
@@ -803,7 +944,8 @@ describe("mark parts — the Pattern menu", () => {
 	}
 	const withConfigs =
 		(patch: (configs: PartsContext["configs"]) => PartsContext["configs"]) =>
-		(ctx: PartsContext): PartsContext => ({ ...ctx, configs: patch(ctx.configs) })
+		(ctx: PartsContext): PartsContext =>
+			withChannelConfigs(ctx, patch(ctx.configs))
 	const noPoints = withConfigs((c) => ({
 		...c,
 		connection: { ...c.connection, pointSampling: "none" } as never,
@@ -895,7 +1037,18 @@ describe("mark parts — the Pattern menu", () => {
 			mode: "fill",
 			sections: ["(Bar fill)"],
 		})
-		expect(menu("line", false, withBox).sections).toContain("Violin / box fill")
+		// Two quantitative axes (a line chart's Month × Sales) give it no
+		// categories to draw by: nothing to pattern.
+		expect(menu("line", false, withBox).sections).not.toContain("Violin / box fill")
+		// A strip plot draws it off its VALUE axis…
+		expect(menu("box").sections).toContain("Violin / box fill")
+		// …so a switch left on the category axis draws nothing.
+		const onCategoryAxis = withConfigs((c) => ({
+			...c,
+			x: { ...c.x, distributionOverlay: { ...c.y?.distributionOverlay, showBoxPlot: true } } as never,
+			y: { ...c.y, distributionOverlay: { ...c.y?.distributionOverlay, showBoxPlot: false } } as never,
+		}))
+		expect(menu("box", false, onCategoryAxis).sections).not.toContain("Violin / box fill")
 	})
 
 	it("lists the violin / box and the regression line on the charts Color lists them on", () => {
@@ -920,10 +1073,24 @@ describe("mark parts — the Pattern menu", () => {
 			mode: "segmentDash",
 			sections: ["(Segment)"],
 		})
-		// A violin / box on such a chart is listed with or without a Pattern
-		// variable.
+		// A box switched on there has no categories to draw by (both axes
+		// are numbers): not listed.
+		expect(menu("vector-field", false, (ctx) => withBox(thin(ctx))).sections).toEqual(["(Segment)"])
+		// On a strip of segments (a category on X) it draws, and is listed
+		// with or without a Pattern variable.
+		const strip = (ctx: PartsContext): PartsContext => {
+			const inputs = builtFrom.get(ctx)
+			if (!inputs) throw new Error("context not built by contextFor")
+			const next = partsContext({
+				...inputs,
+				encodings: { ...ctx.encodings, x: { field: "Group" } },
+				configs: ctx.configs,
+			})
+			builtFrom.set(next, { ...inputs, encodings: next.encodings })
+			return next
+		}
 		for (const mapped of [false, true])
-			expect(menu("vector-field", mapped, (ctx) => withBox(thin(ctx))), String(mapped)).toEqual({
+			expect(menu("vector-field", mapped, (ctx) => withBox(thin(strip(ctx)))), String(mapped)).toEqual({
 				mode: "segmentDash",
 				sections: ["(Segment)", "Violin / box fill"],
 			})

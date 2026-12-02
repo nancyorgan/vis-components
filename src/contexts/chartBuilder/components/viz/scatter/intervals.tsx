@@ -21,7 +21,9 @@
  *    untouched 3 px — `intervalLineDashAt`; the caps and the open / close
  *    ticks stay solid).
  * Untouched, both follow the Color variable (`defaultColorSlot`): the line
- * in the marks' colors, the fill in their pale fill-palette twins. A
+ * in the marks' colors, the fill in a pale version of them (the theme's
+ * fill-palette twins, else computed — a band, translucent, keeps the
+ * line's), so a box's outline and median read against its body. A
  * Segment's two ends are POINTS (glyph, size, fill, outline), alike until
  * something that styles a point varies them by Interval ends
  * (`lib/intervalEnds`); under Box the points are not drawn.
@@ -467,6 +469,10 @@ export const renderIntervalMarks = (args: IntervalLayerArgs): React.ReactNode =>
 	const sorted = order(items, (it) => it.row)
 
 	if (plan.drawAs === "box") {
+		// Each part by its role, which its stored slot gives it: a first pair
+		// that draws nothing leaves no body, never promoting the whiskers. A
+		// row with no body (that pair broken, or blank in this row) draws its
+		// whiskers as one stem with the median across; with neither, nothing.
 		const bodyAt = plan.roles.indexOf("body")
 		const whiskersAt = plan.roles.indexOf("whiskers")
 		return (
@@ -474,9 +480,9 @@ export const renderIntervalMarks = (args: IntervalLayerArgs): React.ReactNode =>
 				{sorted.map((it) => {
 					const body = bodyAt >= 0 ? plan.specs[bodyAt] : undefined
 					const bodyValues = body ? intervalBounds(it.row, body) : null
-					if (!bodyValues) return null
 					const whiskers = whiskersAt >= 0 ? plan.specs[whiskersAt] : undefined
 					const whiskerValues = whiskers ? intervalBounds(it.row, whiskers) : null
+					if (!bodyValues && !whiskerValues) return null
 					const median = plan.measureField ? parseNumericCell(it.row[plan.measureField]) : null
 					const paint = paintOf(it.row)
 					const lineWidth = lineWidthOf(it.row)
@@ -491,8 +497,8 @@ export const renderIntervalMarks = (args: IntervalLayerArgs): React.ReactNode =>
 						>
 							<BoxShape
 								box={{
-									q1: bodyValues.from,
-									q3: bodyValues.to,
+									q1: bodyValues?.from ?? null,
+									q3: bodyValues?.to ?? null,
 									median,
 									lowerWhisker: whiskerValues?.from ?? null,
 									upperWhisker: whiskerValues?.to ?? null,

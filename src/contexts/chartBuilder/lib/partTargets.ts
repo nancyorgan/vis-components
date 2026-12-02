@@ -31,6 +31,7 @@ import type {
 	OpacitySlotKey,
 } from "./channelConfig"
 import type { ChartModeCanvasTraits } from "./chartModes/types"
+import type { ComputedOverlay } from "./computedOverlay"
 import {
 	intervalDrawn,
 	intervalDrawsFill,
@@ -102,13 +103,26 @@ export const rugOn = (configs: ChannelConfigs): boolean => {
 	return on(configs.x) || on(configs.y)
 }
 
-/** True when a violin or box overlay is active on either position axis. */
+/** True when a violin or box overlay is switched on for either position
+ * axis — from storage alone, so it can't tell whether the chart draws it
+ * (a flag left on the category axis draws nothing). Only the fallback of
+ * `violinOverlayDrawn` for callers that don't know the field types. */
 export const overlayOn = (configs: ChannelConfigs): boolean => {
 	const ov = (c: typeof configs.x) =>
 		!!c?.distributionOverlay &&
 		(c.distributionOverlay.showDensityViolin || c.distributionOverlay.showBoxPlot)
 	return ov(configs.x) || ov(configs.y)
 }
+
+/** THE gate for every Violin / box item — the fill and outline targets in
+ * Color, Opacity, Saturation and Brightness, the Pattern menu's Violin /
+ * box fill and Size's Violin / box outline (through `drawnParts`): the
+ * computed overlay draws, as the context's `computedOverlay` resolved it
+ * with the field types (`resolveComputedOverlay`), else as storage alone
+ * says (`overlayOn`). Never an interval drawn as a Box, nor its Width. */
+export const violinOverlayDrawn = (ctx: TargetContext): boolean =>
+	ctx.canvas.statOverlays &&
+	(ctx.computedOverlay !== undefined ? ctx.computedOverlay !== null : overlayOn(ctx.configs))
 
 /** How the chart's intervals draw (`lib/intervals`), or null when none do:
  * read off the context's `intervalDrawAs` where the field types resolved
@@ -212,6 +226,11 @@ export type TargetContext = {
 	 *  (`resolveIntervalPlan`; null = none draw). Omitted where the types
 	 *  aren't known: `intervalDrawAsIn` then asks storage alone. */
 	intervalDrawAs?: IntervalDrawAs | null
+	/** The computed violin / box overlay as it draws, resolved with the
+	 *  field types (`resolveComputedOverlay`; null = none draws). Omitted
+	 *  where the types aren't known: `violinOverlayDrawn` then asks storage
+	 *  alone. */
+	computedOverlay?: ComputedOverlay | null
 }
 
 type Gate = (ctx: TargetContext) => boolean
@@ -628,7 +647,7 @@ export const PART_TARGETS: readonly PartTarget[] = [
 		key: "violinFill",
 		label: "Violin / box fill",
 		part: "violinFill",
-		drawn: ({ canvas, configs }) => canvas.statOverlays && overlayOn(configs),
+		drawn: violinOverlayDrawn,
 		color: {
 			themeColor: (t) => t.distributionOverlayFill,
 			acceptsFieldMapping: true,
@@ -643,7 +662,7 @@ export const PART_TARGETS: readonly PartTarget[] = [
 		key: "violinStroke",
 		label: "Violin / box outline",
 		part: "violinOutline",
-		drawn: ({ canvas, configs }) => canvas.statOverlays && overlayOn(configs),
+		drawn: violinOverlayDrawn,
 		color: {
 			themeColor: (t) => t.distributionOverlayStroke,
 			acceptsFieldMapping: true,

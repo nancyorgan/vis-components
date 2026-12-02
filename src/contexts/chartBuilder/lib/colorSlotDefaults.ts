@@ -1,3 +1,5 @@
+import { color as parseColor } from "d3-color"
+
 import {
 	DEFAULT_CATEGORICAL_HUE_CONFIG,
 	DEFAULT_CONNECTION_CONFIG,
@@ -5,12 +7,18 @@ import {
 	type ColorSlotConfig,
 	type ColorSlotKey,
 	type ColorSlots,
+	type HueConfig,
 } from "./channelConfig"
 import type { ChartModeDef } from "./chartModes/types"
 import { COLOR_SLOT_DEFS, densityCurveFillOn, legacySlotColor } from "./colorSlots"
 import { buildQuantHueConfigFromTheme } from "./hueDefaults"
 import { resolveIntervalDrawAs } from "./intervals"
-import { CATEGORICAL_HUE_PALETTE } from "./scales"
+import {
+	CATEGORICAL_HUE_PALETTE,
+	DIVERGING_PRESET_PALETTES,
+	PALETTE_INTERPOLATORS,
+	modulateColor,
+} from "./scales"
 import { seedColorSlot } from "./seedColorSlot"
 import { areaFillPalette, resolveCategoricalPalette } from "./themeConfig"
 import type { Encodings, FieldType, Theme } from "./types"
@@ -20,7 +28,9 @@ import type { Encodings, FieldType, Theme } from "./types"
  * the marks); the violin / box outline and the Interval line seed the Color
  * mapping's own palette, so they draw in the marks' colors. With no Color
  * variable, the fills take the fill-palette color analogous to the marks'
- * single color (and the Interval line the marks' color itself).
+ * single color (and the Interval line the marks' color itself). The
+ * Interval fill is never its line's own color: where the theme has no
+ * fill-palette twin it takes a computed pale tint (`paleTint`).
  *
  * The rule behind the fills: **a body under a line or under points, left
  * on Auto, takes the theme's fill palette** — an interval's band, bar or
@@ -66,7 +76,7 @@ const norm = (c: string): string => c.trim().toLowerCase()
  * fill palette's entry at the same position — a pale version of it. `null`
  * when the theme sets no fill palette or the color isn't a palette entry.
  * What a body under a mark of that color fills with (the Interval fill with
- * nothing on Color). */
+ * nothing on Color; with no twin it takes `paleTint`). */
 export const fillPaletteTwin = (
 	color: string,
 	configs: ChannelConfigs,
@@ -82,6 +92,62 @@ export const fillPaletteTwin = (
 		if (pos >= 0) return fillPal.colors[pos % fillPal.colors.length] ?? null
 	}
 	return null
+}
+
+/** How far a COMPUTED pale twin lifts its color: a level on the Brightness
+ * dial (`modulateColor`, lib/scales — 0.5 is the color itself, 1 white).
+ * At 0.85 the twin is what the color draws as at 0.3 opacity on white
+ * (`#EF476F` → `#FAC8D4`), which is also the shipped themes' own pale
+ * tints (`#FFD166` → `#FFF1D1`), so an outline and a median line in the
+ * full color stay plain against the body on a light or a dark chart. */
+export const PALE_TINT_BRIGHTNESS = 0.85
+
+/** A pale version of `color`, computed: its lightness lifted toward white
+ * by the Brightness dial (`PALE_TINT_BRIGHTNESS`), hue kept. What an opaque
+ * body under marks of that color fills with when the theme has no fill
+ * palette to twin it from (`fillPaletteTwin`). A string that isn't a color
+ * comes back as it is. */
+export const paleTint = (color: string): string => {
+	const parsed = parseColor(color)
+	return parsed && parsed.displayable() ? modulateColor(color, null, PALE_TINT_BRIGHTNESS) : color
+}
+
+/** Stops sampled from a preset gradient when its pale version is computed:
+ * enough that the ramp keeps its path. */
+const PALE_PRESET_STOPS = 9
+
+/** A gradient's pale version — every color it draws through, `paleTint`ed.
+ * A preset (viridis, a diverging ramp) has no stops of its own, so its
+ * colors are sampled first: a diverging one as low / mid / high (its middle
+ * stays on 0 where the data spans it, as the preset's does), any other as
+ * evenly spaced stops. */
+const paleGradient = (
+	hue: Extract<HueConfig, { kind: "quantitative" }>
+): Extract<HueConfig, { kind: "quantitative" }> => {
+	if (hue.palette === "custom" && hue.customStops && hue.customStops.length >= 2)
+		return { ...hue, customStops: hue.customStops.map((s) => ({ ...s, color: paleTint(s.color) })) }
+	if (hue.palette === "custom" || hue.palette === "customLinear" || hue.palette === "customDiverging")
+		return {
+			...hue,
+			lowColor: paleTint(hue.lowColor),
+			midColor: hue.midColor === null ? null : paleTint(hue.midColor),
+			highColor: paleTint(hue.highColor),
+		}
+	const interpolate = PALETTE_INTERPOLATORS[hue.palette]
+	if (!interpolate) return hue
+	if (DIVERGING_PRESET_PALETTES.includes(hue.palette))
+		return {
+			...hue,
+			palette: "customDiverging",
+			lowColor: paleTint(interpolate(0)),
+			midColor: paleTint(interpolate(0.5)),
+			midValue: null,
+			highColor: paleTint(interpolate(1)),
+		}
+	const stops = []
+	for (let i = 0; i < PALE_PRESET_STOPS; i++)
+		stops.push({ color: paleTint(interpolate(i / (PALE_PRESET_STOPS - 1))), value: null })
+	return { ...hue, palette: "custom", customStops: stops }
 }
 
 /** The fill palette's entry ANALOGOUS to the marks' single color: with no
@@ -226,13 +292,20 @@ const followingColorPalette = (
  *  - Interval line: the marks' color — "Vary by" the Color variable on
  *    Color's own palette (a categorical or ordinal one; Color's gradient for
  *    a number or a date), else the marks' single color.
- *  - Interval fill: its pale twin — "Vary by" the Color variable on the
- *    theme's fill palette where the theme sets one apart (a categorical
- *    variable), else as the line; with nothing on Color, the fill-palette
- *    twin of the marks' single color, else that color.
+ *  - Interval fill: a PALE version of the line's color, never the color
+ *    itself, so a box's outline and median and the points on a bar stay
+ *    visible against the body. "Vary by" the Color variable on the theme's
+ *    fill palette where the theme sets one apart (a categorical variable);
+ *    else on the line's palette or gradient, each color `paleTint`ed; with
+ *    nothing on Color, the fill-palette twin of the marks' single color,
+ *    else its `paleTint`. A BAND is the exception: it is translucent
+ *    (`INTERVAL_BAND_OPACITY`), which already draws its color pale, so it
+ *    keeps the line's colors and the fill-palette twin only — a band can't
+ *    be drawn as anything else, so no Draw as switch changes its colors.
  * Each interval mark is ONE row, so any Color variable can key it: nothing
  * varies inside a mark (a candlestick colored by direction). `undefined`
- * while no interval draws (the render configs then carry no entry). */
+ * while no interval draws (the render configs then carry no entry). Read
+ * only: what it returns is never stored by itself. */
 const intervalSlotDefault = (
 	key: "intervalFill" | "intervalLine",
 	encodings: SlotDefaultEncodings,
@@ -240,24 +313,29 @@ const intervalSlotDefault = (
 	hueType: FieldType | null,
 	theme: Theme
 ): ColorSlotConfig | undefined => {
-	if (resolveIntervalDrawAs(encodings, configs) === null) return undefined
+	const drawAs = resolveIntervalDrawAs(encodings, configs)
+	if (drawAs === null) return undefined
+	// The fill under marks of the line's color: computed pale where the theme
+	// has no twin for it — but not on a band, which its opacity makes pale.
+	const pale = key === "intervalFill" && drawAs !== "band"
 	const markColor = configs.defaultFill ?? theme.defaultFill
 	const singleColor =
-		key === "intervalFill" ? (fillPaletteTwin(markColor, configs, theme) ?? markColor) : markColor
+		key === "intervalFill"
+			? (fillPaletteTwin(markColor, configs, theme) ?? (pale ? paleTint(markColor) : markColor))
+			: markColor
 	const hueField = encodings.hue?.field ?? null
 	if (!hueField || !hueType) return { field: null, singleColor }
-	if (hueType === "quantitative" || hueType === "temporal")
-		return {
-			field: hueField,
-			singleColor,
-			hue:
-				configs.hue?.kind === "quantitative"
-					? { ...configs.hue }
-					: buildQuantHueConfigFromTheme(theme),
-		}
+	if (hueType === "quantitative" || hueType === "temporal") {
+		const gradient =
+			configs.hue?.kind === "quantitative" ? { ...configs.hue } : buildQuantHueConfigFromTheme(theme)
+		return { field: hueField, singleColor, hue: pale ? paleGradient(gradient) : gradient }
+	}
 	if (key === "intervalFill" && hueType === "categorical" && areaFillPalette(theme))
 		return { singleColor, ...seedColorSlot(hueField, hueType, theme, "fill"), field: hueField }
-	return followingColorPalette(hueField, hueType, configs, singleColor)
+	const following = followingColorPalette(hueField, hueType, configs, singleColor)
+	// Per-value Color picks reach the palette by position (`linkColorConfigs`),
+	// so a level picked from Color's palette lands on that color's pale twin.
+	return pale ? { ...following, palette: (following.palette ?? []).map(paleTint) } : following
 }
 
 /** What an UNCONFIGURED color-following slot draws: "Vary by" the Color

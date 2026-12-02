@@ -89,6 +89,18 @@ describe("the ± bounds as label values, named from the measure", () => {
 		// Nothing to add → the same array.
 		expect(withIntervalBounds(rows, errorBars, null)).toBe(rows)
 	})
+	it("carry no float noise: each bound at the precision its inputs carry", () => {
+		const names = intervalBoundNames(pm, Object.keys(TYPES))
+		const rows: Array<Record<string, unknown>> = [
+			{ cat: "a", score: "4.9", margin: "0.6" },
+			{ cat: "b", score: "3.8", margin: "0.6" },
+		]
+		const out = withIntervalBounds(rows, pm, names)
+		expect(out.map((r) => [r["score low"], r["score high"]])).toEqual([
+			[4.3, 5.5],
+			[3.2, 4.4],
+		])
+	})
 	it("print in the measure's label format unless given their own", () => {
 		const names = intervalBoundNames(pm, Object.keys(TYPES))
 		const cfg = { fieldFormats: { score: ".1f", "score high": "$,.0f" } }
@@ -114,7 +126,7 @@ describe("where a label sits: at the plotted values it shows, else on the point"
 			{ field: "score high", specIndex: 0, side: "to" },
 		])
 	})
-	it("a label showing an end sits at it; one showing the measure, or nothing plotted, on the point", () => {
+	it("a label showing an end sits at it; one showing the measure, or nothing the Interval row names, on the point", () => {
 		const plotted = intervalPlottedEnds(box, null)
 		expect(intervalLabelAnchor(["max"], box, plotted)).toEqual({
 			kind: "ends",
@@ -126,7 +138,26 @@ describe("where a label sits: at the plotted values it shows, else on the point"
 		})
 		expect(intervalLabelAnchor(["score", "q1"], box, plotted)).toEqual({ kind: "point" })
 		expect(intervalLabelAnchor(["cat"], box, plotted)).toEqual({ kind: "point" })
-		expect(intervalLabelAnchor(["lo"], box, plotted)).toEqual({ kind: "point" })
+		// The ± variable is no end: a label of it stays on the point.
+		expect(intervalLabelAnchor(["margin"], pm, intervalPlottedEnds(pm, null))).toEqual({ kind: "point" })
+	})
+	it("a label of an interval that draws nothing sits nowhere — never on the point", () => {
+		// The Box's third interval is drawn by nothing.
+		expect(intervalLabelAnchor(["lo"], box, intervalPlottedEnds(box, null))).toEqual({ kind: "none" })
+		// q1 changed to categorical: the box's first pair draws nothing; its
+		// labels don't fall onto the median, and q3's neither.
+		const broken = resolveIntervalPlan(
+			ScatterMode,
+			enc({ x: "cat", y: "score" }),
+			pairs([["q1", "q3"], ["min", "max"]], "box"),
+			(f) => (f === "q1" ? "categorical" : TYPES[f])
+		) as IntervalPlan
+		const plotted = intervalPlottedEnds(broken, null)
+		expect([...plotted.keys()]).toEqual(["min", "max"])
+		expect(intervalLabelAnchor(["q1"], broken, plotted)).toEqual({ kind: "none" })
+		expect(intervalLabelAnchor(["q3"], broken, plotted)).toEqual({ kind: "none" })
+		expect(intervalLabelAnchor(["min"], broken, plotted)).toMatchObject({ kind: "ends" })
+		expect(intervalLabelAnchor(["score"], broken, plotted)).toEqual({ kind: "point" })
 	})
 	it("one end's run points away from the other end of its own interval, row by row", () => {
 		const ends = intervalPlottedEnds(dumbbell, null)
@@ -142,10 +173,19 @@ describe("where a label sits: at the plotted values it shows, else on the point"
 		// A falling row flips both.
 		expect(intervalLabelRun({ open: "20", close: "10" }, dumbbell, open)?.outward).toBe(1)
 		expect(intervalLabelRun({ open: "20", close: "10" }, dumbbell, close)?.outward).toBe(-1)
-		// Ends that meet, or a blank other end: From down, To up.
+		// Ends that meet: From down, To up.
 		expect(intervalLabelRun({ open: "5", close: "5" }, dumbbell, open)?.outward).toBe(-1)
+		expect(intervalLabelRun({ open: "5", close: "5" }, dumbbell, close)?.outward).toBe(1)
+	})
+	it("a row whose interval isn't drawn (an end blank) labels neither end", () => {
+		const ends = intervalPlottedEnds(dumbbell, null)
+		const open = [ends.get("open")!]
+		const close = [ends.get("close")!]
 		expect(intervalLabelRun({ open: "5", close: "" }, dumbbell, close)).toBeNull()
-		expect(intervalLabelRun({ open: "", close: "5" }, dumbbell, close)?.outward).toBe(1)
+		expect(intervalLabelRun({ open: "", close: "5" }, dumbbell, close)).toBeNull()
+		// The lone end that IS a number draws nothing either.
+		expect(intervalLabelRun({ open: "4.3", close: "" }, dumbbell, open)).toBeNull()
+		expect(intervalLabelRun({ open: "4.3", close: "" }, dumbbell, [...ends.values()])).toBeNull()
 	})
 	it("several ends run from the lowest value shown to the highest, pointing up", () => {
 		const ends = [...intervalPlottedEnds(dumbbell, null).values()]

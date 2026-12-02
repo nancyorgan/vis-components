@@ -46,6 +46,7 @@ import { intervalSingleOptions } from "../../lib/intervals"
 import { offeredTargets } from "../../lib/markParts"
 import { useChartModeDef } from "../../store/useChartModeDef"
 import { useIntervalPlan } from "../../store/useIntervalPlan"
+import { useComputedOverlay } from "../../store/usePartsContext"
 import { usePureDensityCurve } from "../../store/usePureDensityCurve"
 import {
 	channelHasCustomization,
@@ -462,10 +463,18 @@ export const EncodingShelf = ({ channel }: Props) => {
 	// behind by another chart type is drawn by nothing and cleared by no
 	// control, so it must not light the dot (lib/markParts).
 	const pureDensityCurve = usePureDensityCurve()
+	const overlay = useComputedOverlay()
 	const offered = useMemo(
 		() =>
-			offeredTargets({ modeDef, encodings, configs, pureDensityCurve, interval: intervalPlan }),
-		[modeDef, encodings, configs, pureDensityCurve, intervalPlan]
+			offeredTargets({
+				modeDef,
+				encodings,
+				configs,
+				pureDensityCurve,
+				interval: intervalPlan,
+				overlay,
+			}),
+		[modeDef, encodings, configs, pureDensityCurve, intervalPlan, overlay]
 	)
 	// The Interval row's Draw as and Width count only while they apply to
 	// what the chart draws; the X / Y row the intervals run along leaves

@@ -18,9 +18,10 @@
  *    passes is the mark as drawn, stroke included), so the Adjust-position
  *    nudges measure from the edge and a label beside a mark keeps its
  *    distance however wide the mark draws.
- *  - The hang (`labelHang`): a label beside the mark hangs away from it, and
- *    a label past the end hangs clear of the end — the block's near edge,
- *    not its middle, sits on the point — in the direction the run points.
+ *  - The hang (`labelHang`): a label beside the mark hangs away from it, a
+ *    label past the end hangs clear of the end, and one inside an end or the
+ *    base hangs into the mark — the block's near edge, not its middle, sits
+ *    on the point — so inside and past an end clear it by the same pad.
  *    The layer realizes the hang on the label's INK (or its text
  *    background), the same on every side (`alignBoxToAnchorEdge`), so a
  *    label below a mark clears it by exactly the pad a label above it does.
@@ -94,6 +95,21 @@ export const categoryPoint = (
 			? span.endPx + pad
 			: (span.startPx + span.endPx) / 2
 
+/** Which way, along the run, a placement hangs the label from its point:
+ *  +1 toward larger px, -1 toward smaller, 0 centered on it. Past the end
+ *  the block hangs the way the run points (out of the mark); inside the
+ *  end it hangs back into the mark, and inside the base forward into it —
+ *  so the block's NEAR edge, not its middle, sits the pad inside the
+ *  mark's drawn edge, as past the end it sits the pad outside it. */
+const measureHangDirection = (direction: 1 | -1, position: LabelMeasurePlacement): 1 | -1 | 0 =>
+	position === "outside-end" || position === "inside-base"
+		? direction
+		: position === "inside-end"
+			? direction > 0
+				? -1
+				: 1
+			: 0
+
 /** The block edges a placement fixes (see `LabelHang`), for a chart whose
  *  measure runs along `measureAxis`:
  *  - beside the mark, the label hangs away from it — on a vertical chart
@@ -104,7 +120,12 @@ export const categoryPoint = (
  *    — on a vertical chart the block's vertical edge (above an end that
  *    points up, the block's bottom sits on the point), on a horizontal one
  *    the text alignment (right of an end that points right, the text
- *    starts at the point).
+ *    starts at the point);
+ *  - inside the end or the base, the label hangs into the mark, so its
+ *    near edge clears that edge by the pad exactly as one past the end
+ *    does (`measureHangDirection`): under an end that points up the
+ *    block's top sits on the point; left of an end that points right the
+ *    text ends there.
  *  The two never fix the same edge. */
 export const labelHang = (
 	measureAxis: "x" | "y",
@@ -117,9 +138,10 @@ export const labelHang = (
 		if (measureAxis === "y") out.hAlign = side === "after" ? "left" : "right"
 		else out.vAlign = side === "after" ? "top" : "bottom"
 	}
-	if (position === "outside-end") {
-		if (measureAxis === "y") out.vAlign = run.direction > 0 ? "top" : "bottom"
-		else out.hAlign = run.direction > 0 ? "left" : "right"
+	const hang = measureHangDirection(run.direction, position)
+	if (hang !== 0) {
+		if (measureAxis === "y") out.vAlign = hang > 0 ? "top" : "bottom"
+		else out.hAlign = hang > 0 ? "left" : "right"
 	}
 	return out
 }
@@ -148,10 +170,10 @@ export const placeLabel = (args: {
 }
 
 /** Does a placement force the label's text alignment, so the Align control
- *  has nothing left to set? Beside the mark on a vertical chart, and past
- *  the end on a horizontal one (`labelHang`). */
+ *  has nothing left to set? Beside the mark on a vertical chart, and inside
+ *  or past an end on a horizontal one (`labelHang`). */
 export const placementLocksAlignment = (
 	measureAxis: "x" | "y",
 	position: LabelMeasurePlacement,
 	side: LabelSidePlacement
-): boolean => (measureAxis === "y" ? side !== "center" : position === "outside-end")
+): boolean => (measureAxis === "y" ? side !== "center" : position !== "center")

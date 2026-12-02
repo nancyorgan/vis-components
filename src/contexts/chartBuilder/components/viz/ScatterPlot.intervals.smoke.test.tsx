@@ -16,7 +16,9 @@ import {
 	type IntervalPair,
 	type StoredIntervalDrawAs,
 } from "../../lib/channelConfig"
+import { paleTint } from "../../lib/colorSlotDefaults"
 import { INTERVAL_ENDS_KEY } from "../../lib/intervalEnds"
+import { LIGHT_THEME_BASE } from "../../lib/systemThemes"
 import {
 	INTERVAL_BAND_OPACITY,
 	INTERVAL_THICK_STROKE_FACTOR,
@@ -27,6 +29,7 @@ import {
 	emptyEncodings,
 	type Encodings,
 	type FieldType,
+	type Theme,
 } from "../../lib/types"
 import {
 	currentChannelConfigsAtom,
@@ -41,6 +44,7 @@ import {
 	hoveredLegendEntryAtom,
 	loadedDatasetsAtom,
 	previewVersionIdAtom,
+	themeAtom,
 } from "../../store/atoms"
 
 import { ScatterPlot } from "./ScatterPlot"
@@ -70,6 +74,11 @@ const mount = (opts: {
 	derived?: Partial<Encodings>
 	/** A hovered legend entry. */
 	hovered?: { field: string; value: string }
+	/** The chart's theme (the app's default, with no fill palette, when
+	 *  omitted). */
+	theme?: Theme
+	/** Field type overrides (a type changed after it was picked). */
+	overrides?: Record<string, FieldType>
 }) => {
 	installInMemoryLocalStorage()
 	const encodings = emptyEncodings()
@@ -110,13 +119,14 @@ const mount = (opts: {
 		snap.set(currentLabelsAtom, DEFAULT_LABELS_CONFIG)
 		snap.set(currentDataLabelsConfigAtom, DEFAULT_DATA_LABELS_CONFIG)
 		snap.set(currentDataLabelsEncodingsAtom, emptyDataLabelsEncodings())
-		snap.set(currentFieldOverridesAtom, {})
+		snap.set(currentFieldOverridesAtom, opts.overrides ?? {})
 		snap.set(currentFieldLevelOrdersAtom, {})
 		snap.set(currentTooltipConfigAtom, {
 			...DEFAULT_TOOLTIP_CONFIG,
 			visibleFields: opts.visibleFields ?? [],
 		})
 		if (opts.hovered) snap.set(hoveredLegendEntryAtom, opts.hovered)
+		if (opts.theme) snap.set(themeAtom, opts.theme)
 	}
 	const { container } = render(
 		<TestProvider initializeState={init}>
@@ -343,6 +353,101 @@ describe("interval layer — Box", () => {
 		// Two whisker stems + two caps + the median line.
 		expect(boxes[0]?.querySelectorAll("line")).toHaveLength(5)
 		expect(points(c)).toHaveLength(0)
+	})
+
+	const BOX_PLOT = {
+		fields: { svc: "categorical", min: "quantitative", q1: "quantitative", median: "quantitative", q3: "quantitative", max: "quantitative", grp: "categorical" } as Record<string, FieldType>,
+		rows: [
+			{ svc: "A", min: "1", q1: "3", median: "4", q3: "6", max: "11", grp: "x" },
+			{ svc: "B", min: "1", q1: "2", median: "3", q3: "4", max: "8", grp: "y" },
+		],
+		encodings: { x: "svc", y: "median" },
+		pairs: [
+			["q1", "q3"],
+			["min", "max"],
+		] as Array<[string, string]>,
+		drawAs: "box" as const,
+	}
+	/** A box's parts: its body's fill, its outline's stroke, its median line. */
+	const boxParts = (g: Element | undefined) => {
+		const rect = g?.querySelector("rect")
+		const median = g?.querySelector("line[stroke-width]")
+		return {
+			body: rect?.getAttribute("fill") ?? null,
+			outline: rect?.getAttribute("stroke") ?? null,
+			median: median?.getAttribute("stroke") ?? null,
+		}
+	}
+
+	it("untouched on a theme with no fill palette (both shipped themes), the body is pale: the outline and median read against it", () => {
+		const c = mount(BOX_PLOT)
+		for (const g of marksOf(c, "box")) {
+			const { body, outline, median } = boxParts(g)
+			expect(median).not.toBeNull()
+			expect(median).toBe(outline)
+			expect(body).not.toBe(outline)
+			expect(body).toBe(paleTint(outline ?? ""))
+		}
+	})
+
+	it("…a level per Color value: each body the pale version of its own outline", () => {
+		const c = mount({ ...BOX_PLOT, encodings: { ...BOX_PLOT.encodings, hue: "grp" } })
+		const parts = marksOf(c, "box").map(boxParts)
+		expect(parts[0]?.outline).not.toBe(parts[1]?.outline)
+		for (const p of parts) expect(p.body).toBe(paleTint(p.outline ?? ""))
+	})
+
+	it("a theme WITH a fill palette is unchanged: the body takes the palette's twin", () => {
+		const theme: Theme = {
+			...LIGHT_THEME_BASE,
+			categoricalPalettes: [
+				...LIGHT_THEME_BASE.categoricalPalettes,
+				{ id: "pale", name: "Pale", colors: ["#123123", "#456456"] },
+			],
+			defaultFillPaletteId: "pale",
+		}
+		const c = mount({ ...BOX_PLOT, theme })
+		// The marks draw the theme's first categorical color, so the twin is
+		// the fill palette's first.
+		expect(boxParts(marksOf(c, "box")[0]).body).toBe("#123123")
+	})
+
+	it("Bars under points: the body is pale, so the points stay visible on it", () => {
+		// The marks' color as the app seeds it: the theme's.
+		const mark = LIGHT_THEME_BASE.defaultFill
+		const c = mount({
+			...CI,
+			encodings: { x: "hospital", y: "rate" },
+			pairs: [["ci_low", "ci_high"]],
+			drawAs: "bars",
+			configs: { defaultFill: mark },
+		})
+		const rect = marksOf(c, "bars")[0]?.querySelector("rect")
+		const pointFills = points(c).map((p) => p.getAttribute("fill"))
+		expect(pointFills).toEqual([mark, mark])
+		expect(rect?.getAttribute("stroke")).toBe(mark)
+		expect(rect?.getAttribute("fill")).toBe(paleTint(mark))
+		expect(rect?.getAttribute("fill")).not.toBe(mark)
+	})
+
+	it("a first pair that stops drawing leaves no body — the second stays the whiskers, one stem with the median across", () => {
+		// q1's type changed to categorical after it was picked.
+		const c = mount({ ...BOX_PLOT, overrides: { q1: "categorical" } })
+		const boxes = marksOf(c, "box")
+		expect(boxes).toHaveLength(2)
+		const g = boxes[0]
+		// No body; the whiskers do NOT become the box.
+		expect(g?.querySelectorAll("rect")).toHaveLength(0)
+		// One stem from cap to cap, two caps, the median.
+		const lines = [...(g?.querySelectorAll("line") ?? [])]
+		expect(lines).toHaveLength(4)
+		const stem = lines[0]
+		// The stem spans min (1) to max (11): it runs between the two caps.
+		const caps = lines.filter((l) => l !== stem && l.getAttribute("stroke-width") === null)
+		expect(caps).toHaveLength(2)
+		const capYs = caps.map((l) => num(l, "y1")).sort((a, b) => a - b)
+		expect([num(stem, "y1"), num(stem, "y2")].sort((a, b) => a - b)).toEqual(capYs)
+		expect(g?.querySelectorAll("line[stroke-width]")).toHaveLength(1)
 	})
 
 	it("a candlestick: Box with two intervals and no y; each body and wick takes its row's color", () => {

@@ -398,6 +398,7 @@ export const computeDataLabelOverflow = ({
 			? ({ kind: "point" } as const)
 			: intervalLabelAnchor(fields, plan, plotted)
 		if (anchor.kind === "point") return { right: true, left: false }
+		if (anchor.kind === "none") return { right: false, left: false }
 		let right = false
 		let left = false
 		for (const row of dataset.rows) {

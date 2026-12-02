@@ -1,3 +1,4 @@
+import { useMemo } from "react"
 import { useAtomValue } from "jotai"
 
 import {
@@ -15,6 +16,9 @@ import { orderedLevels } from "../../../../lib/smartSort"
 import { patternConfigFromTheme } from "../../../../lib/themeConfig"
 import type { Theme } from "../../../../lib/types"
 import { renderChannelConfigsAtom } from "../../../../store/renderConfigs"
+import { useAestheticScales } from "../../../../store/useAestheticScales"
+import { usePartsContext } from "../../../../store/usePartsContext"
+import { bodyPatternPreview, type BodyPreview } from "../../../viz/scatter/bodyPatternPreview"
 
 import { CollapsibleSubsection } from "../../../../../../components/ui/CollapsibleSubsection"
 import { LABEL_COL } from "../../../../../../components/ui/LabeledField"
@@ -45,7 +49,10 @@ type BodyTarget = {
 	varyByKey: "violinField" | "intervalField"
 	/** The words the swatches are announced with. */
 	noun: string
-	/** The fill its chips preview on: the body's own (render-side) fill. */
+	/** The fill its chips preview on where no body resolves one (no data
+	 *  set, a level no body holds): the part's single (render-side) color.
+	 *  Every body the chart draws previews on its own fill instead
+	 *  (`bodyPatternPreview`). */
 	tile: (render: ChannelConfigs, configs: ChannelConfigs, theme: Theme) => string
 }
 
@@ -90,8 +97,11 @@ const INTERVAL: BodyTarget = {
  *  Rendered in BOTH panel forms (its own Vary by decides what it lists, not
  *  the Pattern channel): the selector, then per-level rows — the Pattern
  *  variable's levels under Auto, its own variable's otherwise — or the
- *  default pattern + ink + scale when it varies by nothing. A field-mapped
- *  fill varies per category; the chips show the single base color. */
+ *  default pattern + ink + scale when it varies by nothing. Each level's
+ *  chips preview on the fill its bodies draw (one color per level when the
+ *  part follows the Color variable and the pattern varies by it too), with
+ *  the ink the chart pairs on it (`bodyPatternPreview`); the default row on
+ *  the first body's. */
 const BodyFillSection = ({ p, target }: { p: PatternPanel; target: BodyTarget }) => {
 	const { cfg, configs, setConfigs, theme, dataset, patternFieldMapped } = p
 	// The body's own "Vary by": absent = Auto (the Pattern variable, like the
@@ -102,7 +112,35 @@ const BodyFillSection = ({ p, target }: { p: PatternPanel; target: BodyTarget })
 	const ownLevels = useUniqueValuesForField(typeof varyBy === "string" ? varyBy : null)
 	const levels = varyBy === undefined ? p.fieldValues : varyBy === null ? null : ownLevels
 	const fieldMapped = varyBy === undefined ? patternFieldMapped : levels !== null
-	const tile = target.tile(useAtomValue(renderChannelConfigsAtom), configs, theme)
+	const render = useAtomValue(renderChannelConfigsAtom)
+	const tile = target.tile(render, configs, theme)
+	// The variable the levels belong to: the body's own, else the Pattern
+	// variable's (Auto).
+	const levelField = typeof varyBy === "string" ? varyBy : (p.encodings.pattern?.field ?? null)
+	const aestheticScales = useAestheticScales()
+	const { interval, overlay } = usePartsContext()
+	const previews = useMemo(
+		() =>
+			bodyPatternPreview({
+				kind: target.kind,
+				rows: dataset?.rows ?? [],
+				channelConfigs: render,
+				aestheticScales,
+				interval,
+				overlay,
+			}),
+		[target.kind, dataset, render, aestheticScales, interval, overlay]
+	)
+	const fallback: BodyPreview = {
+		tile,
+		categoryInk: p.pairedInkForTile(tile),
+		defaultInk: p.pairedInkForTile(tile),
+	}
+	/** What a level's chips preview: its first body's tile and paired ink;
+	 *  the part's single color where no body holds the level. */
+	const levelPreview = (v: string): BodyPreview =>
+		(levelField ? previews?.forLevel(levelField, v) : null) ?? fallback
+	const defaultPreview = previews?.first ?? fallback
 	const state = fillTargetState(cfg, p.updateCfg, target.keys)
 	// Any explicit Vary by (a variable OR "none") is a deviation from Auto.
 	const changed = varyBy !== undefined || targetSubsectionChanged(state, fieldMapped)
@@ -164,7 +202,7 @@ const BodyFillSection = ({ p, target }: { p: PatternPanel; target: BodyTarget })
 									v={v}
 									i={i}
 									display={levels.labels?.[i]}
-									preview={{ tile }}
+									preview={levelPreview(v)}
 								/>
 							)
 						)}
@@ -181,17 +219,17 @@ const BodyFillSection = ({ p, target }: { p: PatternPanel; target: BodyTarget })
 								p,
 								state,
 								`${target.noun[0]?.toUpperCase()}${target.noun.slice(1)} pattern option`,
-								tile
+								{ tile: defaultPreview.tile, ink: defaultPreview.defaultInk }
 							)}
 						/>
 						{state.defaultIdx !== null && (
 							<ColorRow
 								label="Ink color"
-								value={state.defaultInk ?? p.pairedInkForTile(tile)}
+								value={state.defaultInk ?? defaultPreview.defaultInk}
 								onChange={(c) => state.setDefaultInk(c)}
 								onClear={() => state.setDefaultInk(null)}
 								clearLabel="reset"
-								placeholder={p.pairedInkForTile(tile)}
+								placeholder={defaultPreview.defaultInk}
 							/>
 						)}
 						{state.defaultIdx !== null && (

@@ -11,6 +11,8 @@ import {
 	type AxisTitleState,
 } from "../../lib/accessibilityCheck"
 import { resolveSegmentPatternContext } from "../../lib/segmentPattern"
+import { drawnParts } from "../../lib/markParts"
+import { patternMenu } from "../../lib/patternMenu"
 import { DEFAULT_OPACITY } from "../../lib/channelConfig"
 import { effectiveType } from "../../lib/fieldType"
 import {
@@ -41,6 +43,7 @@ import {
 import { useChartModeDef } from "../../store/useChartModeDef"
 import { useCurrentDatasetView } from "../../store/useCurrentDatasetView"
 import { useIntervalPlan } from "../../store/useIntervalPlan"
+import { usePartsContext } from "../../store/usePartsContext"
 
 /** The editor-state half of the accessibility check's input — everything
  *  the rules need that the rendered DOM can't say reliably (which field the
@@ -55,6 +58,9 @@ export type AccessibilityState = {
 		ends: [string, string] | null
 	}
 	redundantEncoding: { shape: boolean; pattern: boolean; position: boolean }
+	/** Which channels could add a second cue to what the chart draws
+	 *  (`AccessibilityInput.secondCues`). */
+	secondCues: { shape: boolean; pattern: boolean }
 	/** The data-label fields include the color field. */
 	labelsNameHueField: boolean
 	/** Data labels are configured to draw (value mapped). */
@@ -110,6 +116,10 @@ export const useAccessibilityState = (): AccessibilityState | null => {
 	// An interval's measure axis (`x + interval`) has no field, but the
 	// renderer titles it by the intervals' variables (`intervalAxisTitle`).
 	const intervalAxis = useIntervalPlan().plan?.axis ?? null
+	// What the chart draws, as the menus see it (`drawnParts`): a Shape is
+	// a cue only on drawn glyphs, a Pattern only on what the Pattern menu
+	// styles.
+	const partsCtx = usePartsContext()
 
 	return useMemo((): AccessibilityState | null => {
 		if (!dataset) return null
@@ -218,34 +228,56 @@ export const useAccessibilityState = (): AccessibilityState | null => {
 			})
 		}
 
+		const parts = drawnParts(partsCtx)
+		const glyphsDrawn = shapeDrawsGlyphs(mode.canvas.shapeRole) && parts.glyphs
+		const hueLevels = hue?.levels.map((l) => l.value) ?? []
+		// With no points drawn (an interval Box, intervals drawn alone) the
+		// pattern a reader sees is the Interval fill's: its own picks,
+		// varying by the Pattern variable on Auto, a level with no pick
+		// drawing plain (`resolveIntervalPatternDef`).
+		const bodyPatternField =
+			configs.pattern?.intervalField === undefined
+				? (encodings.pattern?.field ?? null)
+				: configs.pattern.intervalField
+		const bodiesOnly = !parts.marks && parts.intervalFill
 		return {
 			hue,
+			secondCues: {
+				shape: glyphsDrawn,
+				pattern: patternMenu(partsCtx, !!encodings.pattern?.field).sections.length > 0,
+			},
 			redundantEncoding: {
-				// Only channels this mode actually DRAWS count as a second
-				// cue (the mode traits that gate the Shape / Pattern panels).
-				shape:
-					!!hueField &&
-					encodings.shape?.field === hueField &&
-					shapeDrawsGlyphs(mode.canvas.shapeRole),
-				pattern:
-					!!hueField &&
-					encodings.pattern?.field === hueField &&
-					patternDistinguishesLevels({
-						levels: hue?.levels.map((l) => l.value) ?? [],
-						connectionRole: mode.canvas.connectionRole,
-						connectionMapped: !!encodings.connection?.field,
-						segmentDash:
-							!encodings.connection?.field &&
-							resolveSegmentPatternContext({
-								lengthRole: mode.canvas.lengthRole,
-								encodings,
-								channelConfigs: configs,
-								patternMapped: !!encodings.pattern?.field,
-							})?.mode === "dash",
-						overrides: configs.pattern?.overrides,
-						dashOverrides: configs.pattern?.dashOverrides,
-						customDashOverrides: configs.pattern?.customDashOverrides,
-					}),
+				// Only channels this chart actually DRAWS count as a second
+				// cue (the drawn parts that gate the Shape / Pattern panels).
+				shape: !!hueField && encodings.shape?.field === hueField && glyphsDrawn,
+				pattern: bodiesOnly
+					? !!hueField &&
+						bodyPatternField === hueField &&
+						patternDistinguishesLevels({
+							levels: hueLevels,
+							connectionRole: "none",
+							connectionMapped: false,
+							overrides: configs.pattern?.intervalOverrides,
+							defaultToNone: true,
+						})
+					: !!hueField &&
+						encodings.pattern?.field === hueField &&
+						patternDistinguishesLevels({
+							levels: hueLevels,
+							connectionRole: mode.canvas.connectionRole,
+							connectionMapped: !!encodings.connection?.field,
+							segmentDash:
+								!encodings.connection?.field &&
+								resolveSegmentPatternContext({
+									lengthRole: mode.canvas.lengthRole,
+									encodings,
+									channelConfigs: configs,
+									patternMapped: !!encodings.pattern?.field,
+								})?.mode === "dash",
+							overrides: configs.pattern?.overrides,
+							dashOverrides: configs.pattern?.dashOverrides,
+							customDashOverrides: configs.pattern?.customDashOverrides,
+						}),
 				position: !!hueField && positionFields.includes(hueField),
 			},
 			labelsNameHueField: !!hueField && labelFields.includes(hueField),
@@ -295,5 +327,6 @@ export const useAccessibilityState = (): AccessibilityState | null => {
 		accessibility,
 		visualName,
 		intervalAxis,
+		partsCtx,
 	])
 }

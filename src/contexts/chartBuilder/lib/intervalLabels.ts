@@ -13,6 +13,9 @@
  *    which untouched is the chart's measure. With nothing on the measure axis
  *    (`x + interval`) such a label has no position and draws nothing, as an
  *    ordinary label with no Y draws nothing;
+ *  - a label is for a mark: one at an end draws only in rows whose interval
+ *    draws (both ends numbers), and one showing only variables of intervals
+ *    that draw nothing draws nowhere — never on the point instead;
  *  - the measure-axis row moves every label only when it names a field
  *    OTHER than the chart's measure (`intervalMeasureRowOverride`). Being set
  *    or unset decides nothing: the render path resolves an unset row to the
@@ -39,11 +42,11 @@ import type { DataLabelsConfig } from "./channelConfig"
 import {
 	intervalBoundName,
 	intervalBounds,
+	intervalBoundsForDisplay,
 	type IntervalAxis,
 	type IntervalPlan,
 	type IntervalSpec,
 } from "./intervals"
-import { parseNumericCell } from "./scales"
 import type { DataLabelsEncodings } from "./types"
 
 export { INTERVAL_BOUND_WORD, intervalBoundName } from "./intervals"
@@ -92,9 +95,10 @@ export const usesIntervalBounds = (
 
 /** Rows extended with the ± bounds under their names, for the code that
  *  composes labels from ROWS (the label layer, the margin reserve): a row
- *  whose interval has a blank end gets neither. The input rows are left
- *  untouched; the same array comes back when there is nothing to add. A
- *  plain loop over the rows. */
+ *  whose interval has a blank end gets neither. Each bound is at the
+ *  precision its inputs carry (`intervalBoundsForDisplay`), so it prints
+ *  like the measure. The input rows are left untouched; the same array
+ *  comes back when there is nothing to add. A plain loop over the rows. */
 export const withIntervalBounds = <R extends Row>(
 	rows: ReadonlyArray<R>,
 	plan: Pick<IntervalPlan, "specs">,
@@ -104,7 +108,7 @@ export const withIntervalBounds = <R extends Row>(
 	if (!names || !spec || spec.kind !== "plusMinus" || (!names.low && !names.high)) return rows
 	const out: R[] = []
 	for (const row of rows) {
-		const b = intervalBounds(row, spec)
+		const b = intervalBoundsForDisplay(row, spec)
 		if (!b) {
 			out.push(row)
 			continue
@@ -166,14 +170,20 @@ export const intervalPlottedEnds = (
 
 /** Where one label sits, by the variables it shows (template order):
  *  - `ends`: at the plotted interval values it shows;
- *  - `point`: on the point — it shows the measure, or nothing plotted. */
+ *  - `point`: on the point — it shows the measure, or nothing the Interval
+ *    row names;
+ *  - `none`: nowhere — it shows only variables of intervals that draw
+ *    nothing (a pair with a side missing or no longer quantitative, a Box's
+ *    or the Ticks' unused third). A label is for a mark, and that mark isn't
+ *    there; it never falls back onto the point (a box's median). */
 export type IntervalLabelAnchor =
 	| { kind: "ends"; ends: IntervalEnd[] }
 	| { kind: "point" }
+	| { kind: "none" }
 
 export const intervalLabelAnchor = (
 	fields: readonly string[],
-	plan: Pick<IntervalPlan, "measureField">,
+	plan: Pick<IntervalPlan, "measureField" | "pairFields">,
 	plotted: ReadonlyMap<string, IntervalEnd>
 ): IntervalLabelAnchor => {
 	if (plan.measureField !== null && fields.includes(plan.measureField)) return { kind: "point" }
@@ -182,26 +192,23 @@ export const intervalLabelAnchor = (
 		const end = plotted.get(f)
 		if (end) ends.push(end)
 	}
-	return ends.length > 0 ? { kind: "ends", ends } : { kind: "point" }
+	if (ends.length > 0) return { kind: "ends", ends }
+	return fields.some((f) => plan.pairFields.includes(f)) ? { kind: "none" } : { kind: "point" }
 }
 
 /** One end's value in a row, and the value at the other end of its own
- *  interval (null when that one is blank). Null when the end's own value is
- *  blank or not a number — or, for a ± bound, when the measure or the ±
- *  variable is. */
+ *  interval. Null unless the row's interval is DRAWN — both its ends
+ *  numbers (for a ± bound, the measure and the ± variable): a label at an
+ *  end belongs to the mark, and a row whose interval is skipped has no mark
+ *  (a lone bound would float where nothing is drawn). */
 const endValues = (
 	row: Row,
 	spec: IntervalSpec,
 	side: "from" | "to"
-): { own: number; other: number | null } | null => {
-	if (spec.kind === "plusMinus") {
-		const b = intervalBounds(row, spec)
-		if (!b) return null
-		return side === "from" ? { own: b.from, other: b.to } : { own: b.to, other: b.from }
-	}
-	const own = parseNumericCell(row[side === "from" ? spec.from : spec.to])
-	if (own === null) return null
-	return { own, other: parseNumericCell(row[side === "from" ? spec.to : spec.from]) }
+): { own: number; other: number } | null => {
+	const b = intervalBounds(row, spec)
+	if (!b) return null
+	return side === "from" ? { own: b.from, other: b.to } : { own: b.to, other: b.from }
 }
 
 /** A label's run along the measure axis in one row, in VALUE space: from its
@@ -209,10 +216,10 @@ const endValues = (
  *  values). At one end the run is that value alone, pointing AWAY from the
  *  other end of its own interval in this row — so a dumbbell that rises in
  *  one row and falls in the next puts each label outside its own end — and,
- *  when the two ends meet (or the other is blank), From down and To up. At
- *  several ends it runs from the lowest value shown to the highest, pointing
- *  up, as a bar does. Ends blank in this row are skipped; null when none is
- *  left (the label draws nothing there — it never falls back to the point). */
+ *  when the two ends meet, From down and To up. At several ends it runs from
+ *  the lowest value shown to the highest, pointing up, as a bar does. Ends
+ *  whose interval this row doesn't draw are skipped; null when none is left
+ *  (the label draws nothing there — it never falls back to the point). */
 export type IntervalLabelRun = { start: number; end: number; outward: 1 | -1 }
 
 export const intervalLabelRun = (
@@ -226,13 +233,7 @@ export const intervalLabelRun = (
 		const v = spec ? endValues(row, spec, end.side) : null
 		if (!v) return null
 		const outward: 1 | -1 =
-			v.other === null || v.other === v.own
-				? end.side === "from"
-					? -1
-					: 1
-				: v.own > v.other
-					? 1
-					: -1
+			v.other === v.own ? (end.side === "from" ? -1 : 1) : v.own > v.other ? 1 : -1
 		return { start: v.own, end: v.own, outward }
 	}
 	let lo = Number.POSITIVE_INFINITY
@@ -281,11 +282,11 @@ export const intervalLabelsPositioned = (
  *  speaks for. */
 export const intervalLabelsWithoutPosition = (
 	labels: ReadonlyArray<readonly string[]>,
-	plan: Pick<IntervalPlan, "measureField" | "specs" | "roles">,
+	plan: Pick<IntervalPlan, "measureField" | "specs" | "roles" | "pairFields">,
 	names: IntervalBoundNames | null,
 	measureRowField: string | null | undefined
 ): boolean => {
 	if (plan.measureField !== null || measureRowField) return false
 	const plotted = intervalPlottedEnds(plan, names)
-	return labels.some((fields) => intervalLabelAnchor(fields, plan, plotted).kind === "point")
+	return labels.some((fields) => intervalLabelAnchor(fields, plan, plotted).kind !== "ends")
 }

@@ -110,17 +110,16 @@ export const TargetCategory = ({
 	v: string
 	i: number
 	display?: string
-	/** Preview the chips on this tile (the body's fill) instead of the
-	 *  point tile, pairing the default ink on it like the renderer. */
-	preview?: { tile: string }
+	/** Preview the chips on this body's tile, with the ink the chart pairs
+	 *  on it while none is picked (`bodyPatternPreview`), instead of the
+	 *  point tile. */
+	preview?: { tile: string; categoryInk: string }
 }) => {
 	const override = t.overrides[v]
 	const isNone = override === undefined || override === PATTERN_NONE
 	const activeIdx = typeof override === "number" ? override : -1
 	const hasInk = t.inkColors[v] !== undefined
-	const ink =
-		t.inkColors[v] ??
-		(preview ? p.pairedInkForTile(preview.tile) : p.effectiveInkFor(i, v))
+	const ink = t.inkColors[v] ?? (preview ? preview.categoryInk : p.effectiveInkFor(i, v))
 	const scale = t.scales[v] ?? null
 	const hasScale = scale !== null
 	const rotation = t.rotations[v] ?? null

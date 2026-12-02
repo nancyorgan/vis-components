@@ -42,9 +42,9 @@ export const AngleOptionsPanel = () => {
 
 	const currentAngle = configs.defaultAngle ?? DEFAULT_ANGLE
 	// The unmapped Angle turns every mark by one amount — which only point
-	// glyphs and line segments do.
+	// glyphs (not a Segment's ends) and line segments do.
 	const parts = useDrawnParts()
-	const marksTurn = parts.glyphs || parts.segments
+	const marksTurn = parts.turns
 	// The theme's angle defaults — used both as the live fallback and as the
 	// "reset" target / "is this default?" reference, so the panel's notion of
 	// default matches the "changed" dot's baseline (which is theme-derived).

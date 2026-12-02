@@ -69,9 +69,32 @@ describe("labelPlacement", () => {
 		// the point; left of one that points left, it ends there.
 		expect(labelHang("x", { direction: 1 }, "outside-end", "center")).toEqual({ hAlign: "left" })
 		expect(labelHang("x", { direction: -1 }, "outside-end", "center")).toEqual({ hAlign: "right" })
-		// Every other position leaves the block centered.
-		for (const p of ["center", "inside-base", "inside-end"] as const)
-			expect(labelHang("y", up, p, "center")).toEqual({})
+		// On its value the block stays centered.
+		expect(labelHang("y", up, "center", "center")).toEqual({})
+		expect(labelHang("x", { direction: 1 }, "center", "center")).toEqual({})
+	})
+
+	it("inside an end or the base the label hangs INTO the mark: its near edge on the point, as past the end", () => {
+		// Vertical: under an end that points up the block's top sits on the
+		// point; above one that points down, its bottom. Inside the base the
+		// other way round.
+		expect(labelHang("y", up, "inside-end", "center")).toEqual({ vAlign: "top" })
+		expect(labelHang("y", down, "inside-end", "center")).toEqual({ vAlign: "bottom" })
+		expect(labelHang("y", up, "inside-base", "center")).toEqual({ vAlign: "bottom" })
+		expect(labelHang("y", down, "inside-base", "center")).toEqual({ vAlign: "top" })
+		// Horizontal: inside an end that points right the text ENDS on the
+		// point; inside the base it starts there.
+		expect(labelHang("x", { direction: 1 }, "inside-end", "center")).toEqual({ hAlign: "right" })
+		expect(labelHang("x", { direction: -1 }, "inside-end", "center")).toEqual({ hAlign: "left" })
+		expect(labelHang("x", { direction: 1 }, "inside-base", "center")).toEqual({ hAlign: "left" })
+		// Symmetric with past the end: the same pad from the same drawn edge,
+		// one hanging out of the mark, the other into it.
+		const cap = { startPx: 100, endPx: 100, direction: -1 as const, reach: 1.5 }
+		const outside = measurePoint(cap, "outside-end", 4)
+		const inside = measurePoint(cap, "inside-end", 4)
+		expect(100 - 1.5 - outside).toBe(inside - (100 + 1.5))
+		expect(labelHang("y", cap, "outside-end", "center")).toEqual({ vAlign: "bottom" })
+		expect(labelHang("y", cap, "inside-end", "center")).toEqual({ vAlign: "top" })
 	})
 
 	it("beside the mark the label hangs away from it; both hangs combine", () => {
@@ -107,6 +130,9 @@ describe("labelPlacement", () => {
 		expect(placementLocksAlignment("y", "center", "after")).toBe(true)
 		expect(placementLocksAlignment("y", "outside-end", "center")).toBe(false)
 		expect(placementLocksAlignment("x", "outside-end", "center")).toBe(true)
+		expect(placementLocksAlignment("x", "inside-end", "center")).toBe(true)
+		expect(placementLocksAlignment("x", "inside-base", "center")).toBe(true)
 		expect(placementLocksAlignment("x", "center", "after")).toBe(false)
+		expect(placementLocksAlignment("y", "inside-end", "center")).toBe(false)
 	})
 })

@@ -292,6 +292,30 @@ describe("evaluateAccessibility", () => {
 			).not.toContain("color-only")
 		}
 	})
+	it("names only the channels that can act on what the chart draws", () => {
+		const h = hue(["#1f77b4", "#ff7f0e"])
+		const advice = (secondCues?: { shape: boolean; pattern: boolean }) =>
+			evaluateAccessibility(input({ hue: h, secondCues }), "AA", "wcag2").find(
+				(f) => f.rule === "color-only"
+			)?.suggestion
+		// Not known: both.
+		expect(advice()).toBe(
+			"Also map the field to Pattern or Shape, or label the marks directly with data labels."
+		)
+		// A candlestick (intervals drawn as a Box): no point glyph for a Shape.
+		expect(advice({ shape: false, pattern: true })).toBe(
+			"Also map the field to Pattern, or label the marks directly with data labels."
+		)
+		expect(advice({ shape: false, pattern: false })).toBe("Label the marks directly with data labels.")
+		// The confusable-pair advice reads the same list.
+		const pair = evaluateAccessibility(
+			input({ hue: hue(["#d62728", "#2ca02c"]), secondCues: { shape: false, pattern: true } }),
+			"AA",
+			"wcag2"
+		).find((f) => f.rule === "palette-distinguishable")
+		expect(pair?.suggestion).toContain("also map the field to Pattern.")
+		expect(pair?.suggestion).not.toContain("Shape")
+	})
 	it("flags an ordered red-to-green palette", () => {
 		const h = hue(["#47DDA7", "#FFB300", "#DB0000"], {
 			ordered: true,
@@ -417,6 +441,12 @@ describe("second cues the mode actually draws", () => {
 	})
 	it("needs at least two levels", () => {
 		expect(patternDistinguishesLevels({ ...base, levels: ["A"] })).toBe(false)
+	})
+	it("a fill target's picks (the intervals' bodies): a level with no pick draws plain", () => {
+		const bodies = { ...base, defaultToNone: true }
+		expect(patternDistinguishesLevels(bodies)).toBe(false)
+		expect(patternDistinguishesLevels({ ...bodies, overrides: { A: 1, B: 2 } })).toBe(true)
+		expect(patternDistinguishesLevels({ ...bodies, overrides: { A: 1, B: "none" } })).toBe(false)
 	})
 })
 

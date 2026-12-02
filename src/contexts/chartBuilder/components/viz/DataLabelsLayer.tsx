@@ -85,6 +85,7 @@ import {
 	applyHueScale,
 	applyPositionScale,
 	makeHueScale,
+	scaleDataDirection,
 	type HueScale,
 	type PositionScale,
 } from "../../lib/scales"
@@ -969,12 +970,18 @@ export const DataLabelsLayer = ({
 	// know the chart mode here.
 	// On a chart's intervals the ends run along the intervals' category axis
 	// whatever its type — a horizontal chart whose categories are dates or
-	// numbers on Y ranks down Y, not along the measure.
+	// numbers on Y ranks along Y, not along the measure.
 	const lastAxis: "x" | "y" = intervals
 		? intervals.plan.categoryAxis
 		: yType === "categorical" || yType === "ordinal"
 			? "y"
 			: "x"
+	// …in the axis's DATA order: "first" is the first category, the smallest
+	// number, the earliest date, whichever way the pixels run (dates and
+	// numbers run UP a horizontal chart's Y, categories down it). Each
+	// interval label carries that order as its rank (`LabelBox.rank`).
+	const intervalCategoryScale = intervals ? (lastAxis === "x" ? xScale : yScale) : null
+	const intervalRankSign = intervalCategoryScale ? scaleDataDirection(intervalCategoryScale) : 1
 	const candidateRows = rowFilter ? rows.filter(rowFilter) : rows
 
 	// Per-variable label color (multi-field): one color slot per shown field
@@ -1660,6 +1667,8 @@ export const DataLabelsLayer = ({
 			const key = perKey.get(own)
 			if (!key) return null
 			const { anchor, position, side, endLevel } = key
+			// A label of intervals that draw nothing has no mark to sit at.
+			if (anchor.kind === "none") return null
 			// The mark's drawn reach matters only against it: beside it, or
 			// inside / past its end.
 			const reach =
@@ -1794,6 +1803,9 @@ export const DataLabelsLayer = ({
 				baseFontSize: fontSize,
 				series,
 				index: i,
+				// Interval charts: First / Last in the category axis's data
+				// order (see `intervalRankSign`).
+				...(intervalPlacer && catPx !== null ? { rank: intervalRankSign * catPx } : {}),
 				// Rows lack a stable id, so the existing renderer keys by index
 				// (which was already eslint-disabled below). We carry that
 				// through here.

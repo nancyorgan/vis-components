@@ -41,6 +41,9 @@ const PAIR = [{ from: "w19", to: "w24" }]
 const SEGMENT: ChannelConfigs = { interval: { pairs: PAIR, drawAs: "segment" } }
 const BARS: ChannelConfigs = { interval: { pairs: PAIR, drawAs: "bars" } }
 const ENDS = { field: null, measureSource: "intervalEnds" as const }
+/** A measure position: the points draw beside bars (with nothing on the
+ *  measure axis only a Segment's ends are points). */
+const MEASURE = { y: { field: "w19" } }
 
 const seed = (encodings: Partial<Encodings>, configs: ChannelConfigs) => {
 	const store = installInMemoryLocalStorage()
@@ -161,7 +164,7 @@ describe("EncodingShelf — Interval ends", () => {
 	})
 
 	it("stays listed when no Segment draws, so it shows and can be cleared — and says why", async () => {
-		seed({ hue: ENDS }, BARS)
+		seed({ hue: ENDS, ...MEASURE }, BARS)
 		const q = await mount()
 		const hue = select(q, "hue")
 		expect(labelsOf(hue)).toContain("Interval ends")
@@ -257,7 +260,7 @@ describe("EncodingShelf — Interval ends", () => {
 
 	it("a part's pick stays listed while no Segment draws, and says why", async () => {
 		seed(
-			{},
+			MEASURE,
 			{
 				...BARS,
 				shape: {

@@ -1326,8 +1326,10 @@ When no MapConfig is active the geo modes never fire.
 all stay in scatter mode (the one mode declaring `canvas.intervals`),
 and the intervals are a layer of its marks. In any other mode
 (bars, areas, a combo, pies, …) they are inert. What they draw is the
-Interval panel's **Draw as** (§4.4b), and the ORDER of the intervals
-gives each one its role (`intervalRoles`):
+Interval panel's **Draw as** (§4.4b), and the ORDER of the intervals —
+each one's STORED position — gives each one its role (`intervalRoles`;
+an interval that draws nothing keeps its position, so the ones after it
+never move up a role):
 
 | Draw as | 1st interval | 2nd | 3rd |
 |---|---|---|---|
@@ -1348,8 +1350,10 @@ its "Show points" first / last and "Apply pattern to range" go along Y
 too (`lineOrderAxis`). Every other line, interval or not, runs left to
 right.
 Without it the choices are Error bars, Box and Bars, plus Segment once a
-From / To pair is complete and Ticks once two are (a single ± variable
-has no From and To, so it never offers them). Untouched, intervals draw
+From / To pair is complete and Ticks once the FIRST TWO are — its open /
+close ticks are the 1st interval and its high–low line the 2nd, so with
+either missing the drawing isn't OHLC (a single ± variable has no From
+and To, so it never offers them). Untouched, intervals draw
 as error bars with both positions mapped, else as bars; a stored pick
 that stops fitting draws as that default again, and a stored pick is
 ignored under Connection. Every Draw as is styled by the intervals' own
@@ -1370,7 +1374,13 @@ blank or non-numeric end, draws nothing for that interval; a blank is
 never 0), at most three. A side that is no longer a quantitative
 variable — its type was changed after it was picked, or its field is
 gone — counts as missing: the pair draws nothing while the stored pair
-is kept as it is, so changing the type back draws it again. Recipes: categorical `x + y` + a ± variable is
+is kept as it is, so changing the type back draws it again. A pair that
+draws nothing keeps its role's slot and its role draws nothing: with a
+box's 1st interval missing (or blank in a row) there is no body, and the
+2nd stays the whiskers — drawn as one stem from cap to cap with the
+median line across it, rather than the whiskers turning into a box; the
+Ticks' 2nd alone draws its line, error bars' 2nd and 3rd stay thin bars
+with caps (one drawn alone is the single bar). Recipes: categorical `x + y` + a ± variable is
 points with error bars; `x + y` + quartile pairs drawn as Box is a box
 plot from precomputed statistics; `x` + open / close and low / high
 pairs drawn as Box, with a direction variable on Color, is a
@@ -1382,7 +1392,9 @@ showing an interval variable — or one of the ± variable's bounds,
 offered as "<measure> low" / "<measure> high" — sits at that value,
 placed against its own end by the bars' Placement pair; every other
 label stays on the point; on `x + interval` labels need only the
-category row.
+category row. A label is for a mark: one at an interval's end draws only
+in rows whose interval draws, and one showing only variables of
+intervals that draw nothing draws nowhere — never on the point.
 
 **A Segment's ends.** Each end of a segment is a point, drawn exactly as
 the chart's points are (glyph, size, fill, outline, every variable the
@@ -1974,10 +1986,32 @@ rules hold in all of them (`lib/markParts.ts`):
      Saturation, Brightness, Size and Pattern drop the points' parts
      (Point fill, Point outline, the point size, the points' own pattern
      picks) and Shape and Angle have no glyph to set; the Interval fill
-     and line that style the boxes stay. Every other Draw as keeps the
-     points. This is asked of the intervals as they draw, field types
-     included (`resolveIntervalPlan`), so intervals that draw nothing
-     keep the points' parts and list no interval ones.
+     and line that style the boxes stay. So does every Draw as with
+     **nothing on the measure axis** (`x + interval`): a point needs a
+     value on each axis, so the intervals draw alone and the points'
+     parts go too (and with Connection mapped there is no Line to join
+     them) — except under **Segment**, whose two ends ARE points and
+     keep the point items that style them — color, size, shape, outline
+     (`intervalKeepsPoints`, lib/intervals) — but not the points' own
+     Pattern picks or the unmapped Angle, since the ends draw no pattern
+     tile and no rotation, nor stems (`DrawnParts.endsOnly`). Every
+     other Draw as keeps the points. This is asked of the intervals as
+     they draw, field types included (`resolveIntervalPlan`), so
+     intervals that draw nothing keep the points' parts and list no
+     interval ones. An interval Box is never the **computed violin /
+     box overlay**: its Violin / box fill and outline items (Color,
+     Opacity, Saturation, Brightness, Pattern, Size) are listed exactly
+     while that overlay draws (`violinOverlayDrawn`, through
+     `resolveComputedOverlay`, lib/computedOverlay) — the axis's
+     Distribution → Violin or Box switched on for the VALUE axis of a
+     strip plot (a categorical or ordinal variable on the other axis),
+     or for a lone quantitative position with no intervals drawing.
+     Neither the Draw as nor the Interval panel's Width (which writes
+     only the axis's width scale) switches it on, and a switch stored
+     where nothing draws it — the category axis, two numeric axes, a
+     bar chart — lists nothing. With the computed overlay switched on
+     beside the intervals, both draw and both sets are listed, each
+     styling its own marks.
    Where a row has nothing to offer, its panel says so in one line ("This
    chart draws no points, so there is no point size to set.") rather than
    showing a control that does nothing. The rows themselves always stay:
@@ -2104,7 +2138,7 @@ stroke's **Thickness** (`sizeSections`, lib/markParts;
 | Density curve outline | the density curve's line (2 px until set) | `shape.densityCurveOutlineWidth` |
 | Segment | line segments (Length on a scatter) | `length.segmentThickness` |
 | Interval line | the intervals' strokes (§4.4b): error bars (the thick bar 2.5 × it), a Segment's line, the Ticks, a box's outline, whiskers and median (the median 1.5 × it), a bar's outline; untouched, 3 px for error bars, segments and ticks and 1 px for a box or a bar — what each drew at before | `shape.intervalLineWidth` (+ `intervalLineWidthField` / `intervalLineWidthByValue`) |
-| Violin / box outline | the violin outline and every box stroke | `shape.distributionOutlineWidth` |
+| Violin / box outline | the computed violin / box overlay's strokes: the violin outline and every box stroke (listed only while that overlay draws — never for an interval Box, whose strokes are the Interval line) | `shape.distributionOutlineWidth` |
 | Regression line | the fitted line | `x.regression.strokeWidth` |
 | Region outline (dot map) | the geography behind the points; untouched, the points' thickness | `shape.regionOutlineWidth` |
 
@@ -2339,23 +2373,40 @@ only when Color maps a variable the part can key by:
   value, with its own Density curve legend.
 - Interval fill and Interval line (§4.4b): ANY Color variable — each
   interval mark is ONE row, so nothing can vary inside it (the
-  candlestick's up / down colors). A categorical or ordinal one on the
-  palettes above, except that the Interval fill takes Color's own
-  palette too where the theme sets no fill palette apart (or the
-  variable is ordinal), so a band, bar or box reads in its marks'
-  colors as it did before the parts existed; a number or a date on
-  Color's own gradient. The same default whatever the intervals draw
-  as, so switching Draw as keeps their colors. These two add no legend
-  section, as the Violin / box parts add none.
+  candlestick's up / down colors). The Interval line takes Color's own
+  palette (a categorical or ordinal variable) or gradient (a number or a
+  date). The Interval fill is ALWAYS a pale version of the line's color,
+  never the color itself — a bar or box body in its outline's own color
+  hid the box's outline and median line and the points on a bar: a
+  categorical variable on the theme's fill palette where the theme sets
+  one apart; otherwise (no fill palette — both shipped themes — or an
+  ordinal variable, or a gradient) on the line's palette or gradient
+  with every color computed pale (`paleTint`, lib/colorSlotDefaults: the
+  color's lightness lifted on the Brightness dial to 0.85, its hue kept —
+  what the color draws as at 0.3 opacity on white, `#EF476F` →
+  `#FAC8D4`, and the shipped themes' own pale tints; a preset gradient is
+  sampled into stops first, a diverging one keeping its middle on 0). A
+  per-value Color pick from Color's palette reaches the line as that
+  color and the fill as its pale version (by palette position). A BAND is
+  the one exception: it is translucent (0.3), which already draws it
+  pale, so with no fill palette it keeps its line's colors, as it always
+  drew. The same default whatever else the intervals draw as (error bars,
+  box, bars, segment, ticks), so switching Draw as keeps their colors.
+  Read-time only — nothing is stored, and an Interval fill color of the
+  user's own always wins; the Color panel's Interval fill item reads the
+  same default (`defaultColorSlot`), so its swatches show the pale
+  colors the chart draws. These two add no legend section, as the
+  Violin / box parts add none.
 
 With NO Color variable, the marks draw their single default color. When
 that color is an entry of the categorical palette (the visual's, else
 the theme default) and the theme sets a fill palette, the violin / box
 fill, density-curve fill and Interval fill take the fill palette's entry
 at the SAME position, the analogous pale tint. Otherwise the first two
-keep the theme's distribution fill color and the Interval fill the
-marks' color. The Interval line takes the marks' color itself; the
-violin / box outline never changes here.
+keep the theme's distribution fill color, and the Interval fill takes a
+pale tint COMPUTED from the marks' color (`paleTint`, above; a band keeps
+the marks' color, its 0.3 making it pale). The Interval line takes the
+marks' color itself; the violin / box outline never changes here.
 
 **One rule for Auto: a body under a line or under points takes the
 theme's fill palette; a line, an outline or a point takes Color's.** The
@@ -2779,8 +2830,13 @@ Behavior depends on chart context:
   override); the ink pairs on that fill before
   the Violin / box fill sat/bri slots modulate it. With a pattern variable mapped,
   each body's category reads off the same representative row its color
-  slots resolve against (the first row of its category). Hidden while
-  no overlay is on. The legend does not mirror the overlay's pattern
+  slots resolve against (the first row of its category). Each level's
+  swatches, and its Ink color placeholder, preview that level's own
+  body: its fill and the ink the chart pairs on it (one color per level
+  when the fill follows Color and the pattern varies by the same
+  variable); the default row previews the first body's
+  (`bodyPatternPreview`, shared with the Interval fill card). Listed
+  exactly while the computed overlay draws (§4, rule 1). The legend does not mirror the overlay's pattern
   (it doesn't mirror the overlay's fill color either). Intervals drawn
   as a Box are not this overlay: they take the Interval fill's (below).
 - **Intervals** (§4.4b) drawing a body — a band, bars, a box: an
@@ -2792,7 +2848,11 @@ Behavior depends on chart context:
   the violin's. Each body reads its pattern category off its own row
   (a band, its series' first row), and the tile sits on its Interval
   fill, the ink pairing before the Interval fill's Saturation /
-  Brightness. The points' picks no longer reach the intervals: a
+  Brightness. As on the Violin / box fill card, each level's swatches
+  and Ink color placeholder preview the first body of that level as the
+  chart draws it — with Color and Pattern on one variable, each level
+  in its own color with its own paired ink; with nothing on Color, the
+  one fill every body draws. The points' picks no longer reach the intervals: a
   band, bar or box draws plain until the Interval fill is given a
   pattern. Beside it, the points' own picks sit under their
   **Point fill** title.
@@ -3218,10 +3278,13 @@ carries one line on what the row does. Mapped, top to bottom:
   and its Distribution section leave the scale out of their dots
   (`axisConfigForDot`); with the computed box on, it counts there too.
 - With **Two variables…**: one group per stored pair, in stored order,
-  headed **Interval N** and the role its position gives it in what the
-  chart draws ("Interval 1 · Box", "Interval 2 · Whiskers"; a third
-  under Box or Ticks reads "Not drawn"). A pair still missing a side,
-  or any pair while nothing draws, shows no role. Each group has a ×
+  headed **Interval N** and the role its STORED position gives it in
+  what the chart draws ("Interval 1 · Box", "Interval 2 · Whiskers"; a
+  third under Box or Ticks reads "Not drawn"). A pair still missing a
+  side (or a side no longer quantitative), or any pair while nothing
+  draws, shows no role — and keeps its slot: the pairs after it keep
+  theirs ("Interval 2 · Whiskers" while Interval 1 is re-picked or its
+  type was changed). Each group has a ×
   remove button and **From** / **To** dropdowns over the quantitative
   variables; neither side offers the other side's variable, and a
   picked variable whose type was changed stays listed so it shows.
@@ -3256,10 +3319,12 @@ carries one line on what the row does. Mapped, top to bottom:
   Untouched, both parts follow the Color variable (§4.1,
   "Color-following slots"), so a chart looks as it did when each Draw
   as wore the styling of the mark it resembles: error bars, segments
-  and ticks in each point's color at 3 px, a band in the pale twin of
-  its line's color at 0.3, a candlestick colored per row by its Color
-  variable. Several intervals share the two parts; a thick error bar
-  differs from a thin one only in width (2.5 ×).
+  and ticks in each point's color at 3 px, a bar's or a box's body in a
+  pale version of its outline's color (so a box's median and the points
+  on a bar stay visible), a band in its line's color — the theme's pale
+  twin where it has a fill palette — at 0.3, a candlestick colored per
+  row by its Color variable. Several intervals share the two parts; a
+  thick error bar differs from a thin one only in width (2.5 ×).
 
 While the intervals draw nothing (`intervalInertReason`), Draw as and
 Width are hidden — not shown disabled — and the help says why instead
@@ -3949,7 +4014,7 @@ while the intervals draw (not while a pair is still missing a side).
   points are hidden; when "Show points" is on the real points already
   mark those values, so the box suppresses its own outlier circles
   rather than double-drawing them. **Size → Violin / box outline**
-  (listed only while an overlay is on) drives the violin outline and
+  (listed only while the overlay draws) drives the violin outline and
   all box strokes (body, whiskers, caps, outlier circles) — a separate
   thickness from the points' own outline; 0 hides the borders. The median line stays 1.5× that width for
   emphasis. The body's fill pattern is the Pattern menu's **Violin /
@@ -4359,9 +4424,17 @@ a drawn pair's From or To variable (not a Box's or the Ticks' undrawn
 third), or one of the ± variable's two bounds — sits at that value on the
 measure axis, row by row, at the row's category; a label showing several
 of them is placed against the span from the lowest to the highest value
-it shows. A label that shows the measure (alone, or among other
-variables: `{rate} ({lo}–{hi})`), or nothing plotted, stays on the point
-as it does today. The measure-axis row (Y on a vertical chart, X on a
+it shows. A label at an end draws only in a row whose interval is DRAWN
+— both its ends numbers: a row whose interval is skipped (a blank end)
+has no mark, so neither end gets a label there (a lone low bound used to
+float under the point); a composed label naming the blank end drops, as
+any label with a blank token does. A label that shows the measure
+(alone, or among other variables: `{rate} ({lo}–{hi})`), or nothing the
+Interval row names, stays on the point as it does today. A label that
+shows only variables of intervals that draw NOTHING — a pair with a side
+missing or no longer quantitative, a Box's or the Ticks' third — draws
+nowhere: it never falls onto the point (a box's median) in their place.
+The measure-axis row (Y on a vertical chart, X on a
 horizontal one) reads **Its own value** while untouched — unset, or
 naming the chart's measure, inherited or stored by a settings patch —
 and stores nothing (picking it clears the row); the chart's measure is
@@ -4385,7 +4458,10 @@ wins and the computed bound isn't offered; a rename of the measure (or a
 template rebind) renames them wherever they are stored (values, composed
 labels, per-label maps). They print in the measure's label format unless
 given their own (a read-time fold, like the dollar / percent hints: the
-Label format box still reads Auto). Labels on the intervals take the
+Label format box still reads Auto), each rounded first to the decimal
+places its two inputs carry (the more of the two), so the Auto format
+prints 4.3, not the sum's float noise 4.300000000000001 (as the tooltip,
+§10). Labels on the intervals take the
 bars' **Placement** pair (below), worded for marks. A label at one
 Segment end fades with that end when an "Interval ends" legend entry is
 hovered, as the end's glyph does; labels take no "Interval ends" color
@@ -4620,11 +4696,16 @@ check (`arcWrapLevels` in `DataLabelsConfig`).
   bottom-most for horizontal), not row-order-ranked; "series" is the hue
   field (areas) or connection field (line charts), with no mapped
   series treated as one implicit group. On a chart whose intervals draw,
-  the ends run along the intervals' category axis whatever its type, so
-  a horizontal chart whose categories are dates ranks down Y rather than
-  along the measure (the layer and the reserve alike); a point chart
-  without intervals still reads a temporal or numeric Y as no category
-  axis. A one-point series counts as
+  the ends run along the intervals' category axis whatever its type, in
+  that axis's DATA order, vertical or horizontal alike: First is the
+  first category in display order, the smallest number, the earliest
+  date, and Last the other end, whichever way the pixels run — so on a
+  horizontal chart whose categories are dates (they run UP the Y axis)
+  Last is the latest date at the top, not the bottom-most nor the
+  right-most along the measure (each label carries its row's place in
+  that order as its rank, `scaleDataDirection`). A point chart without
+  intervals still reads a temporal or numeric Y as no category axis. A
+  one-point series counts as
   "last". Legacy saves with the old "Only show last label per series"
   toggle read as "Last per series".
   **Bars, stacked areas and multiple pies** hand the layer an explicit
@@ -4866,9 +4947,21 @@ check (`arcWrapLevels` in `DataLabelsConfig`).
   the text starting right of an end that points right (ending left of
   one that points left). Bar labels set to Outside the end moved out by
   half a line when this arrived (on horizontal bars, by half their
-  width). On a horizontal chart that fixes the text alignment, so the
-  Align controls hide while a label sits outside the end there, as they
-  do beside a vertical bar.
+  width). **Inside the end (inside, near end) and inside, near base hang
+  the label INTO the mark** the same way, mirrored: its near edge sits
+  the 4px pad inside the mark's drawn edge — under an end that points up
+  the label's top (over one that points down, its bottom; inside the
+  base the reverse), on a horizontal chart the text ending left of an
+  end that points right (starting right of the base). Before, the
+  label's MIDDLE sat 4px inside, so the text straddled the end and an
+  interval's cap, a bar's tip or its baseline struck through it; bar
+  labels set to either inside placement moved into the bar by about half
+  a line (on horizontal bars, by half their width). A bar or a box too
+  short to hold the label still draws it there, hanging past its other
+  end — there is no fit check or fallback, as for every bar label. On a
+  horizontal chart every placement but the middle fixes the text
+  alignment, so the Align controls hide while a label sits inside or
+  outside the end there, as they do beside a vertical bar.
   **The gap is optical, and the same on every side.** The pad runs from
   the mark as DRAWN — past a stroke's half-width (an error bar's cap, a
   bar's or a box's outline, a thick bar's own 2.5 × line, a box's median
@@ -4937,8 +5030,8 @@ check (`arcWrapLevels` in `DataLabelsConfig`).
   is set, series-end and per-variable alignments included. On a
   horizontal bar the side picks which edge of the label meets the
   anchor (above → its bottom, below → its top) and Align
-  stays the user's (unless the label also sits outside the end, which
-  fixes it). The layout reserve for vertical bars follows the
+  stays the user's (unless the label also sits inside or outside an end,
+  which fixes it). The layout reserve for vertical bars follows the
   forced alignment and the pad so a label beside the last bar stays
   in the viewport.
 - **Layer position** (areas only) — the same four placements along each
@@ -5870,7 +5963,10 @@ template reaches them by name (`{{Median}}`).
 fields, named from the data: **"<measure> low"** and **"<measure>
 high"** ("score low", "score high" — the measure minus and plus the
 variable, `intervalTooltipFields`), the names the data labels offer them
-under (§6.5). They print in the MEASURE's format and appear
+under (§6.5). Each is rounded to the decimal places its two inputs carry
+(the more of the two), so 4.9 ± 0.6 reads 4.3 and 5.5, never
+4.300000000000001 (`intervalBoundsForDisplay`; the marks are drawn at the
+exact sums). They print in the MEASURE's format and appear
 while the Interval variable's "Fields shown" checkbox is on, as the box
 statistics follow theirs; a row with a blank end shows neither, and a
 data set column already named so shows instead of the computed row. From /
@@ -6274,6 +6370,13 @@ settings page in another tab.
    non-hue cue; such levels still separate in the black-and-white
    preview). Always the WCAG 2 ratio, whichever model rule 1 measures
    with: this is two fills side by side, not text on a background.
+   Where no point glyph is drawn (intervals drawn as a Box — a
+   candlestick — or drawn alone with nothing on the measure axis),
+   Shape doesn't count, and Pattern is read off the Interval fill's
+   picks (a level with no pick draws plain). The advice (here and in
+   rule 2) names only the channels that can act on what the chart
+   draws (`secondCues`): Pattern and Shape on a scatter, Pattern alone
+   on a candlestick.
 4. **Red–green ordered palette — Advisory.** An ordinal palette or a
    color gradient whose two ends are a red and a green (e.g. the
    Stoplight presets, RdYlGn), which red-green color-blind readers see

@@ -195,8 +195,8 @@ export const useDataLabelsPanelModel = () => {
 	// placement is "Vertical" and the category-axis side is "Horizontal"; on
 	// a horizontal one the reverse. The side's options follow suit (left /
 	// right of a vertical mark, above / below a horizontal one). A placement
-	// that hangs the text sideways — beside a vertical mark, past a
-	// horizontal end — fixes the text alignment, so the Alignment controls
+	// that hangs the text sideways — beside a vertical mark, inside or past
+	// a horizontal end — fixes the text alignment, so the Alignment controls
 	// would be inert: they hide while it is set (`placementLocksAlignment`).
 	const placementAxis: "x" | "y" = isBarMode
 		? (modeDef.canvas.measureAxis ?? "y")

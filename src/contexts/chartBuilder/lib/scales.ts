@@ -154,6 +154,22 @@ export type PositionScale =
 	| ReturnType<typeof scalePoint<string>>
 	| ReturnType<typeof scaleBand<string>>
 
+/** Which way a position scale's DATA order runs on screen: +1 when its
+ *  start — the first category in display order, the smallest number, the
+ *  earliest date — sits at the smaller pixel (left, or top), -1 when it
+ *  sits at the larger. Categories run down a Y axis (+1); numbers and
+ *  dates run up it (-1). */
+export const scaleDataDirection = (scale: PositionScale): 1 | -1 => {
+	const range = scale.range()
+	const pixels = (range[range.length - 1] ?? 0) - (range[0] ?? 0)
+	const domain = scale.domain() as unknown[]
+	// A point / band scale's domain IS its display order; a continuous one's
+	// runs from its first value to its last.
+	const ordered = typeof (scale as { step?: unknown }).step === "function"
+	const values = ordered ? 1 : Number(domain[domain.length - 1]) - Number(domain[0])
+	return pixels * (values < 0 ? -1 : 1) < 0 ? -1 : 1
+}
+
 /** Inset a pixel range by `inset` on BOTH ends, inward regardless of
  *  direction (a y-axis range is reversed: top-to-bottom, so r0 > r1). */
 const insetRangeInward = (

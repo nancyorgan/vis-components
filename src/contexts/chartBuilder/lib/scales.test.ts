@@ -20,7 +20,20 @@ import {
 	parseNumericCell,
 	parseValue,
 	ordinalAreaCategories,
+	scaleDataDirection,
 } from "./scales"
+
+describe("scaleDataDirection — which way an axis's data order runs on screen", () => {
+	it("categories run the way the range does: down a Y axis, right along an X axis", () => {
+		expect(scaleDataDirection(makePositionScale(["a", "b"], "categorical", [0, 300]))).toBe(1)
+		expect(scaleDataDirection(makePositionScale(["a", "b"], "categorical", [0, 400]))).toBe(1)
+	})
+	it("numbers and dates run UP a Y axis (range bottom → top), right along an X axis", () => {
+		expect(scaleDataDirection(makePositionScale(["1", "5"], "quantitative", [300, 0]))).toBe(-1)
+		expect(scaleDataDirection(makePositionScale(["2024-01-01", "2024-12-01"], "temporal", [300, 0]))).toBe(-1)
+		expect(scaleDataDirection(makePositionScale(["1", "5"], "quantitative", [0, 400]))).toBe(1)
+	})
+})
 
 describe("makeHueScale (categorical)", () => {
 	it("maps each unique value to a distinct color from the palette", () => {

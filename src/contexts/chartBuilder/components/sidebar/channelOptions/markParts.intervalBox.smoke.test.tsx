@@ -120,6 +120,41 @@ describe("menus while intervals draw as a Box", () => {
 	})
 })
 
+describe("menus with nothing on the measure axis (range bars): the intervals draw alone", () => {
+	const ALONE: Encodings = { ...emptyEncodings(), x: { field: "svc" } }
+
+	// (Ticks need two pairs; lib/markParts.test.ts covers them.)
+	it("Bars and Error bars draw no points: Color, Size and Shape offer none", () => {
+		for (const drawAs of ["bars", "errorBars"] as const) {
+			const color = sections(mount("hue", drawAs, {}, ALONE))
+			expect(color, drawAs).not.toContain("Point fill")
+			expect(color, drawAs).not.toContain("Point outline")
+			expect(color, drawAs).toContain("Interval line")
+			cleanup()
+			const size = mount("area", drawAs, {}, ALONE)
+			expect(sections(size), drawAs).toEqual(["Interval line"])
+			expect(size.textContent, drawAs).toContain("This chart draws no points")
+			expect(size.querySelector('input[aria-label="Size"]'), drawAs).toBeNull()
+			cleanup()
+			expect(mount("shape", drawAs, {}, ALONE).textContent, drawAs).toContain("no shape to pick")
+			cleanup()
+		}
+	})
+
+	it("a Segment's ends are points: their items stay, but for a pattern and a turn they don't take", () => {
+		expect(sections(mount("hue", "segment", {}, ALONE)).slice(0, 2)).toEqual(["Point fill", "Point outline"])
+		cleanup()
+		expect(mount("shape", "segment", {}, ALONE).textContent).not.toContain("no shape to pick")
+		cleanup()
+		expect(sections(mount("pattern", "segment", {}, ALONE))).toEqual(["Interval line"])
+		cleanup()
+		expect(mount("angle", "segment", {}, ALONE).textContent).toContain("marks don't turn")
+		cleanup()
+		// With a measure position the chart's points draw too, and turn.
+		expect(mount("angle", "segment").textContent).not.toContain("marks don't turn")
+	})
+})
+
 describe("menus by Draw as", () => {
 	it("Bars keep the points' parts beside both Interval parts", () => {
 		expect(sections(mount("hue", "bars"))).toEqual(["Point fill", "Point outline", "Interval fill", "Interval line"])

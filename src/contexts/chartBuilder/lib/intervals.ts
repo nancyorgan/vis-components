@@ -20,7 +20,9 @@
  * Connection is mapped, else the stored Draw-as pick when it fits, else
  * error bars (both positions mapped) or bars. The order of the pairs sets
  * each one's ROLE (`intervalRoles`): the first is a box's body, the inner
- * band, the thick error bar or the open–close ticks.
+ * band, the thick error bar or the open–close ticks. A pair keeps the role
+ * of its stored position while it draws nothing, so the ones after it
+ * never move up.
  *
  * Only a mode that declares `canvas.intervals` draws them (scatter); in any
  * other mode they are inert, and `intervalInertReason` says why. Pure: no
@@ -98,8 +100,13 @@ export type IntervalPlan = {
 	/** The intervals that draw — complete ones only (a pair's two sides both
 	 *  quantitative variables), in stored order, at most `MAX_INTERVALS`. */
 	specs: IntervalSpec[]
-	/** Each spec's role, by position (parallel to `specs`). */
+	/** Each spec's role, by its STORED slot (`IntervalSpec.index`), parallel
+	 *  to `specs` (`intervalRoles`). */
 	roles: IntervalRole[]
+	/** Every variable the stored pairs name, drawn or not (`intervalFieldNames`;
+	 *  none for the ± variable): a label showing one whose interval draws
+	 *  nothing has no mark to sit at (`intervalLabelAnchor`). */
+	pairFields: string[]
 	/** Box: the points are not drawn; the measure position draws as the
 	 *  box's median line instead. */
 	hidesPoints: boolean
@@ -289,24 +296,36 @@ const singleField = (enc: Pick<Encodings, "interval">, cfg: IntervalConfigs): st
 	usesPairs(cfg) ? null : (enc.interval?.field ?? null)
 
 /** The Draw-as choices for: a Connection line or not, a single ± variable
- * or not, and how many complete pairs. */
-const drawAsOptionsFor = (connected: boolean, plusMinus: boolean, pairs: number): IntervalDrawAs[] => {
+ * or not, and the stored slots (positions in `pairs`) whose pair draws.
+ * Segment needs any pair; Ticks needs the FIRST TWO — its open / close
+ * ticks are the first slot and its high–low line the second, so with
+ * either one missing the drawing is not OHLC. */
+const drawAsOptionsFor = (
+	connected: boolean,
+	plusMinus: boolean,
+	slots: readonly number[]
+): IntervalDrawAs[] => {
 	if (connected) return ["band"]
 	const out: IntervalDrawAs[] = ["errorBars", "box", "bars"]
-	if (!plusMinus && pairs >= 1) out.push("segment")
-	if (!plusMinus && pairs >= 2) out.push("ticks")
+	if (!plusMinus && slots.length >= 1) out.push("segment")
+	if (!plusMinus && slots.includes(0) && slots.includes(1)) out.push("ticks")
+	return out
+}
+
+/** The stored slots whose pair is complete, from storage alone. */
+const completeSlots = (cfg: IntervalConfigs): number[] => {
+	const out: number[] = []
+	storedPairs(cfg).forEach((p, index) => {
+		if (isComplete(p)) out.push(index)
+	})
 	return out
 }
 
 /** The Draw-as choices that fit the chart's intervals: only a band while
  * Connection is mapped; else error bars, box and bars, plus Segment with a
- * pair (not the ± variable) and Ticks with two. */
+ * pair (not the ± variable) and Ticks with the first two pairs. */
 export const intervalDrawAsOptions = (enc: IntervalEncodings, cfg: IntervalConfigs): IntervalDrawAs[] =>
-	drawAsOptionsFor(
-		!!enc.connection?.field,
-		singleField(enc, cfg) !== null,
-		storedPairs(cfg).filter(isComplete).length
-	)
+	drawAsOptionsFor(!!enc.connection?.field, singleField(enc, cfg) !== null, completeSlots(cfg))
 
 /** The auto default, the one place it is decided: a band along each line
  * with Connection, error bars with both positions mapped, else bars. */
@@ -331,6 +350,17 @@ const pickDrawAs = (
 export const intervalAutoDrawAs = (
 	plan: Pick<IntervalPlan, "seriesField" | "measureField">
 ): IntervalDrawAs => autoDrawAs(plan.seriesField !== null, plan.measureField !== null)
+
+/** The chart's own points draw beside its intervals — the question every
+ * menu that styles points asks (`drawnParts`, lib/markParts). Not under a
+ * Box: each box's median line stands in for them (`hidesPoints`). Nor with
+ * nothing on the measure axis (`x + interval`, `measureField` null): a point
+ * needs a value on each axis, so the chart draws the intervals alone —
+ * except a Segment, whose two ends ARE points, drawn at its From and To
+ * (the interval layer's, styled by every point menu). The renderer is not
+ * asked: it already draws no point in either case. */
+export const intervalKeepsPoints = (plan: Pick<IntervalPlan, "drawAs" | "measureField">): boolean =>
+	plan.drawAs === "segment" || (plan.drawAs !== "box" && plan.measureField !== null)
 
 /** The Draw-as kinds the Interval panel's Width sizes (the measure axis's
  * box width scale): the error bars' caps, a box, a bar, the ticks. A band
@@ -376,30 +406,31 @@ export const intervalDrawn = (
 	cfg: IntervalConfigs
 ): IntervalDrawAs | null => (canvas.intervals === true ? resolveIntervalDrawAs(enc, cfg) : null)
 
-/** Each of `count` intervals' role under `drawAs`, in order (see
- * `IntervalRole`). */
-export const intervalRoles = (drawAs: IntervalDrawAs, count: number): IntervalRole[] => {
-	const n = Math.max(0, Math.floor(count))
-	const out: IntervalRole[] = []
-	for (let i = 0; i < n; i++) {
+/** The role of each interval that draws under `drawAs` (see
+ * `IntervalRole`), from its STORED slot — its position in
+ * `channelConfigs.interval.pairs` (`IntervalSpec.index`), not its position
+ * among the ones that draw. A pair that doesn't draw (a side missing or no
+ * longer quantitative) keeps its slot and simply draws nothing, so the
+ * pairs after it never move up a role: with a box's first pair broken the
+ * second stays the whiskers, and the box draws no body. The one thing the
+ * count decides: an error bar or a band drawn ALONE is `single` (a bar with
+ * caps, one band) whatever its slot. */
+export const intervalRoles = (drawAs: IntervalDrawAs, slots: readonly number[]): IntervalRole[] => {
+	const alone = slots.length === 1
+	return slots.map((slot): IntervalRole => {
 		switch (drawAs) {
 			case "errorBars":
-				out.push(n === 1 ? "single" : i === 0 ? "thick" : "thin")
-				break
+				return alone ? "single" : slot === 0 ? "thick" : "thin"
 			case "band":
-				out.push(n === 1 ? "single" : i === 0 ? "innerBand" : "outerBand")
-				break
+				return alone ? "single" : slot === 0 ? "innerBand" : "outerBand"
 			case "box":
-				out.push(i === 0 ? "body" : i === 1 ? "whiskers" : "unused")
-				break
+				return slot === 0 ? "body" : slot === 1 ? "whiskers" : "unused"
 			case "ticks":
-				out.push(i === 0 ? "openClose" : i === 1 ? "line" : "unused")
-				break
+				return slot === 0 ? "openClose" : slot === 1 ? "line" : "unused"
 			default:
-				out.push("single")
+				return "single"
 		}
-	}
-	return out
+	})
 }
 
 /** Why the chart's mapped interval draws nothing, or null when it draws
@@ -468,7 +499,8 @@ export const resolveIntervalPlan = (
 			: pairSpecs(cfg, axis, getType)
 	if (specs.length === 0) return null
 	const seriesField = enc.connection?.field ?? null
-	const options = drawAsOptionsFor(!!seriesField, single !== null, single !== null ? 0 : specs.length)
+	const slots = specs.map((s) => s.index)
+	const options = drawAsOptionsFor(!!seriesField, single !== null, single !== null ? [] : slots)
 	const drawAs = pickDrawAs(enc, cfg, options)
 	return {
 		axis,
@@ -479,7 +511,8 @@ export const resolveIntervalPlan = (
 		drawAs,
 		options,
 		specs,
-		roles: intervalRoles(drawAs, specs.length),
+		roles: intervalRoles(drawAs, slots),
+		pairFields: single !== null ? [] : intervalFieldNames(enc, cfg),
 		hidesPoints: drawAs === "box",
 	}
 }
@@ -501,6 +534,39 @@ export const intervalBounds = (
 	if (around === null || amount === null) return null
 	const reach = Math.abs(amount)
 	return { from: around - reach, to: around + reach }
+}
+
+/** How many digits a number carries after the decimal point, as written
+ * (its shortest round-trip form, exponent notation included: 1.5e-7
+ * carries 8). */
+const decimalPlaces = (n: number): number => {
+	if (!Number.isFinite(n)) return 0
+	const [mantissa = "", exp = "0"] = String(n).toLowerCase().split("e")
+	const dot = mantissa.indexOf(".")
+	const own = dot === -1 ? 0 : mantissa.length - dot - 1
+	return Math.max(0, own - Number(exp))
+}
+
+/** One row's interval as it is SHOWN — a label, a tooltip row: its bounds
+ * at the precision its inputs carry. A ± bound is a sum, and a sum of
+ * decimals drifts (4.9 − 0.6 is 4.300000000000001), so each is rounded to
+ * the larger of the two operands' decimal places; a pair's ends are cells
+ * already. The geometry keeps `intervalBounds`. */
+export const intervalBoundsForDisplay = (
+	row: Readonly<Record<string, unknown>>,
+	spec: IntervalSpec
+): { from: number; to: number } | null => {
+	const b = intervalBounds(row, spec)
+	if (!b || spec.kind === "pair") return b
+	const places = Math.min(
+		100,
+		Math.max(
+			decimalPlaces(parseNumericCell(row[spec.around]) ?? 0),
+			decimalPlaces(parseNumericCell(row[spec.amount]) ?? 0)
+		)
+	)
+	const round = (v: number): number => Number(v.toFixed(places))
+	return { from: round(b.from), to: round(b.to) }
 }
 
 /** The lowest and highest value any of the rows' intervals reach — what
@@ -535,8 +601,9 @@ export const intervalBoundName = (measure: string, which: "low" | "high"): strin
 	`${measure} ${INTERVAL_BOUND_WORD[which]}`
 
 /** The rows a hover adds for the row's ± interval: its two bounds, named
- * from the measure ("score low", "score high" — `intervalBoundName`),
- * printed in the measure's format and shown with the ± variable. A bound
+ * from the measure ("score low", "score high" — `intervalBoundName`), at
+ * the precision their inputs carry (`intervalBoundsForDisplay`), printed in
+ * the measure's format and shown with the ± variable. A bound
  * whose name a data set column already has (`datasetFieldNames`) is left
  * out: the column shows under that name. None for pairs — their From / To
  * variables are columns of the row already. */
@@ -547,7 +614,7 @@ export const intervalTooltipFields = (
 ): IntervalTooltipField[] => {
 	const spec = plan.specs[0]
 	if (!spec || spec.kind !== "plusMinus") return []
-	const b = intervalBounds(row, spec)
+	const b = intervalBoundsForDisplay(row, spec)
 	if (!b) return []
 	const out: IntervalTooltipField[] = []
 	for (const [which, value] of [

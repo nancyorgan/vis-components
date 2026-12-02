@@ -251,11 +251,47 @@ describe("buildBarAnchors — negative slices", () => {
 		expect(at["A|up"].vAlign).toBe("bottom")
 		expect(at["A|down"].vAlign).toBe("top")
 		expect(at["A|up"].hAlign).toBeUndefined()
-		// The other placements keep the block centered on their point.
-		for (const p of ["center", "inside-base", "inside-end"] as const) {
-			expect(anchorsAt(p)["A|up"].vAlign).toBeUndefined()
-			expect(anchorsAt(p)["A|up"].hAlign).toBeUndefined()
-		}
+		// Centered keeps the block centered on its point.
+		expect(anchorsAt("center")["A|up"].vAlign).toBeUndefined()
+		expect(anchorsAt("center")["A|up"].hAlign).toBeUndefined()
+	})
+
+	it("inside the end or the base hangs the label INTO the bar: its near edge on the point", () => {
+		// Under the tip of a bar that grows up, the block's TOP; over the tip
+		// of a negative bar, its BOTTOM. Inside the base, the other way round.
+		const end = anchorsAt("inside-end")
+		expect(end["A|up"].vAlign).toBe("top")
+		expect(end["A|down"].vAlign).toBe("bottom")
+		const base = anchorsAt("inside-base")
+		expect(base["A|up"].vAlign).toBe("bottom")
+		expect(base["A|down"].vAlign).toBe("top")
+		expect(end["A|up"].hAlign).toBeUndefined()
+	})
+
+	it("inside the end clears the DRAWN tip by the same ink gap as outside it, on the other side of it", () => {
+		const anchors = (position: "inside-end" | "outside-end") =>
+			Object.fromEntries(
+				buildBarAnchors({
+					aggregation: mixedAggregation as any,
+					categoryScale: scaleBand<string>().domain(["A"]).range([0, 100]).padding(0),
+					measureScale: divergingScale,
+					modes: [{ channel: "hue", mode: "group" }],
+					decimals: null,
+					position,
+					outsideOffsetPx: 4,
+					outlineReach: () => 1.5,
+				}).map((a) => [a.key, a])
+			)
+		const fontSize = 14
+		const ink = (text: string) => estimateLabelInk(text, fontSize)
+		const inside = anchors("inside-end")
+		const placed = (key: string, text: string) =>
+			alignBoxToAnchorEdge({ cx: inside[key].cx, cy: inside[key].cy, text, fontSize, vAlign: inside[key].vAlign })
+		// +20 tip at y 160 (outline to 161.5 inside); -20 tip at y 240 (to 238.5).
+		const up = placed("A|up", "20")
+		const down = placed("A|down", "-20")
+		expect(up.cy - ink("20").above - (160 + 1.5)).toBeCloseTo(4, 5)
+		expect(240 - 1.5 - (down.cy + ink("-20").below)).toBeCloseTo(4, 5)
 	})
 
 	it("outside-end clears a bar's DRAWN tip (outline included) by the same ink gap above and below", () => {

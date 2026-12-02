@@ -25,9 +25,11 @@ import type { ChannelConfigs } from "./channelConfig"
 import { getChartModeDef } from "./chartMode"
 import type { ChartModeDef, FieldTypeLookup } from "./chartModes/types"
 import { colorSlotsFor, type ColorSlotDef } from "./colorSlots"
+import { resolveComputedOverlay, type ComputedOverlay } from "./computedOverlay"
 import {
 	intervalDrawsFill,
 	intervalDrawsLine,
+	intervalKeepsPoints,
 	resolveIntervalPlan,
 	type IntervalPlan,
 } from "./intervals"
@@ -35,7 +37,13 @@ import { markNoun, markPartTitles, partTitle } from "./markPartTitles"
 import { modulationSlotsFor, type ModulationSlotDef } from "./modulationSlots"
 import { opacityDefaultLevel, opacitySlotsFor, type OpacitySlotDef } from "./opacitySlots"
 import type { MapConfig } from "./mapConfig"
-import { rugOn, type PartId, type TargetContext, type TargetPart } from "./partTargets"
+import {
+	rugOn,
+	violinOverlayDrawn,
+	type PartId,
+	type TargetContext,
+	type TargetPart,
+} from "./partTargets"
 import { RADAR_LINE_INHERIT } from "./radarLineSlot"
 import { segmentsDrawn } from "./segmentsDrawn"
 import type { Encodings } from "./types"
@@ -56,6 +64,12 @@ export type PartsContext = {
 	 *  in for them, so — as on the pure density curve — the marks' own parts
 	 *  have nothing to style. */
 	interval: IntervalPlan | null
+	/** The computed violin / box overlay (the axis panel's Distribution →
+	 *  Violin or Box) as it draws, resolved with the field types
+	 *  (`resolveComputedOverlay`; null = none draws). Its parts, the Violin /
+	 *  box fill and outline, are offered exactly while it draws — a flag
+	 *  stored where nothing draws it, and an interval Box, offer none. */
+	overlay: ComputedOverlay | null
 }
 
 /** True when the chart is a PURE density curve — the standalone "Density"
@@ -104,12 +118,14 @@ export const partsContext = ({
 	getType: FieldTypeLookup | undefined
 }): PartsContext => {
 	const modeDef = getChartModeDef(encodings, getType, configs, mapConfig)
+	const interval = resolveIntervalPlan(modeDef, encodings, configs, getType)
 	return {
 		modeDef,
 		encodings,
 		configs,
 		pureDensityCurve: isPureDensityCurve(modeDef, encodings, configs, getType),
-		interval: resolveIntervalPlan(modeDef, encodings, configs, getType),
+		interval,
+		overlay: resolveComputedOverlay(modeDef.canvas, encodings, configs, getType, interval !== null),
 	}
 }
 
@@ -123,17 +139,27 @@ export const partsContext = ({
  *  settings that switch a part on — never from a list of chart types. */
 export type DrawnParts = {
 	/** The chart's own marks are drawn at all. False for the pure density
-	 *  curve, which draws the curve in their place, and while intervals draw
+	 *  curve, which draws the curve in their place; while intervals draw
 	 *  as a Box, which draws a box per row in their place (the measure
 	 *  position becomes its median line; the boxes are the Interval fill and
-	 *  Interval line). */
+	 *  Interval line); and while intervals draw with nothing on the measure
+	 *  axis, where a point has no value to sit at — but for a Segment, whose
+	 *  ends are points (`intervalKeepsPoints`). */
 	marks: boolean
 	/** Point markers, sized by the Size row: a scatter's points, the markers
 	 *  along a line, an area's edge or a radar polygon, a combo's points, a
 	 *  map's dots and bubbles. */
 	points: boolean
-	/** The point markers are glyphs: they take a Shape and turn by Angle. */
+	/** The point markers are glyphs: they take a Shape. */
 	glyphs: boolean
+	/** The only point markers are a Segment's two ends (nothing on the
+	 *  measure axis): the interval layer draws them with the points' color,
+	 *  size, shape and outline — but no pattern tile, no rotation, and no
+	 *  stems run from them. */
+	endsOnly: boolean
+	/** The marks turn by the unmapped Angle: point glyphs (not a Segment's
+	 *  ends) and line segments. */
+	turns: boolean
 	/** The marks are line segments (Length on a scatter): no glyph, and no
 	 *  outline of their own. */
 	segments: boolean
@@ -154,21 +180,29 @@ export type DrawnParts = {
 	 *  outline, whiskers and median, a bar's outline — the Interval line
 	 *  styles, at its own thickness (`shape.intervalLineWidth`). */
 	intervalLine: boolean
+	/** The computed violin / box overlay (`violinOverlayDrawn`): what the
+	 *  Violin / box fill and outline style. Never an interval drawn as a
+	 *  Box — that is the Interval fill and line. */
+	violin: boolean
 }
 
 export const drawnParts = (ctx: PartsContext): DrawnParts => {
 	const { modeDef, encodings, configs, pureDensityCurve, interval } = ctx
 	const { canvas } = modeDef
 	const connected = !!encodings.connection?.field
-	// A line chart and a radar draw their line once Connection is mapped; an
-	// area chart's layers always carry their edge.
+	// The pure density curve draws in the marks' place, and so do intervals
+	// drawn as a Box (the boxes are the Interval fill and Interval line);
+	// with nothing on the measure axis the intervals draw alone, but for a
+	// Segment's ends, which are points (`intervalKeepsPoints`).
+	const marks = !pureDensityCurve && (interval === null || intervalKeepsPoints(interval))
+	// A line chart and a radar draw their line once Connection is mapped —
+	// it joins the marks, so with none drawn there is none; an area chart's
+	// layers always carry their edge.
 	const line =
 		canvas.connectionRole === "layer" ||
 		((canvas.connectionRole === "line" || canvas.connectionRole === "polygon") &&
-			connected)
-	// The pure density curve draws in the marks' place, and so do intervals
-	// drawn as a Box (the boxes are the Interval fill and Interval line).
-	const marks = !pureDensityCurve && interval?.hidesPoints !== true
+			connected &&
+			marks)
 	const segments = marks && segmentsDrawn(canvas.lengthRole, encodings, configs)
 	// The Size row sizes point markers wherever the mode reads it as a mark
 	// trait. Segments have a length, not a size; an area chart's markers
@@ -180,20 +214,26 @@ export const drawnParts = (ctx: PartsContext): DrawnParts => {
 		canvas.areaRole === "mark" &&
 		(canvas.connectionRole !== "layer" || connected) &&
 		!(line && (configs.connection?.pointSampling ?? "all") === "none")
+	const glyphs = points && canvas.shapeRole === "glyph"
+	const endsOnly = marks && interval?.drawAs === "segment" && interval.measureField === null
 	return {
 		marks,
 		points,
-		glyphs: points && canvas.shapeRole === "glyph",
+		glyphs,
+		endsOnly,
+		turns: (glyphs && !endsOnly) || segments,
 		segments,
 		outline: marks && !segments,
 		line,
 		stems:
 			marks &&
+			!endsOnly &&
 			canvas.connectionRole === "line" &&
 			(configs.connection?.axisStem ?? "none") !== "none",
 		rug: rugOn(configs),
 		intervalFill: intervalDrawsFill(interval?.drawAs),
 		intervalLine: intervalDrawsLine(interval?.drawAs),
+		violin: violinOverlayDrawn(targetContext(ctx)),
 	}
 }
 
@@ -283,24 +323,29 @@ const partOf = (part: TargetPart, own: { outline: PartId }): PartId =>
 /** The table answers "does the chart draw this target's part?" from the
  *  mode and the setting that switches the part on. Whether the MARKS are
  *  drawn at all — they are not on a pure density curve, nor under
- *  intervals drawn as a Box — is known only
- *  here, and stems run from the marks: no marks, no stems to style. So
- *  the Stem is listed exactly where the Size menu lists its thickness. */
+ *  intervals drawn as a Box, nor while intervals draw alone with nothing
+ *  on the measure axis — is known only here, and stems and a line chart's
+ *  Line run from the marks: no marks, no stems or line to style. So the
+ *  Stem and the Line are listed exactly where the Size menu lists their
+ *  thickness. */
 const targetDrawn = (def: { part: TargetPart }, parts: DrawnParts): boolean =>
-	def.part !== "stem" || parts.stems
+	def.part === "stem" ? parts.stems : def.part === "line" ? parts.line : true
 
 /** The chart, as the target table asks about it — with how its intervals
- *  draw, field types included (the Interval fill and line targets' gate). */
+ *  and its computed violin / box overlay draw, field types included (the
+ *  Interval fill and line targets' gate; the Violin / box ones'). */
 const targetContext = ({
 	modeDef,
 	encodings,
 	configs,
 	interval,
+	overlay,
 }: PartsContext): TargetContext => ({
 	canvas: modeDef.canvas,
 	encodings,
 	configs,
 	intervalDrawAs: interval?.drawAs ?? null,
+	computedOverlay: overlay,
 })
 
 /** The title of the ring around the point markers of a chart whose marks

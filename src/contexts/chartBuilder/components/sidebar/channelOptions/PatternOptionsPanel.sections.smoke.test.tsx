@@ -182,16 +182,31 @@ describe("Pattern options — Violin / box fill shows exactly when one is drawn"
 		expect(sections(bars.container)).toEqual(["Point fill", "Interval fill", "Interval line"])
 	})
 
-	it("a scatter drawn as line segments lists it with no Pattern variable too", () => {
-		const { container } = mount(SEGMENTS, {
-			y: BOX_ON_Y,
-			// Thin segments: Pattern is their dash.
-			pattern: { ...EMPTY_CHANNEL_CONFIGS.pattern, segmentPattern: "dash" } as never,
-		})
+	it("a strip of line segments lists it with no Pattern variable too", () => {
+		const { container } = mount(
+			{ ...SEGMENTS, x: { field: "group" } },
+			{
+				y: BOX_ON_Y,
+				// Thin segments: Pattern is their dash.
+				pattern: { ...EMPTY_CHANNEL_CONFIGS.pattern, segmentPattern: "dash" } as never,
+			}
+		)
 		// The segments' dash is the menu's own control here, listed bare…
 		expect(container.textContent).toContain("Line dash")
 		// …and the violin / box body is still there to pattern.
 		expect(sections(container)).toContain("Violin / box fill")
+	})
+
+	it("a box switched on where it has no categories to draw by (two numeric axes) lists nothing", () => {
+		const { container } = mount(SEGMENTS, {
+			y: BOX_ON_Y,
+			pattern: { ...EMPTY_CHANNEL_CONFIGS.pattern, segmentPattern: "dash" } as never,
+		})
+		expect(sections(container)).not.toContain("Violin / box fill")
+	})
+
+	it("a box switched on the CATEGORY axis draws nothing and lists nothing", () => {
+		expect(sections(mount(SCATTER, { x: BOX_ON_Y }).container)).not.toContain("Violin / box fill")
 	})
 })
 

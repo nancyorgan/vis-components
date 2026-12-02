@@ -12,6 +12,7 @@ import {
 	intervalAutoDrawAs,
 	intervalAxisTitle,
 	intervalBounds,
+	intervalBoundsForDisplay,
 	intervalDrawAsEdited,
 	intervalDrawAsOptions,
 	intervalDrawn,
@@ -143,7 +144,7 @@ describe("Draw as", () => {
 			"bars",
 		])
 	})
-	it("Segment needs one complete pair, Ticks two", () => {
+	it("Segment needs one complete pair, Ticks the first two", () => {
 		const e = enc({ x: "cat" })
 		expect(intervalDrawAsOptions(e, pairs([null, null]))).toEqual(["errorBars", "box", "bars"])
 		expect(intervalDrawAsOptions(e, pairs(["lo", null]))).toEqual(["errorBars", "box", "bars"])
@@ -161,6 +162,11 @@ describe("Draw as", () => {
 			"segment",
 			"ticks",
 		])
+		// Two complete pairs, but not the first two: the open / close ticks
+		// (the first slot) would be missing.
+		expect(intervalDrawAsOptions(e, pairs([null, "close"], ["low", "high"], ["lo", "hi"]))).not.toContain(
+			"ticks"
+		)
 	})
 	it("default: error bars with both positions mapped, else bars", () => {
 		expect(resolveIntervalDrawAs(enc({ x: "cat", y: "value", interval: "se" }), {})).toBe("errorBars")
@@ -209,28 +215,39 @@ describe("Draw as", () => {
 
 describe("intervalRoles — the order of the intervals sets their roles", () => {
 	it("error bars: one is single; with more, the first is thick and the rest thin", () => {
-		expect(intervalRoles("errorBars", 1)).toEqual(["single"])
-		expect(intervalRoles("errorBars", 2)).toEqual(["thick", "thin"])
-		expect(intervalRoles("errorBars", 3)).toEqual(["thick", "thin", "thin"])
+		expect(intervalRoles("errorBars", [0])).toEqual(["single"])
+		expect(intervalRoles("errorBars", [0, 1])).toEqual(["thick", "thin"])
+		expect(intervalRoles("errorBars", [0, 1, 2])).toEqual(["thick", "thin", "thin"])
 	})
 	it("box: body, whiskers, then unused", () => {
-		expect(intervalRoles("box", 1)).toEqual(["body"])
-		expect(intervalRoles("box", 3)).toEqual(["body", "whiskers", "unused"])
+		expect(intervalRoles("box", [0])).toEqual(["body"])
+		expect(intervalRoles("box", [0, 1, 2])).toEqual(["body", "whiskers", "unused"])
 	})
 	it("ticks: open–close ticks, the line, then unused", () => {
-		expect(intervalRoles("ticks", 3)).toEqual(["openClose", "line", "unused"])
+		expect(intervalRoles("ticks", [0, 1, 2])).toEqual(["openClose", "line", "unused"])
 	})
 	it("bands: one is single; nested, the first is innermost", () => {
-		expect(intervalRoles("band", 1)).toEqual(["single"])
-		expect(intervalRoles("band", 3)).toEqual(["innerBand", "outerBand", "outerBand"])
+		expect(intervalRoles("band", [0])).toEqual(["single"])
+		expect(intervalRoles("band", [0, 1, 2])).toEqual(["innerBand", "outerBand", "outerBand"])
 	})
 	it("bars and segments: each its own", () => {
-		expect(intervalRoles("bars", 2)).toEqual(["single", "single"])
-		expect(intervalRoles("segment", 3)).toEqual(["single", "single", "single"])
+		expect(intervalRoles("bars", [0, 1])).toEqual(["single", "single"])
+		expect(intervalRoles("segment", [0, 1, 2])).toEqual(["single", "single", "single"])
+	})
+	it("a role is its STORED slot's: a pair that draws nothing never moves the next one up", () => {
+		// The first pair doesn't draw: the second stays the whiskers (no body),
+		// the line (no open / close ticks), a thin bar or an outer band.
+		expect(intervalRoles("box", [1])).toEqual(["whiskers"])
+		expect(intervalRoles("box", [2])).toEqual(["unused"])
+		expect(intervalRoles("ticks", [1, 2])).toEqual(["line", "unused"])
+		expect(intervalRoles("errorBars", [1, 2])).toEqual(["thin", "thin"])
+		expect(intervalRoles("band", [1, 2])).toEqual(["outerBand", "outerBand"])
+		// One drawn alone is a single error bar / band, whatever its slot.
+		expect(intervalRoles("errorBars", [1])).toEqual(["single"])
+		expect(intervalRoles("band", [2])).toEqual(["single"])
 	})
 	it("no intervals, no roles", () => {
-		expect(intervalRoles("box", 0)).toEqual([])
-		expect(intervalRoles("box", -1)).toEqual([])
+		expect(intervalRoles("box", [])).toEqual([])
 	})
 	it("every role has a label; a single interval has none", () => {
 		expect(INTERVAL_ROLE_LABELS.single).toBe("")
@@ -314,8 +331,32 @@ describe("intervalInertReason / resolveIntervalPlan", () => {
 			options: ["errorBars", "box", "bars"],
 			specs: [{ kind: "plusMinus", index: 0, around: "value", amount: "se" }],
 			roles: ["single"],
+			pairFields: [],
 			hidesPoints: false,
 		})
+	})
+	it("a pair that stops drawing keeps its slot: the next pair keeps its role", () => {
+		// A box from quartiles and whiskers; q1 ("lo") changed to categorical.
+		const changed = (f: string) => (f === "lo" ? "categorical" : TYPES[f])
+		const cfg: ChannelConfigs = {
+			interval: { pairs: [{ from: "lo", to: "hi" }, { from: "low", to: "high" }], drawAs: "box" },
+		}
+		const plan = resolveIntervalPlan(scatter, enc({ x: "cat", y: "value" }), cfg, changed)
+		expect(plan?.drawAs).toBe("box")
+		expect(plan?.specs).toEqual([{ kind: "pair", index: 1, from: "low", to: "high" }])
+		expect(plan?.roles).toEqual(["whiskers"])
+		// Every variable the pairs name, drawn or not.
+		expect(plan?.pairFields).toEqual(["lo", "hi", "low", "high"])
+		// While pair 1 is re-picked (From cleared), pair 2 stays the whiskers too.
+		const repicking: ChannelConfigs = {
+			interval: { pairs: [{ from: null, to: "hi" }, { from: "low", to: "high" }], drawAs: "box" },
+		}
+		expect(resolveIntervalPlan(scatter, enc({ x: "cat", y: "value" }), repicking, typeOf)?.roles).toEqual([
+			"whiskers",
+		])
+		// Under Ticks with the first pair broken, Ticks no longer fits.
+		const ticks: ChannelConfigs = { interval: { ...cfg.interval, drawAs: "ticks" } }
+		expect(resolveIntervalPlan(scatter, enc({ x: "cat" }), ticks, changed)?.drawAs).toBe("bars")
 	})
 	it("x + two pairs drawn as Box: a candlestick on a measure axis with no field", () => {
 		const cfg: ChannelConfigs = {
@@ -506,6 +547,23 @@ describe("tooltips and titles", () => {
 			{ name: "value high", value: 12, formatAs: "value", shownWith: "se" },
 		])
 		expect(intervalTooltipFields({ value: "10", se: "" }, pmPlan)).toEqual([])
+	})
+	it("a bound prints like the measure: at the precision its inputs carry, no float noise", () => {
+		expect(intervalTooltipFields({ value: "4.9", se: "0.6" }, pmPlan).map((f) => f.value)).toEqual([4.3, 5.5])
+		expect(intervalTooltipFields({ value: "3.8", se: "0.6" }, pmPlan).map((f) => f.value)).toEqual([3.2, 4.4])
+		// The larger of the two operands' decimal places.
+		expect(intervalTooltipFields({ value: "10", se: "0.05" }, pmPlan).map((f) => f.value)).toEqual([9.95, 10.05])
+		expect(intervalTooltipFields({ value: "0.1", se: "0.2" }, pmPlan).map((f) => f.value)).toEqual([-0.1, 0.3])
+		expect(intervalTooltipFields({ value: "1e-7", se: "2e-8" }, pmPlan).map((f) => f.value)).toEqual([8e-8, 1.2e-7])
+		// The geometry keeps the exact sums.
+		const pm = pmPlan.specs[0] as IntervalSpec
+		expect(intervalBounds({ value: "4.9", se: "0.6" }, pm)?.from).toBe(4.9 - 0.6)
+		expect(intervalBoundsForDisplay({ value: "4.9", se: "0.6" }, pm)).toEqual({ from: 4.3, to: 5.5 })
+		// A pair's ends are cells: as they are.
+		expect(intervalBoundsForDisplay({ open: "1.25", close: "2" }, pairPlan.specs[0] as IntervalSpec)).toEqual({
+			from: 1.25,
+			to: 2,
+		})
 	})
 	it("a data set column of a bound's name wins: that bound isn't added", () => {
 		expect(

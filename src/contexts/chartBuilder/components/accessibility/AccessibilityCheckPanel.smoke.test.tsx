@@ -117,6 +117,7 @@ describe("buildAccessibilityInput", () => {
 			ends: null,
 		},
 		redundantEncoding: { shape: false, pattern: false, position: false },
+		secondCues: { shape: false, pattern: true },
 		labelsNameHueField: true,
 		dataLabelsMapped: false,
 		tooltipsEnabled: true,
@@ -151,6 +152,10 @@ describe("buildAccessibilityInput", () => {
 
 	it("drops legend-title findings when no legend is drawn", () => {
 		expect(buildAccessibilityInput(state, dom({ legendDrawn: false })).legends).toEqual([])
+	})
+
+	it("passes through which channels can add a second cue to what is drawn", () => {
+		expect(buildAccessibilityInput(state, dom()).secondCues).toEqual({ shape: false, pattern: true })
 	})
 
 	it("passes the description state through", () => {

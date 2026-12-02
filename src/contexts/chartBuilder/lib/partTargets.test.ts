@@ -10,7 +10,13 @@ import { MODE_REGISTRY } from "./chartModes"
 import { COLOR_SLOT_REGISTRY } from "./colorSlots"
 import { MODULATION_SLOT_REGISTRY } from "./modulationSlots"
 import { OPACITY_SLOT_REGISTRY } from "./opacitySlots"
-import { intervalDrawAsIn, menuTargets, PART_TARGETS, type TargetMenu } from "./partTargets"
+import {
+	intervalDrawAsIn,
+	menuTargets,
+	PART_TARGETS,
+	violinOverlayDrawn,
+	type TargetMenu,
+} from "./partTargets"
 import type { Encodings } from "./types"
 
 /** The per-part targets are ONE table; Color, Opacity and Saturation /
@@ -267,6 +273,24 @@ describe("PART_TARGETS — offered where the chart draws the part", () => {
 		expect(intervalDrawAsIn({ canvas: scatter.canvas, ...box })).toBe("box")
 		expect(intervalDrawAsIn({ canvas: scatter.canvas, ...box, intervalDrawAs: "bars" })).toBe("bars")
 		expect(intervalDrawAsIn({ canvas: scatter.canvas, ...box, intervalDrawAs: null })).toBeNull()
+	})
+
+	it("the Violin / box targets: the computed overlay as it draws, else the stored switch", () => {
+		const scatter = MODE_REGISTRY.find((m) => m.id === "scatter")!
+		const on = {
+			encodings: {} as Encodings,
+			configs: { y: { distributionOverlay: { showBoxPlot: true } } } as unknown as ChannelConfigs,
+		}
+		// Not known (no field types): the stored switch.
+		expect(violinOverlayDrawn({ canvas: scatter.canvas, ...on })).toBe(true)
+		// Known: a switch where nothing draws it offers nothing…
+		expect(violinOverlayDrawn({ canvas: scatter.canvas, ...on, computedOverlay: null })).toBe(false)
+		// …and what draws is offered.
+		const drawn = { valueAxis: "y" as const, categoryField: "svc", violin: false, box: true }
+		expect(violinOverlayDrawn({ canvas: scatter.canvas, ...on, computedOverlay: drawn })).toBe(true)
+		// Never on a mode that draws no overlays.
+		const bars = MODE_REGISTRY.find((m) => !m.canvas.statOverlays)!
+		expect(violinOverlayDrawn({ canvas: bars.canvas, ...on, computedOverlay: drawn })).toBe(false)
 	})
 
 	it("with nothing switched on, only what a chart always draws is offered", () => {

@@ -1244,7 +1244,7 @@ const CHANNEL_DOT_CONTROLS: Record<string, (ctx: DotCtx) => DotControl[]> = {
 			label: "default angle",
 			// The unmapped angle shows only where marks turn (glyphs, segments).
 			changed:
-				(!offered || offered.parts.glyphs || offered.parts.segments) &&
+				(!offered || offered.parts.turns) &&
 				differs(configs.defaultAngle, DEFAULT_ANGLE),
 		},
 	],

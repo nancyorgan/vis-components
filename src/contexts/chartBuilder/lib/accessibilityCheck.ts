@@ -441,6 +441,12 @@ export type AccessibilityInput = {
 		dataLabels: boolean
 		position: boolean
 	}
+	/** Which channels could add that second cue to what the chart DRAWS —
+	 *  what the advice may name: Shape only where point glyphs are drawn
+	 *  (not under an interval Box, nor on a chart whose intervals draw
+	 *  alone), Pattern where something takes a pattern. Absent = both
+	 *  (callers that don't know the chart). */
+	secondCues?: { shape: boolean; pattern: boolean }
 	dataLabelsShown: boolean
 	tooltipsEnabled: boolean
 	marks: {
@@ -674,7 +680,8 @@ const smallTextFindings = (texts: TextSample[]): AccessibilityFinding[] => {
 const MAX_PAIR_FINDINGS = 6
 
 const paletteFindings = (
-	hue: NonNullable<AccessibilityInput["hue"]>
+	hue: NonNullable<AccessibilityInput["hue"]>,
+	input: Pick<AccessibilityInput, "secondCues">
 ): AccessibilityFinding[] => {
 	if (!hue.discrete || hue.levels.length < 2) return []
 	const pairs = findConfusablePairs(hue.levels.map((l) => l.color))
@@ -692,7 +699,9 @@ const paletteFindings = (
 				? `The ${hue.field} colors for ${quote(a.value)} and ${quote(b.value)} are too similar`
 				: `The ${hue.field} colors for ${quote(a.value)} and ${quote(b.value)} aren't colorblind friendly`,
 			suggestion:
-				"Pick a more distinct color for one of them in the Color options, or also map the field to Pattern or Shape.",
+				cueChannels(input).length > 0
+					? `Pick a more distinct color for one of them in the Color options, or also map the field to ${cueChannels(input).join(" or ")}.`
+					: "Pick a more distinct color for one of them in the Color options.",
 			targets: [...a.targets, ...b.targets],
 		}
 		return [finding]
@@ -704,13 +713,27 @@ const paletteFindings = (
 			rule: "palette-distinguishable",
 			level: "advisory",
 			message: `${rest} more ${plural(rest, "pair")} of ${hue.field} colors aren't colorblind friendly`,
-			suggestion:
-				"With this many levels, color alone can't stay distinct; consider fewer levels, Pattern or Shape, or direct data labels.",
+			suggestion: `With this many levels, color alone can't stay distinct; consider ${joinOr([
+				"fewer levels",
+				...cueChannels(input),
+				"direct data labels",
+			])}.`,
 			targets: hue.targets,
 		})
 	}
 	return findings
 }
+
+/** The channels that can add a second cue on this chart, in the order the
+ *  advice names them (`AccessibilityInput.secondCues`). */
+const cueChannels = (input: Pick<AccessibilityInput, "secondCues">): string[] => {
+	const cues = input.secondCues ?? { shape: true, pattern: true }
+	return [...(cues.pattern ? ["Pattern"] : []), ...(cues.shape ? ["Shape"] : [])]
+}
+
+/** "a", "a or b", "a, b, or c". */
+const joinOr = (items: readonly string[]): string =>
+	items.length <= 2 ? items.join(" or ") : `${items.slice(0, -1).join(", ")}, or ${items.at(-1)}`
 
 /** Whether the chart mode's `canvas.shapeRole` draws the Shape channel as
  *  per-mark glyphs. Only then can a Shape mapping tell color levels apart:
@@ -736,6 +759,7 @@ export const patternDistinguishesLevels = ({
 	overrides,
 	dashOverrides,
 	customDashOverrides,
+	defaultToNone = false,
 }: {
 	levels: readonly string[]
 	connectionRole: "line" | "layer" | "polygon" | "key" | "none"
@@ -744,12 +768,17 @@ export const patternDistinguishesLevels = ({
 	overrides?: Readonly<Record<string, number | "none">>
 	dashOverrides?: Readonly<Record<string, number | "none">>
 	customDashOverrides?: Readonly<Record<string, string>>
+	/** A level with no pick draws plain (a fill target's picks — the
+	 *  intervals' bodies — rather than the points' auto-cycled ones). */
+	defaultToNone?: boolean
 }): boolean => {
 	if (levels.length < 2) return false
 	const dash = (connectionRole === "line" && connectionMapped) || segmentDash
 	const map = dash ? dashOverrides : overrides
-	const plain = levels.filter(
-		(v) => map?.[v] === "none" && !(dash && customDashOverrides?.[v]?.trim())
+	const plain = levels.filter((v) =>
+		defaultToNone
+			? typeof map?.[v] !== "number"
+			: map?.[v] === "none" && !(dash && customDashOverrides?.[v]?.trim())
 	)
 	return plain.length < 2
 }
@@ -779,8 +808,12 @@ const colorOnlyFindings = (input: AccessibilityInput): AccessibilityFinding[] =>
 			rule: "color-only",
 			level: "advisory",
 			message: `Color is the only thing that tells the ${hue.levels.length} ${hue.field} levels apart`,
+			// Only the channels that can act on what is drawn: no Shape where
+			// no point glyph draws (an interval Box, a candlestick).
 			suggestion:
-				"Also map the field to Pattern or Shape, or label the marks directly with data labels.",
+				cueChannels(input).length > 0
+					? `Also map the field to ${cueChannels(input).join(" or ")}, or label the marks directly with data labels.`
+					: "Label the marks directly with data labels.",
 			targets: hue.targets,
 		},
 	]
@@ -959,7 +992,7 @@ export const evaluateAccessibility = (
 	const findings = [
 		...textContrastFindings(input.texts, level, CONTRAST_MODELS[algorithm]),
 		...smallTextFindings(input.texts),
-		...(input.hue ? paletteFindings(input.hue) : []),
+		...(input.hue ? paletteFindings(input.hue, input) : []),
 		...colorOnlyFindings(input),
 		...redGreenFindings(input),
 		...faintMarkFindings(input),

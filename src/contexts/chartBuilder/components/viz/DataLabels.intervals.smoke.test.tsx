@@ -75,6 +75,8 @@ const mount = (opts: {
 	labels: Partial<DataLabelsEncodings>
 	cfg?: Partial<DataLabelsConfig>
 	hovered?: { field: string; value: string }
+	/** Field type overrides (a type changed after it was picked). */
+	overrides?: Record<string, FieldType>
 }) => {
 	installInMemoryLocalStorage()
 	const encodings = emptyEncodings()
@@ -109,7 +111,7 @@ const mount = (opts: {
 			...emptyDataLabelsEncodings(),
 			...opts.labels,
 		})
-		snap.set(currentFieldOverridesAtom, {})
+		snap.set(currentFieldOverridesAtom, opts.overrides ?? {})
 		snap.set(currentFieldLevelOrdersAtom, {})
 		snap.set(currentTooltipConfigAtom, DEFAULT_TOOLTIP_CONFIG)
 		if (opts.hovered) snap.set(hoveredLegendEntryAtom, opts.hovered)
@@ -247,14 +249,26 @@ describe("interval labels — at the value they show", () => {
 		})
 	})
 
-	it("Inside the end sits a pad inside, toward the other end", () => {
+	it("Inside the end hangs each bound into its bar, clear of its cap by the pad — never across it", () => {
 		const c = mount({
 			...CI,
-			labels: { ...BOTH_BOUNDS.labels, value: { field: "hi", multiField: false } },
-			cfg: { barLabelPosition: "inside-end" },
+			labels: BOTH_BOUNDS.labels,
+			cfg: {
+				composedLabels: BOTH_BOUNDS.composedLabels,
+				fieldBarPlacements: { lo: { position: "inside-end" }, hi: { position: "inside-end" } },
+			},
 		})
-		const line = errorBarLine(marksOf(c, "errorBars")[0])
-		expect(labelNamed(c, "60").y).toBeCloseTo(num(line, "y2") + CAP_REACH + PAD, 5)
+		const bars = marksOf(c, "errorBars")
+		CI.rows.forEach((row, i) => {
+			const line = errorBarLine(bars[i])
+			// The high bound under its cap: from the cap's drawn bottom to the
+			// label's ink top. The low bound above its cap. Both exactly the pad,
+			// as Outside the end is on the other side of the same edge.
+			const underHigh = inkTop(labelNamed(c, row.hi)) - (num(line, "y2") + CAP_REACH)
+			const overLow = num(line, "y1") - CAP_REACH - inkBottom(labelNamed(c, row.lo))
+			expect(underHigh).toBeCloseTo(PAD, 5)
+			expect(overLow).toBeCloseTo(PAD, 5)
+		})
 	})
 
 	it("Adjust position adds to the placement; a matching position rule replaces the nudge, not the placement", () => {
@@ -370,7 +384,85 @@ describe("interval labels — at the value they show", () => {
 	})
 })
 
+describe("interval labels — a label is for a mark that draws", () => {
+	it("a row whose interval is skipped (a blank end) gets no lone label at its other end", () => {
+		const c = mount({
+			...CI,
+			rows: [
+				...CI.rows,
+				// Neurology: ci_high blank, so its error bar is skipped.
+				{ clinic: "D", rate: "4.9", lo: "4.3", hi: "", region: "south" },
+			],
+			labels: BOTH_BOUNDS.labels,
+			cfg: {
+				composedLabels: BOTH_BOUNDS.composedLabels,
+				fieldBarPlacements: { lo: { position: "outside-end" }, hi: { position: "outside-end" } },
+			},
+		})
+		expect(marksOf(c, "errorBars")).toHaveLength(3)
+		const texts = labelsOf(c).map((l) => l.text)
+		expect(texts).not.toContain("4.3")
+		expect(texts.sort()).toEqual(["20", "40", "45", "60", "65", "90"])
+	})
+	it("a box whose first pair stops drawing: its labels don't fall onto the median, the whiskers' stay at their ends", () => {
+		const c = mount({
+			fields: {
+				g: "categorical",
+				med: "quantitative",
+				q1: "quantitative",
+				q3: "quantitative",
+				min: "quantitative",
+				max: "quantitative",
+			},
+			rows: [{ g: "A", med: "50", q1: "40", q3: "62", min: "20", max: "90" }],
+			encodings: { x: "g", y: "med" },
+			pairs: [
+				["q1", "q3"],
+				["min", "max"],
+			],
+			drawAs: "box",
+			overrides: { q1: "categorical" },
+			labels: {
+				x: { field: "g" },
+				y: { field: "med" },
+				value: { field: null, multiField: true, fields: ["min", "q1", "med", "q3", "max"] },
+			},
+			cfg: {
+				composedLabels: ["min", "q1", "med", "q3", "max"].map((f) => ({ id: f, template: `{${f}}` })),
+			},
+		})
+		// q1 and q3 have no box to sit on; the median and the whiskers' ends do.
+		expect(labelsOf(c).map((l) => l.text).sort()).toEqual(["20", "50", "90"])
+		const stem = marksOf(c, "box")[0]?.querySelector("line")
+		const ends = [num(stem, "y1"), num(stem, "y2")].sort((a, b) => a - b)
+		expect(labelNamed(c, "90").y).toBeCloseTo(ends[0] ?? NaN, 5)
+		expect(labelNamed(c, "20").y).toBeCloseTo(ends[1] ?? NaN, 5)
+	})
+})
+
 describe("interval labels — the ± variable's computed bounds", () => {
+	it("print like the measure: no float noise (4.9 ± 0.6 reads 4.3 and 5.5)", () => {
+		const c = mount({
+			fields: { clinic: "categorical", los: "quantitative", margin: "quantitative" },
+			rows: [
+				{ clinic: "Neuro", los: "4.9", margin: "0.6" },
+				{ clinic: "Peds", los: "3.8", margin: "0.6" },
+			],
+			encodings: { x: "clinic", y: "los", interval: "margin" },
+			labels: {
+				x: { field: "clinic" },
+				y: { field: "los" },
+				value: { field: null, multiField: true, fields: ["los low", "los high"] },
+			},
+			cfg: {
+				composedLabels: [
+					{ id: "los low", template: "{los low}" },
+					{ id: "los high", template: "{los high}" },
+				],
+			},
+		})
+		expect(labelsOf(c).map((l) => l.text).sort()).toEqual(["3.2", "4.3", "4.4", "5.5"])
+	})
 	const PM = {
 		fields: { clinic: "categorical", score: "quantitative", margin: "quantitative" } as Record<
 			string,
@@ -486,7 +578,8 @@ describe("interval labels — nothing on the measure axis (x + interval)", () =>
 		cleanup()
 		c = range("inside-end")
 		rect = marksOf(c, "bars")[1]?.querySelector("rect")
-		expect(labelNamed(c, "8–31").y).toBeCloseTo(num(rect, "y") + BODY_REACH + PAD, 5)
+		// Hung into the bar: its ink top the pad under the bar's drawn top.
+		expect(inkTop(labelNamed(c, "8–31"))).toBeCloseTo(num(rect, "y") + BODY_REACH + PAD, 5)
 	})
 	it("a label showing nothing plotted has no position there and draws nothing", () => {
 		const c = mount({
@@ -713,27 +806,39 @@ describe("interval labels — horizontal charts mirror", () => {
 		expect(hi.anchor).toBe("start")
 		expect(lo.y).toBeCloseTo(num(line, "y1"), 5)
 	})
-	it("Last runs down the category axis, even when it holds dates", () => {
+	it("First / Last run along the category axis in its DATA order, even when it holds dates running up", () => {
+		const at = (labelPoints: "first" | "last") =>
+			mount({
+				fields: { day: "temporal", rate: "quantitative", lo: "quantitative", hi: "quantitative" },
+				rows: [
+					{ day: "2024-01-01", rate: "50", lo: "40", hi: "60" },
+					// The right-most along the measure: what ranking along X picked.
+					{ day: "2024-02-01", rate: "70", lo: "65", hi: "90" },
+					{ day: "2024-03-01", rate: "20", lo: "10", hi: "30" },
+				],
+				encodings: { y: "day", x: "rate" },
+				pairs: [["lo", "hi"]],
+				labels: { x: { field: "rate" }, y: { field: "day" }, value: { field: "hi" } },
+				cfg: { labelPoints },
+			})
+		let c = at("last")
+		const line = (i: number) => errorBarLine(marksOf(c, "errorBars")[i])
+		// The dates run UP the axis: March, the last date, is the top-most.
+		expect(num(line(2), "y1")).toBeLessThan(num(line(0), "y1"))
+		// Last = the latest date, not the bottom-most, nor the right-most.
+		expect(labelsOf(c).map((l) => l.text)).toEqual(["30"])
+		cleanup()
+		c = at("first")
+		expect(labelsOf(c).map((l) => l.text)).toEqual(["60"])
+	})
+	it("…and categories, which run DOWN a horizontal chart, keep the first one on top", () => {
 		const c = mount({
-			fields: { day: "temporal", rate: "quantitative", lo: "quantitative", hi: "quantitative" },
-			rows: [
-				{ day: "2024-01-01", rate: "50", lo: "40", hi: "60" },
-				// The right-most along the measure: what ranking along X picked.
-				{ day: "2024-02-01", rate: "70", lo: "65", hi: "90" },
-				{ day: "2024-03-01", rate: "20", lo: "10", hi: "30" },
-			],
-			encodings: { y: "day", x: "rate" },
-			pairs: [["lo", "hi"]],
-			labels: { x: { field: "rate" }, y: { field: "day" }, value: { field: "hi" } },
+			...H,
+			labels: { x: { field: "rate" }, y: { field: "clinic" }, value: { field: "hi" } },
 			cfg: { labelPoints: "last" },
 		})
-		const line = (i: number) => errorBarLine(marksOf(c, "errorBars")[i])
-		// Last = the bottom-most date on the axis (the largest y), whatever
-		// the measure says.
-		const bottom = [0, 1, 2].reduce((a, i) => (num(line(i), "y1") > num(line(a), "y1") ? i : a), 0)
-		const texts = labelsOf(c).map((l) => l.text)
-		expect(texts).toEqual([["60", "90", "30"][bottom]])
-		expect(texts).not.toEqual(["90"])
+		// B is the second (last) category, drawn below A.
+		expect(labelsOf(c).map((l) => l.text)).toEqual(["90"])
 	})
 })
 

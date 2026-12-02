@@ -687,8 +687,10 @@ export const BOX_MEDIAN_STROKE_FACTOR = 1.5
 /** A box: the body from `q1` to `q3`, a median line across it, and whiskers
  * out to `lowerWhisker` / `upperWhisker` with a cap at each end. The
  * computed box overlay passes every part; an interval Box (one row's own
- * values, `scatter/intervals.tsx`) may have no median (no measure position)
- * or no whiskers (one interval) — a part left null is not drawn. */
+ * values, `scatter/intervals.tsx`) may have no median (no measure position),
+ * no whiskers (one interval) or no body (its first interval draws nothing
+ * in that row) — a part left null is not drawn. With no body the whiskers
+ * run as one stem from cap to cap, the median across it. */
 export const BoxShape = ({
 	box,
 	center,
@@ -704,8 +706,8 @@ export const BoxShape = ({
 	strokeDasharray,
 }: {
 	box: {
-		q1: number
-		q3: number
+		q1: number | null
+		q3: number | null
 		median?: number | null
 		lowerWhisker?: number | null
 		upperWhisker?: number | null
@@ -732,13 +734,14 @@ export const BoxShape = ({
 		n === null || n === undefined ? null : applyPositionScale(valueScale, n, valueType)
 	const q1Px = v(box.q1)
 	const q3Px = v(box.q3)
-	if (q1Px === null || q3Px === null) return null
 	const medianPx = v(box.median)
 	const loPx = v(box.lowerWhisker)
 	const hiPx = v(box.upperWhisker)
 	// A part asked for that falls off the scale draws nothing at all, as
 	// before; a part not asked for is simply left out.
 	if (
+		(box.q1 != null && q1Px === null) ||
+		(box.q3 != null && q3Px === null) ||
 		(box.median != null && medianPx === null) ||
 		(box.lowerWhisker != null && loPx === null) ||
 		(box.upperWhisker != null && hiPx === null)
@@ -746,14 +749,20 @@ export const BoxShape = ({
 		return null
 	}
 	const whiskers = loPx !== null && hiPx !== null
+	const body = q1Px !== null && q3Px !== null
+	if (!body && !whiskers) return null
 
 	const lo = center - halfWidth
 	const hi = center + halfWidth
+	// The stems run from each cap to the body's near edge; with no body, from
+	// cap to cap (both "edges" at the far cap, so the second stem is it all).
+	const bodyStart = body ? Math.min(q1Px, q3Px) : whiskers ? Math.min(loPx, hiPx) : 0
+	const bodyEnd = body ? Math.max(q1Px, q3Px) : bodyStart
 
 	if (axis === "x") {
 		// Vertical orientation: value goes top-to-bottom, category across.
-		const yTop = Math.min(q1Px, q3Px)
-		const yBot = Math.max(q1Px, q3Px)
+		const yTop = bodyStart
+		const yBot = bodyEnd
 		return (
 			// stroke-opacity and stroke-width are inherited by every stroked
 			// child below; the median line overrides width for emphasis.
@@ -763,13 +772,15 @@ export const BoxShape = ({
 				    show the stem bisecting the body. */}
 				{whiskers && (
 					<>
-						<line
-							x1={center}
-							y1={Math.min(loPx, hiPx)}
-							x2={center}
-							y2={yTop}
-							stroke={color}
-						/>
+						{body && (
+							<line
+								x1={center}
+								y1={Math.min(loPx, hiPx)}
+								x2={center}
+								y2={yTop}
+								stroke={color}
+							/>
+						)}
 						<line
 							x1={center}
 							y1={yBot}
@@ -795,15 +806,17 @@ export const BoxShape = ({
 						/>
 					</>
 				)}
-				<rect
-					x={lo}
-					y={yTop}
-					width={hi - lo}
-					height={yBot - yTop}
-					fill={fillColor}
-					fillOpacity={fillOpacity}
-					stroke={color}
-				/>
+				{body && (
+					<rect
+						x={lo}
+						y={yTop}
+						width={hi - lo}
+						height={yBot - yTop}
+						fill={fillColor}
+						fillOpacity={fillOpacity}
+						stroke={color}
+					/>
+				)}
 				{medianPx !== null && (
 					<line
 						x1={lo}
@@ -818,8 +831,8 @@ export const BoxShape = ({
 		)
 	}
 
-	const xLeft = Math.min(q1Px, q3Px)
-	const xRight = Math.max(q1Px, q3Px)
+	const xLeft = bodyStart
+	const xRight = bodyEnd
 	return (
 		// stroke-opacity and stroke-width are inherited by every stroked
 		// child below; the median line overrides width for emphasis.
@@ -827,13 +840,15 @@ export const BoxShape = ({
 			{/* Stems stop at the box edges — see the vertical branch. */}
 			{whiskers && (
 				<>
-					<line
-						x1={Math.min(loPx, hiPx)}
-						y1={center}
-						x2={xLeft}
-						y2={center}
-						stroke={color}
-					/>
+					{body && (
+						<line
+							x1={Math.min(loPx, hiPx)}
+							y1={center}
+							x2={xLeft}
+							y2={center}
+							stroke={color}
+						/>
+					)}
 					<line
 						x1={xRight}
 						y1={center}
@@ -859,15 +874,17 @@ export const BoxShape = ({
 					/>
 				</>
 			)}
-			<rect
-				x={xLeft}
-				y={lo}
-				width={xRight - xLeft}
-				height={hi - lo}
-				fill={fillColor}
-				fillOpacity={fillOpacity}
-				stroke={color}
-			/>
+			{body && (
+				<rect
+					x={xLeft}
+					y={lo}
+					width={xRight - xLeft}
+					height={hi - lo}
+					fill={fillColor}
+					fillOpacity={fillOpacity}
+					stroke={color}
+				/>
+			)}
 			{medianPx !== null && (
 				<line
 					x1={medianPx}

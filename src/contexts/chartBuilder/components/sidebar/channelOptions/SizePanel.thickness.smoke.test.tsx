@@ -8,6 +8,7 @@ import { DEFAULT_LABELS_CONFIG } from "../../../lib/labelsConfig"
 import { emptyEncodings, type Dataset, type Encodings } from "../../../lib/types"
 
 import { ConnectionOptionsPanel } from "./ConnectionOptionsPanel"
+import { IntervalOptionsPanel } from "./IntervalOptionsPanel"
 import { AreaOptionsPanel } from "./RangePanel"
 import { ShapeOptionsPanel } from "./ShapeOptionsPanel"
 
@@ -175,20 +176,20 @@ describe("Size panel — one section per stroke", () => {
 		expect((segment.getByLabelText("Segment thickness for south") as HTMLInputElement).value).toBe("6")
 	})
 
-	it("the overlays' strokes are listed while the overlay is on", async () => {
+	it("the overlays' strokes are listed while the overlay draws", async () => {
 		seed(SCATTER, {
 			x: { regression: { enabled: true, strokeWidth: 4 } },
+			// A box on two numeric axes has no categories to draw by.
 			y: { distributionOverlay: { showBoxPlot: true } },
 		})
 		const q = await mount()
-		expect(sectionTitles(q)).toEqual([
-			"Point",
-			"Point outline",
-			"Regression line",
-			"Violin / box outline",
-		])
+		expect(sectionTitles(q)).toEqual(["Point", "Point outline", "Regression line"])
 		const regression = await openSection(q, "Regression line")
 		expect((regression.getByLabelText("Thickness") as HTMLInputElement).value).toBe("4")
+		cleanup()
+		// A strip plot draws it.
+		seed({ ...SCATTER, x: { field: "region" } }, { y: { distributionOverlay: { showBoxPlot: true } } })
+		expect(sectionTitles(await mount())).toEqual(["Point", "Point outline", "Violin / box outline"])
 	})
 })
 
@@ -228,6 +229,52 @@ describe("Size panel — Interval line", () => {
 			expect((line.getByLabelText("Thickness") as HTMLInputElement).value, drawAs).toBe("1")
 			cleanup()
 		}
+	})
+})
+
+describe("Size panel — an interval Box is not the Violin / box", () => {
+	const CAT: Encodings = { ...emptyEncodings(), x: { field: "region" }, y: { field: "sales" } }
+	const BOX = { interval: { pairs: [{ from: "month", to: "sales" }], drawAs: "box" } }
+	const savedY = (store: Map<string, string>) => {
+		type Y = { distributionOverlay?: { showBoxPlot?: boolean; showDensityViolin?: boolean; boxWidthScale?: number } }
+		const parsed = JSON.parse(store.get("vis-components:currentChannelConfigs") ?? "{}") as {
+			data?: { y?: Y }
+			y?: Y
+		}
+		return (parsed.data ?? parsed).y?.distributionOverlay
+	}
+
+	it("lists the Interval line and not the Violin / box outline, a leftover thickness included", async () => {
+		seed(CAT, { ...BOX, shape: { distributionOutlineWidth: 8.5 } })
+		const q = await mount()
+		expect(sectionTitles(q)).toEqual(["Interval line"])
+		expect(q.queryByText("Violin / box outline")).toBeNull()
+	})
+
+	it("with the axis's computed box switched on as well, both draw and both are listed", async () => {
+		seed(CAT, { ...BOX, y: { distributionOverlay: { showBoxPlot: true } } })
+		expect(sectionTitles(await mount())).toEqual(["Interval line", "Violin / box outline"])
+		cleanup()
+		// The computed box alone: its outline, no Interval line.
+		seed(CAT, { y: { distributionOverlay: { showBoxPlot: true } } })
+		const alone = sectionTitles(await mount())
+		expect(alone).toContain("Violin / box outline")
+		expect(alone).not.toContain("Interval line")
+	})
+
+	it("the Interval panel's Width sets the width scale only: the sections stay", async () => {
+		const store = seed(CAT, BOX)
+		const q = await mount(
+			<>
+				<IntervalOptionsPanel />
+				<AreaOptionsPanel />
+			</>
+		)
+		expect(sectionTitles(q)).toEqual(["Interval line"])
+		fireEvent.change(q.getByLabelText("Width value"), { target: { value: "2" } })
+		await new Promise((r) => setTimeout(r, 0))
+		expect(savedY(store)).toMatchObject({ boxWidthScale: 2, showBoxPlot: false, showDensityViolin: false })
+		expect(sectionTitles(q)).toEqual(["Interval line"])
 	})
 })
 
