@@ -7,8 +7,12 @@
  * dash), the chart shows what it means: one section per variable, its
  * swatches drawn as the interval mark looks (a body for the fill, a line for
  * the line), titled by the variable ("Intervals" for the derived one). The
- * parts' thickness "Vary by" draws none yet (a separate change brings
- * thickness legends app-wide; the swatch takes a width for it).
+ * Interval line's thickness "Vary by" (Size → Interval line) is one more
+ * member: each swatch's line draws at its level's thickness
+ * (`lib/thicknessLegend`), and it counts by the thickness rule
+ * (`thicknessVaries`: two levels differ and one is not at its untouched
+ * thickness), so a "Vary by" just picked, seeded at the single value, adds
+ * nothing.
  *
  * What counts as varying: an explicit pick only. Untouched, both parts
  * follow the Color variable (`defaultColorSlot` — the line in its colors,
@@ -51,11 +55,12 @@ import {
 	makeOpacityScale,
 	makeSaturationScale,
 } from "./scales"
+import { intervalLineWidthLevels, thicknessVaries } from "./thicknessLegend"
 import type { FieldType } from "./types"
 import { uniqueValues } from "./uniqueFieldValues"
 
 /** What a member varies. */
-export type IntervalMemberKind = "color" | "opacity" | "saturation" | "brightness" | "pattern" | "dash"
+export type IntervalMemberKind = "color" | "opacity" | "saturation" | "brightness" | "pattern" | "dash" | "width"
 
 /** One part's "Vary by" that draws a legend: the side it styles, what it
  * varies, and by which variable (null = Intervals). */
@@ -63,6 +68,9 @@ export type IntervalLegendMember = {
 	side: IntervalsSide
 	kind: IntervalMemberKind
 	field: string | null
+	/** A "width" member's thickness (px) by level — each level's key, as the
+	 *  marks key it (Intervals: the interval's slot). */
+	widths?: Record<string, number>
 }
 
 /** The legend key a side's section answers to (hidden / title / font). */
@@ -82,15 +90,18 @@ const hasPick = (map: Record<string, unknown> | undefined): boolean =>
 
 /** Every part "Vary by" of the intervals that draws a legend, in the menus'
  * order (fill, then line; color, opacity, saturation, brightness, pattern /
- * dash). `stored` is the visual's own config (an untouched part has no
- * entry there), `patternField` the Pattern variable (the Auto pattern / dash
- * follows it). Nothing while no interval draws. */
+ * dash, then the line's thickness). `stored` is the visual's own config (an
+ * untouched part has no entry there), `patternField` the Pattern variable
+ * (the Auto pattern / dash follows it). Nothing while no interval draws. */
 export const intervalLegendMembers = (args: {
 	plan: Pick<IntervalPlan, "drawAs" | "specs" | "roles"> | null
 	stored: ChannelConfigs
 	patternField: string | null
+	/** A variable's levels in the Size section's order, for the thickness
+	 *  "Vary by" (`fieldLevels`). Omitted = no thickness member. */
+	levelsOf?: (name: string) => string[]
 }): IntervalLegendMember[] => {
-	const { plan, stored, patternField } = args
+	const { plan, stored, patternField, levelsOf } = args
 	if (!plan) return []
 	const active = new Set(intervalsActiveParts(stored, plan))
 	const out: IntervalLegendMember[] = []
@@ -126,14 +137,30 @@ export const intervalLegendMembers = (args: {
 					out.push({ side, kind: "pattern", field })
 			}
 		} else {
-			if (!hasPick(pattern?.intervalLineDashOverrides) && !hasPick(pattern?.intervalLineCustomDashOverrides))
-				continue
-			if (active.has("lineDash")) out.push({ side, kind: "dash", field: null })
-			else {
-				const field = intervalLineDashField(pattern, patternField)
-				if (field && pattern?.intervalLineFieldSource === undefined)
-					out.push({ side, kind: "dash", field })
+			if (hasPick(pattern?.intervalLineDashOverrides) || hasPick(pattern?.intervalLineCustomDashOverrides)) {
+				if (active.has("lineDash")) out.push({ side, kind: "dash", field: null })
+				else {
+					const field = intervalLineDashField(pattern, patternField)
+					if (field && pattern?.intervalLineFieldSource === undefined)
+						out.push({ side, kind: "dash", field })
+				}
 			}
+			// The thickness (Size → Interval line): once its levels differ.
+			const width = levelsOf
+				? intervalLineWidthLevels({
+						plan,
+						shape: stored.shape,
+						byIntervals: active.has("lineWidth"),
+						levelsOf,
+					})
+				: null
+			if (width && thicknessVaries(width.levels))
+				out.push({
+					side,
+					kind: "width",
+					field: width.field,
+					widths: Object.fromEntries(width.levels.map((l) => [l.level, l.width])),
+				})
 		}
 	}
 	return out

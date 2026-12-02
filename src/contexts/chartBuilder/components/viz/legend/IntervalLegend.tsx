@@ -24,6 +24,7 @@ import {
 	type IntervalSection,
 } from "../../../lib/legendSections"
 import { PatternTile, type PatternDefSpec } from "../../../lib/patternDefs"
+import { legendStrokeScale } from "../../../lib/thicknessLegend"
 import { uniqueValues } from "../../../lib/uniqueFieldValues"
 import type { ChannelConfigs } from "../../../lib/channelConfig"
 import { useAestheticScales } from "../../../store/useAestheticScales"
@@ -31,10 +32,11 @@ import { useIntervalPlan } from "../../../store/useIntervalPlan"
 import { intervalPainter, intervalPatternDef } from "../scatter/intervals"
 import { EntryHoverWrap, renderEntryList, SwatchCell } from "./swatches"
 
-/** The width (px) an interval legend swatch strokes its line at. The
- *  THICKNESS seam: the Interval line's thickness "Vary by" draws no legend
- *  yet; a thickness legend passes each level's drawn width here
- *  (`IntervalSwatch.lineWidth`, from `intervalStrokeWidth`) instead. */
+/** The width (px) an interval legend swatch strokes its line at while the
+ *  Interval line's thickness does not vary by the section's variable. When
+ *  it does (a "width" member, `lib/intervalLegend`), each swatch passes its
+ *  level's drawn thickness instead (`IntervalSwatch.lineWidth`), scaled
+ *  like every thickness legend's (`legendStrokeScale`). */
 export const INTERVAL_LEGEND_LINE_WIDTH = 2
 
 const SWATCH_W = 18
@@ -128,6 +130,10 @@ const intervalEntries = (args: {
 	pinnedOrder: readonly string[] | undefined
 	reverseCategorical: boolean
 	idBase: string
+	/** The color a line swatch draws in when the Interval line's color
+	 *  varies by ANOTHER variable than this section's (the legend's neutral
+	 *  swatch color): a color there would claim a meaning it doesn't have. */
+	neutralLine?: string | null
 }): Entry[] => {
 	const { section, plan, configs, aestheticScales, idBase } = args
 	const painter = intervalPainter({ plan, channelConfigs: configs, aestheticScales })
@@ -136,6 +142,13 @@ const intervalEntries = (args: {
 	const fillMembers = section.members.some((m) => m.side === "fill")
 	const lineMembers = section.members.some((m) => m.side === "line")
 	const roles = new Map(intervalLevels(plan).map((l) => [l.key, l.role]))
+	// The Interval line's thickness varying by this variable: each level's.
+	const widths = section.members.find((m) => m.kind === "width")?.widths
+	const widthScale = widths ? legendStrokeScale(Object.values(widths)) : 1
+	const lineWidthOf = (key: string): number => {
+		const w = widths?.[key]
+		return w === undefined ? INTERVAL_LEGEND_LINE_WIDTH : w * widthScale
+	}
 	const continuous = section.type === "quantitative" || section.type === "temporal"
 	let values: Array<{ raw: unknown; key: string; label: string }>
 	if (continuous) {
@@ -150,6 +163,16 @@ const intervalEntries = (args: {
 		const list = args.reverseCategorical ? [...ordered].reverse() : ordered
 		values = list.map((v) => ({ raw: v, key: v, label: section.labels?.[v] ?? v }))
 	}
+	// The line's color says something here only while it is one color or
+	// varies by this section's variable; otherwise (it follows Color's
+	// variable, say, under a thickness that varies by another) the line
+	// swatch draws in the neutral color.
+	const lineSlot = painter.configs.colorSlots?.intervalLine
+	const lineColorOwn =
+		!args.neutralLine ||
+		!lineSlot ||
+		(!lineSlot.field && !lineSlot.measureSource) ||
+		(byIntervals ? lineSlot.measureSource === "intervals" : lineSlot.field === section.field)
 	const out: Entry[] = []
 	for (const { raw, key, label } of values) {
 		const role = byIntervals ? roles.get(key) : undefined
@@ -169,6 +192,7 @@ const intervalEntries = (args: {
 			swatch: (
 				<IntervalSwatch
 					patternId={patternId}
+					lineWidth={lineWidthOf(key)}
 					body={
 						body
 							? {
@@ -178,7 +202,15 @@ const intervalEntries = (args: {
 								}
 							: null
 					}
-					line={stroke ? { color: paint.line, opacity: paint.lineOpacity, dash: dashOf(row) } : null}
+					line={
+						stroke
+							? {
+									color: lineColorOwn ? paint.line : (args.neutralLine ?? paint.line),
+									opacity: paint.lineOpacity,
+									dash: dashOf(row),
+								}
+							: null
+					}
 				/>
 			),
 		})
@@ -195,6 +227,7 @@ export const IntervalLegend = ({
 	orientation = "vertical",
 	entryColumns,
 	highlightField,
+	neutralLine = null,
 }: {
 	section: IntervalSection
 	/** RENDER configs, as the layer draws with. */
@@ -205,6 +238,8 @@ export const IntervalLegend = ({
 	entryColumns?: number
 	/** The hover key (undefined = hover off, or a continuous variable). */
 	highlightField?: string
+	/** The neutral swatch color (`intervalEntries`' `neutralLine`). */
+	neutralLine?: string | null
 }) => {
 	const { plan } = useIntervalPlan()
 	const aestheticScales = useAestheticScales()
@@ -218,6 +253,7 @@ export const IntervalLegend = ({
 		pinnedOrder,
 		reverseCategorical,
 		idBase,
+		neutralLine,
 	})
 	if (orientation === "horizontal")
 		return (
@@ -262,7 +298,9 @@ export const WithIntervalLine = ({
 	/** RENDER configs, as the layer draws with. */
 	configs: ChannelConfigs
 	render: (
-		lineFor: (value: string) => { stroke: string; opacity: number; dash: string | null } | null
+		lineFor: (
+			value: string
+		) => { stroke: string; opacity: number; dash: string | null; width?: number } | null
 	) => React.ReactNode
 }) => {
 	const { plan } = useIntervalPlan()
@@ -270,12 +308,22 @@ export const WithIntervalLine = ({
 	if (!plan) return <>{render(() => null)}</>
 	const painter = intervalPainter({ plan, channelConfigs: configs, aestheticScales })
 	const dashOf = intervalLineDashResolver(painter.configs.pattern, aestheticScales.pattern?.field.name ?? null)
+	// Its thickness varying by the variable too: each level's, scaled like
+	// every thickness legend's.
+	const widths = section.intervalLineWidths
+	const widthScale = widths ? legendStrokeScale(Object.values(widths)) : 1
 	return (
 		<>
 			{render((value) => {
 				const row = { [section.field]: value }
 				const paint = painter.paintOf(row)
-				return { stroke: paint.line, opacity: paint.lineOpacity, dash: dashOf(row) ?? null }
+				const w = widths?.[value]
+				return {
+					stroke: paint.line,
+					opacity: paint.lineOpacity,
+					dash: dashOf(row) ?? null,
+					...(w !== undefined ? { width: w * widthScale } : {}),
+				}
 			})}
 		</>
 	)

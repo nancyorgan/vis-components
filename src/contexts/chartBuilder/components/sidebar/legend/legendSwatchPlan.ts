@@ -50,6 +50,7 @@ export const planLegendSwatches = (base: LegendPanelBase) => {
 		rugLegendMapped,
 		densityCurveLegendMapped,
 		intervalLegendFields,
+		thicknessLegendFields,
 		coalescedSlots,
 		quantChannelGroups,
 		opacityMeasureActive,
@@ -404,6 +405,10 @@ export const planLegendSwatches = (base: LegendPanelBase) => {
 		// (lib/intervalLegend): it counts once, however many of its parts vary
 		// by the variable.
 		for (const f of intervalLegendFields) count(f)
+		// A thickness on a variable another legend shows folds into its
+		// swatches under the same toggle (lib/thicknessLegend): one count per
+		// variable, however many strokes vary by it.
+		for (const f of thicknessLegendFields) count(f)
 		for (const n of byField.values()) if (n >= 2) return true
 		return false
 	})()

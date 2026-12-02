@@ -24,6 +24,7 @@ import { OpacityLegend } from "./OpacityLegend"
 import { PatternLegend } from "./PatternLegend"
 import type { SegmentPatternContext } from "../../../lib/segmentPattern"
 import { ShapeLegend } from "./ShapeLegend"
+import { ThicknessLegend, type ThicknessSwatchContext } from "./ThicknessLegend"
 import { DEFAULT_GRADIENT_BAR_STYLE } from "./swatches"
 
 export type LegendSectionProps = {
@@ -140,6 +141,12 @@ export type LegendSectionProps = {
 	 * `--vc-legend-swatch-col` width the legend publishes). The title keeps
 	 * its own alignment. */
 	alignEntriesStart?: boolean
+	/** How a thickness legend draws the chart's strokes (its own section, or
+	 *  folded into this one's swatches — `lib/thicknessLegend`). */
+	thicknessCtx?: ThicknessSwatchContext | null
+	/** Point markers sit on the chart's line: a line thickness folded into a
+	 *  swatch draws the point glyph across it. */
+	thicknessPoints?: boolean
 }
 
 export const LegendSection = ({
@@ -181,6 +188,8 @@ export const LegendSection = ({
 	entryColumns,
 	highlightField,
 	alignEntriesStart = false,
+	thicknessCtx = null,
+	thicknessPoints = false,
 }: LegendSectionProps) => {
 	const { field, type, values } = section
 	// User-pinned level ordering for this section's field (Fields reorder
@@ -333,6 +342,9 @@ export const LegendSection = ({
 						) => (
 							<CombinedGroupLegend
 								intervalLineFor={intervalLineFor}
+								thickness={section.thickness}
+								thicknessPaint={thicknessCtx?.paint ?? null}
+								thicknessPoints={thicknessPoints}
 								channels={section.channels}
 								rampStyle={rampStyle}
 								type={type}
@@ -505,6 +517,18 @@ export const LegendSection = ({
 							/>
 						)
 					})()}
+				{section.kind === "thickness" && thicknessCtx && (
+					<ThicknessLegend
+						section={section}
+						configs={configs}
+						ctx={thicknessCtx}
+						swatchSize={hueSwatchSize}
+						defaultSwatchOpacity={defaultSwatchOpacity}
+						orientation={orientation}
+						entryColumns={entryColumns}
+						highlightField={highlightField}
+					/>
+				)}
 				{section.kind === "interval" && (
 					<IntervalLegend
 						section={section}
@@ -514,6 +538,7 @@ export const LegendSection = ({
 						orientation={orientation}
 						entryColumns={entryColumns}
 						highlightField={highlightField}
+						neutralLine={thicknessCtx?.paint.neutralStroke ?? auxSwatchColor ?? null}
 					/>
 				)}
 				{section.kind === "single" && section.channel === "shape" && (
@@ -530,6 +555,7 @@ export const LegendSection = ({
 						defaultSwatchOpacity={defaultSwatchOpacity}
 						swatchSize={shapeSwatchSize}
 						highlightField={highlightField}
+						thickness={section.thickness}
 					/>
 				)}
 				{section.kind === "single" && section.channel === "pattern" && (

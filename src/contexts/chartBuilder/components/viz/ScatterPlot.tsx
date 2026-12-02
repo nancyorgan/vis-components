@@ -10,7 +10,7 @@ import {
 import type { ScatterRendererProps } from "../../lib/chartRendererProps"
 import { cartesian } from "./coords"
 import { buildPatternDefsFromItems } from "../../lib/buildPatternDefs"
-import { sampleMarkersByConnection } from "../../lib/connectionSampling"
+import { connectionSampleKey, sampleMarkersByConnection } from "../../lib/connectionSampling"
 import { densityCurveGroupField } from "../../lib/colorSlots"
 import { sortByDrawOrder } from "../../lib/drawOrder"
 import { effectiveType } from "../../lib/fieldType"
@@ -1031,13 +1031,19 @@ export const ScatterPlot = (props: ScatterPlotProps = {}) => {
 		// MARKERS (the polyline itself stays intact). The set tracks
 		// marks by their stable `i` key so the JSX map below can
 		// short-circuit anything that's not in the sampled set. Sampled in
-		// the line's own order, so "first" / "last" are its ends.
+		// the line's own order, so "first" / "last" are its ends — on a chart
+		// with intervals in its axis's data order, as the interval labels'
+		// first / last are (`connectionSampleKey`).
 		const markedIndices = encodings.connection?.field
 			? sampleMarkersByConnection(
 					jitteredMarks,
 					encodings.connection.field,
 					channelConfigs,
-					(m) => (lineAxis === "x" ? m.cx : m.cy)
+					connectionSampleKey({
+						lineAxis,
+						axisScale: lineAxis === "x" ? xScale : yScale,
+						intervals: intervalPlan !== null,
+					})
 				)
 			: null
 		// The intervals: over the violin / box overlays, under the stems,

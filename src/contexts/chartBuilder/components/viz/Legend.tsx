@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef } from "react"
 import { useAtomValue, useSetAtom } from "jotai"
-import { DEFAULT_OPACITY, DEFAULT_SHAPE } from "../../lib/channelConfig"
+import { DEFAULT_FILL, DEFAULT_OPACITY, DEFAULT_SHAPE } from "../../lib/channelConfig"
 import { isFlowModeId } from "../../lib/packedMeasure"
 import { resolveStackMode } from "../../lib/stackMode"
 import { useChartModeDef } from "../../store/useChartModeDef"
@@ -25,7 +25,10 @@ import {
 	planLegendSections,
 	sectionSwatchKey,
 	sectionSwatchMembers,
+	sectionTitleKey,
 } from "../../lib/legendSections"
+import { thicknessSwatchPaint } from "../../lib/thicknessLegend"
+import { useDrawnParts } from "../../store/usePartsContext"
 import {
 	isGlyphSection,
 	resolveSectionOutlineWidth,
@@ -119,6 +122,9 @@ export const Legend = ({
 	// (`lib/intervalLegend`).
 	const storedConfigs = useAtomValue(currentChannelConfigsAtom)
 	const modeDef = useChartModeDef()
+	// Whether point markers sit on the chart's line: a line thickness folded
+	// into a swatch then draws the point glyph across it.
+	const pointsDrawn = useDrawnParts().points
 	// The Default shape only draws on marks in glyph modes (scatter, radar,
 	// combo points) — elsewhere the Shape panel hides its picker, so a
 	// stored choice (say, a star picked back when this was a scatter) must
@@ -303,6 +309,22 @@ export const Legend = ({
 		legendCfg.position,
 		titleGrowth,
 	)
+	// How a thickness legend draws the chart's strokes (lib/thicknessLegend):
+	// in the part's one color while it has one, else the neutral swatch
+	// colors; the marks' glyph on a chart of glyphs, else a rectangle.
+	const thicknessCtx = {
+		paint: thicknessSwatchPaint({
+			configs,
+			encodings,
+			lineFallback:
+				modeDef.canvas.connectionRole === "line"
+					? theme.connectionColor
+					: (configs.defaultFill ?? DEFAULT_FILL),
+			neutralFill: resolvedAuxSwatchColor,
+			neutralStroke: textFont.color,
+		}),
+		glyphMarks: modeDef.canvas.shapeRole === "glyph",
+	}
 
 	return (
 		// data-legend-root: image export walks this subtree to recreate the
@@ -323,12 +345,7 @@ export const Legend = ({
 						// `titleChannel`; combined sections otherwise fall back to
 						// their first mapped group channel; slot sections use their
 						// slot key (a LegendChannel).
-						const keyChannel =
-							s.kind === "single"
-								? (s.titleChannel ?? s.channel)
-								: s.kind === "combined"
-									? (s.titleChannel ?? s.channels[0])
-									: s.legendKey
+						const keyChannel = sectionTitleKey(s)
 						const perLegendFont = resolveTitleFont(
 							labels.baseFont,
 							"legend",
@@ -341,7 +358,9 @@ export const Legend = ({
 									? `combined:${s.field}:${s.titleChannel ?? s.channels[0]}`
 									: s.kind === "interval"
 										? `interval:${s.highlightField}`
-										: `slot:${s.legendKey}`
+										: s.kind === "thickness"
+											? `thickness:${s.highlightField}`
+											: `slot:${s.legendKey}`
 						// Categorical sections publish their field so each entry can
 						// highlight matching marks on hover. Quantitative / temporal
 						// (gradient) and slot sections opt out — there are no discrete
@@ -351,7 +370,10 @@ export const Legend = ({
 						// column name.
 						const highlightField =
 							legendHighlightEnabled &&
-							(s.kind === "single" || s.kind === "combined" || s.kind === "interval") &&
+							(s.kind === "single" ||
+								s.kind === "combined" ||
+								s.kind === "interval" ||
+								s.kind === "thickness") &&
 							s.type !== "quantitative" &&
 							s.type !== "temporal"
 								? (s.highlightField ?? s.field)
@@ -560,6 +582,8 @@ export const Legend = ({
 								})()}
 								defaultSwatchOpacity={defaultSwatchOpacity}
 								entryColumns={entryColumns}
+								thicknessCtx={thicknessCtx}
+								thicknessPoints={pointsDrawn}
 							/>
 						)
 						return node

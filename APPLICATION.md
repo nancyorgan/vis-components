@@ -1348,7 +1348,14 @@ horizontal chart) it joins its points down the categories rather than
 left to right by their measure, so it never zigzags across the band —
 its "Show points" first / last and "Apply pattern to range" go along Y
 too (`lineOrderAxis`). Every other line, interval or not, runs left to
-right.
+right. On a chart with intervals, "Show points" counts first / last in
+the line axis's DATA order — the first category, the smallest number,
+the earliest date, whichever way the pixels run
+(`connectionSampleKey`, through `scaleDataDirection`) — the order the
+interval data labels' First / Last follow, so on a horizontal band chart
+whose dates run UP the Y axis the shown last point is the latest date,
+the same point its "Last" label marks. A chart without intervals keeps
+pixel order (left to right, top to bottom).
 Without it the choices are Error bars, Box and Bars, plus Segment once a
 From / To pair is complete and Ticks once the FIRST TWO are — its open /
 close ticks are the 1st interval and its high–low line the 2nd, so with
@@ -2251,9 +2258,11 @@ Nothing moved in storage: each thickness is still saved with the part it
 belongs to, so saved charts, themes and the API's setting paths are
 unchanged; the outline's "Vary by" adds two optional keys, and the
 Interval line's two more (`shape.intervalLineWidthField` /
-`intervalLineWidthByValue`), absent on every chart saved before them. No
-thickness "Vary by" draws a legend yet (the interval legend's line swatch
-takes a width for when one does, §8). The panels the
+`intervalLineWidthByValue`), absent on every chart saved before them.
+Every thickness "Vary by" draws a legend once its levels differ (§8,
+"Thickness legends") — the marks' outline, the line, segments and the
+Interval line alike; a "Vary by" just picked, its levels seeded at the
+single value, draws none. The panels the
 thicknesses used to sit in — Connection → Line properties, Shape, Length
 → Segment properties, Color → Regression line — each carry a link to the
 Size section instead, and the "edited" dot for a thickness lights the
@@ -3313,7 +3322,9 @@ one until then; see the first rule in §4. Controls:
   point"), which reveals a textbox of comma-separated positions along
   each line, counting from 1 at the first point (stored structured as
   `connection.pointIndices: number[]`). Custom adds no endpoint anchors
-  and ignores positions past a line's end. Drives marker visibility
+  and ignores positions past a line's end. The points are counted along
+  the line; on a chart with intervals in its axis's data order, as the
+  interval labels count them (§3.3). Drives marker visibility
   along each line — on filled area charts too, where the markers sit on
   each layer's top edge, styled by the Point fill / Point outline parts
   (§4.1; untouched = the line's color), above the fills (and, when stacked, above every separator). Filled areas
@@ -5761,7 +5772,8 @@ included (`lib/intervalLegend.ts`). Whenever the Interval fill or the
 Interval line varies by a variable — a real one, or "Intervals" (§3.3) —
 through a menu whose encoding draws a legend for the points (Color,
 Opacity, Saturation, Brightness, and Pattern: the fill's pattern, the
-line's dash), the legend has a section for it, titled by the variable
+line's dash) or through Size (the line's thickness), the legend has a
+section for it, titled by the variable
 ("Intervals" for the derived one, its entries named "from – to"), each
 swatch drawn as the interval mark looks through the same paint the
 layer draws with: a body (the Interval fill, its opacity and pattern,
@@ -5794,11 +5806,88 @@ section showing both writes both), takes no Swatches group (its swatch
 IS the mark, like a shape-glyph section's), and hovers like any
 categorical section: an entry of Intervals lights that interval and
 fades the others; a real variable's entry lights its rows' interval
-marks as it lights their points. The Interval line's thickness draws no
-section yet: the line swatch takes a width (`IntervalSwatch.lineWidth`)
-for the thickness legends to pass each level's. The Violin / box parts
-draw no legend section even when varied by a variable — the same gap,
-not yet closed.
+marks as it lights their points. The Interval line's thickness is one
+more of its members (see "Thickness legends", below): each swatch's line
+draws at its level's thickness (`IntervalSwatch.lineWidth`) — through
+Color's swatches when the thickness varies by Color's variable, in a
+section of its own when it varies by one no other section shows. The
+Violin / box parts draw no legend section even when varied by a
+variable — a gap, not yet closed.
+
+**Thickness legends.** A thickness varying by a variable is an encoding
+too, so it decodes in the legend (`lib/thicknessLegend.ts`): every
+stroke the Size menu offers a "Vary by" for — the marks' own outline
+(Point, Bar, Slice, Cell, Region, Node or Circle outline, by a variable
+or by "Interval ends"), line segments, the connecting Line (by its
+variable, or — a chart saved before `connection.thicknessField` — by
+the Connection variable its `thicknessByValue` is keyed by), and the
+Interval line (by a variable or "Intervals", as a member of the
+intervals' legend above). Stems, the density curve, the violin / box,
+the regression line and a dot map's regions take one thickness, so they
+draw none.
+- **When it counts** (`thicknessVaries`): once two of the variable's
+  levels draw at different thicknesses AND some level draws at a
+  thickness other than its untouched one. A level's thickness is what
+  its marks draw — its own, else the single thickness (0 included: that
+  level draws no stroke); its untouched one is the single thickness, or
+  under "Intervals" the thick error bar's 2.5 ×. So one thickness, a
+  "Vary by" just picked (every level seeded at the single value), every
+  level edited to the same value, or error bars varied by Intervals and
+  never edited add nothing — the rule the pattern and dash legends
+  follow ("counts once some level draws one").
+- **Combined, not duplicated**: on the variable of a section whose
+  swatches draw the marks — a Color / Outline color / Saturation /
+  Brightness / Pattern / Opacity section, or a Shape section — the
+  thickness folds into its swatches and no section is added: each glyph
+  or rectangle outlined at its level's outline thickness, the line drawn
+  across each swatch at its level's thickness (the line-chart dash
+  route, in its dash, with the point glyph where points are drawn), the
+  segment swatch at its level's thickness, the Interval line through the
+  glyph at its own (`CombinedSection.thickness` /
+  `intervalLineWidths`). So a line chart whose Color, Pattern and line
+  thickness all vary by `region` keeps one `region` section. "Combine
+  legends with same variables" off, a title of its own on the thickness
+  legend, or a variable no such section shows (a Size or Length legend
+  cannot carry it) gives it a section of its own, placed right after the
+  section on its variable, else after the rest — one per variable,
+  however many strokes vary by it, titled by the variable ("Interval
+  ends" for the derived one), its entries the levels in the order the
+  Size section lists them.
+- **Swatches**: a line sample for the Line (in its dash), the segment
+  for Segment, the marks' glyph (on a chart of glyphs) or a rectangle
+  (bars, slices, cells, regions, nodes) outlined for an outline — a line
+  through an outlined glyph when both vary by the variable. A part with
+  one color draws in it; one whose color varies by another variable
+  draws in the neutral colors — a fill in the Length · Angle · Size
+  swatch color, a stroke (outline, line, segment) in the legend's text
+  color, which reads on its background however thin — since a color
+  there would claim a meaning it doesn't have; an interval section's
+  line likewise, when the Interval line's color varies by another
+  variable than the section's. An outline is centered on the
+  glyph's or rectangle's edge, as on the marks, and the glyphs of a
+  section grow alike (`outlineSwatchRadius`) so the fill shows inside
+  the thickest. Each level draws at its true thickness up to 12 px
+  (`LEGEND_STROKE_MAX`, the most any thickness box but the Line's
+  allows); past it every level of the section scales down by one factor,
+  so their ratios hold and no swatch outgrows its row. The rows reserve
+  the widest swatch so the labels line up, and the legend's width
+  estimate budgets for it.
+- **Like any section**: each stroke has a "Legends shown" toggle named
+  for the chart's stroke — **Point outline thickness** (Bar outline …),
+  **Segment thickness**, **Line thickness**; the Interval line's is the
+  existing **Interval line** toggle — stored in the same `hidden` map
+  (`outlineWidth`, `segmentWidth`, `lineWidth`), so hiding one is a
+  saved choice like any other. A section of its own has a legend-title
+  row and a "Titles shown" box; one folded in is titled by its host.
+  Hovering an entry lights the marks with that level (points, lines,
+  segments, interval marks and ends; a bar segment or a slice by its
+  first row, the row its outline reads) and fades the rest. Horizontal
+  orientation lays it in one row, and exports draw it like every
+  section.
+
+This is a deliberate change to saved charts: one that already varied a
+thickness by a variable, with levels that differ, gains the legend on
+load. Nothing is stored for it; "Legends shown" hides it.
 
 **Hover to highlight.** Hovering a categorical legend entry publishes
 `{ field, value }` to `hoveredLegendEntryAtom`; the plot renderers read

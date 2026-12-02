@@ -1,7 +1,8 @@
 import { max } from "d3-array"
 import { DEFAULT_SHAPE_CONFIG } from "../../../lib/channelConfig"
 import { GlyphMark, resolveGlyph, stripNudge } from "../../../lib/customGlyphs"
-import { orderCategories } from "../../../lib/legendSections"
+import { orderCategories, type ThicknessFold } from "../../../lib/legendSections"
+import { legendStrokeScale, outlineSwatchRadius } from "../../../lib/thicknessLegend"
 import { uniqueValues } from "../../../lib/uniqueFieldValues"
 import { makeShapeIndexer } from "../../../lib/scales"
 import { swatchGlyphBox } from "../../../lib/swatchBox"
@@ -21,6 +22,7 @@ export const ShapeLegend = ({
 	entryColumns,
 	swatchSize,
 	highlightField,
+	thickness,
 }: LegendProps & {
 	legendFillColor: string | null | undefined
 	legendStrokeColor: string | null | undefined
@@ -30,6 +32,11 @@ export const ShapeLegend = ({
 	/** Glyph radius (px) from the Legend panel's Shape swatch size control
 	 *  (`swatchSizes.shape`). `null` / undefined = the historical 5. */
 	swatchSize?: number | null
+	/** The marks' outline thickness varying by this variable
+	 *  (`SingleSection.thickness`): each glyph outlined at its level's
+	 *  thickness, every glyph grown alike so the fill shows inside the
+	 *  thickest (`lib/thicknessLegend`). */
+	thickness?: ReadonlyArray<ThicknessFold>
 }) => {
 	const unique = orderCategories(uniqueValues(values, { type }), type, pinnedOrder)
 	const indexer = makeShapeIndexer(values, type, configs.shape)
@@ -68,14 +75,23 @@ export const ShapeLegend = ({
 	// the labels align, sized to the widest glyph among them — pointed
 	// symbols reach past the radius (see `swatchGlyphBox`) — with a 16px
 	// floor that keeps the default look unchanged.
-	const r = swatchSize ?? 5
+	const outlineFold = thickness?.find((f) => f.stroke === "outline")
+	const foldScale = outlineFold ? legendStrokeScale(Object.values(outlineFold.widths)) : 1
+	const strokeWidthOf = (v: string): number => {
+		const w = outlineFold?.widths[v]
+		return w === undefined ? (legendStrokeWidth ?? 1) : w * foldScale
+	}
+	const widestStroke = max(unique, strokeWidthOf) ?? 1
+	const r = outlineFold
+		? outlineSwatchRadius(swatchSize ?? 5, widestStroke)
+		: (swatchSize ?? 5)
 	// Swatches render centered — nudged text glyphs would sit off-center in
 	// (or clip out of) the box.
 	const glyphOf = (v: string) =>
 		stripNudge(resolveGlyph(indexer(v), configs.shape?.customGlyphs))
 	const side = Math.max(
 		16,
-		max(unique, (v) => swatchGlyphBox(glyphOf(v), r, 1)) ?? 16,
+		max(unique, (v) => swatchGlyphBox(glyphOf(v), r, outlineFold ? strokeWidthOf(v) : 1)) ?? 16,
 	)
 	const rows = unique.map((v) => {
 		const fillOverride = fillOverrides[v]
@@ -99,7 +115,7 @@ export const ShapeLegend = ({
 								fill={fill}
 								fillOpacity={fill === "none" ? 0 : defaultSwatchOpacity}
 								stroke={stroke}
-								strokeWidth={legendStrokeWidth ?? 1}
+								strokeWidth={strokeWidthOf(v)}
 							/>
 						</svg>
 					</SwatchCell>

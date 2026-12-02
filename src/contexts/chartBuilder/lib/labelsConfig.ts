@@ -259,11 +259,15 @@ export type LegendChannel =
 	// LEGEND_CHANNELS (the encoding-backed iterator). They participate in the
 	// hidden / title / font systems, which key off this union. The rug and a
 	// field-grouped density curve surface here, and the intervals' two
-	// parts while one varies by a variable (`lib/intervalLegend`).
+	// parts while one varies by a variable (`lib/intervalLegend`), and a
+	// stroke's thickness while it varies by one (`lib/thicknessLegend`).
 	| "rug"
 	| "densityCurve"
 	| "intervalFill"
 	| "intervalLine"
+	| "outlineWidth"
+	| "segmentWidth"
+	| "lineWidth"
 
 // `outlineHue` follows `hue` here so its "Legends shown" / legend-title rows
 // sit next to the fill-color ones. It's a first-class legend candidate
@@ -276,7 +280,7 @@ export type LegendChannel =
 // this exclusion.
 export type EncodingLegendChannel = Exclude<
 	LegendChannel,
-	"rug" | "densityCurve" | "intervalFill" | "intervalLine"
+	"rug" | "densityCurve" | "intervalFill" | "intervalLine" | "outlineWidth" | "segmentWidth" | "lineWidth"
 >
 
 export const LEGEND_CHANNELS: EncodingLegendChannel[] = [
@@ -307,6 +311,11 @@ export const LEGEND_FRIENDLY_NAME: Record<LegendChannel, string> = {
 	densityCurve: "Density curve",
 	intervalFill: "Interval fill",
 	intervalLine: "Interval line",
+	// Generic names; the sidebar names the stroke for the chart's mark
+	// ("Point outline thickness", "Bar outline thickness").
+	outlineWidth: "Outline thickness",
+	segmentWidth: "Segment thickness",
+	lineWidth: "Line thickness",
 }
 
 /** The slice of a chart mode's `legend` traits that drives DEFAULT legend

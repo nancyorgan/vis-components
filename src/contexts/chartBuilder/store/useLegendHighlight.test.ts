@@ -137,5 +137,17 @@ describe("groupHighlight", () => {
 		expect(groupHighlight(hl, { hue: "West" }, scales)).toEqual(
 			NEUTRAL_HIGHLIGHT
 		)
+		// …nor a column of its representative row.
+		expect(groupHighlight(hl, { hue: "West" }, scales, { region: "West" })).toEqual(
+			NEUTRAL_HIGHLIGHT
+		)
+	})
+
+	it("matches a variable no group channel carries by the mark's first row (a per-part Vary by, like the outline's thickness)", () => {
+		const hl = highlightFor("tier", "Gold")
+		expect(groupHighlight(hl, { hue: "West" }, scales, { region: "West", tier: "Gold" }).matched).toBe(true)
+		expect(groupHighlight(hl, { hue: "West" }, scales, { region: "West", tier: "Silver" }).opacityMul).toBe(
+			LEGEND_HIGHLIGHT_DIM
+		)
 	})
 })

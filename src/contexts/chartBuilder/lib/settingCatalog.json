@@ -16225,6 +16225,42 @@
 				"number"
 			]
 		},
+		"labelsConfig.fontOverrides.legend:lineWidth": {
+			"kinds": [
+				"object"
+			]
+		},
+		"labelsConfig.fontOverrides.legend:lineWidth.color": {
+			"color": true,
+			"kinds": [
+				"string"
+			]
+		},
+		"labelsConfig.fontOverrides.legend:lineWidth.family": {
+			"kinds": [
+				"string"
+			]
+		},
+		"labelsConfig.fontOverrides.legend:lineWidth.italic": {
+			"kinds": [
+				"boolean"
+			]
+		},
+		"labelsConfig.fontOverrides.legend:lineWidth.size": {
+			"kinds": [
+				"number"
+			]
+		},
+		"labelsConfig.fontOverrides.legend:lineWidth.underline": {
+			"kinds": [
+				"boolean"
+			]
+		},
+		"labelsConfig.fontOverrides.legend:lineWidth.weight": {
+			"kinds": [
+				"number"
+			]
+		},
 		"labelsConfig.fontOverrides.legend:opacity": {
 			"kinds": [
 				"object"
@@ -16293,6 +16329,42 @@
 			]
 		},
 		"labelsConfig.fontOverrides.legend:outlineHue.weight": {
+			"kinds": [
+				"number"
+			]
+		},
+		"labelsConfig.fontOverrides.legend:outlineWidth": {
+			"kinds": [
+				"object"
+			]
+		},
+		"labelsConfig.fontOverrides.legend:outlineWidth.color": {
+			"color": true,
+			"kinds": [
+				"string"
+			]
+		},
+		"labelsConfig.fontOverrides.legend:outlineWidth.family": {
+			"kinds": [
+				"string"
+			]
+		},
+		"labelsConfig.fontOverrides.legend:outlineWidth.italic": {
+			"kinds": [
+				"boolean"
+			]
+		},
+		"labelsConfig.fontOverrides.legend:outlineWidth.size": {
+			"kinds": [
+				"number"
+			]
+		},
+		"labelsConfig.fontOverrides.legend:outlineWidth.underline": {
+			"kinds": [
+				"boolean"
+			]
+		},
+		"labelsConfig.fontOverrides.legend:outlineWidth.weight": {
 			"kinds": [
 				"number"
 			]
@@ -16401,6 +16473,42 @@
 			]
 		},
 		"labelsConfig.fontOverrides.legend:saturation.weight": {
+			"kinds": [
+				"number"
+			]
+		},
+		"labelsConfig.fontOverrides.legend:segmentWidth": {
+			"kinds": [
+				"object"
+			]
+		},
+		"labelsConfig.fontOverrides.legend:segmentWidth.color": {
+			"color": true,
+			"kinds": [
+				"string"
+			]
+		},
+		"labelsConfig.fontOverrides.legend:segmentWidth.family": {
+			"kinds": [
+				"string"
+			]
+		},
+		"labelsConfig.fontOverrides.legend:segmentWidth.italic": {
+			"kinds": [
+				"boolean"
+			]
+		},
+		"labelsConfig.fontOverrides.legend:segmentWidth.size": {
+			"kinds": [
+				"number"
+			]
+		},
+		"labelsConfig.fontOverrides.legend:segmentWidth.underline": {
+			"kinds": [
+				"boolean"
+			]
+		},
+		"labelsConfig.fontOverrides.legend:segmentWidth.weight": {
 			"kinds": [
 				"number"
 			]
@@ -16687,12 +16795,22 @@
 				"boolean"
 			]
 		},
+		"labelsConfig.hiddenTitles.legend:lineWidth": {
+			"kinds": [
+				"boolean"
+			]
+		},
 		"labelsConfig.hiddenTitles.legend:opacity": {
 			"kinds": [
 				"boolean"
 			]
 		},
 		"labelsConfig.hiddenTitles.legend:outlineHue": {
+			"kinds": [
+				"boolean"
+			]
+		},
+		"labelsConfig.hiddenTitles.legend:outlineWidth": {
 			"kinds": [
 				"boolean"
 			]
@@ -16708,6 +16826,11 @@
 			]
 		},
 		"labelsConfig.hiddenTitles.legend:saturation": {
+			"kinds": [
+				"boolean"
+			]
+		},
+		"labelsConfig.hiddenTitles.legend:segmentWidth": {
 			"kinds": [
 				"boolean"
 			]
@@ -16789,12 +16912,22 @@
 				"string"
 			]
 		},
+		"labelsConfig.legendTitles.lineWidth": {
+			"kinds": [
+				"string"
+			]
+		},
 		"labelsConfig.legendTitles.opacity": {
 			"kinds": [
 				"string"
 			]
 		},
 		"labelsConfig.legendTitles.outlineHue": {
+			"kinds": [
+				"string"
+			]
+		},
+		"labelsConfig.legendTitles.outlineWidth": {
 			"kinds": [
 				"string"
 			]
@@ -16810,6 +16943,11 @@
 			]
 		},
 		"labelsConfig.legendTitles.saturation": {
+			"kinds": [
+				"string"
+			]
+		},
+		"labelsConfig.legendTitles.segmentWidth": {
 			"kinds": [
 				"string"
 			]
@@ -16955,6 +17093,16 @@
 				"right"
 			]
 		},
+		"labelsConfig.titleAlignments.legend:lineWidth": {
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"center",
+				"left",
+				"right"
+			]
+		},
 		"labelsConfig.titleAlignments.legend:opacity": {
 			"kinds": [
 				"string"
@@ -16966,6 +17114,16 @@
 			]
 		},
 		"labelsConfig.titleAlignments.legend:outlineHue": {
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"center",
+				"left",
+				"right"
+			]
+		},
+		"labelsConfig.titleAlignments.legend:outlineWidth": {
 			"kinds": [
 				"string"
 			],
@@ -16996,6 +17154,16 @@
 			]
 		},
 		"labelsConfig.titleAlignments.legend:saturation": {
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"center",
+				"left",
+				"right"
+			]
+		},
+		"labelsConfig.titleAlignments.legend:segmentWidth": {
 			"kinds": [
 				"string"
 			],
@@ -17131,12 +17299,22 @@
 				"number"
 			]
 		},
+		"labelsConfig.titleAngles.legend:lineWidth": {
+			"kinds": [
+				"number"
+			]
+		},
 		"labelsConfig.titleAngles.legend:opacity": {
 			"kinds": [
 				"number"
 			]
 		},
 		"labelsConfig.titleAngles.legend:outlineHue": {
+			"kinds": [
+				"number"
+			]
+		},
+		"labelsConfig.titleAngles.legend:outlineWidth": {
 			"kinds": [
 				"number"
 			]
@@ -17152,6 +17330,11 @@
 			]
 		},
 		"labelsConfig.titleAngles.legend:saturation": {
+			"kinds": [
+				"number"
+			]
+		},
+		"labelsConfig.titleAngles.legend:segmentWidth": {
 			"kinds": [
 				"number"
 			]
@@ -17432,6 +17615,26 @@
 				"number"
 			]
 		},
+		"labelsConfig.titleOffsets.legend:lineWidth": {
+			"kinds": [
+				"object"
+			]
+		},
+		"labelsConfig.titleOffsets.legend:lineWidth.distance": {
+			"kinds": [
+				"number"
+			]
+		},
+		"labelsConfig.titleOffsets.legend:lineWidth.x": {
+			"kinds": [
+				"number"
+			]
+		},
+		"labelsConfig.titleOffsets.legend:lineWidth.y": {
+			"kinds": [
+				"number"
+			]
+		},
 		"labelsConfig.titleOffsets.legend:opacity": {
 			"kinds": [
 				"object"
@@ -17468,6 +17671,26 @@
 			]
 		},
 		"labelsConfig.titleOffsets.legend:outlineHue.y": {
+			"kinds": [
+				"number"
+			]
+		},
+		"labelsConfig.titleOffsets.legend:outlineWidth": {
+			"kinds": [
+				"object"
+			]
+		},
+		"labelsConfig.titleOffsets.legend:outlineWidth.distance": {
+			"kinds": [
+				"number"
+			]
+		},
+		"labelsConfig.titleOffsets.legend:outlineWidth.x": {
+			"kinds": [
+				"number"
+			]
+		},
+		"labelsConfig.titleOffsets.legend:outlineWidth.y": {
 			"kinds": [
 				"number"
 			]
@@ -17528,6 +17751,26 @@
 			]
 		},
 		"labelsConfig.titleOffsets.legend:saturation.y": {
+			"kinds": [
+				"number"
+			]
+		},
+		"labelsConfig.titleOffsets.legend:segmentWidth": {
+			"kinds": [
+				"object"
+			]
+		},
+		"labelsConfig.titleOffsets.legend:segmentWidth.distance": {
+			"kinds": [
+				"number"
+			]
+		},
+		"labelsConfig.titleOffsets.legend:segmentWidth.x": {
+			"kinds": [
+				"number"
+			]
+		},
+		"labelsConfig.titleOffsets.legend:segmentWidth.y": {
 			"kinds": [
 				"number"
 			]
@@ -17898,6 +18141,26 @@
 				"top"
 			]
 		},
+		"labelsConfig.titlePlacements.legend:lineWidth": {
+			"kinds": [
+				"object"
+			]
+		},
+		"labelsConfig.titlePlacements.legend:lineWidth.horizontal": {
+			"kinds": [
+				"boolean"
+			]
+		},
+		"labelsConfig.titlePlacements.legend:lineWidth.side": {
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"left",
+				"right",
+				"top"
+			]
+		},
 		"labelsConfig.titlePlacements.legend:opacity": {
 			"kinds": [
 				"object"
@@ -17929,6 +18192,26 @@
 			]
 		},
 		"labelsConfig.titlePlacements.legend:outlineHue.side": {
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"left",
+				"right",
+				"top"
+			]
+		},
+		"labelsConfig.titlePlacements.legend:outlineWidth": {
+			"kinds": [
+				"object"
+			]
+		},
+		"labelsConfig.titlePlacements.legend:outlineWidth.horizontal": {
+			"kinds": [
+				"boolean"
+			]
+		},
+		"labelsConfig.titlePlacements.legend:outlineWidth.side": {
 			"kinds": [
 				"string"
 			],
@@ -17989,6 +18272,26 @@
 			]
 		},
 		"labelsConfig.titlePlacements.legend:saturation.side": {
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"left",
+				"right",
+				"top"
+			]
+		},
+		"labelsConfig.titlePlacements.legend:segmentWidth": {
+			"kinds": [
+				"object"
+			]
+		},
+		"labelsConfig.titlePlacements.legend:segmentWidth.horizontal": {
+			"kinds": [
+				"boolean"
+			]
+		},
+		"labelsConfig.titlePlacements.legend:segmentWidth.side": {
 			"kinds": [
 				"string"
 			],
@@ -18296,6 +18599,16 @@
 				"top"
 			]
 		},
+		"labelsConfig.titleVerticalAlignments.legend:lineWidth": {
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"bottom",
+				"middle",
+				"top"
+			]
+		},
 		"labelsConfig.titleVerticalAlignments.legend:opacity": {
 			"kinds": [
 				"string"
@@ -18307,6 +18620,16 @@
 			]
 		},
 		"labelsConfig.titleVerticalAlignments.legend:outlineHue": {
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"bottom",
+				"middle",
+				"top"
+			]
+		},
+		"labelsConfig.titleVerticalAlignments.legend:outlineWidth": {
 			"kinds": [
 				"string"
 			],
@@ -18337,6 +18660,16 @@
 			]
 		},
 		"labelsConfig.titleVerticalAlignments.legend:saturation": {
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"bottom",
+				"middle",
+				"top"
+			]
+		},
+		"labelsConfig.titleVerticalAlignments.legend:segmentWidth": {
 			"kinds": [
 				"string"
 			],
@@ -18472,12 +18805,22 @@
 				"number"
 			]
 		},
+		"labelsConfig.titleWraps.legend:lineWidth": {
+			"kinds": [
+				"number"
+			]
+		},
 		"labelsConfig.titleWraps.legend:opacity": {
 			"kinds": [
 				"number"
 			]
 		},
 		"labelsConfig.titleWraps.legend:outlineHue": {
+			"kinds": [
+				"number"
+			]
+		},
+		"labelsConfig.titleWraps.legend:outlineWidth": {
 			"kinds": [
 				"number"
 			]
@@ -18493,6 +18836,11 @@
 			]
 		},
 		"labelsConfig.titleWraps.legend:saturation": {
+			"kinds": [
+				"number"
+			]
+		},
+		"labelsConfig.titleWraps.legend:segmentWidth": {
 			"kinds": [
 				"number"
 			]
@@ -18981,12 +19329,22 @@
 				"boolean"
 			]
 		},
+		"legendConfig.hidden.lineWidth": {
+			"kinds": [
+				"boolean"
+			]
+		},
 		"legendConfig.hidden.opacity": {
 			"kinds": [
 				"boolean"
 			]
 		},
 		"legendConfig.hidden.outlineHue": {
+			"kinds": [
+				"boolean"
+			]
+		},
+		"legendConfig.hidden.outlineWidth": {
 			"kinds": [
 				"boolean"
 			]
@@ -19002,6 +19360,11 @@
 			]
 		},
 		"legendConfig.hidden.saturation": {
+			"kinds": [
+				"boolean"
+			]
+		},
+		"legendConfig.hidden.segmentWidth": {
 			"kinds": [
 				"boolean"
 			]

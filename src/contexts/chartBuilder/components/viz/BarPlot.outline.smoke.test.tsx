@@ -78,6 +78,9 @@ const mount = () =>
 
 const markRectStrokes = (container: HTMLElement) =>
 	[...container.querySelectorAll("rect")]
+		// The legend's swatches (a thickness legend outlines its rectangles)
+		// are not marks.
+		.filter((r) => !r.closest("[data-legend-root]"))
 		.map((r) => ({
 			stroke: r.getAttribute("stroke"),
 			strokeWidth: r.getAttribute("stroke-width"),

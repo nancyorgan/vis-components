@@ -72,10 +72,11 @@ const mount = (encodings: Partial<Encodings>, shape: Record<string, unknown> = V
 	).container
 }
 
-/** The stroke widths of everything drawn in the outline color, sorted. */
+/** The stroke widths of every MARK drawn in the outline color, sorted —
+ *  the legend's swatches, which decode the thickness, left out. */
 const outlineWidths = (container: HTMLElement): string[] =>
 	[...container.querySelectorAll("svg *")]
-		.filter((el) => el.getAttribute("stroke") === OUTLINE)
+		.filter((el) => el.getAttribute("stroke") === OUTLINE && !el.closest("[data-legend-root]"))
 		.map((el) => el.getAttribute("stroke-width") ?? "")
 		.sort()
 

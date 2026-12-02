@@ -218,13 +218,16 @@ const channelFieldName = (
 /** Highlight for an AGGREGATED mark (Bar / Area / Pie slice) keyed by channel
  * rather than a raw row. `groupValues` maps encoding channel → the slice's
  * category value; the aesthetic scales resolve each channel to its mapped
- * field name. Returns the neutral result when the hovered legend field isn't
- * one of this slice's group channels, so an unrelated hover never touches the
- * chart. */
+ * field name. A hovered variable no group channel carries — one a per-part
+ * "Vary by" reads, like the outline's thickness — matches the mark's
+ * representative row (`repRow`, its first), the row that part resolves off.
+ * Returns the neutral result when the hovered legend field is neither, so an
+ * unrelated hover never touches the chart. */
 export const groupHighlight = (
 	highlight: LegendHighlight | null,
 	groupValues: Record<string, string | undefined>,
-	aestheticScales: AestheticScales
+	aestheticScales: AestheticScales,
+	repRow?: Record<string, unknown>
 ): MarkHighlight => {
 	if (!highlight) return NEUTRAL_HIGHLIGHT
 	for (const channel of Object.keys(groupValues)) {
@@ -232,5 +235,7 @@ export const groupHighlight = (
 			return highlight.resolve(groupValues[channel])
 		}
 	}
-	return NEUTRAL_HIGHLIGHT
+	return repRow && highlight.field in repRow
+		? highlight.resolve(repRow[highlight.field])
+		: NEUTRAL_HIGHLIGHT
 }

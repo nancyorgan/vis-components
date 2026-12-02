@@ -1101,7 +1101,10 @@ const renderWedgesForStack = (
 		const mh = groupHighlight(
 			deps.highlight,
 			slice.groupValues,
-			deps.aestheticScales
+			deps.aestheticScales,
+			// A per-part "Vary by" (the outline's thickness) reads the
+			// wedge's first row, and so does its hover.
+			slice.rows?.[0]
 		)
 		const opacity = resolved.opacity * mh.opacityMul
 		const fillProp = mh.fill ?? baseFillProp

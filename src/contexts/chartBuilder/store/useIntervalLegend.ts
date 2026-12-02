@@ -6,8 +6,10 @@ import {
 	intervalLegendMembers,
 	type IntervalLegendKey,
 } from "../lib/intervalLegend"
+import { effectiveType } from "../lib/fieldType"
 import { DEFAULT_LEGEND_CONFIG, resolveLegendHidden } from "../lib/labelsConfig"
 import { planLegendSections, type IntervalSection } from "../lib/legendSections"
+import { fieldLevels } from "../lib/thicknessVaryBy"
 import {
 	currentChannelConfigsAtom,
 	currentEncodingsAtom,
@@ -51,6 +53,11 @@ export const useIntervalLegend = (): {
 			plan,
 			stored: configs,
 			patternField: storedEncodings.pattern?.field ?? null,
+			// The thickness "Vary by" lists its levels as the Size section does.
+			levelsOf: (n) =>
+				dataset?.fields.some((f) => f.name === n)
+					? fieldLevels(dataset.rows, n, effectiveType(dataset, n, overrides), levelOrders[n])
+					: [],
 		})
 		const mapped = [...new Set(members.map((m) => INTERVAL_LEGEND_KEYS[m.side]))]
 		const merged = { ...DEFAULT_LEGEND_CONFIG, ...legendCfg }

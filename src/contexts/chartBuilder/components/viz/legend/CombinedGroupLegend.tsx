@@ -1,3 +1,4 @@
+import { max } from "d3-array"
 import { rgb as d3Rgb } from "d3-color"
 import {
 	DEFAULT_FILL,
@@ -28,7 +29,14 @@ import {
 	type GroupChannel,
 	orderCategories,
 	sampleRampCssStops,
+	type ThicknessFold,
 } from "../../../lib/legendSections"
+import {
+	legendStrokeScale,
+	outlineSwatchRadius,
+	type ThicknessStroke,
+	type ThicknessSwatchPaint,
+} from "../../../lib/thicknessLegend"
 import type { FieldType } from "../../../lib/types"
 import { uniqueValues } from "../../../lib/uniqueFieldValues"
 import {
@@ -175,7 +183,20 @@ type CombinedGroupLegendProps = ReversibleLegendProps & {
 	/** The Interval line, where it varies by this section's variable with a
 	 *  look of its own (`CombinedSection.intervalLine`): each category's
 	 *  line, drawn across its swatch (the line-chart dash route). */
-	intervalLineFor?: (value: string) => { stroke: string; opacity: number; dash: string | null } | null
+	intervalLineFor?: (
+		value: string
+	) => { stroke: string; opacity: number; dash: string | null; width?: number } | null
+	/** Strokes whose thickness varies by this section's variable
+	 *  (`CombinedSection.thickness`): each swatch draws them at its level's
+	 *  thickness — the glyph or rectangle outlined, the line across it (the
+	 *  line-chart dash route), the segment as the swatch. */
+	thickness?: ReadonlyArray<ThicknessFold>
+	/** The line's dash and the segment's cap for a folded stroke the swatch
+	 *  had no route for (`thicknessSwatchPaint`). */
+	thicknessPaint?: ThicknessSwatchPaint | null
+	/** Point markers sit on the chart's line, so a folded line draws its
+	 *  point glyph across it. */
+	thicknessPoints?: boolean
 }
 
 // Exported so smoke tests can prop-drive the component without spinning
@@ -214,6 +235,9 @@ export const CombinedGroupLegend = ({
 	segmentSwatch = null,
 	rampStyle = null,
 	intervalLineFor,
+	thickness,
+	thicknessPaint = null,
+	thicknessPoints = false,
 }: CombinedGroupLegendProps) => {
 	const hasHue = channels.includes("hue")
 	const hasOutline = channels.includes("outlineHue")
@@ -354,6 +378,25 @@ export const CombinedGroupLegend = ({
 	const shapeStrokeOverrides = configs.shape?.strokeOverrides ?? {}
 	const shapeOutlineColor =
 		configs.shape?.outlineColor ?? DEFAULT_SHAPE_CONFIG.outlineColor
+	// Folded thicknesses (lib/thicknessLegend): each level's stroke width,
+	// every stroke scaled by one factor so the widest stays in its row.
+	const foldScale =
+		thickness && thickness.length > 0
+			? legendStrokeScale(thickness.flatMap((f) => Object.values(f.widths)))
+			: 1
+	const foldWidth = (stroke: ThicknessStroke, v: string): number | null => {
+		const w = thickness?.find((f) => f.stroke === stroke)?.widths[v]
+		return w === undefined ? null : w * foldScale
+	}
+	const outlineFold = thickness?.find((f) => f.stroke === "outline")
+	const outlineFoldWidest = outlineFold
+		? (max(Object.values(outlineFold.widths)) ?? 0) * foldScale
+		: 0
+	// Every glyph of the section grows alike so the fill shows inside the
+	// thickest outline (`outlineSwatchRadius`); only the outline differs.
+	const entrySwatchSize = outlineFold
+		? outlineSwatchRadius(swatchSize ?? 5, outlineFoldWidest)
+		: swatchSize
 
 	const buildEntry = (v: string) => {
 		let color = hasHue ? defaultFill : noHueSwatchFill
@@ -544,11 +587,29 @@ export const CombinedGroupLegend = ({
 				}
 			}
 		}
+		// The line's thickness varying by this variable: the line across the
+		// swatch at its level's thickness (the dash route), in its dash.
+		const lineWidth = foldWidth("line", v)
+		if (lineWidth !== null)
+			dash = dash
+				? { ...dash, strokeWidth: lineWidth }
+				: {
+						strokeDashArray: thicknessPaint?.lineDash ?? null,
+						stroke: color,
+						strokeWidth: lineWidth,
+						glyph: thicknessPoints,
+					}
 		// The Interval line varying by this variable with a look of its own:
 		// its line across the swatch, as a line chart's swatch draws its line.
 		if (!dash && intervalLineFor) {
 			const line = intervalLineFor(v)
-			if (line) dash = { strokeDashArray: line.dash, stroke: line.stroke, strokeOpacity: line.opacity }
+			if (line)
+				dash = {
+					strokeDashArray: line.dash,
+					stroke: line.stroke,
+					strokeOpacity: line.opacity,
+					...(line.width !== undefined ? { strokeWidth: line.width } : {}),
+				}
 		}
 		// Segment scatter with pattern in the section: the swatch is the
 		// segment itself. Fill mode keeps `pattern` as the stroke paint; dash
@@ -590,6 +651,18 @@ export const CombinedGroupLegend = ({
 				segment = { ...segmentSwatch, dashArray, gapColor }
 			}
 		}
+		// The segments' thickness varying by this variable: the swatch is the
+		// segment, at its level's thickness.
+		const segmentWidth = foldWidth("segment", v)
+		if (segmentWidth !== null)
+			segment = segment
+				? { ...segment, thickness: segmentWidth }
+				: {
+						thickness: segmentWidth,
+						cap: thicknessPaint?.segmentCap ?? "round",
+						dashArray: null,
+						gapColor: null,
+					}
 		// Size the glyph by the area channel (ordinal combined section). Force a
 		// glyph so the varying radius is visible — reuse the shape descriptor
 		// when one exists (shape / outline channel), else synthesize the
@@ -629,9 +702,17 @@ export const CombinedGroupLegend = ({
 		// `shape` descriptor (that already carries its own stroke); for the
 		// rectangle / swatch-shape glyph the border shows the line color. The
 		// user's Swatch outline fills in when no encoded stroke claims the border.
+		// The marks' outline thickness varying by this variable: the glyph
+		// (grown alike for every entry) or the rectangle outlined at its
+		// level's thickness, in the marks' outline color for the category.
+		const thicknessOutline = foldWidth("outline", v)
+		if (thicknessOutline !== null && shape && areaR === null)
+			shape = { ...shape, size: outlineSwatchRadius(shape.size ?? 5, outlineFoldWidest) }
 		const splitStroke = shape ? null : splitOutlineStrokeFor(v, color)
 		const outlineStroke =
-			splitStroke ?? (shape ? null : (swatchOutline?.color ?? null))
+			thicknessOutline !== null && !shape
+				? (outlineRuleColor ?? outlineScaleColor ?? shapeOutlineColor)
+				: (splitStroke ?? (shape ? null : (swatchOutline?.color ?? null)))
 		const outlineWidth = splitStroke ? null : (swatchOutline?.width ?? null)
 		return {
 			color,
@@ -642,6 +723,7 @@ export const CombinedGroupLegend = ({
 			segment,
 			outlineStroke,
 			outlineWidth,
+			...(thicknessOutline !== null ? { thicknessOutline } : {}),
 		}
 	}
 
@@ -970,7 +1052,7 @@ export const CombinedGroupLegend = ({
 								key={s}
 								className="vc-legend-hentry flex flex-shrink-0 flex-row items-center gap-1.5"
 							>
-								<ComposedSwatch {...entry} swatchShape={swatchShape} swatchSize={swatchSize} />
+								<ComposedSwatch {...entry} swatchShape={swatchShape} swatchSize={entrySwatchSize} />
 								<span className="vc-legend-label whitespace-nowrap">
 									{fmt(s, i)}
 								</span>
@@ -984,7 +1066,7 @@ export const CombinedGroupLegend = ({
 		// reserved column so the labels align.
 		const stopSwatchCol = swatchColumnWidth(
 			stopEntries.map(({ entry }) =>
-				composedSwatchSize({ ...entry, swatchShape, swatchSize }),
+				composedSwatchSize({ ...entry, swatchShape, swatchSize: entrySwatchSize }),
 			),
 		)
 		return (
@@ -993,7 +1075,7 @@ export const CombinedGroupLegend = ({
 					return (
 						<div key={s} className="flex items-center gap-2">
 							<SwatchCell minWidth={stopSwatchCol}>
-								<ComposedSwatch {...entry} swatchShape={swatchShape} swatchSize={swatchSize} />
+								<ComposedSwatch {...entry} swatchShape={swatchShape} swatchSize={entrySwatchSize} />
 							</SwatchCell>
 							<span className="min-w-0 truncate">{fmt(s, i)}</span>
 						</div>
@@ -1012,7 +1094,7 @@ export const CombinedGroupLegend = ({
 	// each swatch in it so the labels align.
 	const swatchColWidth = swatchColumnWidth(
 		entries.map(({ entry }) =>
-			composedSwatchSize({ ...entry, swatchShape, swatchSize }),
+			composedSwatchSize({ ...entry, swatchShape, swatchSize: entrySwatchSize }),
 		),
 	)
 	if (orientation === "horizontal") {
@@ -1022,7 +1104,7 @@ export const CombinedGroupLegend = ({
 					return (
 						<EntryHoverWrap key={v} field={highlightField} value={v}>
 							<div className="vc-legend-hentry flex flex-shrink-0 flex-row items-center gap-1.5">
-								<ComposedSwatch {...entry} swatchShape={swatchShape} swatchSize={swatchSize} />
+								<ComposedSwatch {...entry} swatchShape={swatchShape} swatchSize={entrySwatchSize} />
 								<span className="vc-legend-label whitespace-nowrap" data-legend-label={v}>
 									{v}
 								</span>
@@ -1036,7 +1118,7 @@ export const CombinedGroupLegend = ({
 	return renderEntryList(
 		entries.map(({ v, entry }) => {
 			const swatch = (
-				<ComposedSwatch {...entry} swatchShape={swatchShape} swatchSize={swatchSize} />
+				<ComposedSwatch {...entry} swatchShape={swatchShape} swatchSize={entrySwatchSize} />
 			)
 			return (
 				<EntryHoverWrap key={v} field={highlightField} value={v}>

@@ -3,6 +3,27 @@ import {
 	type ChannelConfigs,
 } from "./channelConfig"
 import { sampleConnectionPointIndices } from "./dataLabelsLayout"
+import { scaleDataDirection, type PositionScale } from "./scales"
+
+/** The key "Show points" orders a line's points by to pick its first /
+ *  last / every-Nth: their position along the axis the line runs. On a
+ *  chart with intervals that is the axis's DATA order (`scaleDataDirection`)
+ *  — the first category, the smallest number, the earliest date first,
+ *  whichever way the pixels run (dates and numbers run UP a horizontal
+ *  chart's Y) — the order the interval data labels' first / last follow, so
+ *  the labelled "last" point is the shown "last" point. Any other chart
+ *  keeps pixel order: left to right, top to bottom. */
+export const connectionSampleKey = (args: {
+	lineAxis: "x" | "y"
+	/** The scale of the axis the line runs along. */
+	axisScale: PositionScale
+	/** The chart draws intervals (`resolveIntervalPlan` non-null). */
+	intervals: boolean
+}): ((mark: { cx: number; cy: number }) => number) => {
+	const { lineAxis, axisScale, intervals } = args
+	const sign = intervals ? scaleDataDirection(axisScale) : 1
+	return lineAxis === "x" ? (m) => m.cx * sign : (m) => m.cy * sign
+}
 
 /** Decide which marks should render a POINT MARKER when a connection field
  *  is mapped. Returns `null` when no sampling applies (every mark renders)

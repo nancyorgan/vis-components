@@ -1501,8 +1501,9 @@ const buildRects = ({
 	// rest. Maps the hovered field back to whichever group channel carries it
 	// via the aesthetic scales.
 	const sliceHighlight = (
-		groupValues: Partial<Record<GroupChannel, string>>
-	): MarkHighlight => groupHighlight(highlight, groupValues, aestheticScales)
+		groupValues: Partial<Record<GroupChannel, string>>,
+		repRow?: Record<string, unknown>
+	): MarkHighlight => groupHighlight(highlight, groupValues, aestheticScales, repRow)
 	// Each segment's outline — its color (rule, Outline variable, or the one
 	// outline color), saturation / brightness, opacity and thickness — through the
 	// resolver every mark's outline shares (`lib/markOutline`). A segment is
@@ -1575,7 +1576,9 @@ const buildRects = ({
 			const measureOpacity = measureOpacityScale
 				? measureOpacityScale(slice.value)
 				: null
-			const mh = sliceHighlight(slice.groupValues)
+			// A per-part "Vary by" (the outline's thickness) reads the
+			// segment's first row, and so does its hover.
+			const mh = sliceHighlight(slice.groupValues, slice.rows?.[0])
 			const opacity = (measureOpacity ?? layer.opacity) * mh.opacityMul
 			// Highlight recolor repaints the fill; highlight outline overrides
 			// the stroke and thickens it.

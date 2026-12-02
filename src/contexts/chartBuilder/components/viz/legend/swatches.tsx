@@ -580,8 +580,17 @@ export type ComposedSwatchProps = {
 	/** When set, draws a horizontal line segment across the swatch with
 	 *  the given SVG stroke-dasharray. Used to show line-chart dash
 	 *  patterns alongside the shape pattern in a combined legend. `null`
-	 *  for the array means solid. */
-	dash?: { strokeDashArray: string | null; stroke: string; strokeOpacity?: number } | null
+	 *  for the array means solid. `strokeWidth` is the line's thickness
+	 *  (1.5 when absent; a thickness legend passes each level's), and
+	 *  `glyph: false` drops the point glyph behind it (a line with no
+	 *  points). */
+	dash?: {
+		strokeDashArray: string | null
+		stroke: string
+		strokeOpacity?: number
+		strokeWidth?: number
+		glyph?: boolean
+	} | null
 	/** Scatter line segments (Length / Angle marks, no connection): the
 	 *  swatch is a stroke at the chart's segment thickness, painted with the
 	 *  pattern tile (`pattern` set) or dashed (`dashArray`), like the marks.
@@ -601,6 +610,12 @@ export type ComposedSwatchProps = {
 	/** Border width (px) for `outlineStroke`. Defaults to 1.5 (the historical
 	 *  split-outline width); the user's Swatch outline setting passes its own. */
 	outlineWidth?: number | null
+	/** The marks' outline thickness this swatch decodes (a thickness
+	 *  legend, `lib/thicknessLegend`): the glyph's or the rectangle's
+	 *  outline draws at it, centered on its edge as on the marks, and the
+	 *  box grows by it so the outline is never cut off. Absent = the
+	 *  swatch's own outline rules. */
+	thicknessOutline?: number | null
 }
 
 /** The point glyph the line-chart (dash) swatch draws behind its dashed
@@ -624,7 +639,7 @@ const dashPointGlyph = ({
 export const composedSwatchSize = (
 	props: ComposedSwatchProps,
 ): { w: number; h: number } => {
-	const { shape, dash, swatchShape, swatchSize, outlineStroke, outlineWidth } =
+	const { shape, dash, swatchShape, swatchSize, outlineStroke, outlineWidth, thicknessOutline } =
 		props
 	if (props.segment) {
 		const { w, h } = segmentSwatchBox(props.segment.thickness, props.segment.cap)
@@ -637,13 +652,14 @@ export const composedSwatchSize = (
 		const r = shape?.size ?? swatchSize ?? 4.5
 		// The "line" swatch shape (or a synthesized line descriptor) reads as a
 		// pure dashed stroke — no point glyph behind it to make room for.
-		const showGlyph = swatchShape !== "line" && !shape?.line
+		const showGlyph = dashShowsGlyph(props)
 		const box = showGlyph
-			? swatchGlyphBox(dashPointGlyph(props), r, 1)
+			? swatchGlyphBox(dashPointGlyph(props), r, thicknessOutline ?? 1)
 			: (r + SWATCH_BOX_PAD) * 2
 		// Keep extra horizontal room so the dashed line still reads as a line
-		// beside larger symbols.
-		return { w: Math.max(22, box + 8), h: Math.max(14, box) }
+		// beside larger symbols; a thick line keeps clear of the box's edges.
+		const lineH = dash.strokeWidth !== undefined ? Math.ceil(dash.strokeWidth) + 4 : 0
+		return { w: Math.max(22, box + 8), h: Math.max(14, box, lineH) }
 	}
 	if (shape) {
 		// 16px floor keeps the default look unchanged.
@@ -653,7 +669,7 @@ export const composedSwatchSize = (
 			swatchGlyphBox(
 				shape.line ? "line" : (shape.glyph ?? shape.idx),
 				r,
-				shape.strokeWidth ?? 1,
+				thicknessOutline ?? shape.strokeWidth ?? 1,
 			),
 		)
 		return { w: side, h: side }
@@ -663,16 +679,32 @@ export const composedSwatchSize = (
 		const side = swatchGlyphBox(
 			swatchShape,
 			r,
-			outlineStroke ? (outlineWidth ?? 1.5) : 0,
+			thicknessOutline ?? (outlineStroke ? (outlineWidth ?? 1.5) : 0),
 		)
 		return { w: side, h: side }
 	}
 	// Default-rectangle dimensions. The swatch-size picker (radius-like, 5 =
 	// historical) scales them proportionally so the rectangle honors the size
-	// control just like the shaped glyphs do.
+	// control just like the shaped glyphs do. A thickness outline is
+	// centered on the rectangle's edge, as on a bar: the box grows by half
+	// its width on each side and the fill inside it shrinks by the other half.
 	const rectScale = (swatchSize ?? 5) / 5
-	return { w: Math.round(18 * rectScale), h: Math.round(12 * rectScale) }
+	const grow = thicknessOutline ?? 0
+	return {
+		w: Math.round(18 * rectScale + grow),
+		h: Math.round(12 * rectScale + grow),
+	}
 }
+
+/** The dash route draws its point glyph: not for the "line" swatch shape
+ *  (or a synthesized line descriptor), nor for a line drawn without points
+ *  (`dash.glyph === false`). */
+const dashShowsGlyph = ({
+	shape,
+	swatchShape,
+	dash,
+}: Pick<ComposedSwatchProps, "shape" | "swatchShape" | "dash">): boolean =>
+	swatchShape !== "line" && !shape?.line && dash?.glyph !== false
 
 /** Column width (px) a stacked entry list reserves for its swatches so the
  *  labels align: the widest swatch when the swatches differ in width (area-
@@ -696,6 +728,7 @@ export const ComposedSwatch = (props: ComposedSwatchProps) => {
 		swatchSize,
 		outlineStroke,
 		outlineWidth,
+		thicknessOutline,
 	} = props
 	const { w, h } = composedSwatchSize(props)
 	// Segment scatter: the swatch IS a segment — pattern tile as the stroke
@@ -736,7 +769,7 @@ export const ComposedSwatch = (props: ComposedSwatchProps) => {
 		const cy = lh / 2
 		// The "line" swatch shape (or a synthesized line descriptor) reads as a
 		// pure dashed stroke — skip the point glyph behind it.
-		const showGlyph = swatchShape !== "line" && !shape?.line
+		const showGlyph = dashShowsGlyph(props)
 		const pointGlyph = dashPointGlyph(props)
 		const patId = pattern ? `legend-combined-${pattern.svgId}` : null
 		const shapeFill = pattern
@@ -747,7 +780,9 @@ export const ComposedSwatch = (props: ComposedSwatchProps) => {
 		// draws one, else the historical 1px self-colored edge.
 		const shapeStroke = shape?.stroke ?? outlineStroke ?? color
 		const shapeStrokeWidth =
-			shape?.strokeWidth ?? (shape ? 1 : outlineStroke ? (outlineWidth ?? 1.5) : 1)
+			thicknessOutline ??
+			shape?.strokeWidth ??
+			(shape ? 1 : outlineStroke ? (outlineWidth ?? 1.5) : 1)
 		return (
 			<svg
 				width={lw}
@@ -776,7 +811,7 @@ export const ComposedSwatch = (props: ComposedSwatchProps) => {
 					y2={cy}
 					stroke={dash.stroke}
 					strokeOpacity={dash.strokeOpacity}
-					strokeWidth={1.5}
+					strokeWidth={dash.strokeWidth ?? 1.5}
 					strokeLinecap="butt"
 					strokeDasharray={dash.strokeDashArray ?? undefined}
 				/>
@@ -846,7 +881,7 @@ export const ComposedSwatch = (props: ComposedSwatchProps) => {
 						fill={patId ? `url(#${patId})` : shape.fill}
 						fillOpacity={shape.fill === "none" ? 0 : 1}
 						stroke={shape.stroke}
-						strokeWidth={shape.strokeWidth ?? 1}
+						strokeWidth={thicknessOutline ?? shape.strokeWidth ?? 1}
 					/>
 				)}
 			</svg>
@@ -897,7 +932,9 @@ export const ComposedSwatch = (props: ComposedSwatchProps) => {
 						d={symbolPath(swatchShape, r)}
 						fill={fill}
 						stroke={outlineStroke ?? undefined}
-						strokeWidth={outlineStroke ? (outlineWidth ?? 1.5) : undefined}
+						strokeWidth={
+							outlineStroke ? (thicknessOutline ?? outlineWidth ?? 1.5) : undefined
+						}
 					/>
 				)}
 			</svg>
@@ -905,6 +942,38 @@ export const ComposedSwatch = (props: ComposedSwatchProps) => {
 	}
 	if (pattern) {
 		const patId = `legend-combined-${pattern.svgId}`
+		// A thickness outline, centered on the tile's edge (the box grew by it).
+		const t = thicknessOutline && outlineStroke ? thicknessOutline : 0
+		if (t > 0)
+			return (
+				<svg
+					width={w}
+					height={h}
+					className="flex-shrink-0"
+					style={{ opacity }}
+					aria-hidden="true"
+				>
+					<defs>
+						<PatternTile
+							id={patId}
+							paletteIdx={pattern.paletteIdx}
+							bgColor={pattern.bg}
+							inkColor={pattern.ink}
+							scale={pattern.scale}
+							rotation={pattern.rotation}
+						/>
+					</defs>
+					<rect
+						x={t / 2}
+						y={t / 2}
+						width={w - t}
+						height={h - t}
+						fill={`url(#${patId})`}
+						stroke={outlineStroke ?? undefined}
+						strokeWidth={t}
+					/>
+				</svg>
+			)
 		return (
 			<svg
 				width={w}
@@ -929,6 +998,32 @@ export const ComposedSwatch = (props: ComposedSwatchProps) => {
 					fill={`url(#${patId})`}
 					stroke={outlineStroke ?? undefined}
 					strokeWidth={outlineStroke ? (outlineWidth ?? 1.5) : undefined}
+				/>
+			</svg>
+		)
+	}
+	// A thickness outline: an SVG rectangle with the stroke centered on its
+	// edge, as on a bar (a CSS border would sit wholly inside the box, and an
+	// image export redraws a border as a centered stroke anyway).
+	if (thicknessOutline != null && outlineStroke) {
+		const t = thicknessOutline
+		return (
+			<svg
+				width={w}
+				height={h}
+				className="flex-shrink-0"
+				style={{ opacity }}
+				aria-hidden="true"
+			>
+				<rect
+					x={t / 2}
+					y={t / 2}
+					width={w - t}
+					height={h - t}
+					rx={1}
+					fill={color}
+					stroke={outlineStroke}
+					strokeWidth={t}
 				/>
 			</svg>
 		)

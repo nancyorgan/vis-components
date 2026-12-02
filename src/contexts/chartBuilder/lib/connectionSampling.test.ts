@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest"
 
 import type { ChannelConfigs, ConnectionConfig } from "./channelConfig"
+import { scaleLinear, scalePoint } from "d3-scale"
+
 import {
+	connectionSampleKey,
 	formatPointIndices,
 	parsePointIndices,
 	sampleMarkersByConnection,
@@ -85,5 +88,26 @@ describe("parsePointIndices / formatPointIndices", () => {
 		expect(formatPointIndices([1, 4, 7])).toBe("1, 4, 7")
 		expect(parsePointIndices(formatPointIndices([3, 1]))).toEqual([3, 1])
 		expect(formatPointIndices([])).toBe("")
+	})
+})
+
+describe("connectionSampleKey — the order Show points reads a line in", () => {
+	// Numbers run UP a Y axis: the smallest value at the bottom (larger px).
+	const numbersUp = scaleLinear().domain([0, 10]).range([300, 0])
+	const top = { cx: 0, cy: 10 }
+	const bottom = { cx: 0, cy: 290 }
+	it("follows the axis's data order on a chart with intervals", () => {
+		const key = connectionSampleKey({ lineAxis: "y", axisScale: numbersUp, intervals: true })
+		// The top point holds the larger number: it comes LAST.
+		expect(key(top)).toBeGreaterThan(key(bottom))
+	})
+	it("keeps pixel order on any other chart", () => {
+		const key = connectionSampleKey({ lineAxis: "y", axisScale: numbersUp, intervals: false })
+		expect(key(top)).toBeLessThan(key(bottom))
+	})
+	it("categories run down a Y axis: pixel order is data order", () => {
+		const cats = scalePoint<string>().domain(["a", "b"]).range([0, 300])
+		const key = connectionSampleKey({ lineAxis: "y", axisScale: cats, intervals: true })
+		expect(key(top)).toBeLessThan(key(bottom))
 	})
 })

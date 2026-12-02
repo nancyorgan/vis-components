@@ -63,6 +63,7 @@ import { useCurrentTheme } from "../../store/useCurrentTheme"
 import { useFacetTitleLinkedColors } from "../../store/useFacetTitleLinkedColors"
 import { useIntervalPlan } from "../../store/useIntervalPlan"
 import { useIntervalLegend } from "../../store/useIntervalLegend"
+import { useThicknessLegend } from "../../store/useThicknessLegend"
 import {
 	useFamilyDisplayName,
 	useFontFamilyOptions,
@@ -313,6 +314,17 @@ export const LabelsPanel = () => {
 		legendTitleGroups.push([...section.legendKeys])
 		for (const key of section.legendKeys) intervalTitleFallback[key] = section.field
 	}
+	// The thickness legends drawn on their own (lib/thicknessLegend): one row
+	// each, likewise, named for the chart's stroke ("Point outline
+	// thickness"). One folded into another legend is titled by that one's.
+	const thicknessLegend = useThicknessLegend()
+	const legendRowName: Partial<Record<LegendChannel, string>> = {}
+	for (const { key, label } of thicknessLegend.mapped) legendRowName[key] = label
+	for (const section of thicknessLegend.sections) {
+		legendTitleGroups.push([...section.legendKeys])
+		for (const key of section.legendKeys) intervalTitleFallback[key] = section.field
+	}
+	const legendNameOf = (c: LegendChannel): string => legendRowName[c] ?? LEGEND_FRIENDLY_NAME[c]
 	// The text the chart draws as each axis title while the user hasn't
 	// typed one (`defaultAxisTitles` mirrors every renderer's inline
 	// `labels.<axis>Title ?? field` — the Length field on a bar's measure
@@ -670,7 +682,7 @@ export const LabelsPanel = () => {
 					<Checkbox
 						key={group.join("+")}
 						label={`${group
-							.map((c) => LEGEND_FRIENDLY_NAME[c])
+							.map(legendNameOf)
 							.join(" · ")} legend title`}
 						checked={legendGroupShown(group)}
 						onChange={(show) =>
@@ -1073,7 +1085,7 @@ export const LabelsPanel = () => {
 							<LabelRow
 								key={group.join("+")}
 								label={`${group
-									.map((c) => LEGEND_FRIENDLY_NAME[c])
+									.map(legendNameOf)
 									.join(" · ")} legend`}
 								fontKey={fKey}
 								value={storedLegendTitle ?? legendTitleFallback}

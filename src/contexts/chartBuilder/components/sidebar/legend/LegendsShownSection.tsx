@@ -16,6 +16,7 @@ export const LegendsShownSection = ({ m }: { m: LegendPanelModel }) => {
 		rugLegendMapped,
 		densityCurveLegendMapped,
 		intervalLegendMapped,
+		thicknessLegendMapped,
 		combineLegendSections,
 		sharedVariableExists,
 	} = m
@@ -52,6 +53,14 @@ export const LegendsShownSection = ({ m }: { m: LegendPanelModel }) => {
 				<Checkbox
 					key={key}
 					label={LEGEND_FRIENDLY_NAME[key]}
+					checked={!effHidden[key]}
+					onChange={(show) => setHidden(key, !show)}
+				/>
+			))}
+			{thicknessLegendMapped.map(({ key, label }) => (
+				<Checkbox
+					key={key}
+					label={label}
 					checked={!effHidden[key]}
 					onChange={(show) => setHidden(key, !show)}
 				/>
