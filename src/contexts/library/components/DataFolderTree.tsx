@@ -198,7 +198,7 @@ export const DataFolderTree = ({
 					{expandable ? (
 						<button
 							type="button"
-							className={`${ROW_CHEVRON_BOX} flex items-center justify-center`}
+							className={`${ROW_CHEVRON_BOX} flex items-center justify-center ${FOLDER_INK}`}
 							aria-label={`${open ? "Collapse" : "Expand"} the versions of ${meta.name}`}
 							aria-expanded={open}
 							onClick={(e) => {
@@ -215,7 +215,11 @@ export const DataFolderTree = ({
 					)}
 					<button
 						type="button"
-						className="min-w-0 flex-1 truncate text-left"
+						// A row that opens (versions, or data sets made from it) reads
+						// as a header: bold brand purple, like a folder.
+						className={`min-w-0 flex-1 truncate text-left ${
+							expandable ? `font-bold ${FOLDER_INK}` : ""
+						}`}
 						title={derived ? `${meta.name} — made from the data set above` : meta.name}
 					>
 						{meta.name}
