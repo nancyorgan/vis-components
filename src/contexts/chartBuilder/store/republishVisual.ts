@@ -6,7 +6,9 @@
  *  every published instance of a visual in one go (sequentially: each
  *  publish captures the on-screen figure for its picture, and two captures
  *  at once would race the DOM), reusing each pin's own versionId and split
- *  choice so the public urls never change.
+ *  choice so the public urls never change. A "latest" pin (null versionId)
+ *  republishes the version the visual draws NOW — the entry it draws from
+ *  its own list (`publishEmbed` resolves it), not the data set's latest.
  *
  *  Coalescing: autosave calls this too ("Republish on every save"), and a
  *  burst of saves must end with exactly ONE up-to-date publish, not a

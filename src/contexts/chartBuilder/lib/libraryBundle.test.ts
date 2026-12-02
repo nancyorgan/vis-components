@@ -235,6 +235,24 @@ describe("parseLibraryBundle", () => {
 		expect(problem).toMatch(/malformed createdAtVersionId/)
 	})
 
+	it("tolerates a version list naming versions the data set doesn't have (the merge drops them)", () => {
+		const b = minimal()
+		Object.assign(b.visuals[0]!, { dataVersionIds: ["dv-data-1", "dv-nope"], dataVersionId: "dv-nope" })
+		expect(problemsOf(b)).toEqual([])
+	})
+
+	it("rejects a malformed version list or pick", () => {
+		const list = minimal()
+		Object.assign(list.visuals[0]!, { dataVersionIds: "dv-data-1" })
+		expect(problemsOf(list)[0]).toMatch(/malformed dataVersionIds/)
+		const ids = minimal()
+		Object.assign(ids.visuals[0]!, { dataVersionIds: ["dv-data-1", 7] })
+		expect(problemsOf(ids)[0]).toMatch(/malformed dataVersionIds/)
+		const pick = minimal()
+		Object.assign(pick.visuals[0]!, { dataVersionId: 7 })
+		expect(problemsOf(pick)[0]).toMatch(/malformed dataVersionId\b/)
+	})
+
 	it("rejects a folder reference and a parent that aren't in the file", () => {
 		const b = minimal()
 		;(b.visuals[0] as { folderId: string | null }).folderId = "fl-missing"
@@ -524,6 +542,63 @@ describe("mergeBundleIntoLibrary — visuals", () => {
 		)
 		expect(result.visuals[0]?.createdAtVersionId).toBe("dv-1")
 	})
+
+	/** Two versions, the second appended by one visual (scoped). */
+	const twoVersions = (id: string, prefix: string) =>
+		ds({
+			id,
+			name: "cars",
+			versions: [
+				{ id: `${prefix}-1`, filename: "cars.csv", rows: [{ a: "1" }], createdAt: 1 },
+				{
+					id: `${prefix}-2`,
+					filename: "cars-2025.csv",
+					rows: [{ a: "2" }],
+					createdAt: 2,
+					scoped: true,
+				},
+			],
+			latestVersionId: `${prefix}-2`,
+		})
+
+	it("carries a visual's own version list and pick, and the data set's scoped flags", () => {
+		const result = merge(
+			bundle({
+				datasets: { "ds-2": twoVersions("ds-2", "dv") },
+				visuals: [
+					vis({ id: "copy", datasetId: "ds-2", dataVersionIds: ["dv-1", "dv-2"], dataVersionId: "dv-1" }),
+					vis({ id: "orig", datasetId: "ds-2" }),
+				],
+			}),
+			library()
+		)
+		expect(result.visuals[0]).toMatchObject({ dataVersionIds: ["dv-1", "dv-2"], dataVersionId: "dv-1" })
+		expect(result.visuals[1]).not.toHaveProperty("dataVersionIds")
+		expect(result.visuals[1]).not.toHaveProperty("dataVersionId")
+		expect(result.datasets["ds-2"]?.versions[1]?.scoped).toBe(true)
+	})
+
+	it("drops listed versions the data set doesn't carry, and a pick left off the list", () => {
+		const result = merge(
+			bundle({
+				datasets: { "ds-2": twoVersions("ds-2", "dv") },
+				visuals: [
+					vis({ id: "a", datasetId: "ds-2", dataVersionIds: ["dv-1", "dv-stale"], dataVersionId: "dv-stale" }),
+					vis({ id: "b", datasetId: "ds-2", dataVersionIds: ["dv-stale"], dataVersionId: "dv-stale" }),
+					vis({ id: "c", dataVersionIds: ["dv-1"], dataVersionId: "dv-1" }),
+				],
+			}),
+			library()
+		)
+		expect(result.visuals[0]?.dataVersionIds).toEqual(["dv-1"])
+		expect(result.visuals[0]).not.toHaveProperty("dataVersionId")
+		// Nothing left: no list of its own, rather than an empty one.
+		expect(result.visuals[1]).not.toHaveProperty("dataVersionIds")
+		expect(result.visuals[1]).not.toHaveProperty("dataVersionId")
+		// No data set: no versions at all.
+		expect(result.visuals[2]).not.toHaveProperty("dataVersionIds")
+		expect(result.visuals[2]).not.toHaveProperty("dataVersionId")
+	})
 })
 
 /* -------------------------------- data sets ------------------------------ */
@@ -570,6 +645,38 @@ describe("mergeBundleIntoLibrary — data sets", () => {
 		expect(result.added.datasets).toBe(0)
 		expect(result.visuals[0]?.datasetId).toBe("ds-mine")
 		expect(result.visuals[0]?.createdAtVersionId).toBe("dv-1")
+	})
+
+	it("remaps a visual's own version list and pick onto the deduped data set", () => {
+		const twoVersions = (id: string, prefix: string) =>
+			ds({
+				id,
+				versions: [
+					{ id: `${prefix}-1`, filename: "iris.csv", rows: [{ a: "1" }], createdAt: 1 },
+					{ id: `${prefix}-2`, filename: "iris-2.csv", rows: [{ a: "2" }], createdAt: 2, scoped: true },
+				],
+				latestVersionId: `${prefix}-2`,
+			})
+		const result = merge(
+			bundle({
+				datasets: { "ds-theirs": twoVersions("ds-theirs", "theirs") },
+				visuals: [
+					vis({
+						id: "v1",
+						datasetId: "ds-theirs",
+						dataVersionIds: ["theirs-2", "theirs-1"],
+						dataVersionId: "theirs-2",
+					}),
+				],
+			}),
+			library({ datasets: { "ds-mine": twoVersions("ds-mine", "mine") } })
+		)
+		expect(Object.keys(result.datasets)).toEqual(["ds-mine"])
+		expect(result.visuals[0]).toMatchObject({
+			datasetId: "ds-mine",
+			dataVersionIds: ["mine-2", "mine-1"],
+			dataVersionId: "mine-2",
+		})
 	})
 
 	it("adds a genuinely new data set under its own id", () => {

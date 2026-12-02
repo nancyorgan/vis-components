@@ -1,5 +1,6 @@
 import type { DatasetLike } from "./datasetMeta"
 import type { EmbedInstance, Visual } from "./types"
+import { visualVersionId, visualVersionIds } from "./visualDataVersions"
 
 /** One row of the landing-page table. A `Visual` with no embed instances
  * appears as a single `"unexported"` row (so the user can see the work);
@@ -10,11 +11,14 @@ import type { EmbedInstance, Visual } from "./types"
  * embed era, whose copied snippet URLs are dead. */
 export type LandingRowPublish = {
 	publishedAt: number
-	/** Label of the version the publish actually drew (`"v3"`), when it can
-	 * still be resolved against the dataset's version list. */
+	/** Label of the version the publish actually drew (`"v3"`): its position
+	 * in the VISUAL's own list of versions (`visualVersionIds`). Null when
+	 * that version is not on the visual's list (taken off it, or deleted). */
 	resolvedVersionLabel: string | null
-	/** True for a "latest" embed whose dataset has moved past what was
-	 * published — a republish would change what viewers see. */
+	/** True for a "latest" embed whose visual now draws a different version
+	 * than the one published (`visualVersionId` — the visual's own pick, not
+	 * the data set's latest, which may belong to another visual): a
+	 * republish would change what viewers see. */
 	behind: boolean
 }
 
@@ -26,7 +30,11 @@ export type LandingRow =
 			/** Resolved dataset lookup. `null` when the visual's datasetId is
 			 * unset or points to a dataset that's since been deleted. */
 			dataset: DatasetLike | null
-			/** Human-readable version label: `"latest"`, `"v3"`, `"v3 (deleted)"`. */
+			/** Human-readable version label: `"latest"`; `"v3"` — the pinned
+			 * version's position in the visual's own list; `"unlisted
+			 * version"` for one the data set still stores but the visual no
+			 * longer lists (still a valid pin); `"v? (deleted)"` once the data
+			 * set no longer has it. */
 			versionLabel: string
 			pinState: "live" | "pinned" | "dangling"
 			publish: LandingRowPublish | null
@@ -38,44 +46,58 @@ export type LandingRow =
 			pinState: "unexported"
 	  }
 
+/** Label for a pinned version: its 1-based position in `listed` (the
+ * visual's own list), or null when the visual doesn't list it. */
+const positionLabel = (listed: readonly string[], versionId: string): string | null => {
+	const idx = listed.indexOf(versionId)
+	return idx === -1 ? null : `v${idx + 1}`
+}
+
+/** The label and pin state of one instance's pin. A pinned version the
+ * visual no longer lists but the data set still stores is still a valid
+ * pin — its snapshot keeps working and a republish re-snapshots it — so
+ * only a version missing from the data set reads as dangling. */
 const versionLabelFor = (
 	dataset: DatasetLike | null,
+	listed: readonly string[],
 	versionId: string | null
 ): { label: string; pinState: "live" | "pinned" | "dangling" } => {
 	if (versionId === null) return { label: "latest", pinState: "live" }
-	if (!dataset) return { label: "v? (deleted)", pinState: "dangling" }
-	const idx = dataset.versions.findIndex((v) => v.id === versionId)
-	if (idx === -1) return { label: "v? (deleted)", pinState: "dangling" }
-	return { label: `v${idx + 1}`, pinState: "pinned" }
+	if (!dataset || !dataset.versions.some((v) => v.id === versionId))
+		return { label: "v? (deleted)", pinState: "dangling" }
+	return {
+		label: positionLabel(listed, versionId) ?? "unlisted version",
+		pinState: "pinned",
+	}
 }
 
 /** Publish reality for one instance. Pure derivation — no new persistence:
  * `publishedVersionId` (recorded at publish time) is compared against the
- * dataset's CURRENT latest version to flag a "latest" embed as behind.
- * A dangling pin does NOT mean the published embed is broken — the public
- * file is a snapshot and keeps working; it only means the same pin can't be
- * re-snapshotted. */
+ * version the visual draws NOW (`visualVersionId` over its own list) to
+ * flag a "latest" embed as behind — a version another visual added to the
+ * same data set never makes this one behind. A dangling pin does NOT mean
+ * the published embed is broken — the public file is a snapshot and keeps
+ * working; it only means the same pin can't be re-snapshotted. */
 const publishFor = (
 	instance: EmbedInstance,
-	dataset: DatasetLike | null
+	visual: Visual,
+	dataset: DatasetLike | null,
+	listed: readonly string[]
 ): LandingRowPublish | null => {
 	if (instance.publishId === undefined || instance.publishedAt === undefined) {
 		return null
 	}
 	const publishedVersionId = instance.publishedVersionId ?? null
-	const idx =
-		dataset && publishedVersionId !== null
-			? dataset.versions.findIndex((v) => v.id === publishedVersionId)
-			: -1
+	const drawn = dataset ? visualVersionId(visual, dataset) : undefined
 	const behind =
 		instance.versionId === null &&
-		dataset !== null &&
 		publishedVersionId !== null &&
-		dataset.versions.length > 0 &&
-		dataset.versions[dataset.versions.length - 1].id !== publishedVersionId
+		drawn !== undefined &&
+		drawn !== publishedVersionId
 	return {
 		publishedAt: instance.publishedAt,
-		resolvedVersionLabel: idx === -1 ? null : `v${idx + 1}`,
+		resolvedVersionLabel:
+			publishedVersionId === null ? null : positionLabel(listed, publishedVersionId),
 		behind,
 	}
 }
@@ -109,8 +131,14 @@ export const deriveLandingRows = (
 			continue
 		}
 		const sorted = [...instances].sort((a, b) => a.createdAt - b.createdAt)
+		// Versions are labelled by their place in the VISUAL's own list.
+		const listed = visualVersionIds(visual, dataset)
 		for (const instance of sorted) {
-			const { label, pinState } = versionLabelFor(dataset, instance.versionId)
+			const { label, pinState } = versionLabelFor(
+				dataset,
+				listed,
+				instance.versionId
+			)
 			rows.push({
 				kind: "instance",
 				visual,
@@ -118,7 +146,7 @@ export const deriveLandingRows = (
 				dataset,
 				versionLabel: label,
 				pinState,
-				publish: publishFor(instance, dataset),
+				publish: publishFor(instance, visual, dataset, listed),
 			})
 		}
 	}

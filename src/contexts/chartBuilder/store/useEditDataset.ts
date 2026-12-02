@@ -154,8 +154,10 @@ export const useSaveEditedData = () =>
 						commitTarget
 					)
 					if (!saved.ok || filters.length === 0) return saved
+					// The filters read the hand edit just saved — by its id, not
+					// "the data set's latest".
 					const body = await getDatasetBody(get, saved.datasetId).catch(() => null)
-					base = resolveDatasetView(body ?? undefined, null)
+					base = resolveDatasetView(body ?? undefined, saved.versionId)
 					if (target && base)
 						commitTarget = { datasetId: saved.datasetId, versionId: base.versionId }
 				}

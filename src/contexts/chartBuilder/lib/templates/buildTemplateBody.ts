@@ -247,6 +247,9 @@ export const buildTemplateBody = (draft: TemplateDraft): TemplateBody => {
 		template: _template,
 		templateId: _templateId,
 		fieldOrder: _fieldOrder,
+		// A template has no data, so no versions of it either.
+		dataVersionIds: _dataVersionIds,
+		dataVersionId: _dataVersionId,
 		...rest
 	} = draft
 	const body: TemplateBody = {

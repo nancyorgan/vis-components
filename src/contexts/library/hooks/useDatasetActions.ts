@@ -40,7 +40,13 @@ import { moveDatasetsToFolder } from "../lib/dataLineage"
  *  version ids (so nothing pinned to the original's versions resolves to
  *  the copy), the whole version history, and "(copy)" on the name. It is
  *  not marked as made from the original — it is the same data, not a change
- *  to it — though a copy of a working copy keeps that copy's own source. */
+ *  to it — though a copy of a working copy keeps that copy's own source.
+ *
+ *  Every version of the copy is one it is CREATED with, so none is
+ *  `scoped`: no visual lists the copy's new ids, and a scoped version is
+ *  held only by visuals that list it — kept scoped, a visual started from
+ *  the copy would hold none of them but the fallback
+ *  (`lib/visualDataVersions.ts`). */
 export const duplicateDataset = (source: Dataset, now: number): Dataset => {
 	const versionIds = new Map(
 		source.versions.map((v) => [v.id, newDatasetVersionId()])
@@ -52,7 +58,7 @@ export const duplicateDataset = (source: Dataset, now: number): Dataset => {
 		name: `${source.name} (copy)`,
 		createdAt: now,
 		latestVersionId: renamed(source.latestVersionId),
-		versions: source.versions.map((v) => ({
+		versions: source.versions.map(({ scoped: _scoped, ...v }) => ({
 			...v,
 			id: renamed(v.id),
 			...(v.editedFrom !== undefined ? { editedFrom: renamed(v.editedFrom) } : {}),

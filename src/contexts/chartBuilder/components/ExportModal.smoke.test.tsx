@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
+import { buildDataset } from "../../../testSupport/fixtures"
 import { installInMemoryLocalStorage } from "../../../testSupport/localStorageShim"
 import { TestProvider, type TestStore } from "../../../testSupport/TestProvider"
 import { localStorageAdapter } from "../lib/storage/adapter"
@@ -10,8 +11,11 @@ import { SYSTEM_LIGHT_THEME } from "../lib/systemThemes"
 import { labelsFromTheme } from "../lib/themeConfig"
 import { type EmbedInstance, emptyEncodings, type Visual } from "../lib/types"
 import {
+	currentDataVersionIdsAtom,
+	currentDatasetIdAtom,
 	currentVisualIdAtom,
 	embedInstancesAtom,
+	loadedDatasetsAtom,
 	republishOnSaveVisualsAtom,
 	visualsAtom,
 } from "../store/atoms"
@@ -170,5 +174,50 @@ describe("Export modal Publish tab: Republish on every save", () => {
 		expect(screen.getByRole("button", { name: /^Publish$/ })).toBeTruthy()
 		openSettings()
 		expect(screen.queryByRole("checkbox", { name: LABEL })).toBeNull()
+	})
+})
+
+/** The Publish tab's data version settings count versions within the
+ *  VISUAL's own list (`visualDataVersions`), never the data set's: a
+ *  version another visual added is not one of this visual's. */
+describe("Export modal Publish tab: data version settings", () => {
+	const openSettings = () =>
+		fireEvent.click(screen.getByRole("button", { name: /^Data version settings/ }))
+	afterEach(() => setStorageAdapter(localStorageAdapter))
+
+	it("labels the current version by its place in the visual's list", () => {
+		setStorageAdapter({ ...localStorageAdapter, capabilities: { remoteLoad: true } })
+		// v1: created with the data set; v2: another visual's; v3: this one's.
+		const dataset = buildDataset({
+			id: "ds-1",
+			name: "sales",
+			fields: [{ name: "a", inferredType: "quantitative" }],
+			versions: [
+				{ id: "v1", filename: "sales.csv", rows: [{ a: "1" }], createdAt: 1 },
+				{ id: "v2", filename: "sales.csv", rows: [{ a: "2" }], createdAt: 2, scoped: true },
+				{ id: "v3", filename: "sales.csv", rows: [{ a: "3" }], createdAt: 3, scoped: true },
+			],
+		})
+		render(
+			<TestProvider
+				initializeState={(s) => {
+					s.set(visualsAtom, [
+						{ ...VISUAL, datasetId: "ds-1", dataVersionIds: ["v1", "v3"] },
+					])
+					s.set(currentVisualIdAtom, "dv-1")
+					s.set(loadedDatasetsAtom, { "ds-1": dataset })
+					s.set(currentDatasetIdAtom, "ds-1")
+					s.set(currentDataVersionIdsAtom, ["v1", "v3"])
+				}}
+			>
+				<ExportModal open onClose={vi.fn()} visualId="dv-1" initialTab="publish" />
+			</TestProvider>
+		)
+		fireEvent.click(screen.getByRole("tab", { name: "Publish" }))
+		openSettings()
+		expect(screen.getByText(/^Pin to current version \(v2 of 2, /)).toBeTruthy()
+		expect(
+			screen.getByText(/each republish takes the data this visualization is drawing/)
+		).toBeTruthy()
 	})
 })

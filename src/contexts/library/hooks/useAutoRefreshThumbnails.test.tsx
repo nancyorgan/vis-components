@@ -42,13 +42,21 @@ const datasets: Record<string, DatasetLike> = {
 	},
 }
 
-const render = (visuals: Visual[]) => {
+const render = (
+	visuals: Visual[],
+	initialDatasets: Record<string, DatasetLike> = datasets
+) => {
 	const captured: { store?: TestStore } = {}
 	const hook = renderHook(
-		({ visible }: { visible: Visual[] }) =>
-			useAutoRefreshThumbnails(visible, datasets),
+		({
+			visible,
+			data,
+		}: {
+			visible: Visual[]
+			data: Record<string, DatasetLike>
+		}) => useAutoRefreshThumbnails(visible, data),
 		{
-			initialProps: { visible: visuals },
+			initialProps: { visible: visuals, data: initialDatasets },
 			wrapper: ({ children }: { children: ReactNode }) => (
 				<TestProvider
 					initializeState={(s) => {
@@ -93,7 +101,7 @@ describe("useAutoRefreshThumbnails", () => {
 
 		// The same listing again (a filter toggled back and forth) does nothing.
 		act(() => {
-			rerender({ visible: [fresh, stale] })
+			rerender({ visible: [fresh, stale], data: datasets })
 		})
 		await act(async () => {
 			await Promise.resolve()
@@ -112,7 +120,7 @@ describe("useAutoRefreshThumbnails", () => {
 		})
 
 		act(() => {
-			rerender({ visible: [stale] })
+			rerender({ visible: [stale], data: datasets })
 		})
 		await act(async () => {
 			await Promise.resolve()
@@ -121,7 +129,48 @@ describe("useAutoRefreshThumbnails", () => {
 
 		// An edit (new updatedAt) re-queues it.
 		act(() => {
-			rerender({ visible: [{ ...stale, updatedAt: 6 }] })
+			rerender({ visible: [{ ...stale, updatedAt: 6 }], data: datasets })
+		})
+		await waitFor(() => {
+			expect(run).toHaveBeenCalledTimes(2)
+		})
+	})
+
+	it("doesn't re-queue a visual when another visual adds data to its data set", async () => {
+		const run = vi
+			.spyOn(backfill, "runThumbnailBackfill")
+			.mockResolvedValue({ regenerated: 0, failed: 1 })
+		// A: a preview that failed once (no picture), on a data set with no
+		// version beyond the one it draws.
+		const a = mkVisual({ id: "a", thumbnail: null })
+		const { rerender } = render([a])
+		await waitFor(() => {
+			expect(run).toHaveBeenCalledTimes(1)
+		})
+
+		// Visual B appends a scoped version to the same data set: the data
+		// set's latest moves, but A doesn't draw it — no new attempt.
+		const withB: Record<string, DatasetLike> = {
+			"ds-cats": {
+				...datasets["ds-cats"]!,
+				versions: [
+					...datasets["ds-cats"]!.versions,
+					{ id: "v2", filename: "cats.csv", createdAt: 9, scoped: true },
+				],
+				latestVersionId: "v2",
+			},
+		}
+		act(() => {
+			rerender({ visible: [a], data: withB })
+		})
+		await act(async () => {
+			await Promise.resolve()
+		})
+		expect(run).toHaveBeenCalledTimes(1)
+
+		// A taking that version on (its list now draws it) does re-queue it.
+		act(() => {
+			rerender({ visible: [{ ...a, dataVersionIds: ["v1", "v2"] }], data: withB })
 		})
 		await waitFor(() => {
 			expect(run).toHaveBeenCalledTimes(2)

@@ -417,7 +417,10 @@ export const describeReplaySkipped = (plan: ReplayPlan): string[] =>
 	)
 
 export type ImportPreview = {
-	/** The import the data set's current chain descends from. */
+	/** The version the chain is read from: the one the visual draws (the
+	 *  `headVersionId` asked for), else the data set's latest. */
+	headId: string
+	/** The import the head's chain descends from. */
 	rootId: string
 	/** Its columns — what the upload is checked against. */
 	rootFields: Field[]
@@ -432,17 +435,28 @@ export type ImportPreview = {
 }
 
 /** Check an upload against a data set and plan what appending it does:
- *  compatibility is judged against the columns of the import the data set's
- *  latest chain descends from (so a working copy's reshape or derived
+ *  compatibility is judged against the columns of the import the HEAD
+ *  version's chain descends from (so a working copy's reshape or derived
  *  columns never make the original file "incompatible"), and the chain's
  *  functional steps are dry-run over the upload's columns. The additive rule
  *  is unchanged: net-new columns are allowed, dropped or retyped ones are
- *  not. */
+ *  not.
+ *
+ *  `headVersionId` is the version the upload follows: in the editor, the
+ *  one the open visual draws (`currentDrawnVersionIdAtom`) — each visual
+ *  holds its own versions, so another visual's latest says nothing about
+ *  this one's chain. Omitted, or not a version of the data set, it is the
+ *  data set's latest. */
 export const previewImport = (
 	dataset: Pick<DatasetLike, "id" | "name" | "fields" | "versions" | "latestVersionId">,
-	upload: { fields: Field[] }
+	upload: { fields: Field[] },
+	headVersionId?: string | null
 ): ImportPreview => {
-	const rootId = importRootId(dataset.versions, dataset.latestVersionId) ?? dataset.latestVersionId
+	const headId =
+		headVersionId && dataset.versions.some((v) => v.id === headVersionId)
+			? headVersionId
+			: dataset.latestVersionId
+	const rootId = importRootId(dataset.versions, headId) ?? headId
 	const rootFields = fieldsOfVersion(dataset, rootId)
 	const diff = diffFields(rootFields, upload.fields)
 	const compatible = isCompatible(diff)
@@ -450,7 +464,7 @@ export const previewImport = (
 		(f) => diff.added.includes(f.name) && !rootFields.some((r) => r.name === f.name)
 	)
 	const rawFields = added.length > 0 ? [...rootFields, ...added] : rootFields
-	const steps = functionalSteps(dataset.versions, dataset.latestVersionId)
+	const steps = functionalSteps(dataset.versions, headId)
 	const plan = planReplay(dataset, steps, rawFields)
-	return { rootId, rootFields, diff, compatible, rawFields, steps, plan }
+	return { headId, rootId, rootFields, diff, compatible, rawFields, steps, plan }
 }

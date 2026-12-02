@@ -78,6 +78,16 @@ describe("versionLogRows", () => {
 			["Q3 Sales", "v4", "2026-03-04 17:45:00", "Edited", "added “double”", "deleted version", "Derived data", "", "24", "3", "yes"],
 		])
 	})
+
+	it("scoped to a visual's list: its entries in list order, numbered within it", () => {
+		const [, ...rows] = versionLogRows(meta(), ["v1", "v3"])
+		expect(rows.map((r) => [r[1], r[5], r[6], r[10]])).toEqual([
+			["v1", "", "sales.csv", ""],
+			// v3 was made from v2, which the data set stores but this list
+			// doesn't hold; the last entry is the list's "latest".
+			["v2", "not in this visualization", "Reshaped data", "yes"],
+		])
+	})
 })
 
 describe("versionLogToCsv", () => {

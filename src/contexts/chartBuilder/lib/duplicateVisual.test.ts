@@ -75,6 +75,19 @@ describe("duplicateVisual", () => {
 		expect(copy.encodings).not.toBe(original.encodings)
 	})
 
+	it("copies the visual's own data version list and pick as a separate list", () => {
+		const original = mkVisual({ dataVersionIds: ["dv-1", "dv-2"], dataVersionId: "dv-1" })
+		const copy = duplicateVisual(original, 999)
+		expect(copy.dataVersionIds).toEqual(["dv-1", "dv-2"])
+		expect(copy.dataVersionId).toBe("dv-1")
+		// A different array: adding data to the copy can't reach the original.
+		expect(copy.dataVersionIds).not.toBe(original.dataVersionIds)
+		copy.dataVersionIds?.push("dv-3")
+		expect(original.dataVersionIds).toEqual(["dv-1", "dv-2"])
+		// A visual with no list copies as one with no list.
+		expect(duplicateVisual(mkVisual(), 999)).not.toHaveProperty("dataVersionIds")
+	})
+
 	it("produces unique ids when duplicating in a tight loop", () => {
 		const original = mkVisual()
 		const ids = new Set(

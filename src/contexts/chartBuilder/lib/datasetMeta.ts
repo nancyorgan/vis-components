@@ -38,6 +38,7 @@ export type DatasetLike = {
 		editedFrom?: string
 		transform?: VersionTransform
 		fields?: Field[]
+		scoped?: true
 	}>
 	latestVersionId: string
 	createdAt: number

@@ -137,11 +137,21 @@ export type DatasetVersion = {
 	 * version still previews as its own table (`lib/versionFields.ts`).
 	 * Optional and additive: no storage version bump. */
 	fields?: Field[]
+	/** This version belongs only to the visuals that LIST it
+	 * (`Visual.dataVersionIds`): a visual with no list of its own never holds
+	 * it. Set on every version appended to a data set — adding data to one
+	 * visual never changes another — and absent on the versions a data set
+	 * is created with and on every version stored before visuals kept lists,
+	 * which is what keeps those visuals drawing what they drew
+	 * (`lib/visualDataVersions.ts`). Optional and additive: no storage
+	 * version bump. */
+	scoped?: true
 }
 
 /** A data set is a named, versioned collection of CSV uploads sharing the same
- * column shape. The visualization editor renders the latest version by default;
- * iframes pin to specific versions via URL params. */
+ * column shape. Each visual holds its own list of its versions and draws one
+ * of them (`lib/visualDataVersions.ts`); iframes pin to specific versions via
+ * URL params. */
 export type Dataset = {
 	id: string // stable across versions
 	name: string // user-editable, defaults to first filename
@@ -149,7 +159,10 @@ export type Dataset = {
 	 * `fields` of its own (uploads are checked against this list). */
 	fields: Field[]
 	versions: DatasetVersion[] // ordered oldest → newest
-	latestVersionId: string // pointer to the most recent version
+	/** The most recently appended version — by whichever visual appended it.
+	 * NOT what a visual draws: that is `visualVersionId` over the visual's own
+	 * list (`lib/visualDataVersions.ts`). */
+	latestVersionId: string
 	createdAt: number // first-version timestamp
 	/** Optional cached content hash (see datasetDedupe.datasetContentHash). Lets
 	 *  upload-time dedup compare in O(1) without rehashing the whole store.
@@ -201,9 +214,14 @@ export type DatasetView = {
 	rows: Array<Record<string, string>> // current version's rows
 	createdAt: number // dataset's first-version timestamp
 	versionId: string // current version id
-	versionIndex: number // 1-based position in versions array
+	/** 1-based position among the versions counted: the visual's own list
+	 * when the resolver was given one (the editor), else the data set's
+	 * versions array. */
+	versionIndex: number
+	/** How many versions are counted (same scope as `versionIndex`). */
 	totalVersions: number
-	isLatest: boolean // false when previewing an older version
+	/** The last of the versions counted (same scope as `versionIndex`). */
+	isLatest: boolean
 	versionCreatedAt: number
 	versionNote?: string
 }
@@ -453,12 +471,23 @@ export type Visual = {
 	name: string
 	folderId: string | null // null = root level
 	datasetId: string | null
-	/** The dataset version present when this visualization was first saved.
-	 * Informational/audit only — the editor always renders the latest version
-	 * unless the user is actively previewing a different version, and iframes
-	 * pin via the URL `?v=` param. May be null for visuals migrated from the
-	 * pre-versioning data model when ambiguous. */
+	/** The dataset version this visualization drew when it was first saved.
+	 * Informational/audit only — what the visual draws is `dataVersionIds` /
+	 * `dataVersionId`, and iframes pin via the URL `?v=` param. May be null
+	 * for visuals migrated from the pre-versioning data model when
+	 * ambiguous. */
 	createdAtVersionId: string | null
+	/** The versions of `datasetId` this visual holds, by id, oldest entry
+	 * first. Data is stored once, in the data set; each visual keeps its own
+	 * list, so adding or removing data in one visual never changes another,
+	 * a duplicate included. Absent = a visual saved before lists existed (or
+	 * that never changed its data): it holds every version of its data set
+	 * that isn't `scoped`. Read it only through `lib/visualDataVersions.ts`.
+	 * Sparse, so no storage version bump (same precedent as `templateId`). */
+	dataVersionIds?: string[]
+	/** The entry of `dataVersionIds` this visual draws. Absent, or not an
+	 * entry of its list = the last entry. Sparse, like `dataVersionIds`. */
+	dataVersionId?: string
 	fieldTypeOverrides: Record<string, FieldType>
 	encodings: Encodings
 	channelConfigs: ChannelConfigs

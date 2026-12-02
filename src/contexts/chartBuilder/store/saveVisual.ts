@@ -30,7 +30,9 @@ import {
 	currentDataTableConfigAtom,
 	currentDataLabelsConfigAtom,
 	currentDataLabelsEncodingsAtom,
+	currentDataVersionIdsAtom,
 	currentDatasetIdAtom,
+	currentDrawnVersionIdAtom,
 	foldersAtom,
 	newVisualFolderIdAtom,
 	currentDerivedVariablesAtom,
@@ -82,12 +84,17 @@ export const assembleDraftVisual = (get: Getter): DraftVisual => {
 	const derivedVariablesConfig = get(currentDerivedVariablesAtom)
 	const fieldOrder = get(currentFieldOrderAtom)
 	const templateId = get(currentTemplateIdAtom)
+	// The visual's own list of its data versions and the entry it draws —
+	// sparse: a visual with no list (or no pick) saves none.
+	const dataVersionIds = get(currentDataVersionIdsAtom)
+	const dataVersionId = get(previewVersionIdAtom)
 	const existing = currentId
 		? visuals.find((v) => v.id === currentId)
 		: undefined
 
-	// Stamp `createdAtVersionId` once at first save with whatever version
-	// is currently latest on the bound dataset. Preserved across subsequent
+	// Stamp `createdAtVersionId` once at first save with the version the
+	// visual draws (its own list's — not the data set's latest, which may
+	// belong to another visual). Preserved across subsequent
 	// saves so it always reflects the data shape the visual was authored
 	// against, even after the dataset advances to newer versions — but
 	// only while the visual stays on that data set. A fork (the first
@@ -101,7 +108,11 @@ export const assembleDraftVisual = (get: Getter): DraftVisual => {
 		(existing && existing.datasetId === boundDatasetId
 			? existing.createdAtVersionId
 			: null) ??
-		(datasetId ? (datasets[datasetId]?.latestVersionId ?? null) : null)
+		(datasetId
+			? (get(currentDrawnVersionIdAtom) ??
+				datasets[datasetId]?.latestVersionId ??
+				null)
+			: null)
 
 	return {
 		name: get(currentVisualNameAtom).trim() || UNTITLED_VISUAL_NAME,
@@ -113,6 +124,10 @@ export const assembleDraftVisual = (get: Getter): DraftVisual => {
 			: resolveNewVisualFolder(get(newVisualFolderIdAtom), get(foldersAtom)),
 		datasetId: datasetId ?? null,
 		createdAtVersionId,
+		...(dataVersionIds && dataVersionIds.length > 0
+			? { dataVersionIds: [...dataVersionIds] }
+			: {}),
+		...(dataVersionId ? { dataVersionId } : {}),
 		fieldTypeOverrides: { ...get(currentFieldOverridesAtom) },
 		encodings: { ...get(currentEncodingsAtom) },
 		channelConfigs: { ...get(currentChannelConfigsAtom) },
@@ -385,9 +400,16 @@ export const hydrateDraftFromVisual = (
 	// Mirror the stored folder so a pick made for an earlier /editor/new
 	// can't linger; saves of an existing visual don't read it anyway.
 	set(newVisualFolderIdAtom, visual.folderId ?? null)
-	// Loading a different visual always returns to "latest" view; lingering
-	// preview state from a prior visual would be confusing.
-	set(previewVersionIdAtom, null)
+	// The visual's own list of data versions and the entry it draws
+	// (`lib/visualDataVersions.ts`); absent → none, so a prior visual's
+	// never linger.
+	set(
+		currentDataVersionIdsAtom,
+		visual.dataVersionIds && visual.dataVersionIds.length > 0
+			? [...visual.dataVersionIds]
+			: null
+	)
+	set(previewVersionIdAtom, visual.dataVersionId ?? null)
 	setDraftSlices(set, hydrateVisual(visual))
 	// Theme tracking: if the visual was saved with a themeId, mirror it
 	// into the editor atom so the sidebar's Theme dropdown highlights
@@ -424,6 +446,7 @@ export const useResetVisual = () => {
 			set(currentVisualNameAtom, UNTITLED_VISUAL_NAME)
 			setDraftSlices(set, newVisualDraft(defaultTheme))
 			set(currentThemeIdAtom, userDefaultThemeId)
+			set(currentDataVersionIdsAtom, null)
 			set(previewVersionIdAtom, null)
 			// "New visualization" must land on a truly fresh editor — the only path
 			// here is the library's "New visualization" link, and any post-upload
@@ -454,6 +477,8 @@ export const applyTemplateToDraft = (
 	set(currentVisualIdAtom, null)
 	set(currentTemplateIdAtom, template.id)
 	set(currentDatasetIdAtom, null)
+	set(currentDataVersionIdsAtom, null)
+	set(previewVersionIdAtom, null)
 	set(newVisualFolderIdAtom, null)
 	set(templateRebindNoticeAtom, null)
 	// A fresh draft starts a fresh undo stack, like New and Open do.

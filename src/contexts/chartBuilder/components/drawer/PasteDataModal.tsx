@@ -24,9 +24,11 @@ type Props = {
 	initialText?: string
 }
 
-/** The data tray's alternative to a CSV file: paste delimited text (a
- *  spreadsheet selection, a CSV's contents) and import it as a data set.
- *  The pasted text goes through exactly the upload pipeline — with a
+/** The alternative to a CSV file: paste delimited text (a spreadsheet
+ *  selection, a CSV's contents) and import it as a data set. Mounted once,
+ *  by the data tray, and opened through `pasteDataDialogAtom` — from the
+ *  tray header, a paste onto the page, or the sidebar upload button's
+ *  menu. The pasted text goes through exactly the upload pipeline — with a
  *  Visual open it hands off to the Add-data prompt (new version vs. new
  *  visualization), otherwise it creates the data set here, which is why
  *  the name field only appears in that case. */

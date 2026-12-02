@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest"
-import { resolveDatasetView } from "./resolveDatasetVersion"
+import {
+	resolveDatasetView,
+	resolveDatasetViewFromMeta,
+	resolveVersionIdFromMeta,
+} from "./resolveDatasetVersion"
+import { datasetMetaFrom } from "./datasetMeta"
 import type { Dataset, DatasetVersion, Field } from "./types"
 
 const version = (
@@ -167,5 +172,59 @@ describe("resolveDatasetView per-version columns and derived markers", () => {
 		// keeps the dataset's array.
 		expect(d.fields[1]!.derived).toBeUndefined()
 		expect(resolveDatasetView(d, "v1")?.fields).toBe(d.fields)
+	})
+})
+
+describe("resolvers given a visual's version list (scope)", () => {
+	const fields: Field[] = [{ name: "x", inferredType: "quantitative" }]
+	/** v1, v2 came with the data set; v3 (visual A's) and v4 (visual B's)
+	 *  were appended later, so they're scoped — v4 is the data set's latest. */
+	const shared = () =>
+		dataset(fields, [
+			version("v1", [{ x: "1" }]),
+			version("v2", [{ x: "2" }]),
+			{ ...version("v3", [{ x: "3" }]), scoped: true },
+			{ ...version("v4", [{ x: "4" }]), scoped: true },
+		])
+
+	it("falls back to the visual's last entry, not the data set's latest", () => {
+		expect(resolveDatasetView(shared(), null, ["v1", "v3"])?.versionId).toBe("v3")
+		// No list of its own: the last unscoped version.
+		expect(resolveDatasetView(shared(), null, [])?.versionId).toBe("v2")
+		// No scope at all: the data-set-wide reading, as before.
+		expect(resolveDatasetView(shared(), null)?.versionId).toBe("v4")
+	})
+
+	it("honors a pick inside the list and ignores one outside it", () => {
+		expect(resolveDatasetView(shared(), "v1", ["v1", "v3"])?.versionId).toBe("v1")
+		expect(resolveDatasetView(shared(), "v4", ["v1", "v3"])?.versionId).toBe("v3")
+		// Unscoped callers may still pin any version (embeds' ?v=).
+		expect(resolveDatasetView(shared(), "v3")?.versionId).toBe("v3")
+	})
+
+	it("counts position, total and latest within the visual's list", () => {
+		const view = resolveDatasetView(shared(), "v1", ["v1", "v3"])!
+		expect(view).toMatchObject({ versionIndex: 1, totalVersions: 2, isLatest: false })
+		expect(resolveDatasetView(shared(), null, ["v1", "v3"])).toMatchObject({
+			versionIndex: 2,
+			totalVersions: 2,
+			isLatest: true,
+		})
+		// Data-set-wide without a scope.
+		expect(resolveDatasetView(shared(), "v3")).toMatchObject({
+			versionIndex: 3,
+			totalVersions: 4,
+			isLatest: false,
+		})
+	})
+
+	it("answers the same from metadata alone", () => {
+		const meta = datasetMetaFrom(shared())
+		expect(resolveVersionIdFromMeta(meta, null, ["v1", "v3"])).toBe("v3")
+		expect(resolveVersionIdFromMeta(meta, null, [])).toBe("v2")
+		expect(resolveVersionIdFromMeta(meta, null)).toBe("v4")
+		const view = resolveDatasetViewFromMeta(meta, [{ x: "3" }], null, ["v1", "v3"])!
+		expect(view).toMatchObject({ versionId: "v3", versionIndex: 2, totalVersions: 2 })
+		expect(view.rows).toEqual([{ x: "3" }])
 	})
 })

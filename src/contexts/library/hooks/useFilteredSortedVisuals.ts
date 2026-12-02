@@ -4,6 +4,7 @@ import {
 	type LandingRow,
 } from "../../chartBuilder/lib/landingRows"
 import type { DatasetLike } from "../../chartBuilder/lib/datasetMeta"
+import { visualVersionIds } from "../../chartBuilder/lib/visualDataVersions"
 import type {
 	EmbedInstance,
 	Folder,
@@ -26,7 +27,10 @@ export type SortDir = "asc" | "desc"
 export type DecoratedVisual = {
 	visual: Visual
 	datasetName: string
-	datasetVersionCount: number
+	/** How many data versions the VISUAL holds — its own list
+	 * (`visualVersionIds`), not every version of its data set: versions
+	 * other visuals added are theirs. */
+	visualVersionCount: number
 	folderName: string // empty string for root
 	folderPath: string // e.g. "Marketing / Campaigns" or "" for root
 }
@@ -121,7 +125,7 @@ export const useFilteredSortedVisuals = ({
 			return {
 				visual: v,
 				datasetName: dataset?.name ?? "",
-				datasetVersionCount: dataset?.versions.length ?? 0,
+				visualVersionCount: visualVersionIds(v, dataset).length,
 				folderName,
 				folderPath,
 			}

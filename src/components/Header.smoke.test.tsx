@@ -8,6 +8,7 @@ import { installInMemoryLocalStorage } from "../testSupport/localStorageShim"
 import { TestProvider, type TestStore } from "../testSupport/TestProvider"
 import type { Visual } from "../contexts/chartBuilder/lib/types"
 import {
+	currentDataVersionIdsAtom,
 	currentDatasetIdAtom,
 	currentVisualIdAtom,
 	foldersAtom,
@@ -320,6 +321,27 @@ describe("Header → New visualization dropdown", () => {
 				search: { datasetId: "ds-1", folderId: "fl-q3" },
 			})
 			expect(screen.queryByText("Pick a destination folder.")).toBeNull()
+		})
+
+		it("'New with this data set' carries the version the open visual draws when it is its own", () => {
+			// A version only this visual holds (scoped): a new visual with no
+			// list would not draw it, so the link names it.
+			const base = dataset()
+			const own = { ...base.versions[0]!, id: "dv-own", scoped: true as const }
+			mountEditorWithFolders((s) => {
+				s.set(loadedDatasetsAtom, {
+					"ds-1": { ...base, versions: [...base.versions, own], latestVersionId: "dv-own" },
+				})
+				s.set(currentDataVersionIdsAtom, [base.versions[0]!.id, "dv-own"])
+			})
+			openMenu()
+			fireEvent.click(screen.getByText("New with this data set"))
+			fireEvent.click(screen.getByText("Root (no folder)"))
+			fireEvent.click(screen.getByText("Start"))
+			expect(navigate).toHaveBeenCalledWith({
+				to: "/editor/new",
+				search: { datasetId: "ds-1", versionId: "dv-own" },
+			})
 		})
 
 		it("'New with a new data set' starts on the open visual's folder and clears the data set", () => {

@@ -198,8 +198,13 @@ describe("useSaveDerivedVariable", () => {
 			math: { formula: "{sales} * 2" },
 		}
 		const result = await save(double, null, "sales (edited)")
-		expect(result).toEqual({ ok: true, mode: "append", datasetId: ID })
 		const ds = store.get(loadedDatasetsAtom)[ID]!
+		expect(result).toEqual({
+			ok: true,
+			mode: "append",
+			datasetId: ID,
+			versionId: ds.versions[2]!.id,
+		})
 		expect(ds.versions).toHaveLength(3)
 		const v3 = ds.versions[2]!
 		expect(v3).toMatchObject({ filename: "Derived data", editedFrom: "v2" })

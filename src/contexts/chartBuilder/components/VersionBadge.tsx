@@ -1,64 +1,76 @@
 import { useEffect, useRef, useState } from "react"
-import { useAtom, useSetAtom } from "jotai"
-import { pruneOrphanFields } from "../lib/datasetCompat"
-import { withFreshContentHash } from "../lib/datasetDedupe"
-import type { DatasetLike } from "../lib/datasetMeta"
-import type { Dataset, DatasetMeta } from "../lib/types"
-import { normalizeVersionFields } from "../lib/versionFields"
+import { useAtom, useAtomValue, useSetAtom } from "jotai"
+import { publishedInstancesOf } from "../lib/embedInstances"
+import type { Dataset, DatasetMeta, EmbedInstance } from "../lib/types"
 import { downloadVersionLog } from "../lib/versionLog"
 import { describeVersionOrigin } from "../lib/versionTransforms"
 import {
+	currentDrawnVersionIdAtom,
+	currentVisualIdAtom,
+	currentVisualVersionIdsAtom,
 	datasetIndexAtom,
+	embedInstancesAtom,
 	mutateDatasetBodyAtom,
 	previewVersionIdAtom,
 } from "../store/atoms"
 import { useCurrentDatasetView } from "../store/useCurrentDatasetView"
+import { useRemoveDataVersionFromVisual } from "../store/visualDataVersionActions"
 
 import { Input } from "../../../components/ui/Input"
+import {
+	AddFromDataLibraryModal,
+	formatVersionTime,
+} from "./AddFromDataLibraryModal"
 
-const formatTime = (ts: number): string => {
-	const d = new Date(ts)
-	return d.toLocaleString(undefined, {
-		year: "numeric",
-		month: "short",
-		day: "numeric",
-		hour: "numeric",
-		minute: "2-digit",
-	})
-}
-
-/** The 1-based numbers (as the popover labels them) of the versions made
- *  from version `id` — the ones that lose their source if it's deleted. */
-export const dependentVersionNumbers = (
-	versions: DatasetLike["versions"],
-	id: string
-): number[] =>
-	versions.flatMap((v, i) => (v.editedFrom === id ? [i + 1] : []))
-
-/** The delete-version confirm text; warns when other versions were made
- *  from this one (deletion stays allowed). */
-export const deleteVersionMessage = (
+/** The remove-from-this-visualization confirm text. Nothing is deleted —
+ *  the entry leaves this visual's list and the data stays stored — so the
+ *  only thing worth warning about is a published copy of THIS visual
+ *  pinned to that version, which can no longer be republished. */
+export const removeVersionMessage = (
 	versionNumber: number,
-	dependents: number[]
+	pinnedByPublished: boolean
 ): string => {
-	const base = `Delete v${versionNumber}? Iframes pinned to this version will show a "version not found" error.`
-	if (dependents.length === 0) return base
-	const list = dependents.map((n) => `v${n}`).join(", ")
-	return `${base} Versions made from it (${list}) lose their source, and this data can't be recovered.`
+	const base = `Remove v${versionNumber} from this visualization? Other visualizations are not affected, and the data stays in the data library.`
+	return pinnedByPublished
+		? `${base} A published copy of this visualization is pinned to this version and can no longer be republished.`
+		: base
 }
 
-/** `compact` (narrow layouts): drop the data set name so the chip fits on
+/** True when a published embed instance of `visualId` is pinned to
+ *  `versionId` (a "latest" instance, `versionId` null, follows the visual
+ *  and isn't pinned to anything). */
+export const publishedPinTo = (
+	instances: Record<string, EmbedInstance>,
+	visualId: string | null,
+	versionId: string
+): boolean =>
+	visualId !== null &&
+	publishedInstancesOf(instances, visualId).some((i) => i.versionId === versionId)
+
+/** The header's data version chip and its popover: the versions THIS
+ *  visual holds (`currentVisualVersionIdsAtom` — its own list, not the
+ *  data set's), numbered by position in that list, newest entry first.
+ *  Picking a row is the visual's saved pick (`previewVersionIdAtom`, null =
+ *  its last entry); Remove takes an entry off the list and never touches
+ *  the data set (`useRemoveDataVersionFromVisual`).
+ *
+ *  `compact` (narrow layouts): drop the data set name so the chip fits on
  *  a phone row beside the action buttons; the version label stays. */
 export const VersionBadge = ({ compact = false }: { compact?: boolean }) => {
 	const view = useCurrentDatasetView()
-	const [previewVersionId, setPreviewVersionId] =
-		useAtom(previewVersionIdAtom)
+	const setPreviewVersionId = useSetAtom(previewVersionIdAtom)
+	const listIds = useAtomValue(currentVisualVersionIdsAtom)
+	const drawnId = useAtomValue(currentDrawnVersionIdAtom)
+	const visualId = useAtomValue(currentVisualIdAtom)
+	const embedInstances = useAtomValue(embedInstancesAtom)
+	const removeFromVisual = useRemoveDataVersionFromVisual()
 	const mutateDatasetBody = useSetAtom(mutateDatasetBodyAtom)
 	const [open, setOpen] = useState(false)
-	// Deleting a version or editing a note may first LOAD the full body
-	// (lazily, possibly over the network) — a failure there must say so, or
-	// the click just silently does nothing.
-	const [mutateError, setMutateError] = useState<string | null>(null)
+	const [pickerOpen, setPickerOpen] = useState(false)
+	// Editing a note may first LOAD the full body (lazily, possibly over the
+	// network) — a failure there must say so, or the edit just silently does
+	// nothing. A refused Remove says so here too.
+	const [error, setError] = useState<string | null>(null)
 	const popoverRef = useRef<HTMLDivElement>(null)
 	const datasetMeta = useDatasetById(view?.id ?? "")
 
@@ -91,49 +103,27 @@ export const VersionBadge = ({ compact = false }: { compact?: boolean }) => {
 	/** Apply `mutate` to the full dataset body, loading it first if this
 	 * session only has the lazy per-version rows (the shared
 	 * `mutateDatasetBodyAtom` owns the load and the prev-wins merge). The
-	 * version list itself renders from metadata; only these two mutations
-	 * need every row. */
+	 * version list itself renders from metadata; only a note edit needs
+	 * every row. Notes are the data set's (shared) metadata. */
 	const mutateDataset = async (
 		id: string,
 		mutate: (d: Dataset) => Dataset
 	): Promise<void> => {
 		try {
 			await mutateDatasetBody(id, mutate)
-			setMutateError(null)
+			setError(null)
 		} catch {
-			setMutateError(
+			setError(
 				"Couldn't load this data set to update it. Check your connection and try again."
 			)
 		}
 	}
 
-	const deleteVersion = (versionId: string) => {
-		void mutateDataset(view.id, (d) => {
-			if (d.versions.length <= 1) return d
-			const remaining = d.versions.filter((v) => v.id !== versionId)
-			// Length-checked above: remaining has at least one entry.
-			// eslint-disable-next-line @typescript-eslint/no-non-null-assertion -- guarded above
-			const fallbackLatest = remaining.at(-1)!.id
-			const latestVersionId =
-				d.latestVersionId === versionId ? fallbackLatest : d.latestVersionId
-			// The deleted version may have been the only one carrying an
-			// additively-merged column; drop fields no remaining version has.
-			// Deleting the latest version promotes its predecessor's own column
-			// list (a reshape leaves the wide table with one) to the data
-			// set's first. Deleting a version changes the content, so the
-			// cached content hash must follow (see withFreshContentHash).
-			return withFreshContentHash(
-				pruneOrphanFields(
-					normalizeVersionFields({
-						...d,
-						versions: remaining,
-						latestVersionId,
-					})
-				)
-			)
-		})
-		// If the deleted version was being previewed, fall back to latest.
-		if (previewVersionId === versionId) setPreviewVersionId(null)
+	const removeVersion = (versionId: string, versionNumber: number) => {
+		const result = removeFromVisual(versionId)
+		setError(
+			result.ok ? null : `Couldn't remove v${versionNumber} from this visualization.`
+		)
 	}
 
 	const editVersionNote = (versionId: string, note: string) => {
@@ -151,7 +141,8 @@ export const VersionBadge = ({ compact = false }: { compact?: boolean }) => {
 	}
 
 	// Compact drops "· latest" too (the amber styling already flags a
-	// non-latest version) so the chip plus the action group fit a 320px row.
+	// pick other than the last entry) so the chip plus the action group fit
+	// a 320px row.
 	const badgeLabel =
 		view.isLatest && !compact
 			? `v${view.versionIndex} of ${view.totalVersions} · latest`
@@ -185,13 +176,13 @@ export const VersionBadge = ({ compact = false }: { compact?: boolean }) => {
 						    the header answers "which data am I looking at?" without
 						    scanning the list below. */}
 						<div className="truncate text-xs vc-muted">
-							v{view.versionIndex} · {formatTime(view.versionCreatedAt)}
+							v{view.versionIndex} · {formatVersionTime(view.versionCreatedAt)}
 							{view.versionNote ? ` · ${view.versionNote}` : ""}
 						</div>
 					</div>
-					{mutateError && (
+					{error && (
 						<div className="border-b border-stone-200 px-3 py-2 text-sm text-red-700 dark:border-stone-700 dark:text-red-300">
-							{mutateError}
+							{error}
 						</div>
 					)}
 					{!view.isLatest && (
@@ -207,23 +198,41 @@ export const VersionBadge = ({ compact = false }: { compact?: boolean }) => {
 						</button>
 					)}
 					<ul className="max-h-72 overflow-y-auto py-1">
-						<VersionList
-							view={view}
-							previewVersionId={previewVersionId}
-							onPreview={(id) => {
-								setPreviewVersionId(id)
-								setOpen(false)
-							}}
-							onEditNote={editVersionNote}
-							onDelete={deleteVersion}
-							canDelete={view.totalVersions > 1}
-						/>
+						{datasetMeta && (
+							<VersionList
+								dataset={datasetMeta}
+								listIds={listIds}
+								drawnId={drawnId}
+								onPick={(id) => {
+									setPreviewVersionId(id)
+									setOpen(false)
+								}}
+								onEditNote={editVersionNote}
+								onRemove={removeVersion}
+								pinnedByPublished={(id) =>
+									publishedPinTo(embedInstances, visualId, id)
+								}
+							/>
+						)}
 					</ul>
 					{datasetMeta && (
 						<button
 							type="button"
 							onClick={() => {
-								void downloadVersionLog(datasetMeta)
+								setOpen(false)
+								setPickerOpen(true)
+							}}
+							className="block w-full border-t border-stone-200 px-3 py-2 text-left text-sm text-blue-700 hover:bg-blue-50 dark:border-stone-700 dark:text-blue-300 dark:hover:bg-blue-900/30"
+						>
+							Add from the data library…
+						</button>
+					)}
+					{datasetMeta && (
+						<button
+							type="button"
+							onClick={() => {
+								// The visual's own entries, numbered as listed here.
+								void downloadVersionLog(datasetMeta, listIds)
 								setOpen(false)
 							}}
 							className="block w-full border-t border-stone-200 px-3 py-2 text-left text-sm text-blue-700 hover:bg-blue-50 dark:border-stone-700 dark:text-blue-300 dark:hover:bg-blue-900/30"
@@ -233,128 +242,130 @@ export const VersionBadge = ({ compact = false }: { compact?: boolean }) => {
 					)}
 				</div>
 			)}
+			<AddFromDataLibraryModal
+				open={pickerOpen}
+				onClose={() => setPickerOpen(false)}
+			/>
 		</div>
 	)
 }
 
 type VersionListProps = {
-	view: NonNullable<ReturnType<typeof useCurrentDatasetView>>
-	previewVersionId: string | null
-	onPreview: (versionId: string | null) => void
+	dataset: DatasetMeta
+	/** The visual's entries, oldest first (`currentVisualVersionIdsAtom`). */
+	listIds: readonly string[]
+	/** The entry the visual draws. */
+	drawnId: string | null
+	/** Draw this entry; null = the last entry. */
+	onPick: (versionId: string | null) => void
 	onEditNote: (versionId: string, note: string) => void
-	onDelete: (versionId: string) => void
-	canDelete: boolean
+	onRemove: (versionId: string, versionNumber: number) => void
+	pinnedByPublished: (versionId: string) => boolean
 }
 
 const VersionList = ({
-	view,
-	previewVersionId,
-	onPreview,
+	dataset,
+	listIds,
+	drawnId,
+	onPick,
 	onEditNote,
-	onDelete,
-	canDelete,
+	onRemove,
+	pinnedByPublished,
 }: VersionListProps) => {
 	const [editingNoteId, setEditingNoteId] = useState<string | null>(null)
 	const [noteDraft, setNoteDraft] = useState("")
-	// Re-fetch the actual version objects from the dataset (the view only has the
-	// current one); for the popover list we want all of them.
-	const dataset = useDatasetById(view.id)
-	if (!dataset) return null
+	const byId = new Map(dataset.versions.map((v) => [v.id, v]))
+	// Remove is offered while more than one entry remains (a visual always
+	// holds at least one version), for any entry but the one drawn.
+	const canRemove = listIds.length > 1
+	const entries = listIds.flatMap((id, i) => {
+		const v = byId.get(id)
+		return v ? [{ v, versionNumber: i + 1, isLast: i === listIds.length - 1 }] : []
+	})
 	return (
 		<>
-			{[...dataset.versions]
-				.slice()
-				.reverse()
-				.map((v, idx) => {
-					const versionNumber = dataset.versions.length - idx
-					const isLatest = v.id === dataset.latestVersionId
-					const isActive =
-						(previewVersionId === null && isLatest) || previewVersionId === v.id
-					// How the version came to be: a hand edit, a reshape, a derived
-					// variable — nothing for an import.
-					const origin = describeVersionOrigin(v)
-					return (
-						<li
-							key={v.id}
-							className={`group/v px-3 py-2 text-sm transition-colors ${
-								isActive
-									? "bg-blue-50 dark:bg-blue-900/20"
-									: "hover:bg-stone-100 dark:hover:bg-stone-700/50"
-							}`}
-						>
-							<div className="flex items-center justify-between gap-2">
-								<button
-									type="button"
-									onClick={() => onPreview(isLatest ? null : v.id)}
-									className="min-w-0 flex-1 text-left"
-								>
-									<div className="flex items-center gap-2">
-										<span className="font-medium text-stone-900 dark:text-stone-100">
-											v{versionNumber}
-										</span>
-										{isLatest && (
-											<span className="text-sm vc-muted">
-												latest
-											</span>
-										)}
-									</div>
-									<div className="text-sm vc-muted">
-										{formatTime(v.createdAt)} · {v.filename}
-										{origin !== null && ` · ${origin}`}
-									</div>
-								</button>
-								{canDelete && !isActive && (
-									<button
-										type="button"
-										onClick={() => {
-											const ok = globalThis.confirm(
-												deleteVersionMessage(
-													versionNumber,
-													dependentVersionNumbers(dataset.versions, v.id)
-												)
-											)
-											if (ok) onDelete(v.id)
-										}}
-										className="text-sm opacity-0 transition-opacity group-hover/v:opacity-100 hover:text-red-600 focus-visible:opacity-100 vc-muted"
-									>
-										Delete
-									</button>
-								)}
-							</div>
-							{editingNoteId === v.id ? (
-								<Input
-									// eslint-disable-next-line jsx-a11y/no-autofocus -- initial focus for the inline note editor the user just opened
-									autoFocus
-									value={noteDraft}
-									onChange={(e) => setNoteDraft(e.target.value)}
-									onBlur={() => {
-										onEditNote(v.id, noteDraft)
-										setEditingNoteId(null)
-									}}
-									onKeyDown={(e) => {
-										if (e.key === "Enter") {
-											onEditNote(v.id, noteDraft)
-											setEditingNoteId(null)
-										}
-										if (e.key === "Escape") setEditingNoteId(null)
-									}}
-									className="mt-1 w-full"
-								/>
-							) : (
+			{entries.reverse().map(({ v, versionNumber, isLast }) => {
+				const isActive = v.id === drawnId
+				// How the version came to be: a hand edit, a reshape, a derived
+				// variable — nothing for an import.
+				const origin = describeVersionOrigin(v)
+				return (
+					<li
+						key={v.id}
+						className={`group/v px-3 py-2 text-sm transition-colors ${
+							isActive
+								? "bg-blue-50 dark:bg-blue-900/20"
+								: "hover:bg-stone-100 dark:hover:bg-stone-700/50"
+						}`}
+					>
+						<div className="flex items-center justify-between gap-2">
+							<button
+								type="button"
+								onClick={() => onPick(isLast ? null : v.id)}
+								className="min-w-0 flex-1 text-left"
+							>
+								<div className="flex items-center gap-2">
+									<span className="font-medium text-stone-900 dark:text-stone-100">
+										v{versionNumber}
+									</span>
+									{isLast && (
+										<span className="text-sm vc-muted">latest</span>
+									)}
+								</div>
+								<div className="text-sm vc-muted">
+									{formatVersionTime(v.createdAt)} · {v.filename}
+									{origin !== null && ` · ${origin}`}
+								</div>
+							</button>
+							{canRemove && !isActive && (
 								<button
 									type="button"
 									onClick={() => {
-										setNoteDraft(v.note ?? "")
-										setEditingNoteId(v.id)
+										const ok = globalThis.confirm(
+											removeVersionMessage(versionNumber, pinnedByPublished(v.id))
+										)
+										if (ok) onRemove(v.id, versionNumber)
 									}}
-									className="mt-1 w-full text-left text-sm italic hover:text-stone-700 dark:hover:text-stone-200 vc-muted"
+									className="text-sm opacity-0 transition-opacity group-hover/v:opacity-100 hover:text-red-600 focus-visible:opacity-100 vc-muted"
 								>
-									{v.note || "Add a note…"}
+									Remove
 								</button>
 							)}
-						</li>
-					)
-				})}
+						</div>
+						{editingNoteId === v.id ? (
+							<Input
+								// eslint-disable-next-line jsx-a11y/no-autofocus -- initial focus for the inline note editor the user just opened
+								autoFocus
+								value={noteDraft}
+								onChange={(e) => setNoteDraft(e.target.value)}
+								onBlur={() => {
+									onEditNote(v.id, noteDraft)
+									setEditingNoteId(null)
+								}}
+								onKeyDown={(e) => {
+									if (e.key === "Enter") {
+										onEditNote(v.id, noteDraft)
+										setEditingNoteId(null)
+									}
+									if (e.key === "Escape") setEditingNoteId(null)
+								}}
+								className="mt-1 w-full"
+							/>
+						) : (
+							<button
+								type="button"
+								onClick={() => {
+									setNoteDraft(v.note ?? "")
+									setEditingNoteId(v.id)
+								}}
+								className="mt-1 w-full text-left text-sm italic hover:text-stone-700 dark:hover:text-stone-200 vc-muted"
+							>
+								{v.note || "Add a note…"}
+							</button>
+						)}
+					</li>
+				)
+			})}
 		</>
 	)
 }

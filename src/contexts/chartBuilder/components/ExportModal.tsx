@@ -1043,7 +1043,7 @@ const PublishTab = ({ visualId, figure }: { visualId: string; figure: FigureProp
 									label={
 										<>
 										<span className="vc-heading font-medium">Latest at publish</span>
-										<span className="vc-muted"> — each republish takes the newest data</span>
+										<span className="vc-muted"> — each republish takes the data this visualization is drawing</span>
 										</>
 									}
 								/>

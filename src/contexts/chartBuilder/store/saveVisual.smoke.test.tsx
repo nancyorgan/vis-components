@@ -29,6 +29,7 @@ import {
 	currentChannelConfigsAtom,
 	currentDataLabelsConfigAtom,
 	currentDataTableConfigAtom,
+	currentDataVersionIdsAtom,
 	currentDatasetIdAtom,
 	currentEncodingsAtom,
 	currentFieldLevelOrdersAtom,
@@ -42,7 +43,12 @@ import {
 	newVisualFolderIdAtom,
 	visualsAtom,
 } from "./atoms"
-import { useLoadVisual, useSaveVisual } from "./saveVisual"
+import {
+	draftDiffersFromSaved,
+	useLoadVisual,
+	useResetVisual,
+	useSaveVisual,
+} from "./saveVisual"
 
 let ls: Map<string, string>
 
@@ -461,6 +467,86 @@ describe("useSaveVisual → useLoadVisual round-trip", () => {
 			// Not a rendered panel and more than one pipe: left as it is.
 			"a|b|x|nope",
 		])
+	})
+
+	it("round-trips the visual's own data version list and the entry it draws", async () => {
+		const saving = renderInStore(() => useSaveVisual(), (s) => {
+			seedEditor(s)
+			s.set(currentDataVersionIdsAtom, ["dv-1", "dv-3"])
+			s.set(previewVersionIdAtom, "dv-1")
+		})
+		let id = ""
+		await act(async () => {
+			id = await saving.result.current()
+		})
+		const v = saving.store.get(visualsAtom)[0]!
+		expect(v.dataVersionIds).toEqual(["dv-1", "dv-3"])
+		expect(v.dataVersionId).toBe("dv-1")
+		keepOnlySavedVisuals()
+
+		const loading = renderInStore(() => useLoadVisual())
+		expect(loading.store.get(currentDataVersionIdsAtom)).toBeNull()
+		await act(async () => {
+			await loading.result.current(id)
+		})
+		expect(loading.store.get(currentDataVersionIdsAtom)).toEqual(["dv-1", "dv-3"])
+		// Loading keeps the visual's pick — no longer reset to "latest".
+		expect(loading.store.get(previewVersionIdAtom)).toBe("dv-1")
+	})
+
+	it("saves no list or pick for a visual that has none, and loading one clears the last visual's", async () => {
+		const saving = renderInStore(
+			() => ({ save: useSaveVisual(), load: useLoadVisual() }),
+			seedEditor
+		)
+		await act(async () => {
+			await saving.result.current.save()
+		})
+		const plain = saving.store.get(visualsAtom)[0]!
+		expect("dataVersionIds" in plain).toBe(false)
+		expect("dataVersionId" in plain).toBe(false)
+
+		saving.store.set(currentDataVersionIdsAtom, ["dv-9"])
+		saving.store.set(previewVersionIdAtom, "dv-9")
+		await act(async () => {
+			await saving.result.current.load(plain.id)
+		})
+		expect(saving.store.get(currentDataVersionIdsAtom)).toBeNull()
+		expect(saving.store.get(previewVersionIdAtom)).toBeNull()
+	})
+
+	it("a change to the list or the pick alone reads as unsaved (autosave writes it)", async () => {
+		const { result, store } = renderInStore(
+			() => ({ save: useSaveVisual(), load: useLoadVisual() }),
+			seedEditor
+		)
+		let id = ""
+		await act(async () => {
+			id = await result.current.save()
+		})
+		const differs = () => draftDiffersFromSaved(store.get, id)
+		expect(differs()).toBe(false)
+		store.set(currentDataVersionIdsAtom, ["dv-1", "dv-2"])
+		expect(differs()).toBe(true)
+		await act(async () => {
+			await result.current.save()
+		})
+		expect(differs()).toBe(false)
+		store.set(previewVersionIdAtom, "dv-1")
+		expect(differs()).toBe(true)
+	})
+
+	it("New resets the list and the pick", async () => {
+		const { result, store } = renderInStore(() => useResetVisual(), (s) => {
+			seedEditor(s)
+			s.set(currentDataVersionIdsAtom, ["dv-1"])
+			s.set(previewVersionIdAtom, "dv-1")
+		})
+		await act(async () => {
+			await result.current()
+		})
+		expect(store.get(currentDataVersionIdsAtom)).toBeNull()
+		expect(store.get(previewVersionIdAtom)).toBeNull()
 	})
 
 	it("loading an unknown id is a no-op that leaves the editor untouched", async () => {

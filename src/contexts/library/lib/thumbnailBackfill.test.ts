@@ -123,6 +123,56 @@ describe("thumbnailIsStale", () => {
 		).toBe(true)
 	})
 
+	it("is stale when the version the visual draws postdates the stamp", () => {
+		// v3 was added to THIS visual (it lists it and draws it).
+		const withOwn = {
+			"ds-cats": {
+				...mkDataset("ds-cats"),
+				versions: [
+					...mkDataset("ds-cats").versions,
+					{ id: "v3", filename: "x.csv", rows: [], createdAt: 50, scoped: true as const },
+				],
+				latestVersionId: "v3",
+			},
+		}
+		expect(
+			thumbnailIsStale(
+				mkVisual({
+					thumbnail: THUMB,
+					thumbnailAt: 10,
+					updatedAt: 10,
+					dataVersionIds: ["v1", "v2", "v3"],
+				}),
+				withOwn
+			)
+		).toBe(true)
+	})
+
+	it("is not stale over a version another visual added to the same data set", () => {
+		// v3 belongs to another visual: the data set's latest, but this
+		// visual neither lists nor draws it.
+		const sharedWithB = {
+			"ds-cats": {
+				...mkDataset("ds-cats"),
+				versions: [
+					...mkDataset("ds-cats").versions,
+					{ id: "v3", filename: "x.csv", rows: [], createdAt: 50, scoped: true as const },
+				],
+				latestVersionId: "v3",
+			},
+		}
+		const fresh = { thumbnail: THUMB, thumbnailAt: 10, updatedAt: 10 }
+		// No list of its own (a visual saved before lists) …
+		expect(thumbnailIsStale(mkVisual(fresh), sharedWithB)).toBe(false)
+		// … and one with a list that leaves v3 out.
+		expect(
+			thumbnailIsStale(
+				mkVisual({ ...fresh, dataVersionIds: ["v1", "v2"] }),
+				sharedWithB
+			)
+		).toBe(false)
+	})
+
 	it("is never stale without a renderable data set", () => {
 		expect(thumbnailIsStale(mkVisual({ datasetId: null }), datasets)).toBe(
 			false

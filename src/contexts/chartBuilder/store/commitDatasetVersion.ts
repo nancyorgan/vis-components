@@ -13,6 +13,7 @@ import {
 } from "../lib/versionFields"
 
 import {
+	currentDataVersionIdsAtom,
 	currentDatasetIdAtom,
 	dataFoldersAtom,
 	getDatasetBody,
@@ -24,6 +25,7 @@ import {
 import { newDatasetId, newDatasetVersionId } from "./useCreateNewDataset"
 import { currentRawDatasetViewAtom } from "./useCurrentDatasetView"
 import { renameFieldAcrossEditorAtoms } from "./useRenameField"
+import { addNewVersionsToEditor } from "./visualDataVersionActions"
 
 export type Rename = { from: string; to: string }
 
@@ -46,7 +48,13 @@ export type VersionChange = {
 }
 
 export type CommitResult =
-	| { ok: true; mode: "fork" | "append"; datasetId: string }
+	| {
+			ok: true
+			mode: "fork" | "append"
+			datasetId: string
+			/** The version the change was saved as. */
+			versionId: string
+	  }
 	| { ok: false; error: string }
 
 /** The name box's suggestion for the working copy a change forks: the
@@ -80,7 +88,13 @@ export const saveModeFor = (
  *  Append (the data set is already a working copy): the change joins it as
  *  a new version marked `editedFrom` the version shown; the versions before
  *  it keep the columns they had (`withNextFields`), and `name` renames the
- *  data set when changed.
+ *  data set when changed. The version is `scoped`: it belongs to the open
+ *  visual alone — its id joins the editor's list and the editor draws it —
+ *  so no other visual on the data set (a duplicate included) changes. Made
+ *  for a `target` (the library's Data tab), it joins no visual's list.
+ *
+ *  A fork's two versions are the ones its new data set is created with, so
+ *  they are NOT scoped; the editor rebinds with no list of its own.
  *
  *  Either way the change's renames reach the open editor's atoms — plus, on
  *  an append, every saved visual bound to the data set — with the rewrite
@@ -178,10 +192,13 @@ export const commitDatasetVersion = async (
 		}
 		if (!target) {
 			set(currentDatasetIdAtom, id)
+			// A different data set: the visual starts over on it with no
+			// list of its own, drawing its last version (the change).
+			set(currentDataVersionIdsAtom, null)
 			set(previewVersionIdAtom, null)
 			applyRenamesToEditor(get, set, sourceFields, renames)
 		}
-		return { ok: true, mode, datasetId: id }
+		return { ok: true, mode, datasetId: id, versionId: version.id }
 	}
 
 	const applied = await set(mutateDatasetBodyAtom, datasetId, (d) => {
@@ -193,7 +210,7 @@ export const commitDatasetVersion = async (
 			normalizeVersionFields({
 				...moved,
 				name,
-				versions: [...versions, version],
+				versions: [...versions, { ...version, scoped: true }],
 				latestVersionId: version.id,
 			})
 		)
@@ -205,7 +222,13 @@ export const commitDatasetVersion = async (
 				"Couldn't load the data set to update it. Check your connection and try again.",
 		}
 	if (inEditor) {
-		set(previewVersionIdAtom, null)
+		// The change belongs to the visual it was made in: its list gains
+		// the version and draws it. Not for a `target` — that version joins
+		// no visual's list.
+		if (!target) {
+			const appended = get(loadedDatasetsAtom)[datasetId]
+			if (appended) addNewVersionsToEditor(get, set, appended, [version.id])
+		}
 		applyRenamesToEditor(get, set, sourceFields, renames)
 	}
 	if (renames.length > 0) {
@@ -226,7 +249,7 @@ export const commitDatasetVersion = async (
 		})
 		if (anyChanged) set(visualsAtom, next)
 	}
-	return { ok: true, mode, datasetId }
+	return { ok: true, mode, datasetId, versionId: version.id }
 }
 
 const applyRenames = (fields: Field[], renames: Rename[]): Field[] => {

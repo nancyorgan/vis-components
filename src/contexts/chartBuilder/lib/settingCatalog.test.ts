@@ -14,6 +14,8 @@ const PLACED = {
 	folderId: "deny",
 	datasetId: "deny",
 	createdAtVersionId: "deny",
+	dataVersionIds: "deny",
+	dataVersionId: "deny",
 	fieldTypeOverrides: "deny",
 	encodings: "deny",
 	channelConfigs: "slice",

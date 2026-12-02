@@ -45,6 +45,9 @@ type PublicThemeStyleKey = (typeof PUBLIC_THEME_STYLE_KEYS)[number]
 type PrivateVisualKey =
 	| "folderId"
 	| "createdAtVersionId"
+	// Library version ids; the embed draws the one version it carries.
+	| "dataVersionIds"
+	| "dataVersionId"
 	| "thumbnail"
 	| "thumbnailAt"
 	| "createdAt"
@@ -54,7 +57,14 @@ type PrivateVisualKey =
 	| "template"
 	| "templateId"
 type PrivateDatasetKey = "name" | "createdAt" | "contentHash" | "derivedFrom"
-type PrivateVersionKey = "filename" | "createdAt" | "note" | "editedFrom" | "transform"
+type PrivateVersionKey =
+	| "filename"
+	| "createdAt"
+	| "note"
+	| "editedFrom"
+	| "transform"
+	// Which visuals hold the version: library bookkeeping, not drawing.
+	| "scoped"
 
 /** `true` only when `Public` and `Private` together name exactly the keys
  *  of `Stored`; otherwise the offending keys, which is not `true`. */

@@ -19,6 +19,7 @@ import {
 	currentDataTableConfigAtom,
 	currentDataLabelsConfigAtom,
 	currentDataLabelsEncodingsAtom,
+	currentDataVersionIdsAtom,
 	currentDatasetIdAtom,
 	currentDerivedVariablesAtom,
 	currentEncodingsAtom,
@@ -34,25 +35,30 @@ import {
 	currentThemeIdAtom,
 	currentTooltipConfigAtom,
 	currentVisualNameAtom,
+	previewVersionIdAtom,
 } from "./atoms"
 
 /**
  * Editor undo / redo.
  *
- * The draft is ~21 independent atoms and every change autosaves 800 ms
+ * The draft is 23 independent atoms and every change autosaves 800 ms
  * later, so there is no "unsaved" state to fall back to; undo is a history
- * of whole-draft snapshots instead. A snapshot is the 20 editable pieces of
+ * of whole-draft snapshots instead. A snapshot is the 23 editable pieces of
  * a visual (everything `useSaveVisual` writes into the blob), held by
  * reference — the atoms' own objects, no copying. Undo writes a snapshot
  * back through the same atoms, and autosave then persists it like any edit.
+ *
+ * The visual's own list of data versions and the entry it draws are in it:
+ * adding data to a visual (an upload, an edit, a reshape), taking an entry
+ * off its list or drawing another entry undoes as one step — the versions
+ * stay in the data set, the visual simply holds the list it had.
  *
  * Not in the snapshot, by design:
  *  - the dataset binding — swapping data under encodings that name the old
  *    fields isn't a state to put the editor back into; a dataset change
  *    RESETS the stack instead;
- *  - field renames / dataset edits / version changes — they mutate the
- *    dataset and sibling visuals, not this draft;
- *  - the preview version — a viewing choice, not an edit.
+ *  - field renames and the data set's own rows and columns — they live in
+ *    the data set (shared with sibling visuals), not in this draft.
  */
 const DRAFT_ATOMS = {
 	name: currentVisualNameAtom,
@@ -78,6 +84,10 @@ const DRAFT_ATOMS = {
 	// The template the visual came from — saved with it (so "Update
 	// template" can offer itself), hence part of the draft.
 	templateId: currentTemplateIdAtom,
+	// The data versions the visual holds and the entry it draws
+	// (`Visual.dataVersionIds` / `dataVersionId`), saved with it.
+	dataVersionIds: currentDataVersionIdsAtom,
+	dataVersionId: previewVersionIdAtom,
 } as const
 
 type DraftKey = keyof typeof DRAFT_ATOMS
@@ -99,7 +109,7 @@ const draftSnapshotAtom = atom((get): DraftSnapshot => {
 /** Write a snapshot back into the draft atoms. */
 const applyDraftSnapshot = (set: Setter, snap: DraftSnapshot): void => {
 	// The atoms are a heterogeneous record; one widening cast here beats
-	// eighteen hand-written `set(...)` lines that would drift from
+	// two dozen hand-written `set(...)` lines that would drift from
 	// DRAFT_ATOMS.
 	const setAny = set as (
 		a: WritableAtom<unknown, [unknown], void>,

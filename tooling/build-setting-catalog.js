@@ -31,6 +31,8 @@ export const NOT_SETTINGS = {
 	folderId: "the spec's `folderId`; moving is the library's",
 	datasetId: 'a chart keeps its data set',
 	createdAtVersionId: 'stamped by the first save',
+	dataVersionIds: "the chart's own data versions; adding or removing data is the editor's",
+	dataVersionId: 'which of its data versions the chart draws',
 	thumbnail: "the library's preview, captured by the editor",
 	thumbnailAt: 'stamped with the preview',
 	createdAt: 'stamped by a save',

@@ -226,6 +226,16 @@ describe("buildTemplateBody — identity and data binding", () => {
 			expect(body).not.toHaveProperty(k)
 	})
 
+	it("drops the visual's own data version list and pick (a template has no data)", () => {
+		const bound = buildTemplateBody({
+			...visual(),
+			dataVersionIds: ["dv-1", "dv-2"],
+			dataVersionId: "dv-1",
+		}) as Record<string, unknown>
+		expect(bound).not.toHaveProperty("dataVersionIds")
+		expect(bound).not.toHaveProperty("dataVersionId")
+	})
+
 	it("unbinds the data set and resets reshape / derived / level orders", () => {
 		expect(body.datasetId).toBeNull()
 		expect(body.createdAtVersionId).toBeNull()

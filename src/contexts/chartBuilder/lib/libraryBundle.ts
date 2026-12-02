@@ -39,6 +39,7 @@ import {
 import { getStorageAdapter } from "./storage/registry"
 import { normalizeSavedTheme } from "./systemThemes"
 import type { Dataset, Folder, SavedTheme, Visual } from "./types"
+import { remapVisualVersionIds } from "./visualDataVersions"
 
 /** Filename the Sharing page downloads a whole-library bundle as. */
 export const LIBRARY_BUNDLE_FILENAME = "library-bundle.json"
@@ -359,6 +360,18 @@ export const parseLibraryBundle = (text: string): ParseBundleResult => {
 				problems.push(`${what} has a malformed createdAtVersionId`)
 			}
 		}
+		// The visual's own list of its data versions and the entry it draws:
+		// shape only, like the pin above. An id the data set doesn't carry is
+		// dropped by the merge (the visual then holds what remains, or reads
+		// as having no list), never grounds to refuse the file.
+		if (v.dataVersionIds !== undefined) {
+			if (!Array.isArray(v.dataVersionIds) || !v.dataVersionIds.every(isString)) {
+				problems.push(`${what} has a malformed dataVersionIds (expected a list of version ids)`)
+			}
+		}
+		if (v.dataVersionId !== undefined && !isString(v.dataVersionId)) {
+			problems.push(`${what} has a malformed dataVersionId`)
+		}
 		if (v.folderId !== null && v.folderId !== undefined) {
 			if (!isString(v.folderId)) {
 				problems.push(`${what} has a malformed folderId`)
@@ -511,7 +524,9 @@ const themeNameKey = (name: string): string => name.trim().toLowerCase()
  *   - **Data sets** dedupe byte-identically against the existing store, so
  *     re-shared data doesn't multiply. A same-id-but-different data set gets
  *     a fresh id. Visuals repoint to whichever id won, including their
- *     `createdAtVersionId` version pin (positional within a merged pair).
+ *     `createdAtVersionId` version pin and their own version list and pick
+ *     (`dataVersionIds` / `dataVersionId`) — positional within a merged
+ *     pair; an id the data set doesn't carry is dropped.
  *   - **Themes** merge by identity, never by copy: an incoming theme is
  *     matched to an existing one by id, and failing that by name (trimmed,
  *     case-insensitive) against the recipient's own themes. A match is
@@ -726,6 +741,17 @@ export const mergeBundleIntoLibrary = (
 			datasets[datasetId]?.versions.some((ver) => ver.id === pinnedVersionId)
 				? pinnedVersionId
 				: null
+		// The visual's own list and pick follow the same remap; ids the
+		// (possibly deduped-onto) data set doesn't carry are dropped, and a
+		// visual with no data set holds no versions at all.
+		const carried = new Set(
+			datasetId !== null ? (datasets[datasetId]?.versions.map((ver) => ver.id) ?? []) : []
+		)
+		const versionSelection = remapVisualVersionIds(
+			{ dataVersionIds: v.dataVersionIds, dataVersionId: v.dataVersionId },
+			(vid) => versionIdMap.get(vid) ?? vid,
+			(vid) => carried.has(vid)
+		)
 		const folderId =
 			v.folderId != null
 				? folderIdMap.get(v.folderId) ?? destination
@@ -747,7 +773,12 @@ export const mergeBundleIntoLibrary = (
 		// for exports stamped before the slots changed hands. Nor is the
 		// pre-v16 legend step (an absent key means "shown" in a chart saved
 		// since), so it runs only for exports from before those sections.
-		const { templateId: _incomingTemplateId, ...incoming } = v
+		const {
+			templateId: _incomingTemplateId,
+			dataVersionIds: _incomingDataVersionIds,
+			dataVersionId: _incomingDataVersionId,
+			...incoming
+		} = v
 		const exportedBeforeStripesRetired =
 			bundle.exportedAt !== null && bundle.exportedAt < STRAIGHT_STRIPES_RETIRED_AT
 		const exportedBeforeVaryByLegends =
@@ -776,6 +807,12 @@ export const mergeBundleIntoLibrary = (
 			...(templateId ? { templateId } : {}),
 			datasetId,
 			createdAtVersionId,
+			...(versionSelection.dataVersionIds && versionSelection.dataVersionIds.length > 0
+				? { dataVersionIds: [...versionSelection.dataVersionIds] }
+				: {}),
+			...(versionSelection.dataVersionId
+				? { dataVersionId: versionSelection.dataVersionId }
+				: {}),
 			folderId,
 			themeId,
 			createdAt: typeof v.createdAt === "number" ? v.createdAt : now,

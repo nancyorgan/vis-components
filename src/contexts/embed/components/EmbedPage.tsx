@@ -2,6 +2,7 @@ import { useEffect, useState } from "react"
 import { useParams, useSearch } from "@tanstack/react-router"
 import { useAtomValue, useSetAtom } from "jotai"
 import { resolveDatasetVersionStrict } from "../../chartBuilder/lib/resolveDatasetVersion"
+import { visualVersionIds } from "../../chartBuilder/lib/visualDataVersions"
 import {
 	renderExport,
 	resolveExportSize,
@@ -16,6 +17,7 @@ import {
 	visualsHydratedAtom,
 } from "../../chartBuilder/store/atoms"
 import { useLoadVisual } from "../../chartBuilder/store/saveVisual"
+import { useAddDataVersionsToVisual } from "../../chartBuilder/store/visualDataVersionActions"
 
 import {
 	ChartBody,
@@ -61,6 +63,7 @@ export const EmbedPage = () => {
 		visuals.find((v) => v.id === visualId)?.name.trim() || null
 	)
 	const setPreviewVersionId = useSetAtom(previewVersionIdAtom)
+	const addDataVersionsToVisual = useAddDataVersionsToVisual()
 	const loadVisual = useLoadVisual()
 	const [state, setState] = useState<LoadState>({ status: "loading" })
 
@@ -93,14 +96,32 @@ export const EmbedPage = () => {
 					return
 				}
 			}
+			// Loading puts the visual's own list of data versions and its pick
+			// in the draft atoms, so with no `?v=` the embed draws exactly what
+			// the visual draws. This page only READS the draft: no autosave is
+			// mounted here, and nothing below writes the visual back.
 			const ok = await loadVisual(visualId)
 			if (cancelled) return
 			if (!ok) {
 				setState({ status: "missing-visual" })
 				return
 			}
-			// Pin the editor's preview state to the requested version (or null = latest).
-			setPreviewVersionId(requestedVersionId)
+			if (requestedVersionId) {
+				// `?v=` draws that version. One the visual lists is a pick; one it
+				// doesn't (a pin the visual has since taken off its list, which
+				// the data set still keeps) joins its list for this render only.
+				const dataset = visual.datasetId ? datasets[visual.datasetId] : undefined
+				const listed =
+					dataset !== undefined &&
+					visualVersionIds(visual, dataset).includes(requestedVersionId)
+				// Listed — or a data set nothing here knows yet, so there is no
+				// list to join — the pick alone.
+				if (
+					listed ||
+					!addDataVersionsToVisual([requestedVersionId], requestedVersionId).ok
+				)
+					setPreviewVersionId(requestedVersionId)
+			}
 			setState({ status: "ready" })
 		})()
 		return () => {
@@ -113,6 +134,7 @@ export const EmbedPage = () => {
 		visualsHydrated,
 		datasets,
 		loadVisual,
+		addDataVersionsToVisual,
 		setPreviewVersionId,
 	])
 

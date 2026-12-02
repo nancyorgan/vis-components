@@ -6,11 +6,14 @@ import { installInMemoryLocalStorage } from "../../../testSupport/localStorageSh
 import { TestProvider, type TestStore } from "../../../testSupport/TestProvider"
 import type { Visual } from "../lib/types"
 import {
+	currentDataVersionIdsAtom,
 	currentDatasetIdAtom,
+	currentDrawnVersionIdAtom,
 	currentTemplateIdAtom,
 	currentVisualNameAtom,
 	loadedDatasetsAtom,
 	newVisualFolderIdAtom,
+	previewVersionIdAtom,
 	visualsAtom,
 } from "../store/atoms"
 import { bindDatasetToDraft } from "../store/bindDatasetToDraft"
@@ -63,6 +66,28 @@ const FRESH = buildDataset({
 	rows: [{ Area: "North" }],
 })
 
+// v1: created with the data set; v2, v3: added since (by visuals, or the
+// Data tab), so a visual without a list of its own holds neither.
+const VERSIONED = buildDataset({
+	id: "ds-versioned",
+	fields: [{ name: "Area", inferredType: "categorical" }],
+	versions: [
+		{ id: "v1", filename: "a.csv", rows: [{ Area: "North" }], createdAt: 1 },
+		{ id: "v2", filename: "a.csv", rows: [{ Area: "South" }], createdAt: 2, scoped: true },
+		{ id: "v3", filename: "a.csv", rows: [{ Area: "East" }], createdAt: 3, scoped: true },
+	],
+})
+
+// Versions stored before visuals kept lists: none scoped.
+const LEGACY = buildDataset({
+	id: "ds-legacy",
+	fields: [{ name: "Area", inferredType: "categorical" }],
+	versions: [
+		{ id: "l1", filename: "a.csv", rows: [{ Area: "North" }], createdAt: 1 },
+		{ id: "l2", filename: "a.csv", rows: [{ Area: "South" }], createdAt: 2 },
+	],
+})
+
 const mount = (ui: React.ReactNode) => {
 	installInMemoryLocalStorage()
 	const captured: { store?: TestStore } = {}
@@ -70,7 +95,11 @@ const mount = (ui: React.ReactNode) => {
 		<TestProvider
 			initializeState={(s) => {
 				s.set(visualsAtom, [TEMPLATE])
-				s.set(loadedDatasetsAtom, { [FRESH.id]: FRESH })
+				s.set(loadedDatasetsAtom, {
+					[FRESH.id]: FRESH,
+					[VERSIONED.id]: VERSIONED,
+					[LEGACY.id]: LEGACY,
+				})
 				captured.store = s
 			}}
 		>
@@ -140,5 +169,42 @@ describe("VisualLoader template entry points", () => {
 		const store = mount(<VisualLoaderForNew />)
 		await waitFor(() => expect(store.get(currentDatasetIdAtom)).toBe("ds-fresh"))
 		expect(bindDatasetToDraft).not.toHaveBeenCalled()
+	})
+})
+
+/** `/editor/new?datasetId=…&versionId=…` (the Data tab's preview, showing
+ *  one version): the new visual starts on that version. */
+describe("VisualLoaderForNew start version", () => {
+	it("puts a version past the no-list default on the draft's list and draws it", async () => {
+		search = { datasetId: "ds-versioned", versionId: "v3" }
+		const store = mount(<VisualLoaderForNew />)
+		await waitFor(() => expect(store.get(currentDrawnVersionIdAtom)).toBe("v3"))
+		expect(store.get(currentDatasetIdAtom)).toBe("ds-versioned")
+		expect(store.get(currentDataVersionIdsAtom)).toEqual(["v1", "v3"])
+	})
+
+	it("leaves the draft without a list when the version is the one it would draw anyway", async () => {
+		search = { datasetId: "ds-versioned", versionId: "v1" }
+		const store = mount(<VisualLoaderForNew />)
+		await waitFor(() => expect(store.get(currentDatasetIdAtom)).toBe("ds-versioned"))
+		expect(store.get(currentDrawnVersionIdAtom)).toBe("v1")
+		expect(store.get(currentDataVersionIdsAtom)).toBeNull()
+		expect(store.get(previewVersionIdAtom)).toBeNull()
+	})
+
+	it("picks an older version a list-less visual already holds, without a list", async () => {
+		search = { datasetId: "ds-legacy", versionId: "l1" }
+		const store = mount(<VisualLoaderForNew />)
+		await waitFor(() => expect(store.get(currentDrawnVersionIdAtom)).toBe("l1"))
+		expect(store.get(currentDataVersionIdsAtom)).toBeNull()
+		expect(store.get(previewVersionIdAtom)).toBe("l1")
+	})
+
+	it("ignores a version id the data set doesn't have", async () => {
+		search = { datasetId: "ds-versioned", versionId: "v-elsewhere" }
+		const store = mount(<VisualLoaderForNew />)
+		await waitFor(() => expect(store.get(currentDatasetIdAtom)).toBe("ds-versioned"))
+		expect(store.get(currentDrawnVersionIdAtom)).toBe("v1")
+		expect(store.get(currentDataVersionIdsAtom)).toBeNull()
 	})
 })

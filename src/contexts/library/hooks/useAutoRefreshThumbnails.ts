@@ -3,6 +3,7 @@ import { useAtomValue, useSetAtom } from "jotai"
 import { isEphemeralSeedId } from "../../chartBuilder/lib/exampleOverlay"
 import type { DatasetLike } from "../../chartBuilder/lib/datasetMeta"
 import type { Visual } from "../../chartBuilder/lib/types"
+import { visualVersionId } from "../../chartBuilder/lib/visualDataVersions"
 import {
 	thumbnailsHydratedAtom,
 	visualsAtom,
@@ -13,16 +14,20 @@ import {
 	withFreshThumbnail,
 } from "../lib/thumbnailBackfill"
 
-/** One attempt per visual per session — per (save, data version), so an
- *  edit or a new upload mid-session re-queues it — whether or not the
+/** One attempt per visual per session — per (save, data version it draws),
+ *  so an edit or new data mid-session re-queues it — whether or not the
  *  capture succeeded. A visual that can't render (and so never earns a
- *  fresh stamp) would otherwise burn its full timeout on every visit. */
+ *  fresh stamp) would otherwise burn its full timeout on every visit. The
+ *  version is the one THIS visual draws (`visualVersionId`), so data another
+ *  visual adds to the same data set doesn't re-queue it. */
 const attemptKey = (
 	visual: Visual,
 	datasets: Record<string, DatasetLike>
 ): string =>
 	`${visual.id}:${visual.updatedAt}:${
-		visual.datasetId ? (datasets[visual.datasetId]?.latestVersionId ?? "") : ""
+		visual.datasetId
+			? (visualVersionId(visual, datasets[visual.datasetId]) ?? "")
+			: ""
 	}`
 
 const nextCandidate = (

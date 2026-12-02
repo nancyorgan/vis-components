@@ -3,12 +3,16 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import { buildDataset } from "../../../testSupport/fixtures"
 import { installInMemoryLocalStorage } from "../../../testSupport/localStorageShim"
 import { TestProvider } from "../../../testSupport/TestProvider"
-import type { Dataset } from "../lib/types"
+import type { Dataset, EmbedInstance } from "../lib/types"
 import {
+	currentDataVersionIdsAtom,
 	currentDatasetIdAtom,
+	currentVisualIdAtom,
+	embedInstancesAtom,
 	loadedDatasetsAtom,
 	previewVersionIdAtom,
 } from "../store/atoms"
+import type { TestStore } from "../../../testSupport/TestProvider"
 
 import { VersionBadge } from "./VersionBadge"
 
@@ -86,24 +90,41 @@ const computed = (): Dataset =>
 
 const mount = (
 	build: () => Dataset = dataset,
-	previewVersionId: string | null = null
+	previewVersionId: string | null = null,
+	extra?: (s: TestStore) => void
 ) => {
 	const storage = installInMemoryLocalStorage()
 	/* eslint-disable @vc/use-wrapped-json-functions */
 	storage.set("vis-components:datasets", JSON.stringify({ [ID]: build() }))
 	storage.set("vis-components:currentDatasetId", JSON.stringify(ID))
 	/* eslint-enable @vc/use-wrapped-json-functions */
-	return render(
+	let store: TestStore | null = null
+	const utils = render(
 		<TestProvider
 			initializeState={(s) => {
+				store = s
 				s.set(loadedDatasetsAtom, { [ID]: build() })
 				s.set(currentDatasetIdAtom, ID)
+				s.set(currentDataVersionIdsAtom, null)
 				s.set(previewVersionIdAtom, previewVersionId)
+				extra?.(s)
 			}}
 		>
 			<VersionBadge />
 		</TestProvider>
 	)
+	return { ...utils, store: store! }
+}
+
+/** Data set rows of the popover, newest entry first. */
+const rows = () => [...document.querySelectorAll("li")]
+
+const buttonIn = (li: Element | undefined, label: string): HTMLButtonElement => {
+	const btn = Array.from(li?.querySelectorAll("button") ?? []).find(
+		(b) => b.textContent?.trim() === label
+	)
+	if (!btn) throw new Error(`no ${label} button`)
+	return btn
 }
 
 describe("VersionBadge with a hand-edited version", () => {
@@ -135,31 +156,170 @@ describe("VersionBadge with a hand-edited version", () => {
 		expect(items[2]).not.toContain("·  ")
 	})
 
-	it("warns that versions made from a deleted version lose their source", () => {
+})
+
+/** A data set three visuals share: v1 it was created with (unscoped), v2
+ *  another visual added (scoped, on that visual's list only), v3 this
+ *  visual added (scoped, on this visual's list). */
+const shared = (): Dataset =>
+	buildDataset({
+		id: ID,
+		name: "sales",
+		fields: [{ name: "a", inferredType: "quantitative" }],
+		versions: [
+			{ id: "v1", filename: "2024.csv", rows: [{ a: "1" }], createdAt: 0 },
+			{
+				id: "v2",
+				filename: "theirs.csv",
+				rows: [{ a: "2" }],
+				createdAt: 1,
+				scoped: true,
+				note: "Added by the other chart",
+			},
+			{ id: "v3", filename: "2025.csv", rows: [{ a: "3" }], createdAt: 2, scoped: true },
+		],
+	})
+
+const mountShared = (
+	previewVersionId: string | null = null,
+	extra?: (s: TestStore) => void
+) =>
+	mount(shared, previewVersionId, (s) => {
+		s.set(currentDataVersionIdsAtom, ["v1", "v3"])
+		extra?.(s)
+	})
+
+describe("VersionBadge lists the visual's own entries", () => {
+	it("counts and numbers within the visual's list, not the data set", () => {
+		mountShared()
+		const badge = screen.getByTestId("version-badge")
+		expect(badge.textContent).toContain("v2 of 2 · latest")
+		fireEvent.click(badge)
+		const items = rows().map((li) => li.textContent)
+		expect(items).toHaveLength(2)
+		// v3 of the data set is this visual's second entry.
+		expect(items[0]).toMatch(/^v2latest/)
+		expect(items[0]).toContain("2025.csv")
+		expect(items[1]).toMatch(/^v1/)
+		expect(items[1]).toContain("2024.csv")
+		expect(document.body.textContent).not.toContain("theirs.csv")
+	})
+
+	it("a visual with no list holds only the unscoped versions", () => {
+		mount(shared)
+		expect(screen.getByTestId("version-badge").textContent).toContain("v1 of 1 · latest")
+	})
+
+	it("picking a row sets the visual's pick, and the last entry clears it", () => {
+		const { store } = mountShared()
+		fireEvent.click(screen.getByTestId("version-badge"))
+		// The row's first button is the pick.
+		const pick = rows()[1]?.querySelector("button")
+		if (!pick) throw new Error("no pick button")
+		fireEvent.click(pick)
+		expect(store.get(previewVersionIdAtom)).toBe("v1")
+		const badge = screen.getByTestId("version-badge")
+		expect(badge.textContent).toContain("v1 of 2")
+		expect(badge.textContent).not.toContain("latest")
+		fireEvent.click(badge)
+		fireEvent.click(screen.getByRole("button", { name: "← Back to latest" }))
+		expect(store.get(previewVersionIdAtom)).toBeNull()
+	})
+})
+
+describe("VersionBadge Remove", () => {
+	it("takes the entry off this visual's list and leaves the data set's versions", () => {
+		const confirm = vi.fn(() => true)
+		vi.stubGlobal("confirm", confirm)
+		const { store } = mountShared()
+		fireEvent.click(screen.getByTestId("version-badge"))
+		// The drawn entry (v3, shown as v2) offers no Remove.
+		expect(() => buttonIn(rows()[0], "Remove")).toThrow()
+		fireEvent.click(buttonIn(rows()[1], "Remove"))
+		expect(confirm).toHaveBeenLastCalledWith(
+			"Remove v1 from this visualization? Other visualizations are not affected, and the data stays in the data library."
+		)
+		expect(store.get(currentDataVersionIdsAtom)).toEqual(["v3"])
+		expect(store.get(loadedDatasetsAtom)[ID]!.versions.map((v) => v.id)).toEqual([
+			"v1",
+			"v2",
+			"v3",
+		])
+		// One entry left: nothing to remove.
+		expect(rows()).toHaveLength(1)
+		expect(() => buttonIn(rows()[0], "Remove")).toThrow()
+	})
+
+	it("does nothing when the confirm is declined", () => {
+		vi.stubGlobal("confirm", vi.fn(() => false))
+		const { store } = mountShared()
+		fireEvent.click(screen.getByTestId("version-badge"))
+		fireEvent.click(buttonIn(rows()[1], "Remove"))
+		expect(store.get(currentDataVersionIdsAtom)).toEqual(["v1", "v3"])
+	})
+
+	it("warns when a published copy of this visualization is pinned to that version", () => {
 		const confirm = vi.fn(() => false)
 		vi.stubGlobal("confirm", confirm)
-		const deleteIn = (li: Element | undefined) => {
-			const btn = Array.from(li?.querySelectorAll("button") ?? []).find(
-				(b) => b.textContent?.trim() === "Delete"
-			)
-			if (!btn) throw new Error("no Delete button")
-			fireEvent.click(btn)
-		}
-		// v3 (latest) is active, so v1 offers Delete; v2 was made from v1.
-		mount(computed)
+		const pinned = (id: string, visualId: string, versionId: string | null): EmbedInstance => ({
+			id,
+			visualId,
+			versionId,
+			createdAt: 0,
+			lastExportedAt: 0,
+			publishId: `pub-${id}`,
+			publishedUrls: { full: `https://example.test/embeds/pub-${id}/index.html` },
+		})
+		mountShared(null, (s) => {
+			s.set(currentVisualIdAtom, "vis-1")
+			s.set(embedInstancesAtom, {
+				a: pinned("a", "vis-1", "v1"),
+				// Another visual's pin, and this visual's live copy, don't count.
+				b: pinned("b", "vis-2", "v3"),
+				c: pinned("c", "vis-1", null),
+			})
+		})
 		fireEvent.click(screen.getByTestId("version-badge"))
-		deleteIn([...document.querySelectorAll("li")][2])
+		fireEvent.click(buttonIn(rows()[1], "Remove"))
 		expect(confirm).toHaveBeenLastCalledWith(
-			'Delete v1? Iframes pinned to this version will show a "version not found" error. Versions made from it (v2) lose their source, and this data can\'t be recovered.'
+			"Remove v1 from this visualization? Other visualizations are not affected, and the data stays in the data library. A published copy of this visualization is pinned to this version and can no longer be republished."
 		)
-		// Nothing was made from v3; preview v1 so the latest offers Delete.
-		cleanup()
-		mount(computed, "v1")
+	})
+})
+
+describe("VersionBadge Add from the data library", () => {
+	it("lists the versions the visual doesn't hold and adds the ones checked", () => {
+		const { store } = mountShared()
 		fireEvent.click(screen.getByTestId("version-badge"))
-		deleteIn([...document.querySelectorAll("li")][0])
-		expect(confirm).toHaveBeenLastCalledWith(
-			'Delete v3? Iframes pinned to this version will show a "version not found" error.'
+		fireEvent.click(screen.getByRole("button", { name: "Add from the data library…" }))
+		const dialog = screen.getByRole("dialog")
+		expect(dialog.textContent).toContain(
+			"Data stored for “sales” that this visualization doesn’t hold"
 		)
+		// Only v2: labelled by its file name, date and note, with no number.
+		const boxes = dialog.querySelectorAll('input[type="checkbox"]')
+		expect(boxes).toHaveLength(1)
+		expect(dialog.textContent).toContain("theirs.csv")
+		expect(dialog.textContent).toContain("Added by the other chart")
+		const add = screen.getByRole("button", { name: "Add" }) as HTMLButtonElement
+		expect(add.disabled).toBe(true)
+		fireEvent.click(screen.getByLabelText(/theirs\.csv/))
+		expect(add.disabled).toBe(false)
+		fireEvent.click(add)
+		expect(screen.queryByRole("dialog")).toBeNull()
+		expect(store.get(currentDataVersionIdsAtom)).toEqual(["v1", "v3", "v2"])
+		// It draws what was just added: the new last entry.
+		expect(screen.getByTestId("version-badge").textContent).toContain("v3 of 3 · latest")
+	})
+
+	it("says so when the visual already holds everything", () => {
+		mount(shared, null, (s) => s.set(currentDataVersionIdsAtom, ["v1", "v2", "v3"]))
+		fireEvent.click(screen.getByTestId("version-badge"))
+		fireEvent.click(screen.getByRole("button", { name: "Add from the data library…" }))
+		expect(screen.getByRole("dialog").textContent).toContain(
+			"This visualization already holds all the data stored for “sales”."
+		)
+		expect(screen.queryByRole("button", { name: "Add" })).toBeNull()
 	})
 })
 
@@ -180,8 +340,10 @@ describe("VersionBadge export list of changes", () => {
 		mount(computed)
 		fireEvent.click(screen.getByTestId("version-badge"))
 		const link = screen.getByRole("button", { name: "Export list of changes" })
-		// Last thing in the popover, after the version list.
-		expect(link.previousElementSibling?.tagName).toBe("UL")
+		// Last thing in the popover, after the version list and its "Add
+		// from the data library…" link.
+		expect(link.previousElementSibling?.textContent).toBe("Add from the data library…")
+		expect(link.previousElementSibling?.previousElementSibling?.tagName).toBe("UL")
 		expect(link.nextElementSibling).toBeNull()
 		fireEvent.click(link)
 		await vi.waitFor(() => expect(click).toHaveBeenCalled())

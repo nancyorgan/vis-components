@@ -14,6 +14,7 @@ import {
 import { getStorageAdapter } from "../../chartBuilder/lib/storage/registry"
 import type { DatasetMeta, DatasetView } from "../../chartBuilder/lib/types"
 import { describeVersionOrigin } from "../../chartBuilder/lib/versionTransforms"
+import { visualVersionId } from "../../chartBuilder/lib/visualDataVersions"
 import {
 	currentDatasetIdAtom,
 	dataFoldersAtom,
@@ -193,8 +194,16 @@ const DataPreview = ({
 	const liveUsers = users.filter((v) => !v.deletedAt).length
 	const trashedUsers = users.length - liveUsers
 	// A data set bound in the editor (an upload not yet saved as a visual
-	// included) is in use too.
+	// included) is in use too. Every visual on the data set counts, whatever
+	// versions its own list holds.
 	const deletable = users.length === 0 && editorDatasetId !== meta.id
+	// "New visualization" starts on the version shown. A new visual has no
+	// list of its own and would draw the version `visualVersionId({}, …)`
+	// names; any other shown version rides the route (`?versionId=`).
+	const newVisualSearch =
+		versionId === visualVersionId({}, meta)
+			? { datasetId: meta.id }
+			: { datasetId: meta.id, versionId }
 
 	const facts = [
 		version &&
@@ -291,7 +300,7 @@ const DataPreview = ({
 							Download CSV
 						</Button>
 					)}
-					<Link to="/editor/new" search={{ datasetId: meta.id }}>
+					<Link to="/editor/new" search={newVisualSearch}>
 						<Button compact>New visualization</Button>
 					</Link>
 				</div>

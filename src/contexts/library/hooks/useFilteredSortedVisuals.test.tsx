@@ -61,3 +61,35 @@ describe("kind filter", () => {
 		expect(tableIds("templates")).toEqual(["tpl"])
 	})
 })
+
+describe("version count", () => {
+	it("counts the versions each visual holds, not every version of its data set", () => {
+		const dataset = {
+			id: "ds-1",
+			name: "sales",
+			fields: [],
+			versions: [
+				{ id: "v1", filename: "sales.csv", createdAt: 1 },
+				// Visual B's own additions.
+				{ id: "v2", filename: "sales.csv", createdAt: 2, scoped: true as const },
+				{ id: "v3", filename: "sales.csv", createdAt: 3, scoped: true as const },
+			],
+			latestVersionId: "v3",
+			createdAt: 1,
+		}
+		const rows = renderHook(() =>
+			useFilteredSortedVisuals({
+				...base,
+				visuals: [
+					mkVisual("a", { datasetId: "ds-1" }),
+					mkVisual("b", { datasetId: "ds-1", dataVersionIds: ["v1", "v2", "v3"] }),
+				],
+				datasets: { "ds-1": dataset },
+			})
+		).result.current
+		const count = (id: string) =>
+			rows.find((d) => d.visual.id === id)?.visualVersionCount
+		expect(count("a")).toBe(1)
+		expect(count("b")).toBe(3)
+	})
+})

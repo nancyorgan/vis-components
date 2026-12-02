@@ -9,9 +9,11 @@ import { DEFAULT_DATA_TABLE_CONFIG } from "../lib/dataTableConfig"
 import {
 	currentAccessibilityConfigAtom,
 	currentDataTableConfigAtom,
+	currentDataVersionIdsAtom,
 	currentDatasetIdAtom,
 	currentTemplateIdAtom,
 	currentVisualNameAtom,
+	previewVersionIdAtom,
 } from "./atoms"
 import {
 	COALESCE_MS,
@@ -80,6 +82,29 @@ describe("useEditorHistory", () => {
 			result.current.undo()
 		})
 		expect(store.get(currentTemplateIdAtom)).toBeNull()
+	})
+
+	it("covers the visual's data version list and the entry it draws", () => {
+		const { result, store } = mount((s) => {
+			s.set(currentDataVersionIdsAtom, null)
+			s.set(previewVersionIdAtom, null)
+		})
+		later()
+		act(() => {
+			store.set(currentDataVersionIdsAtom, ["dv-1", "dv-2"])
+			store.set(previewVersionIdAtom, "dv-1")
+		})
+		expect(result.current.canUndo).toBe(true)
+		act(() => {
+			result.current.undo()
+		})
+		expect(store.get(currentDataVersionIdsAtom)).toBeNull()
+		expect(store.get(previewVersionIdAtom)).toBeNull()
+		act(() => {
+			result.current.redo()
+		})
+		expect(store.get(currentDataVersionIdsAtom)).toEqual(["dv-1", "dv-2"])
+		expect(store.get(previewVersionIdAtom)).toBe("dv-1")
 	})
 
 	it("starts with nothing to undo and records a change as a step", () => {

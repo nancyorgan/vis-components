@@ -22,6 +22,7 @@ import {
 import { getStorageAdapter } from "./storage/registry"
 import {
 	loadCurrentDatasetId,
+	loadCurrentDataVersionIds,
 	loadDatasetCleanupDone,
 	deleteDatasetsAsync,
 	loadDatasetsAsync,
@@ -29,6 +30,7 @@ import {
 	loadPreviewVersionId,
 	loadVisuals,
 	saveCurrentDatasetId,
+	saveCurrentDataVersionIds,
 	saveDatasetCleanupDone,
 	saveDatasetsAsync,
 	saveDatasetsLocalFallback,
@@ -85,7 +87,8 @@ export const sweepOrphanDatasets = <T>({
 }
 
 /** One-shot store cleanup: collapse byte-identical duplicate datasets
- *  (repointing visuals/embeds and the editor's dataset/version pins), then
+ *  (repointing visuals/embeds and the editor's dataset/version pins and
+ *  version list), then
  *  delete orphans. Runs once per browser (marker-guarded); must never throw
  *  — a failed cleanup logs, skips the marker (so it retries next launch),
  *  and first paint proceeds. Call AFTER applyExampleSeed so seeded datasets
@@ -119,6 +122,11 @@ export const runDatasetStoreCleanup = async (): Promise<void> => {
 			previewVersionId != null
 				? deduped.versionIdMap[previewVersionId] ?? previewVersionId
 				: null
+		// The editor's draft list of the versions its visual holds follows
+		// the collapse like the saved visuals' lists do.
+		const dataVersionIds = loadCurrentDataVersionIds()
+		const dataVersionIdsRemapped =
+			dataVersionIds?.map((id) => deduped.versionIdMap[id] ?? id) ?? null
 
 		// The sweep judges orphan-ness by the visuals list, so an EMPTY list
 		// makes every dataset (bar the current one) look orphaned — and an
@@ -172,6 +180,11 @@ export const runDatasetStoreCleanup = async (): Promise<void> => {
 				saveCurrentDatasetId(currentRemapped)
 			if (previewRemapped !== previewVersionId)
 				savePreviewVersionId(previewRemapped)
+			if (
+				dataVersionIdsRemapped &&
+				dataVersionIdsRemapped.some((id, i) => id !== dataVersionIds?.[i])
+			)
+				saveCurrentDataVersionIds(Array.from(new Set(dataVersionIdsRemapped)))
 		}
 		// Removals are explicit. `saveDatasetsAsync` is upsert-only now that
 		// bodies load on demand — a whole-map save can no longer be read as

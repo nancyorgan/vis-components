@@ -2,16 +2,22 @@ import { useCallback, useEffect } from "react"
 import { useParams, useNavigate, useSearch } from "@tanstack/react-router"
 import { useAtomValue, useSetAtom } from "jotai"
 import { useAtomCallback } from "jotai/utils"
+import { visualVersionId, visualVersionIds } from "../lib/visualDataVersions"
 import { isTemplate } from "../lib/visualTrash"
 import {
 	currentDatasetIdAtom,
 	currentVisualNameAtom,
+	datasetIndexAtom,
+	datasetIndexReadyAtom,
 	getDatasetBody,
+	loadedDatasetsAtom,
 	newVisualFolderIdAtom,
+	previewVersionIdAtom,
 	visualsAtom,
 	visualsHydratedAtom,
 } from "../store/atoms"
 import { bindDatasetToDraft } from "../store/bindDatasetToDraft"
+import { addDataVersionsToVisual } from "../store/visualDataVersionActions"
 import {
 	useApplyTemplate,
 	useLoadVisual,
@@ -29,10 +35,11 @@ export const VisualLoaderForNew = () => {
 	// binding across the route change (used by the Header's "With this data
 	// set" flow); `?folderId=<id>` and `?name=…` are the destination folder
 	// and name the same menu asked for; `?templateId=<id>` starts the draft
-	// from a template (pending until a data set binds). After reset clears
-	// state, we re-apply them — before React renders, so the undo baseline
-	// includes them.
-	const { datasetId, folderId, name, templateId } = useSearch({
+	// from a template (pending until a data set binds); `?versionId=<id>`
+	// (with `datasetId`) is the version of that data set the draft starts on
+	// (the Data tab's preview). After reset clears state, we re-apply them —
+	// before React renders, so the undo baseline includes them.
+	const { datasetId, versionId, folderId, name, templateId } = useSearch({
 		from: "/editor/new",
 	})
 	const setDatasetId = useSetAtom(currentDatasetIdAtom)
@@ -42,6 +49,10 @@ export const VisualLoaderForNew = () => {
 	// (server mode fills it asynchronously); subscribing also mounts it.
 	const hydrated = useAtomValue(visualsHydratedAtom)
 	const waitForVisuals = Boolean(templateId) && !hydrated
+	// A start version is judged against the data set's versions, which the
+	// index must hold first (subscribing also mounts it).
+	const indexReady = useAtomValue(datasetIndexReadyAtom)
+	const waitForIndex = Boolean(datasetId && versionId) && !indexReady
 	// The snap: load the body, then bind in ONE synchronous callback so the
 	// undo baseline is the post-snap draft. `isCancelled` is read after the
 	// await so an unmounted loader never binds into the next route's draft.
@@ -56,8 +67,29 @@ export const VisualLoaderForNew = () => {
 			[]
 		)
 	)
+	// Start the fresh draft on `startVersionId` of its bound data set. A new
+	// visual has no list of its own, so it draws the last version its data
+	// set isn't keeping for other visuals (`lib/visualDataVersions.ts`); a
+	// version past that — one a visual or the Data tab added — joins the
+	// draft's list, and the draft draws it. Writes only the draft's list and
+	// pick; an id that isn't a version of the bound data set is ignored.
+	const startOnVersion = useAtomCallback(
+		useCallback((get, set, boundId: string, startVersionId: string) => {
+			if (get(currentDatasetIdAtom) !== boundId) return
+			const dataset = get(datasetIndexAtom)[boundId] ?? get(loadedDatasetsAtom)[boundId]
+			if (!dataset?.versions.some((v) => v.id === startVersionId)) return
+			// Already what a visual with no list draws: nothing to hold.
+			if (visualVersionId({}, dataset) === startVersionId) return
+			// Among the versions it holds without a list: the pick alone.
+			if (visualVersionIds({}, dataset).includes(startVersionId)) {
+				set(previewVersionIdAtom, startVersionId)
+				return
+			}
+			addDataVersionsToVisual(get, set, [startVersionId], startVersionId)
+		}, [])
+	)
 	useEffect(() => {
-		if (waitForVisuals) return
+		if (waitForVisuals || waitForIndex) return
 		let cancelled = false
 		;(async () => {
 			await reset()
@@ -73,18 +105,23 @@ export const VisualLoaderForNew = () => {
 			if (name) setName(name.trim())
 			if (templateId && datasetId)
 				await bindTemplateDataset(datasetId, () => cancelled)
+			// After the bind, which starts the draft over with no list.
+			if (!cancelled && datasetId && versionId) startOnVersion(datasetId, versionId)
 		})()
 		return () => {
 			cancelled = true
 		}
 	}, [
 		waitForVisuals,
+		waitForIndex,
 		reset,
 		applyTemplate,
 		bindTemplateDataset,
+		startOnVersion,
 		navigate,
 		templateId,
 		datasetId,
+		versionId,
 		folderId,
 		name,
 		setDatasetId,

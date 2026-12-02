@@ -43,6 +43,7 @@ import type { ExportSize } from "../lib/storage"
 import type { Visual } from "../lib/types"
 import { getStorageAdapter } from "../lib/storage/registry"
 import type { Dataset, SavedTheme } from "../lib/types"
+import { visualVersionId } from "../lib/visualDataVersions"
 import { isTemplate } from "../lib/visualTrash"
 import { buildPublicEmbedPayload, type EmbedPart } from "../../../embedRuntime/payload"
 import {
@@ -83,7 +84,9 @@ export const publishSizeFor = (
 
 export type PublishEmbedArgs = {
 	visualId: string
-	/** Pinned dataset version, or null for "latest at publish time". */
+	/** Pinned dataset version, or null for "latest at publish time": the
+	 *  version the saved visual draws when it publishes (`visualVersionId`
+	 *  over its own list), not the data set's latest. */
 	versionId: string | null
 	/** Publish the chart/legend split files instead of the combined page. */
 	split: boolean
@@ -129,7 +132,10 @@ export const usePublishEmbed = () =>
 					if (!meta) {
 						throw new Error("The data set could not be loaded. Try again.")
 					}
-					const versionId = args.versionId ?? meta.latestVersionId
+					// "Latest" is the visual's: the entry it draws from its own
+					// list. The data set's latest may belong to another visual.
+					const versionId =
+						args.versionId ?? visualVersionId(visual, meta) ?? meta.latestVersionId
 					publishedVersionId = versionId
 					const adapter = getStorageAdapter()
 					let rows = await adapter.loadDatasetVersion(visual.datasetId, versionId)

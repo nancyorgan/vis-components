@@ -278,3 +278,134 @@ describe("deriveLandingRows — publish state", () => {
 		expect(publish!.behind).toBe(true)
 	})
 })
+
+/** Each visual keeps its own list of data versions (`visualDataVersions`):
+ *  a version another visual added to the same data set is `scoped` to that
+ *  visual and never reaches this one's rows. */
+describe("deriveLandingRows — the visual's own list of versions", () => {
+	const publishFields = {
+		publishId: "01234567-89ab-4cde-8f01-23456789abcd",
+		publishedAt: 5000,
+		publishedParts: ["full" as const],
+		publishedUrls: { full: "https://embeds.example.com/e/index.html" },
+	}
+	// dv-1 the data set was created with; dv-2 added by visual B; dv-3 by A.
+	const shared = mkDataset({
+		versions: [
+			mkVersion({ id: "dv-1" }),
+			mkVersion({ id: "dv-2", scoped: true }),
+			mkVersion({ id: "dv-3", scoped: true }),
+		],
+		latestVersionId: "dv-3",
+	})
+	const visualA = mkVisual({ id: "vis-a", dataVersionIds: ["dv-1", "dv-3"] })
+	const visualB = mkVisual({ id: "vis-b", dataVersionIds: ["dv-1", "dv-2"] })
+	const instanceRowOf = (
+		rows: ReturnType<typeof deriveLandingRows>,
+		visualId: string
+	) => {
+		const row = rows.find((r) => r.visual.id === visualId)
+		if (row?.kind !== "instance") throw new Error("expected an instance row")
+		return row
+	}
+
+	it("a 'latest' pin at the version its visual draws is not behind, whatever another visual added", () => {
+		const rows = deriveLandingRows(
+			[visualB],
+			{
+				b: mkInstance({
+					id: "b",
+					visualId: "vis-b",
+					versionId: null,
+					...publishFields,
+					publishedVersionId: "dv-2",
+				}),
+			},
+			{ "ds-cats": shared }
+		)
+		const row = instanceRowOf(rows, "vis-b")
+		// The data set's latest (dv-3) is visual A's, not B's.
+		expect(row.publish!.behind).toBe(false)
+		expect(row.publish!.resolvedVersionLabel).toBe("v2")
+	})
+
+	it("a 'latest' pin is behind once its visual draws another entry", () => {
+		const rows = deriveLandingRows(
+			[{ ...visualA, dataVersionId: "dv-1" }],
+			{
+				a: mkInstance({
+					id: "a",
+					visualId: "vis-a",
+					versionId: null,
+					...publishFields,
+					publishedVersionId: "dv-3",
+				}),
+			},
+			{ "ds-cats": shared }
+		)
+		expect(instanceRowOf(rows, "vis-a").publish!.behind).toBe(true)
+	})
+
+	it("a visual with no list is not behind a version another visual appended", () => {
+		const rows = deriveLandingRows(
+			[mkVisual({ id: "vis-old" })],
+			{
+				a: mkInstance({
+					id: "a",
+					visualId: "vis-old",
+					versionId: null,
+					...publishFields,
+					publishedVersionId: "dv-1",
+				}),
+			},
+			{ "ds-cats": shared }
+		)
+		expect(instanceRowOf(rows, "vis-old").publish!.behind).toBe(false)
+	})
+
+	it("labels a pinned version by its place in the visual's list", () => {
+		const rows = deriveLandingRows(
+			[visualA, visualB],
+			{
+				a: mkInstance({ id: "a", visualId: "vis-a", versionId: "dv-3" }),
+				b: mkInstance({ id: "b", visualId: "vis-b", versionId: "dv-2" }),
+			},
+			{ "ds-cats": shared }
+		)
+		// dv-3 is the data set's third version but A's second entry.
+		expect(instanceRowOf(rows, "vis-a").versionLabel).toBe("v2")
+		expect(instanceRowOf(rows, "vis-b").versionLabel).toBe("v2")
+	})
+
+	it("a pin to a version the visual no longer lists, but the data set keeps, is still valid", () => {
+		const rows = deriveLandingRows(
+			[mkVisual({ id: "vis-a", dataVersionIds: ["dv-1"] })],
+			{
+				a: mkInstance({
+					id: "a",
+					visualId: "vis-a",
+					versionId: "dv-3",
+					...publishFields,
+					publishedVersionId: "dv-3",
+				}),
+			},
+			{ "ds-cats": shared }
+		)
+		const row = instanceRowOf(rows, "vis-a")
+		expect(row.pinState).toBe("pinned")
+		expect(row.versionLabel).toBe("unlisted version")
+		expect(row.publish!.behind).toBe(false)
+		expect(row.publish!.resolvedVersionLabel).toBeNull()
+	})
+
+	it("a pin to a version the data set no longer has is dangling", () => {
+		const rows = deriveLandingRows(
+			[visualA],
+			{ a: mkInstance({ id: "a", visualId: "vis-a", versionId: "dv-gone" }) },
+			{ "ds-cats": shared }
+		)
+		const row = instanceRowOf(rows, "vis-a")
+		expect(row.pinState).toBe("dangling")
+		expect(row.versionLabel).toContain("deleted")
+	})
+})

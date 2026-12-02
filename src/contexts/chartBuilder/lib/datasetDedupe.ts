@@ -1,5 +1,6 @@
 import type { Dataset, DatasetVersion, Visual, EmbedInstance } from "./types"
 import { stringifyJsonDangerous } from "../../../lib/json"
+import { remapVisualVersionIds } from "./visualDataVersions"
 
 /** Canonical content string for a dataset: name + field shape + every
  *  version's rows, in order. Deliberately EXCLUDES ids and timestamps so two
@@ -109,8 +110,9 @@ export type DedupeResult = DedupeInput & {
  *   - dupDatasetId -> canonicalDatasetId
  *   - dupVersionId -> canonicalVersionId (positional: merged groups have
  *     identical version sequences, so versions[i] maps to canonical versions[i])
- *  Applied to Visual.datasetId, Visual.createdAtVersionId, EmbedInstance.versionId
- *  (null "live" pins are left untouched). */
+ *  Applied to Visual.datasetId, Visual.createdAtVersionId, a visual's own
+ *  list and pick (`dataVersionIds` / `dataVersionId`) and
+ *  EmbedInstance.versionId (null "live" pins are left untouched). */
 export const dedupeDatasetStores = (input: DedupeInput): DedupeResult => {
 	const entries = Object.values(input.datasets)
 	const byHash = new Map<string, Dataset[]>()
@@ -170,9 +172,14 @@ export const dedupeDatasetStores = (input: DedupeInput): DedupeResult => {
 				? datasetIdMap.get(v.datasetId) ?? v.datasetId
 				: v.datasetId
 		const newVersionId = remapVersion(v.createdAtVersionId)
-		if (newDatasetId === v.datasetId && newVersionId === v.createdAtVersionId)
+		const listed = remapVisualVersionIds(v, (id) => versionIdMap.get(id) ?? id)
+		if (
+			newDatasetId === v.datasetId &&
+			newVersionId === v.createdAtVersionId &&
+			listed === v
+		)
 			return v
-		return { ...v, datasetId: newDatasetId, createdAtVersionId: newVersionId }
+		return { ...listed, datasetId: newDatasetId, createdAtVersionId: newVersionId }
 	})
 
 	const embeds: Record<string, EmbedInstance> = {}

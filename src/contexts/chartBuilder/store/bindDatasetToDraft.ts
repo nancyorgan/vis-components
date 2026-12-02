@@ -5,10 +5,12 @@ import { DEFAULT_RESHAPE_CONFIG } from "../lib/reshape"
 import { resolveDatasetView } from "../lib/resolveDatasetVersion"
 import { rebindTemplate } from "../lib/templates/rebind"
 import { emptyEncodings, type Dataset, type Field } from "../lib/types"
+import { visualVersionId } from "../lib/visualDataVersions"
 import { isTemplate } from "../lib/visualTrash"
 
 import {
 	currentChannelConfigsAtom,
+	currentDataVersionIdsAtom,
 	currentDatasetIdAtom,
 	currentDerivedVariablesAtom,
 	currentEncodingsAtom,
@@ -22,13 +24,15 @@ import {
 } from "./atoms"
 import { readFieldConfigs, writeFieldConfigs } from "./useRenameField"
 
-/** The fields a fresh data set shows at its latest version, with the
+/** The fields a fresh data set shows at the version a visual with no list
+ * of its own draws (its last version that isn't `scoped`), with the
  * view-time cell conversions applied so dollar / percent columns carry
  * their `formatHint` (the data kind the snap matches on). No live reshape
  * or derived stage: a data set just attached has none, and columns a
  * version baked in come through as ordinary fields. */
 const latestViewFields = (body: Dataset): Field[] =>
-	applyCellConversions(resolveDatasetView(body, null), {})?.fields ?? []
+	applyCellConversions(resolveDatasetView(body, visualVersionId({}, body)), {})
+		?.fields ?? []
 
 /** Bind a data set to the open draft — THE one place a template snap
  * happens. When the draft is a pending template draft
@@ -80,5 +84,8 @@ export const bindDatasetToDraft = (
 		set(currentDerivedVariablesAtom, DEFAULT_DERIVED_VARIABLES_CONFIG)
 	}
 	set(currentDatasetIdAtom, datasetId)
+	// A different data set: no list of its own (it holds the versions the
+	// data set isn't keeping for other visuals) and draws the last of them.
+	set(currentDataVersionIdsAtom, null)
 	set(previewVersionIdAtom, null)
 }

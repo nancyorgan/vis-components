@@ -4,6 +4,7 @@ import {
 	drawerHeightAtom,
 	drawerOpenAtom,
 	editorSheetOpenAtom,
+	pasteDataDialogAtom,
 	reshapePanelOpenAtom,
 	sidebarCollapsedAtom,
 	uploadNoticeAtom,
@@ -42,12 +43,12 @@ export const DataDrawer = () => {
 	// Counter to handle nested drag enters/leaves (child elements) without
 	// flicker. We only hide the overlay when the counter returns to zero.
 	const dragDepthRef = useRef(0)
-	// The Paste data dialog: opened from the header button, or by a paste
-	// that lands on the page outside any text box (see the effect below).
-	const [paste, setPaste] = useState<{ open: boolean; text: string }>({
-		open: false,
-		text: "",
-	})
+	// The Paste data dialog: opened from the header button, by a paste that
+	// lands on the page outside any text box (see the effect below), or from
+	// the sidebar upload button's menu — one atom, so all three open this one
+	// dialog. Null = closed; a string = open with that text in the box.
+	const [pasteText, setPasteText] = useAtom(pasteDataDialogAtom)
+	const pasteOpen = pasteText !== null
 	// The Edit data dialog: the version shown, as text the user can change.
 	const [editOpen, setEditOpen] = useState(false)
 
@@ -57,7 +58,7 @@ export const DataDrawer = () => {
 	// second line), so a stray word pasted into nothing doesn't pop a dialog.
 	useEffect(() => {
 		const onPaste = (e: ClipboardEvent) => {
-			if (paste.open) return
+			if (pasteOpen) return
 			const target = e.target as HTMLElement | null
 			if (
 				target instanceof HTMLInputElement ||
@@ -71,11 +72,11 @@ export const DataDrawer = () => {
 			const text = e.clipboardData?.getData("text/plain") ?? ""
 			if (!/[\t\n]/.test(text.trim())) return
 			e.preventDefault()
-			setPaste({ open: true, text })
+			setPasteText(text)
 		}
 		document.addEventListener("paste", onPaste)
 		return () => document.removeEventListener("paste", onPaste)
-	}, [paste.open])
+	}, [pasteOpen, setPasteText])
 
 	const onPointerDown = useCallback(
 		(e: React.PointerEvent<HTMLDivElement>) => {
@@ -187,7 +188,7 @@ export const DataDrawer = () => {
 						<>
 							<button
 								type="button"
-								onClick={() => setPaste({ open: true, text: "" })}
+								onClick={() => setPasteText("")}
 								data-tip="paste-data"
 								className="text-sm transition-colors hover:text-stone-900 pointer-coarse:px-2 pointer-coarse:py-1.5 dark:hover:text-white vc-muted"
 							>
@@ -248,9 +249,9 @@ export const DataDrawer = () => {
 				</div>
 			)}
 			<PasteDataModal
-				open={paste.open}
-				initialText={paste.text}
-				onClose={() => setPaste({ open: false, text: "" })}
+				open={pasteOpen}
+				initialText={pasteText ?? ""}
+				onClose={() => setPasteText(null)}
 			/>
 			<EditDataModal open={editOpen} onClose={() => setEditOpen(false)} />
 			{dragOver && (

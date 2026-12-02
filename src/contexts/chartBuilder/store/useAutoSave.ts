@@ -7,6 +7,7 @@ import {
 	currentAnnotationsAtom,
 	currentCaptionConfigAtom,
 	currentDataTableConfigAtom,
+	currentDataVersionIdsAtom,
 	currentChannelConfigsAtom,
 	currentDataLabelsConfigAtom,
 	currentDataLabelsEncodingsAtom,
@@ -25,6 +26,7 @@ import {
 	currentVisualIdAtom,
 	currentVisualNameAtom,
 	embedInstancesAtom,
+	previewVersionIdAtom,
 	republishOnSaveFor,
 	republishOnSaveVisualsAtom,
 	saveStatusAtom,
@@ -104,6 +106,11 @@ export const useAutoSave = () => {
 	const mapConfig = useAtomValue(currentMapConfigAtom)
 	const reshapeConfig = useAtomValue(currentReshapeConfigAtom)
 	const derivedVariablesConfig = useAtomValue(currentDerivedVariablesAtom)
+	// The visual's own list of data versions and the entry it draws are
+	// saved with it: unwatched, adding, removing or picking a version only
+	// reached the saved visual on the next unrelated edit.
+	const dataVersionIds = useAtomValue(currentDataVersionIdsAtom)
+	const dataVersionId = useAtomValue(previewVersionIdAtom)
 
 	// Re-run when a save lands (see above). The record itself is read
 	// through the store at compare time.
@@ -181,6 +188,8 @@ export const useAutoSave = () => {
 		mapConfig,
 		reshapeConfig,
 		derivedVariablesConfig,
+		dataVersionIds,
+		dataVersionId,
 		savedDraft,
 		saveVisual,
 		navigate,

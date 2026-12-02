@@ -23,6 +23,7 @@ import {
 	loadedDatasetsAtom,
 	previewVersionIdAtom,
 	visualsAtom,
+	currentDataVersionIdsAtom,
 } from "./atoms"
 import { currentDatasetViewAtom } from "./useCurrentDatasetView"
 import {
@@ -223,9 +224,10 @@ describe("refusals", () => {
 
 describe("fork", () => {
 	it("copies the version SHOWN — note, filename and upload time included — and clears the preview pin", async () => {
-		const { save, store } = setup(twoVersions(), (s) =>
+		const { save, store } = setup(twoVersions(), (s) => {
+			s.set(currentDataVersionIdsAtom, ["v1", "v2"])
 			s.set(previewVersionIdAtom, "v1")
-		)
+		})
 		const result = await save("city,sales\nLima,10\nQuito,99", "sales (edited)")
 		expect(result).toMatchObject({ ok: true, mode: "fork" })
 		const forked = store.get(loadedDatasetsAtom)[forkedId(store)]!
@@ -248,7 +250,12 @@ describe("fork", () => {
 		])
 		expect(forked.latestVersionId).toBe(edited!.id)
 		expect(forked.contentHash).toBeTruthy()
+		// A new data set, created with both versions: neither is scoped, and
+		// the visual starts over on it with no list of its own, drawing v2.
+		expect(forked.versions.map((v) => v.scoped)).toEqual([undefined, undefined])
 		expect(store.get(previewVersionIdAtom)).toBeNull()
+		expect(store.get(currentDataVersionIdsAtom)).toBeNull()
+		expect(store.get(currentDatasetViewAtom)?.versionId).toBe(edited!.id)
 		// The imported data set keeps both versions, untouched.
 		expect(store.get(loadedDatasetsAtom)[ID]).toEqual(twoVersions())
 	})
@@ -361,14 +368,23 @@ describe("append", () => {
 		const { save, store } = setup(handEdited())
 		// `sales` dropped outright, Lima's city cell edited.
 		const result = await save("city\nLima!\nQuito", "sales (fixed)")
-		expect(result).toEqual({ ok: true, mode: "append", datasetId: ID })
 		const ds = store.get(loadedDatasetsAtom)[ID]!
+		expect(result).toEqual({
+			ok: true,
+			mode: "append",
+			datasetId: ID,
+			versionId: ds.versions[2]!.id,
+		})
 		expect(ds.name).toBe("sales (fixed)")
 		expect(ds.versions).toHaveLength(3)
+		// Appended, so this visual's alone: scoped, on its list, drawn.
 		expect(ds.versions[2]).toMatchObject({
 			filename: "Edited data",
 			editedFrom: "v2",
+			scoped: true,
 		})
+		expect(store.get(currentDataVersionIdsAtom)).toEqual(["v1", "v2", ds.versions[2]!.id])
+		expect(store.get(previewVersionIdAtom)).toBeNull()
 		expect(ds.latestVersionId).toBe(ds.versions[2]!.id)
 		// The field list is shared by every version, so the dropped column
 		// stays and reads empty on the new version.

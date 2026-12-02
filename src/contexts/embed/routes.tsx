@@ -7,7 +7,10 @@ import { EmbedPage } from "./components/EmbedPage"
 export type EmbedPart = "chart" | "legend"
 
 export type EmbedSearch = {
-	v?: string // pinned dataset version id; absent = live (latest)
+	/** Pinned dataset version id; absent = the version the visual draws
+	 * (its own pick from its own list — `visualVersionId`). A version the
+	 * visual no longer lists joins its list for that render only. */
+	v?: string
 	/** Render only one slice of the visual. Used by the dual-iframe embed
 	 * option so chart and legend can sit in independently-sized iframes. */
 	part?: EmbedPart

@@ -14,7 +14,12 @@ import { setStorageAdapter } from "../lib/storage/registry"
 import { SYSTEM_LIGHT_THEME } from "../lib/systemThemes"
 import { labelsFromTheme } from "../lib/themeConfig"
 import { emptyEncodings, type Visual } from "../lib/types"
-import { currentVisualNameAtom, visualsHydratedAtom } from "./atoms"
+import {
+	currentDataVersionIdsAtom,
+	currentVisualNameAtom,
+	previewVersionIdAtom,
+	visualsHydratedAtom,
+} from "./atoms"
 import { useEditorHistory, useUndo } from "./editorHistory"
 import { useLoadVisual, useRefreshStoredVisual } from "./saveVisual"
 import { useAutoSave } from "./useAutoSave"
@@ -71,7 +76,8 @@ const serve = (opts: {
 	fresh: Visual | number
 	putResult?: () => number | Promise<number>
 }) => {
-	const puts: Array<{ name: string }> = []
+	type Put = { name: string; dataVersionIds?: string[]; dataVersionId?: string }
+	const puts: Put[] = []
 	const mock = vi.fn(async (path: string, init?: RequestInit) => {
 		const method = init?.method ?? "GET"
 		if (method === "GET") {
@@ -84,7 +90,7 @@ const serve = (opts: {
 			return json([])
 		}
 		if (method === "PUT" && path === "/api/visuals/v1") {
-			puts.push(JSON.parse(init?.body as string) as { name: string })
+			puts.push(JSON.parse(init?.body as string) as Put)
 			return status(await (opts.putResult?.() ?? 204))
 		}
 		return status(204)
@@ -186,6 +192,21 @@ describe("autosave saves only a real change (server mode)", () => {
 		rename(store, "Renamed")
 		await flush(3000)
 		expect(puts.map((p) => p.name)).toEqual(["Renamed"])
+	})
+
+	it("a change to the visual's data versions, or the one it draws, saves by itself", async () => {
+		const { puts } = serve({ list: [stored()], fresh: stored() })
+		const store = await open()
+		act(() => {
+			store.set(currentDataVersionIdsAtom, ["dv-a", "dv-b"])
+		})
+		await flush(3000)
+		expect(puts.map((p) => p.dataVersionIds)).toEqual([["dv-a", "dv-b"]])
+		act(() => {
+			store.set(previewVersionIdAtom, "dv-a")
+		})
+		await flush(3000)
+		expect(puts.map((p) => p.dataVersionId)).toEqual([undefined, "dv-a"])
 	})
 
 	it("a change put back before the debounce saves nothing", async () => {

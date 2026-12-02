@@ -1,6 +1,17 @@
 import { datasetFromParts, type DatasetLike } from "./datasetMeta"
 import type { Dataset, DatasetMeta, DatasetView, Field } from "./types"
 import { derivedVariablesOfVersion } from "./versionTransforms"
+import { visualVersionId, visualVersionIds } from "./visualDataVersions"
+
+/** A visual's list of the versions it holds (`Visual.dataVersionIds`, or the
+ * list `visualVersionIds` resolved for it), for the resolvers below: with
+ * one, the version a null / unknown pin falls back to is the LAST ENTRY of
+ * that list — the rule of `lib/visualDataVersions.ts` — and the view counts
+ * its position within that list. Omitted, they keep the data-set-wide
+ * reading (the data set's latest; position among all its versions), which
+ * is what a data preview outside any visual wants. An empty list reads as a
+ * visual with no list of its own. */
+export type VersionScope = readonly string[] | undefined
 
 /**
  * Resolve a Dataset to a specific DatasetVersion.
@@ -8,14 +19,25 @@ import { derivedVariablesOfVersion } from "./versionTransforms"
  * @param dataset           The dataset to resolve, or undefined.
  * @param preferredVersionId  Pin to this version. If null, undefined, or the
  *                          version doesn't exist, falls back to the dataset's
- *                          latest version. Returns null if the dataset itself
- *                          is missing or has no versions.
+ *                          latest version — or, given `scope`, to the
+ *                          visual's last entry (and a pin outside `scope`
+ *                          falls back too). Returns null if the dataset
+ *                          itself is missing or has no versions.
  */
-const resolveDatasetVersion = <V extends { id: string }>(
+const resolveDatasetVersion = <V extends { id: string; scoped?: boolean }>(
 	dataset: { versions: readonly V[]; latestVersionId: string } | undefined,
-	preferredVersionId: string | null | undefined
+	preferredVersionId: string | null | undefined,
+	scope?: VersionScope
 ): V | null => {
 	if (!dataset || dataset.versions.length === 0) return null
+	if (scope !== undefined) {
+		const id = visualVersionId(
+			{ dataVersionIds: scope, dataVersionId: preferredVersionId },
+			dataset
+		)
+		const found = id ? dataset.versions.find((v) => v.id === id) : undefined
+		if (found) return found
+	}
 	if (preferredVersionId) {
 		const found = dataset.versions.find((v) => v.id === preferredVersionId)
 		if (found) return found
@@ -110,16 +132,37 @@ const markDerivedFields = (
  * when it carries one, else the dataset's (see `lib/versionFields.ts`) —
  * with its rows + version metadata. Rows of versions uploaded under a field's
  * FORMER name are remapped to the current name (see `remapRowsToFieldNames`).
+ * Given a visual's `scope` (see {@link VersionScope}), the fallback and the
+ * `versionIndex` / `totalVersions` / `isLatest` numbers are the visual's;
+ * without one, the data set's.
  */
 export const resolveDatasetView = (
 	dataset: Dataset | undefined,
-	preferredVersionId: string | null | undefined
+	preferredVersionId: string | null | undefined,
+	scope?: VersionScope
 ): DatasetView | undefined => {
 	if (!dataset) return undefined
-	const version = resolveDatasetVersion(dataset, preferredVersionId)
+	const version = resolveDatasetVersion(dataset, preferredVersionId, scope)
 	if (!version) return undefined
-	const versionIndex = dataset.versions.findIndex((v) => v.id === version.id)
 	const fields = version.fields ?? dataset.fields
+	const counted =
+		scope !== undefined
+			? visualVersionIds({ dataVersionIds: scope }, dataset)
+			: undefined
+	const scopedIndex = counted ? counted.indexOf(version.id) : -1
+	const position =
+		counted && scopedIndex >= 0
+			? {
+					versionIndex: scopedIndex + 1,
+					totalVersions: counted.length,
+					isLatest: scopedIndex === counted.length - 1,
+				}
+			: {
+					versionIndex:
+						dataset.versions.findIndex((v) => v.id === version.id) + 1,
+					totalVersions: dataset.versions.length,
+					isLatest: version.id === dataset.latestVersionId,
+				}
 	return {
 		id: dataset.id,
 		name: dataset.name,
@@ -128,22 +171,22 @@ export const resolveDatasetView = (
 		rows: remapRowsToFieldNames(fields, version.rows, version.keyAliases),
 		createdAt: dataset.createdAt,
 		versionId: version.id,
-		versionIndex: versionIndex + 1,
-		totalVersions: dataset.versions.length,
-		isLatest: version.id === dataset.latestVersionId,
+		...position,
 		versionCreatedAt: version.createdAt,
 		versionNote: version.note,
 	}
 }
 
-/** Which version a `DatasetMeta` resolves to, given an optional pin — the
- *  same rule as `resolveDatasetVersion` (it IS that function, over metadata),
- *  answered before any rows exist so the caller can work out WHICH rows to
- *  fetch before fetching any. */
+/** Which version a `DatasetMeta` resolves to, given an optional pin and an
+ *  optional visual `scope` — the same rule as `resolveDatasetVersion` (it IS
+ *  that function, over metadata), answered before any rows exist so the
+ *  caller can work out WHICH rows to fetch before fetching any. */
 export const resolveVersionIdFromMeta = (
 	meta: DatasetMeta | undefined,
-	preferredVersionId: string | null | undefined
-): string | null => resolveDatasetVersion(meta, preferredVersionId)?.id ?? null
+	preferredVersionId: string | null | undefined,
+	scope?: VersionScope
+): string | null =>
+	resolveDatasetVersion(meta, preferredVersionId, scope)?.id ?? null
 
 /** The metadata-plus-one-version equivalent of `resolveDatasetView`, for the
  *  lazy read path: everything but the rows comes from the index, and only the
@@ -153,13 +196,15 @@ export const resolveVersionIdFromMeta = (
 export const resolveDatasetViewFromMeta = (
 	meta: DatasetMeta | undefined,
 	rows: Array<Record<string, string>> | undefined,
-	preferredVersionId: string | null | undefined
+	preferredVersionId: string | null | undefined,
+	scope?: VersionScope
 ): DatasetView | undefined => {
 	if (!meta || !rows) return undefined
-	const versionId = resolveVersionIdFromMeta(meta, preferredVersionId)
+	const versionId = resolveVersionIdFromMeta(meta, preferredVersionId, scope)
 	if (!versionId) return undefined
 	return resolveDatasetView(
 		datasetFromParts(meta, { [versionId]: rows }),
-		preferredVersionId
+		preferredVersionId,
+		scope
 	)
 }

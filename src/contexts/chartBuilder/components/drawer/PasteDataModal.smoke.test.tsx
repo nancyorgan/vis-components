@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { afterEach, describe, expect, it } from "vitest"
 
 import { TestProvider, type TestStore } from "../../../../testSupport/TestProvider"
@@ -7,6 +7,7 @@ import {
 	currentVisualIdAtom,
 	drawerOpenAtom,
 	loadedDatasetsAtom,
+	pasteDataDialogAtom,
 	pendingUploadAtom,
 } from "../../store/atoms"
 import { DataDrawer } from "./DataDrawer"
@@ -172,6 +173,20 @@ describe("Paste data into the tray", () => {
 		fireEvent.change(screen.getByLabelText("Pasted data"), { target: { value: long } })
 		expect(dialog.textContent).toContain("40 rows · 1 column · first 6 shown")
 		expect(dialog.querySelectorAll("tbody tr")).toHaveLength(6)
+	})
+
+	it("is one dialog driven by its atom, whoever opens it (the upload button's menu too)", () => {
+		const { store } = mount()
+		expect(screen.queryByRole("dialog")).toBeNull()
+		act(() => store.set(pasteDataDialogAtom, ""))
+		expect(screen.getByRole("dialog")).toBeTruthy()
+		expect((screen.getByLabelText("Pasted data") as HTMLTextAreaElement).value).toBe("")
+		fireEvent.click(screen.getByText("Cancel"))
+		expect(screen.queryByRole("dialog")).toBeNull()
+		expect(store.get(pasteDataDialogAtom)).toBeNull()
+		// The header button and a page paste write the same atom.
+		openDialog()
+		expect(store.get(pasteDataDialogAtom)).toBe("")
 	})
 
 	it("leaves a one-word paste alone", () => {

@@ -157,6 +157,49 @@ describe("previewImport", () => {
 		expect(preview.plan.steps).toEqual([])
 		expect(preview.compatible).toBe(true)
 	})
+
+	it("reads the chain from the head version the visual draws", () => {
+		const upload = { fields: WIDE }
+		// Drawing the reshape (v2): its chain is the import plus the melt.
+		const atReshape = previewImport(chainDataset(), upload, "v2")
+		expect(atReshape.headId).toBe("v2")
+		expect(atReshape.rootId).toBe("v1")
+		expect(atReshape.steps.map((s) => s.id)).toEqual(["v2"])
+		// Drawing the import itself: nothing to re-do.
+		const atImport = previewImport(chainDataset(), upload, "v1")
+		expect(atImport.steps).toEqual([])
+		expect(describeReplayApplied(atImport.plan)).toEqual([])
+	})
+
+	it("reads the data set's latest chain without a head, or with one it doesn't have", () => {
+		const upload = { fields: WIDE }
+		expect(previewImport(chainDataset(), upload).headId).toBe("v5")
+		expect(previewImport(chainDataset(), upload, null).headId).toBe("v5")
+		const unknown = previewImport(chainDataset(), upload, "gone")
+		expect(unknown.headId).toBe("v5")
+		expect(unknown.steps.map((s) => s.id)).toEqual(["v2", "v4", "v5"])
+	})
+
+	it("checks against the head's own import when visuals hold different imports", () => {
+		// Visual Y still draws an older import with a column the newer one
+		// (visual X's, the data set's latest) dropped.
+		const dataset: Dataset = {
+			id: "ds-two-imports",
+			name: "two imports",
+			fields: WIDE.slice(0, 2),
+			versions: [
+				{ id: "old", filename: "2023.csv", rows: [], createdAt: 1, fields: WIDE },
+				{ id: "new", filename: "2024.csv", rows: [], createdAt: 2, scoped: true },
+			],
+			latestVersionId: "new",
+			createdAt: 1,
+		}
+		expect(previewImport(dataset, { fields: WIDE }, "old").compatible).toBe(true)
+		expect(previewImport(dataset, { fields: WIDE }).diff.added).toEqual(["Feb"])
+		expect(previewImport(dataset, { fields: WIDE.slice(0, 2) }, "old").diff.missing).toEqual([
+			"Feb",
+		])
+	})
 })
 
 describe("runReplayStep — long → wide pivot", () => {

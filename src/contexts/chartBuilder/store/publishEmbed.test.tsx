@@ -9,7 +9,14 @@ import { labelsFromTheme } from "../lib/themeConfig"
 import { emptyEncodings, type Visual } from "../lib/types"
 import { installInMemoryLocalStorage } from "../../../testSupport/localStorageShim"
 import { TestProvider, type TestStore } from "../../../testSupport/TestProvider"
-import { embedInstancesAtom, exportSizesAtom, visualsAtom } from "./atoms"
+import { getStorageAdapter } from "../lib/storage/registry"
+import type { Dataset } from "../lib/types"
+import {
+	embedInstancesAtom,
+	exportSizesAtom,
+	loadedDatasetsAtom,
+	visualsAtom,
+} from "./atoms"
 import {
 	embedPictureFailuresAtom,
 	type PublishCapture,
@@ -210,5 +217,53 @@ describe("usePublishEmbed picture failure reason", () => {
 			image: "Couldn't capture the chart",
 			vector: "Couldn't capture the chart",
 		})
+	})
+})
+
+describe("usePublishEmbed \"latest\" is the visual's own", () => {
+	/** v1 came with the data set; v2 (another visual's) is the data set's
+	 *  latest; v3 is this visual's. Both are scoped. */
+	const DATASET: Dataset = {
+		id: "ds-1",
+		name: "sales",
+		fields: [{ name: "x", inferredType: "quantitative" }],
+		versions: [
+			{ id: "v1", filename: "a.csv", rows: [{ x: "1" }], createdAt: 1 },
+			{ id: "v3", filename: "c.csv", rows: [{ x: "3" }], createdAt: 2, scoped: true },
+			{ id: "v2", filename: "b.csv", rows: [{ x: "2" }], createdAt: 3, scoped: true },
+		],
+		latestVersionId: "v2",
+		createdAt: 1,
+	}
+
+	it("publishes the version the saved visual draws, not the data set's latest", async () => {
+		render.mockResolvedValue(PNG_BLOB)
+		const load = vi
+			.spyOn(getStorageAdapter(), "loadDatasetVersion")
+			.mockImplementation(async (_id, versionId) =>
+				DATASET.versions.find((v) => v.id === versionId)?.rows ?? null
+			)
+		let store!: TestStore
+		const { result } = renderHook(() => usePublishEmbed(), {
+			wrapper: ({ children }: { children: ReactNode }) => (
+				<TestProvider
+					initializeState={(s) => {
+						store = s
+						s.set(loadedDatasetsAtom, { "ds-1": DATASET })
+						s.set(visualsAtom, [
+							{ ...VISUAL, datasetId: "ds-1", dataVersionIds: ["v1", "v3"] },
+						])
+					}}
+				>
+					{children}
+				</TestProvider>
+			),
+		})
+		await act(() => result.current({ visualId: "dv-1", versionId: null, split: false }))
+		expect(load).toHaveBeenCalledWith("ds-1", "v3")
+		expect(offscreen).toHaveBeenCalledWith("dv-1", "v3", expect.anything(), expect.any(Function))
+		const instance = Object.values(store.get(embedInstancesAtom))[0]
+		expect(instance).toMatchObject({ versionId: null, publishedVersionId: "v3" })
+		load.mockRestore()
 	})
 })

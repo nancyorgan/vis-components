@@ -200,6 +200,7 @@ const KEY_CURRENT_CAPTION = "vis-components:currentCaption"
 const KEY_CURRENT_DATA_TABLE = "vis-components:currentDataTable"
 const KEY_CURRENT_ACCESSIBILITY = "vis-components:currentAccessibility"
 const KEY_PREVIEW_VERSION_ID = "vis-components:previewVersionId"
+const KEY_CURRENT_DATA_VERSION_IDS = "vis-components:currentDataVersionIds"
 const KEY_DRAWER_HEIGHT = "vis-components:drawerHeight"
 const KEY_SIDEBAR_WIDTH = "vis-components:sidebarWidth"
 const KEY_LIBRARY_SIDEBAR_WIDTH = "vis-components:librarySidebarWidth"
@@ -1594,13 +1595,27 @@ export const saveCurrentAccessibility = (c: AccessibilityConfig): void =>
 		data: c,
 	})
 
+/** The draft's pick of the entry it draws (see `Visual.dataVersionId`);
+ *  null = the last entry of its list. */
 export const loadPreviewVersionId = (): string | null =>
 	safeGet<string | null>(KEY_PREVIEW_VERSION_ID, null)
 export const savePreviewVersionId = (id: string | null): void =>
 	safeSet(KEY_PREVIEW_VERSION_ID, id)
 
+/** The draft's list of the data versions it holds (see
+ *  `Visual.dataVersionIds`); null = no list of its own. Anything that isn't
+ *  a list of ids reads as null. */
+export const loadCurrentDataVersionIds = (): string[] | null => {
+	const raw = safeGet<unknown>(KEY_CURRENT_DATA_VERSION_IDS, null)
+	return Array.isArray(raw) && raw.every((id) => typeof id === "string")
+		? (raw as string[])
+		: null
+}
+export const saveCurrentDataVersionIds = (ids: string[] | null): void =>
+	safeSet(KEY_CURRENT_DATA_VERSION_IDS, ids)
+
 /** Every localStorage key holding draft editor state — the `current*` atoms
- *  plus the preview-version pin. The embed page persists whatever visual it
+ *  plus the drawn-version pick. The embed page persists whatever visual it
  *  loads over these keys (its `useLoadVisual` runs the same persist effects),
  *  so anything that boots embeds in hidden same-origin iframes — the
  *  thumbnail backfill — must snapshot them first and restore after, or the
@@ -1628,6 +1643,7 @@ const DRAFT_STATE_KEYS = [
 	KEY_CURRENT_DATA_TABLE,
 	KEY_CURRENT_ACCESSIBILITY,
 	KEY_PREVIEW_VERSION_ID,
+	KEY_CURRENT_DATA_VERSION_IDS,
 ]
 
 export type DraftStateSnapshot = Record<string, string | null>

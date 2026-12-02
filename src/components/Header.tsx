@@ -8,6 +8,7 @@ import {
 	accessibilityFindingCountAtom,
 	blackAndWhiteModeAtom,
 	currentDatasetIdAtom,
+	currentDrawnVersionIdAtom,
 	currentVisualIdAtom,
 	datasetIndexAtom,
 	foldersAtom,
@@ -21,6 +22,7 @@ import {
 import { TemplatePickerModal } from "../contexts/library/components/TemplatePickerModal"
 import { UNFILED_FOLDER_ID } from "../contexts/library/lib/folderSubtree"
 import { isTemplate } from "../contexts/chartBuilder/lib/visualTrash"
+import { visualVersionId } from "../contexts/chartBuilder/lib/visualDataVersions"
 import { parseLibraryBundle } from "../contexts/chartBuilder/lib/libraryBundle"
 import {
 	UNTITLED_VISUAL_NAME,
@@ -235,6 +237,9 @@ const NewVisualizationButton = () => {
 	const inEditor = pathname.startsWith("/editor")
 	const inLibrary = pathname === "/"
 	const datasetId = useAtomValue(currentDatasetIdAtom)
+	// What the open visual draws: a new visual that keeps its data set
+	// starts on the same version, not on the data set's last shared one.
+	const drawnVersionId = useAtomValue(currentDrawnVersionIdAtom)
 	const datasets = useAtomValue(datasetIndexAtom)
 	// Only the editor can "keep" a dataset: the atom may still hold the last
 	// opened one on the library page, where there is nothing to carry forward.
@@ -315,6 +320,13 @@ const NewVisualizationButton = () => {
 		const search = {
 			...(templateId ? { templateId } : {}),
 			...(keepDatasetId ? { datasetId: keepDatasetId } : {}),
+			// Only when it isn't what a visual with no list of its own draws
+			// anyway (as the Data tab's preview does), so the URL stays clean.
+			...(keepDatasetId &&
+			drawnVersionId &&
+			drawnVersionId !== visualVersionId({}, datasets[keepDatasetId])
+				? { versionId: drawnVersionId }
+				: {}),
 			...(folderId ? { folderId } : {}),
 			...(name && name !== UNTITLED_VISUAL_NAME ? { name } : {}),
 		}

@@ -36,6 +36,7 @@
 		"src/contexts/chartBuilder/lib/storage/migrations.ts",
 		"src/contexts/chartBuilder/lib/systemThemes.ts",
 		"src/contexts/chartBuilder/lib/types.ts",
+		"src/contexts/chartBuilder/lib/visualDataVersions.ts",
 		"src/contexts/chartBuilder/lib/visualDefaults.ts",
 		"src/contexts/library/lib/folderOrder.ts",
 		"src/contexts/library/lib/folderSubtree.ts",

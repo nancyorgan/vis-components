@@ -32,14 +32,17 @@ import {
 	currentFieldOrderAtom,
 	currentFieldOverridesAtom,
 	currentReshapeConfigAtom,
+	currentDrawnVersionIdAtom,
+	currentVisualVersionIdsAtom,
 	loadedDatasetsAtom,
-	previewVersionIdAtom,
 	type DatasetLoadState,
 } from "./atoms"
 
-/** The currently-bound dataset resolved to a flat DatasetView at the latest
- * version (or the preview version, when one is pinned), BEFORE any live
- * per-visual transform: the version's stored rows as they are. The Edit
+/** The currently-bound dataset resolved to a flat DatasetView at the version
+ * the open visual draws (`currentDrawnVersionIdAtom`: its pick, else the
+ * last entry of its own list), BEFORE any live per-visual transform: the
+ * version's stored rows as they are. Its `versionIndex` / `totalVersions` /
+ * `isLatest` count within the visual's list. The Edit
  * dialog, the Reshape panel and the save paths that make new versions read
  * this (a change is always made from what is STORED); everything that
  * draws wants {@link currentDatasetViewAtom}. For a visual made since
@@ -49,23 +52,25 @@ export const currentRawDatasetViewAtom = atom(
 	(get): DatasetView | undefined => {
 		const datasetId = get(currentDatasetIdAtom)
 		if (!datasetId) return undefined
-		const preferredVersionId = get(previewVersionIdAtom)
+		const drawn = get(currentDrawnVersionIdAtom)
+		const scope = get(currentVisualVersionIdsAtom)
 
 		// A whole body in memory wins — a just-uploaded or just-imported
 		// dataset is here before anything has been persisted, let alone split
 		// into per-version bodies.
 		const whole = get(loadedDatasetsAtom)[datasetId]
-		if (whole) return resolveDatasetView(whole, preferredVersionId)
+		if (whole) return resolveDatasetView(whole, drawn, scope)
 
 		// The lazy path: everything but the rows comes from the index, and the
 		// rows are just the one version being drawn.
 		const meta = get(datasetIndexAtom)[datasetId]
-		const versionId = resolveVersionIdFromMeta(meta, preferredVersionId)
+		const versionId = resolveVersionIdFromMeta(meta, drawn, scope)
 		if (!versionId) return undefined
 		return resolveDatasetViewFromMeta(
 			meta,
 			get(loadedVersionRowsAtom)[versionRowsKey(datasetId, versionId)],
-			preferredVersionId
+			drawn,
+			scope
 		)
 	}
 )
@@ -196,9 +201,9 @@ export const reshapeAppliedAtom = atom((get): boolean => {
 })
 
 /**
- * Resolve the currently-bound dataset to a flat DatasetView at the latest
- * version (or, if a preview version is active, that version), with the
- * per-visual wide→long reshape applied when one is active. Returns
+ * Resolve the currently-bound dataset to a flat DatasetView at the version
+ * the open visual draws (its pick, else the last entry of its own list),
+ * with the per-visual wide→long reshape applied when one is active. Returns
  * `undefined` when no dataset is bound or it can't be resolved.
  *
  * Editor consumers (chart canvas, encoding shelves, channel panels,
@@ -240,10 +245,11 @@ export const useCurrentDatasetStatus = () =>
  *  Mounted once per app shell; the action is idempotent per id. */
 export const useEnsureCurrentDatasetLoaded = (): void => {
 	const datasetId = useAtomValue(currentDatasetIdAtom)
-	// Pinning an older version asks for different rows, so it re-triggers the
-	// fetch just as switching dataset does. Without this, previewing v1 of a
-	// dataset whose v3 is loaded would sit on the loading state forever.
-	const previewVersionId = useAtomValue(previewVersionIdAtom)
+	// Drawing another version — a pick, an entry added or removed — asks for
+	// different rows, so it re-triggers the fetch just as switching dataset
+	// does. Without this, drawing v1 of a dataset whose v3 is loaded would
+	// sit on the loading state forever.
+	const drawnVersionId = useAtomValue(currentDrawnVersionIdAtom)
 	// The ensure action refuses to run before the index is authoritative (it
 	// couldn't tell "not split yet" from "deleted"), so its no-op there must
 	// be re-fired when readiness flips — this dep is what re-fires it.
@@ -251,5 +257,5 @@ export const useEnsureCurrentDatasetLoaded = (): void => {
 	const ensure = useSetAtom(ensureDatasetLoadedAtom)
 	useEffect(() => {
 		ensure(datasetId)
-	}, [datasetId, previewVersionId, indexReady, ensure])
+	}, [datasetId, drawnVersionId, indexReady, ensure])
 }

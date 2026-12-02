@@ -77,6 +77,8 @@ export const BODY_KEY_SECTIONS: Required<
 > = {
 	datasetId: null,
 	createdAtVersionId: null,
+	dataVersionIds: null,
+	dataVersionId: null,
 	reshapeConfig: null,
 	derivedVariablesConfig: null,
 	fieldLevelOrders: null,

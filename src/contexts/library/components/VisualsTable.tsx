@@ -94,7 +94,9 @@ const BADGE_AMBER =
  *  rows and legacy rows from the app-served embed era, whose copied snippet
  *  URLs are dead under the publish contract. A dangling pin with a publish
  *  is NOT broken (the public file is a snapshot and keeps working); it only
- *  means the same pin can't be re-snapshotted. A published pin of a visual
+ *  means the same pin can't be re-snapshotted — a pin is dangling only once
+ *  the DATA SET no longer has its version; one the visual merely took off
+ *  its own list stays "Published". A published pin of a visual
  *  THIS user set to "Republish on every save" on this browser gets
  *  " · auto" (not "live" — that word is the latest-version pin here). */
 const PinStateBadge = ({ row }: { row: DecoratedRow }) => {
@@ -114,7 +116,8 @@ const PinStateBadge = ({ row }: { row: DecoratedRow }) => {
 				label: "Published",
 			}
 		}
-		// "latest" embeds: flag when the dataset has moved past the snapshot.
+		// "latest" embeds: flag when the visual now draws another version than
+		// the snapshot (its own list's pick — never another visual's data).
 		if (publish.behind) {
 			return {
 				style: BADGE_AMBER,

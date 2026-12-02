@@ -4,8 +4,9 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import { TestProvider, type TestStore } from "../../../../testSupport/TestProvider"
 import { installInMemoryLocalStorage } from "../../../../testSupport/localStorageShim"
 import type { ParsedUpload } from "../../lib/types"
-import { chainDataset } from "../../lib/versionReplay.fixtures"
+import { WIDE, WIDE_ROWS, chainDataset } from "../../lib/versionReplay.fixtures"
 import {
+	currentDataVersionIdsAtom,
 	currentDatasetIdAtom,
 	loadedDatasetsAtom,
 	pendingUploadAtom,
@@ -36,7 +37,7 @@ const FRESH: ParsedUpload = {
 	rows: [{ Year: "2025", Jan: "10", Feb: "20" }],
 }
 
-const mount = (pending: ParsedUpload) => {
+const mount = (pending: ParsedUpload, pick: string | null = null) => {
 	installInMemoryLocalStorage()
 	let store: TestStore | null = null
 	render(
@@ -46,7 +47,8 @@ const mount = (pending: ParsedUpload) => {
 				const ds = chainDataset()
 				s.set(loadedDatasetsAtom, { [ds.id]: ds })
 				s.set(currentDatasetIdAtom, ds.id)
-				s.set(previewVersionIdAtom, null)
+				s.set(currentDataVersionIdsAtom, null)
+				s.set(previewVersionIdAtom, pick)
 				s.set(pendingUploadAtom, pending)
 			}}
 		>
@@ -57,6 +59,16 @@ const mount = (pending: ParsedUpload) => {
 }
 
 describe("DataUpload add-version prompt on a working copy", () => {
+	it("says the new version is for this visualization only", () => {
+		mount(FRESH)
+		expect(screen.getByText("Add as a new data version for this visualization")).toBeTruthy()
+		const help = screen.getByText(/Adds it to this visualization only\./)
+		expect(help.textContent).toBe(
+			"Adds it to this visualization only. Other visualizations that use sales (reshaped) don’t change."
+		)
+		expect(document.body.textContent).not.toMatch(/iframes/)
+	})
+
 	it("accepts the original wide shape and previews what will re-apply", async () => {
 		const store = mount(FRESH)
 		expect(
@@ -77,6 +89,42 @@ describe("DataUpload add-version prompt on a working copy", () => {
 			"Derived data",
 		])
 		expect(ds.latestVersionId).toBe(ds.versions[7]!.id)
+		// This visual's alone: scoped, on its list (legacy list first), and
+		// drawn from its new last entry.
+		const made = ds.versions.slice(5)
+		expect(made.every((v) => v.scoped === true)).toBe(true)
+		expect(store.get(currentDataVersionIdsAtom)).toEqual([
+			"v1",
+			"v2",
+			"v3",
+			"v4",
+			"v5",
+			...made.map((v) => v.id),
+		])
+		expect(store.get(previewVersionIdAtom)).toBeNull()
+	})
+
+	it("reads the chain of the version the visual draws, not the data set's latest", () => {
+		// Drawing the plain import: nothing on its chain to re-apply.
+		mount(FRESH, "v1")
+		expect(screen.queryByText(/Will re-apply/)).toBeNull()
+		expect(screen.queryByText(/Can.t re-apply/)).toBeNull()
+		expect(
+			screen.getByRole("button", { name: "Add version" }).hasAttribute("disabled")
+		).toBe(false)
+	})
+
+	it("puts an exact copy of a stored import on the list instead of storing it again", async () => {
+		const store = mount({ filename: "2024.csv", fields: WIDE, rows: WIDE_ROWS }, "v1")
+		fireEvent.click(screen.getByRole("button", { name: "Add version" }))
+		await waitFor(() => expect(store.get(pendingUploadAtom)).toBeNull())
+		expect(store.get(loadedDatasetsAtom)["ds-chain"]!.versions).toHaveLength(5)
+		expect(store.get(previewVersionIdAtom)).toBe("v1")
+		expect(
+			screen.getByText(
+				"This file is already stored; it was added to this visualization without storing it again."
+			)
+		).toBeTruthy()
 	})
 
 	it("still refuses a file that drops a column of the import", () => {

@@ -162,6 +162,33 @@ describe("dedupeDatasetStores", () => {
 		expect(out.embeds["ei-1"]!.versionId).toBe("dv-old-2")
 	})
 
+	it("remaps a visual's own version list and pick onto the canonical versions", () => {
+		const versions = (a: string, b: string) => [
+			{ id: a, filename: "iris.csv", rows: [{ a: "1" }], createdAt: 1 },
+			{ id: b, filename: "iris.csv", rows: [{ a: "2" }], createdAt: 2, scoped: true as const },
+		]
+		const datasets = {
+			"ds-old": ds({ id: "ds-old", createdAt: 1, latestVersionId: "dv-old-2", versions: versions("dv-old-1", "dv-old-2") }),
+			"ds-new": ds({ id: "ds-new", createdAt: 2, latestVersionId: "dv-new-2", versions: versions("dv-new-1", "dv-new-2") }),
+		}
+		const listed = mkVisual({
+			id: "v1",
+			datasetId: "ds-new",
+			createdAtVersionId: "dv-new-1",
+			dataVersionIds: ["dv-new-1", "dv-new-2"],
+			dataVersionId: "dv-new-1",
+		})
+		const legacy = mkVisual({ id: "v2", datasetId: "ds-old", createdAtVersionId: "dv-old-1" })
+		const out = dedupeDatasetStores({ datasets, visuals: [listed, legacy], embeds: {} })
+		expect(out.visuals[0]).toMatchObject({
+			datasetId: "ds-old",
+			dataVersionIds: ["dv-old-1", "dv-old-2"],
+			dataVersionId: "dv-old-1",
+		})
+		// Nothing to repoint: the very same object.
+		expect(out.visuals[1]).toBe(legacy)
+	})
+
 	it("does not mutate input objects", () => {
 		const input = {
 			datasets: {

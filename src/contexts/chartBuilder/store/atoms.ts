@@ -3,6 +3,7 @@ import {
 	mediaQueryMatches,
 } from "../../../lib/useMediaQuery"
 import { atom, type Atom, type Getter, type Setter } from "jotai"
+import { selectAtom } from "jotai/utils"
 import {
 	type AnnotationsConfig,
 } from "../lib/annotationsConfig"
@@ -33,6 +34,7 @@ import {
 	loadCurrentDataLabelsConfig,
 	loadCurrentDataLabelsEncodings,
 	loadCurrentDatasetId,
+	loadCurrentDataVersionIds,
 	loadCurrentEncodings,
 	loadCurrentDerivedVariables,
 	loadCurrentFieldLevelOrders,
@@ -78,6 +80,7 @@ import {
 	saveCurrentDataLabelsConfig,
 	saveCurrentDataLabelsEncodings,
 	saveCurrentDatasetId,
+	saveCurrentDataVersionIds,
 	saveCurrentEncodings,
 	saveCurrentFieldLevelOrders,
 	saveCurrentFieldLevelOrderSpecs,
@@ -117,6 +120,11 @@ import type { InfoTipsMode } from "../../../tips/infoTips"
 import type { SectionTints } from "../lib/sectionTints"
 import { datasetIndexFrom } from "../lib/datasetMeta"
 import { resolveVersionIdFromMeta } from "../lib/resolveDatasetVersion"
+import {
+	visualVersionId,
+	visualVersionIds,
+	type DatasetVersionsRef,
+} from "../lib/visualDataVersions"
 import { isTemplatePending } from "../lib/templates/pending"
 import { isTrashed } from "../lib/visualTrash"
 import type { RebindUnmatched } from "../lib/templates/rebind"
@@ -733,8 +741,15 @@ export const ensureDatasetLoadedAtom = atom(
 		const meta = get(datasetIndexAtom)[id]
 		// No usable metadata: the index is authoritative and doesn't know this
 		// dataset (or knows it un-hydrated). The whole-body read is the honest
-		// cost here, and it is also what reports a dataset as missing.
-		const versionId = resolveVersionIdFromMeta(meta, get(previewVersionIdAtom))
+		// cost here, and it is also what reports a dataset as missing. The
+		// version is the one the open visual draws — from its own list — when
+		// this is its data set.
+		const inEditor = get(currentDatasetIdAtom) === id
+		const versionId = resolveVersionIdFromMeta(
+			meta,
+			inEditor ? get(currentDrawnVersionIdAtom) : null,
+			inEditor ? get(currentVisualVersionIdsAtom) : []
+		)
 		const key = versionId ? versionRowsKey(id, versionId) : id
 		if (versionId && get(loadedVersionRowsBaseAtom)[key]) return
 		const inFlight = get(datasetLoadsInFlightAtom)
@@ -1015,18 +1030,97 @@ export const templatePendingAtom = atom((get) =>
 	)
 )
 
-/** When set, the editor canvas previews the visualization at this dataset
- * version instead of the latest. Read-only preview — does not modify or
- * persist anything on the visualization. Set to null to view latest. */
+/** The open visual's list of the data versions it holds — saved as
+ * `Visual.dataVersionIds` (`lib/visualDataVersions.ts`). Null = no list of
+ * its own (a visual saved before lists existed, or one that never changed
+ * its data): it holds every version of its data set that isn't `scoped`.
+ * A draft atom: saved with the visual, loaded from it, in the undo history.
+ * Raw — it may name versions the data set no longer has; read
+ * {@link currentVisualVersionIdsAtom} for the list as it resolves. Reset to
+ * null whenever a DIFFERENT data set is bound. Change it through the store
+ * actions (`store/visualDataVersionActions.ts`), not by hand. */
+export const currentDataVersionIdsAtom = persistedAtom<string[] | null>(
+	loadCurrentDataVersionIds,
+	saveCurrentDataVersionIds
+)
+
+/** The entry of the open visual's list it DRAWS — saved as
+ * `Visual.dataVersionId`. Null = the last entry of its list; a pick that
+ * isn't an entry of the list reads as null too. A draft atom: saved with the
+ * visual, loaded from it, in the undo history; reset to null whenever a
+ * different data set is bound. (Named for the session-only "preview this
+ * version" it once was.) What the editor actually draws is
+ * {@link currentDrawnVersionIdAtom}, which applies the rule. */
 export const previewVersionIdAtom = persistedAtom<string | null>(
 	loadPreviewVersionId,
 	savePreviewVersionId
 )
 
+/** The bound data set's versions as the rule reads them: its index entry,
+ * else (a body only this session holds) its body. */
+const currentDatasetVersionsAtom = atom(
+	(get): DatasetVersionsRef | undefined => {
+		const id = get(currentDatasetIdAtom)
+		if (!id) return undefined
+		return get(datasetIndexAtom)[id] ?? get(loadedDatasetsAtom)[id]
+	}
+)
+
+const NO_VERSION_IDS: readonly string[] = []
+
+const sameIds = (a: readonly string[], b: readonly string[]): boolean =>
+	a === b || (a.length === b.length && a.every((id, i) => b[i] === id))
+
+/** The versions the open visual holds, as they resolve: its own list minus
+ * versions its data set no longer has, or — with no list — every version
+ * that isn't `scoped` (`visualVersionIds`). Oldest entry first; what the
+ * version badge lists. Empty when no data set is bound (or it isn't known
+ * yet). Keeps its identity while the ids stay the same. */
+export const currentVisualVersionIdsAtom: Atom<readonly string[]> = selectAtom(
+	atom((get): readonly string[] => {
+		const dataset = get(currentDatasetVersionsAtom)
+		if (!dataset) return NO_VERSION_IDS
+		return visualVersionIds(
+			{ dataVersionIds: get(currentDataVersionIdsAtom) },
+			dataset
+		)
+	}),
+	(ids) => ids,
+	sameIds
+)
+
+/** THE version the editor draws: `visualVersionId` over the open visual's
+ * list and pick and its data set — the pick when it is an entry of the
+ * list, else the list's last entry. Everything in the editor that asks
+ * "which version" reads this (the views, the row fetch, the replay head of
+ * an upload, the base of a new version). Null when no data set is bound or
+ * it isn't known yet. */
+export const currentDrawnVersionIdAtom = atom((get): string | null => {
+	const dataset = get(currentDatasetVersionsAtom)
+	if (!dataset) return null
+	return (
+		visualVersionId(
+			{
+				dataVersionIds: get(currentDataVersionIdsAtom),
+				dataVersionId: get(previewVersionIdAtom),
+			},
+			dataset
+		) ?? null
+	)
+})
+
 /** A CSV upload awaiting the user's decision (new data set vs. new version of
  * an existing one). Set by the sidebar Upload button and by the data-drawer
  * drag-and-drop. Consumed by the shared upload-prompt modal in DataUpload. */
 export const pendingUploadAtom = atom<ParsedUpload | null>(null)
+
+/** The Paste data dialog (`drawer/PasteDataModal.tsx`): null = closed; a
+ * string = open, its text box starting with that text ("" for an empty
+ * box). One dialog, mounted by the data tray, with three ways in: the
+ * tray header's button, a tabular paste that lands on the page outside
+ * any text box (pre-filled with the clipboard), and the sidebar upload
+ * button's menu. Session-only. */
+export const pasteDataDialogAtom = atom<string | null>(null)
 
 /** An advisory note about the upload that just landed — a big file, or a
  * column too wide to chart quickly (`lib/datasetLimits.ts`). Deliberately

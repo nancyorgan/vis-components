@@ -13,17 +13,25 @@ export const editorNewRoute = createRoute({
 	// VisualLoaderForNew's reset would clear the dataset binding.
 	// `?folderId=…` carries the destination folder the same menu asked for
 	// (absent = root), and `?name=…` the name typed beside it (absent =
-	// "Untitled").
+	// "Untitled"). `?versionId=…` (with `datasetId`) is the version of that
+	// data set the new visual starts on — the Data tab's preview passes the
+	// version it is showing; absent = the version a visual with no list of
+	// its own draws.
 	validateSearch: (
 		search: Record<string, unknown>,
 	): {
 		datasetId?: string
+		versionId?: string
 		folderId?: string
 		name?: string
 		templateId?: string
 	} => ({
 		datasetId:
 			typeof search.datasetId === "string" ? search.datasetId : undefined,
+		versionId:
+			typeof search.versionId === "string" && search.versionId.length > 0
+				? search.versionId
+				: undefined,
 		// Start the new visual from this template (`applyTemplateToDraft`).
 		templateId:
 			typeof search.templateId === "string" ? search.templateId : undefined,

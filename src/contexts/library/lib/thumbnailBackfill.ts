@@ -6,7 +6,8 @@
  * (missing ones only), and the per-card hover button (forces a fresh capture
  * of one visual). Each candidate is booted in a hidden same-origin
  * `/embed/<id>?part=chart` iframe (the same mechanism the Export modal's
- * preview uses), polled until its serialized chart SVG *stabilizes* (not just
+ * preview uses; with no `?v=` it draws the version the visual draws),
+ * polled until its serialized chart SVG *stabilizes* (not just
  * mounts — see STABLE_POLLS), captured via the shared thumbnail pipeline,
  * and handed back to the caller to store.
  *
@@ -36,6 +37,7 @@ import {
 } from "../../chartBuilder/lib/storage"
 import type { DatasetLike } from "../../chartBuilder/lib/datasetMeta"
 import type { Visual } from "../../chartBuilder/lib/types"
+import { visualVersionId } from "../../chartBuilder/lib/visualDataVersions"
 import { isTemplate } from "../../chartBuilder/lib/visualTrash"
 
 export type BackfillProgress = { done: number; total: number }
@@ -46,8 +48,18 @@ export type BackfillRunOptions = {
 	signal?: AbortSignal
 }
 
-const latestVersionCreatedAt = (dataset: DatasetLike): number | undefined =>
-	dataset.versions.find((v) => v.id === dataset.latestVersionId)?.createdAt
+/** When the version `visual` draws was added — the entry it draws from its
+ *  OWN list (`visualVersionId`), not the data set's latest, which may be a
+ *  version another visual added and this one never draws. */
+const drawnVersionCreatedAt = (
+	visual: Visual,
+	dataset: DatasetLike
+): number | undefined => {
+	const id = visualVersionId(visual, dataset)
+	return id === undefined
+		? undefined
+		: dataset.versions.find((v) => v.id === id)?.createdAt
+}
 
 /** The data set this visual would render from, if it can be rendered
  *  offscreen at all. A visual whose data set was deleted can never produce
@@ -98,8 +110,10 @@ const thumbnailLooksTruncated = (visual: Visual): boolean => {
  *  that produced a picture, so three situations read as stale:
  *   - stamp behind `updatedAt` — the save's capture came back null (chart
  *     mid-render, rows still loading) and the old picture was kept;
- *   - stamp behind the data set's latest version — new data was appended
- *     and the visual draws it, but no capture has seen it;
+ *   - stamp behind the version the visual draws (`visualVersionId` over its
+ *     own list) — data was added to this visual and it draws it, but no
+ *     capture has seen it. A version another visual added to the same data
+ *     set is not this visual's, so it never marks this preview stale;
  *   - no stamp at all — saved before stamps existed, never verified.
  *  A fourth reads as stale whatever the stamp says: a picture far too small
  *  to be a capture of the chart (`thumbnailLooksTruncated`), which an older
@@ -116,7 +130,7 @@ export const thumbnailIsStale = (
 	if (!visual.thumbnail) return true
 	const stamp = visual.thumbnailAt
 	if (stamp === undefined || stamp < visual.updatedAt) return true
-	const dataAt = latestVersionCreatedAt(dataset)
+	const dataAt = drawnVersionCreatedAt(visual, dataset)
 	if (dataAt !== undefined && stamp < dataAt) return true
 	return thumbnailLooksTruncated(visual)
 }

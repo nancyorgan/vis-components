@@ -12,13 +12,18 @@ import {
 } from "../../lib/versionReplay"
 import {
 	currentDatasetIdAtom,
+	currentDrawnVersionIdAtom,
 	currentVisualNameAtom,
 	datasetIndexAtom,
 	mutateDatasetBodyAtom,
+	pasteDataDialogAtom,
 	pendingUploadAtom,
 	uploadNoticeAtom,
 } from "../../store/atoms"
-import { useAppendImportVersion } from "../../store/appendImportVersion"
+import {
+	useAppendImportVersion,
+	type AppendImportResult,
+} from "../../store/appendImportVersion"
 import { useResetVisual, useSaveVisual } from "../../store/saveVisual"
 import {
 	useCreateNewDataset,
@@ -30,15 +35,41 @@ import {
 } from "../../store/useCurrentDatasetView"
 
 import { Button } from "../../../../components/ui/Button"
+import { DisclosureChevron } from "../../../../components/ui/Chevron"
 import { Input } from "../../../../components/ui/Input"
+import {
+	MENU_HINT,
+	MENU_ITEM,
+	MENU_ITEM_DIVIDED,
+	MENU_PANEL,
+	MENU_TITLE,
+} from "../../../../components/ui/menuStyles"
 import { Modal } from "../../../../components/ui/Modal"
 import { Radio } from "../../../../components/ui/RadioGroup"
+import { useSplitMenu } from "../../../../components/ui/useSplitMenu"
+import { AddFromDataLibraryModal } from "../AddFromDataLibraryModal"
 
 type Mode = "addVersion" | "newVisualization"
 
 export const DataUpload = () => {
 	const inputRef = useRef<HTMLInputElement>(null)
 	const currentDataset = useCurrentDatasetView()
+	// The upload button is a split button like the editor's Save: the main
+	// segment opens the file picker, the arrow the other ways to add data —
+	// the Paste data dialog (mounted once, by the data tray) and, with a data
+	// set bound, the data library picker.
+	const {
+		open: menuOpen,
+		setOpen: setMenuOpen,
+		ref: menuRef,
+		onKeyDown: onMenuKeyDown,
+	} = useSplitMenu()
+	const openPasteDialog = useSetAtom(pasteDataDialogAtom)
+	const [libraryPickerOpen, setLibraryPickerOpen] = useState(false)
+	// An upload that turned out to be an exact copy of data the data set
+	// already stores lands on this visual's list without being stored again;
+	// the summary says so while that version is the one shown.
+	const [reusedVersionId, setReusedVersionId] = useState<string | null>(null)
 	// The download hands back the RAW version — cells as imported, no
 	// conversions and no per-visual reshape / derived columns — so it
 	// re-uploads cleanly. An imported version (no `editedFrom`) may keep
@@ -58,14 +89,69 @@ export const DataUpload = () => {
 
 	return (
 		<div className="flex flex-col gap-2">
-			<Button
-				compact
-				onClick={() => inputRef.current?.click()}
-				className="w-full"
-				data-tip="upload-data"
-			>
-				{currentDataset ? "Upload data…" : "Upload CSV…"}
-			</Button>
+			{/* eslint-disable-next-line jsx-a11y/no-static-element-interactions -- Escape-to-close for the menu below; the interactive elements are the buttons inside */}
+			<div className="relative" ref={menuRef} onKeyDown={onMenuKeyDown}>
+				<div className="flex">
+					<Button
+						compact
+						onClick={() => inputRef.current?.click()}
+						className="min-w-0 flex-1 rounded-r-none"
+						data-tip="upload-data"
+					>
+						{currentDataset ? "Upload data…" : "Upload CSV…"}
+					</Button>
+					<Button
+						compact
+						className="rounded-l-none border-l border-l-white/30 px-2"
+						onClick={() => setMenuOpen((v) => !v)}
+						aria-label="More ways to add data"
+						title="More ways to add data"
+						aria-haspopup="menu"
+						aria-expanded={menuOpen}
+					>
+						<DisclosureChevron open={menuOpen} />
+					</Button>
+				</div>
+				{menuOpen && (
+					<div className={MENU_PANEL} role="menu">
+						<button
+							type="button"
+							role="menuitem"
+							onClick={() => {
+								setMenuOpen(false)
+								openPasteDialog("")
+							}}
+							className={MENU_ITEM}
+						>
+							<div className={MENU_TITLE}>Paste data…</div>
+							<div className={MENU_HINT}>
+								Cells copied from a spreadsheet, or comma- or tab-separated text.
+							</div>
+						</button>
+						{currentDataset && (
+							<button
+								type="button"
+								role="menuitem"
+								onClick={() => {
+									setMenuOpen(false)
+									setLibraryPickerOpen(true)
+								}}
+								className={MENU_ITEM_DIVIDED}
+							>
+								<div className={MENU_TITLE}>Pick from the data library…</div>
+								<div className={MENU_HINT}>
+									Data stored for {currentDataset.name} that this visualization
+									doesn&rsquo;t hold.
+								</div>
+							</button>
+						)}
+					</div>
+				)}
+			</div>
+			<AddFromDataLibraryModal
+				open={libraryPickerOpen}
+				onClose={() => setLibraryPickerOpen(false)}
+			/>
 			<input
 				ref={inputRef}
 				type="file"
@@ -76,6 +162,7 @@ export const DataUpload = () => {
 					e.target.value = ""
 					if (!file) return
 					setError(null)
+					setReusedVersionId(null)
 					setUploadNotice(null)
 					const result = await handleCsvUpload(file)
 					if (!result.ok) setError(result.error)
@@ -111,6 +198,13 @@ export const DataUpload = () => {
 							</>
 						)}
 					</div>
+					{reusedVersionId !== null &&
+						currentDataset.versionId === reusedVersionId && (
+							<div role="status">
+								This file is already stored; it was added to this visualization
+								without storing it again.
+							</div>
+						)}
 				</div>
 			)}
 			{error && (
@@ -125,7 +219,11 @@ export const DataUpload = () => {
 			 *  set by the Upload button above or the drawer drop handler. Only
 			 *  populated when a Visual is already open; first-time uploads on
 			 *  /editor/new skip the modal and create directly. */}
-			<UploadPromptModal />
+			<UploadPromptModal
+				onAdded={(result) =>
+					setReusedVersionId(result.reused ? result.importedVersionId : null)
+				}
+			/>
 		</div>
 	)
 }
@@ -243,13 +341,23 @@ const DatasetNameEditor = ({ id, name }: { id: string; name: string }) => {
 }
 
 /** Two-option prompt that appears when a CSV is uploaded into an open Visual.
- * The user picks between adding the upload as a new version of the bound
- * dataset (live iframes refresh, pinned ones don't) and starting a fresh
- * visualization that saves the current one to the library. */
-const UploadPromptModal = () => {
+ * The user picks between adding the upload as a new data version for THIS
+ * visualization (it joins this visual's own list; no other visual on the
+ * data set changes) and starting a fresh visualization that saves the
+ * current one to the library. `onAdded` hears every successful add — its
+ * `reused` says the upload was an exact copy of stored data and was put on
+ * the list without being stored again. */
+const UploadPromptModal = ({
+	onAdded,
+}: {
+	onAdded: (result: Extract<AppendImportResult, { ok: true }>) => void
+}) => {
 	const [pending, setPending] = useAtom(pendingUploadAtom)
 	const datasetIndex = useAtomValue(datasetIndexAtom)
 	const currentDatasetId = useAtomValue(currentDatasetIdAtom)
+	// The version the open visual draws: the upload follows ITS chain, which
+	// is also what the append reads (`appendImportVersion`).
+	const drawnVersionId = useAtomValue(currentDrawnVersionIdAtom)
 	const currentVisualName = useAtomValue(currentVisualNameAtom)
 	const appendImport = useAppendImportVersion()
 	const createNewDataset = useCreateNewDataset()
@@ -285,16 +393,16 @@ const UploadPromptModal = () => {
 	const currentDatasetMeta = currentDatasetId
 		? datasetIndex[currentDatasetId]
 		: undefined
-	// Compatibility is judged against the IMPORT the data set's current
-	// chain descends from, and the chain's reshape / derived variables are
-	// dry-run over the upload's columns, so the dialog can say what the new
-	// version will inherit (`lib/versionReplay.ts`).
+	// Compatibility is judged against the IMPORT the chain of the version
+	// this visual draws descends from, and that chain's reshape / derived
+	// variables are dry-run over the upload's columns, so the dialog can say
+	// what the new version will inherit (`lib/versionReplay.ts`).
 	const preview = useMemo(
 		() =>
 			mode === "addVersion" && pending && currentDatasetMeta
-				? previewImport(currentDatasetMeta, pending)
+				? previewImport(currentDatasetMeta, pending, drawnVersionId)
 				: null,
-		[mode, pending, currentDatasetMeta]
+		[mode, pending, currentDatasetMeta, drawnVersionId]
 	)
 	const diff = preview?.diff ?? null
 	const compatible = preview ? preview.compatible : true
@@ -334,7 +442,9 @@ const UploadPromptModal = () => {
 
 	// Appends the upload as an imported version and re-applies the working
 	// copy's reshape and derived variables over it (`appendImportVersion`);
-	// the editor follows the data set to its new latest.
+	// the versions made join this visual's list and it draws the last of
+	// them. An exact copy of a stored import appends nothing — that version
+	// joins the list instead (`reused`).
 	const appendVersion = async (
 		parsed: NonNullable<typeof pending>
 	): Promise<boolean> => {
@@ -344,6 +454,7 @@ const UploadPromptModal = () => {
 			setConfirmError(result.error)
 			return false
 		}
+		onAdded(result)
 		return true
 	}
 
@@ -415,11 +526,12 @@ const UploadPromptModal = () => {
 									Add as a new data version for this visualization
 								</div>
 								<div className="text-sm vc-muted">
-									Appends a new version to{" "}
+									Adds it to this visualization only. Other visualizations that
+									use{" "}
 									<span className="font-medium">
-										{currentDatasetMeta?.name ?? "the bound data set"}
-									</span>
-									. Live iframes refresh; pinned iframes stay on their version.
+										{currentDatasetMeta?.name ?? "this data set"}
+									</span>{" "}
+									don&rsquo;t change.
 								</div>
 								{mode === "addVersion" && diff && !compatible && (
 									<div className="mt-2 vc-notice-warning py-2">
