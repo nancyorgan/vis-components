@@ -8,8 +8,8 @@ import {
 	type LegendConfig,
 	type LegendDefaultTraits,
 	type LegendPreset,
-	type LegendSwatchShape,
 	type LegendSwatchShapeChoice,
+	type SwatchForm,
 	type SwatchShapeChannel,
 } from "./labelsConfig"
 import type { Theme } from "./types"
@@ -31,8 +31,9 @@ export const swatchShapePatch = (
 	shape: LegendSwatchShapeChoice | null,
 	theme: Pick<Theme, "legendSwatchShape">,
 	/** The section's own default when it isn't the theme's — a glyph
-	 *  section starts from the marks' shape (legendSwatchControls). */
-	auto?: LegendSwatchShape
+	 *  section starts from the marks' shape, a mark legend from its mark's
+	 *  own form (legendSwatchControls). */
+	auto?: SwatchForm
 ): Partial<LegendConfig> => {
 	const next = { ...cfg.swatchShapes }
 	if (shape === (auto !== undefined ? auto : theme.legendSwatchShape)) delete next[ch]

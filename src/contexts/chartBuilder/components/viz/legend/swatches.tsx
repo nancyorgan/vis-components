@@ -485,8 +485,10 @@ export const segmentSwatchBox = (
 	cap: "round" | "butt",
 ): { w: number; h: number; pad: number } => {
 	const pad = cap === "round" ? Math.max(2, thickness / 2) : 2
+	// A thick segment stays longer than it is thick, so it reads as one.
+	const length = Math.max(SEGMENT_SWATCH_LENGTH, thickness + 16)
 	return {
-		w: Math.ceil(SEGMENT_SWATCH_LENGTH + pad * 2),
+		w: Math.ceil(length + pad * 2),
 		h: Math.max(8, Math.ceil(thickness) + 2),
 		pad,
 	}
@@ -657,9 +659,12 @@ export const composedSwatchSize = (
 			? swatchGlyphBox(dashPointGlyph(props), r, thicknessOutline ?? 1)
 			: (r + SWATCH_BOX_PAD) * 2
 		// Keep extra horizontal room so the dashed line still reads as a line
-		// beside larger symbols; a thick line keeps clear of the box's edges.
+		// beside larger symbols; a thick line keeps clear of the box's edges
+		// and stays longer than it is thick (strokes draw at their true
+		// width — no cap).
 		const lineH = dash.strokeWidth !== undefined ? Math.ceil(dash.strokeWidth) + 4 : 0
-		return { w: Math.max(22, box + 8), h: Math.max(14, box, lineH) }
+		const lineW = dash.strokeWidth !== undefined ? Math.ceil(dash.strokeWidth) + 20 : 0
+		return { w: Math.max(22, box + 8, lineW), h: Math.max(14, box, lineH) }
 	}
 	if (shape) {
 		// 16px floor keeps the default look unchanged.

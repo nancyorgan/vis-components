@@ -316,6 +316,45 @@ describe("applySettings: what the panels do beyond storing a value", () => {
 		])
 	})
 
+	it("the Interval line's cap, gap fill and range: stored sparse, as the panels store them", () => {
+		const errorBars = base({
+			encodings: { ...base().encodings, x: { field: "region" }, y: { field: "sales" } },
+			channelConfigs: { ...base().channelConfigs, interval: { pairs: [{ from: "year", to: "sales" }] } },
+		})
+		const set = ok(
+			{
+				channelConfigs: {
+					interval: {
+						lineCap: "square",
+						dashGapFill: true,
+						dashGapColor: "#ff0000",
+						dashRange: { enabled: true, min: "East", max: null },
+					},
+				},
+			},
+			errorBars
+		)
+		expect(set.channelConfigs.interval).toEqual({
+			pairs: [{ from: "year", to: "sales" }],
+			lineCap: "square",
+			dashGapFill: true,
+			dashGapColor: "#ff0000",
+			dashRange: { enabled: true, min: "East", max: null },
+		})
+		// Their untouched values drop, as the panels' Round / unchecked / reset do.
+		const cleared = ok(
+			{ channelConfigs: { interval: { lineCap: "round", dashGapFill: false, dashGapColor: null } } },
+			set
+		)
+		expect(cleared.channelConfigs.interval).toEqual({
+			pairs: [{ from: "year", to: "sales" }],
+			dashRange: { enabled: true, min: "East", max: null },
+		})
+		expect(paths({ channelConfigs: { interval: { lineCap: "tick" } } }, errorBars)).toEqual([
+			"channelConfigs.interval.lineCap",
+		])
+	})
+
 	it("takes a range on an interval's measure axis that has no field", () => {
 		const ranges = base({
 			encodings: { ...base().encodings, x: { field: "region" } },

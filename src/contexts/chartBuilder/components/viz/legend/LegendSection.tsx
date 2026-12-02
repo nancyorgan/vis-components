@@ -26,6 +26,7 @@ import type { SegmentPatternContext } from "../../../lib/segmentPattern"
 import { ShapeLegend } from "./ShapeLegend"
 import { PartLegend, WithPartLooks, type PartSwatchContext } from "./PartLegend"
 import { ThicknessLegend, type ThicknessSwatchContext } from "./ThicknessLegend"
+import type { MarkSwatchSettings } from "../../../lib/markSwatch"
 import { DEFAULT_GRADIENT_BAR_STYLE } from "./swatches"
 
 export type LegendSectionProps = {
@@ -151,6 +152,10 @@ export type LegendSectionProps = {
 	/** How a part legend draws the chart's parts (its own section, or drawn
 	 *  through this one's swatches — `lib/partLegend`). */
 	partCtx?: PartSwatchContext | null
+	/** A mark legend's own section (interval, thickness, part): its swatch
+	 *  settings (`lib/markSwatch`) — the form the user picked, the size, the
+	 *  outline. Null for every other section. */
+	markSwatch?: MarkSwatchSettings | null
 }
 
 export const LegendSection = ({
@@ -195,6 +200,7 @@ export const LegendSection = ({
 	thicknessCtx = null,
 	thicknessPoints = false,
 	partCtx = null,
+	markSwatch = null,
 }: LegendSectionProps) => {
 	const { field, type, values } = section
 	// User-pinned level ordering for this section's field (Fields reorder
@@ -268,6 +274,7 @@ export const LegendSection = ({
 		hueSwatchSize,
 		shapeSwatchSize,
 		alignEntriesStart,
+		markSwatch,
 	])
 	// Children hug their own width (no flex stretch) so the alignment also
 	// positions the swatch/gradient block relative to a WIDER title — a long
@@ -548,7 +555,9 @@ export const LegendSection = ({
 						configs={configs}
 						ctx={thicknessCtx}
 						swatchSize={hueSwatchSize}
+						swatch={markSwatch}
 						defaultSwatchOpacity={defaultSwatchOpacity}
+						reverseCategorical={reverseCategorical}
 						orientation={orientation}
 						entryColumns={entryColumns}
 						highlightField={highlightField}
@@ -560,6 +569,7 @@ export const LegendSection = ({
 						configs={configs}
 						ctx={partCtx}
 						swatchSize={hueSwatchSize}
+						swatch={markSwatch}
 						pinnedOrder={pinnedOrder}
 						reverseCategorical={reverseCategorical}
 						orientation={orientation}
@@ -580,6 +590,7 @@ export const LegendSection = ({
 						entryColumns={entryColumns}
 						highlightField={highlightField}
 						neutralLine={thicknessCtx?.paint.neutralStroke ?? auxSwatchColor ?? null}
+						swatch={markSwatch}
 					/>
 				)}
 				{section.kind === "single" && section.channel === "shape" && (

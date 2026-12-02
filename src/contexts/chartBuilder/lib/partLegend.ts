@@ -41,15 +41,18 @@
  *
  * Pure: no store, no React. */
 
-import type {
-	ChannelConfigs,
-	ColorSlotKey,
-	DataLabelsConfig,
-	HueConfig,
-	ModulationSlotKey,
-	OpacitySlotKey,
-	TextColorRule,
+import {
+	DEFAULT_CONNECTION_CONFIG,
+	DEFAULT_REGRESSION_CONFIG,
+	type ChannelConfigs,
+	type ColorSlotKey,
+	type DataLabelsConfig,
+	type HueConfig,
+	type ModulationSlotKey,
+	type OpacitySlotKey,
+	type TextColorRule,
 } from "./channelConfig"
+import { COLOR_SLOT_DEFS } from "./colorSlots"
 import { resolveLabelFill, labelHueScaleParts } from "./dataLabelsStyle"
 import { labelKeysFor, sectionKeysFor } from "./dataLabelsSelection"
 import { INTERVAL_ENDS_KEY } from "./intervalEnds"
@@ -72,6 +75,7 @@ import {
 	makeSaturationScale,
 } from "./scales"
 import { resolveRuleColor } from "./textColorRules"
+import { thicknessPaintNeutral } from "./thicknessLegend"
 import type { DataLabelsEncodings, Encodings, FieldType } from "./types"
 
 /** What a member varies. "pattern" is the Violin / box fill's own pattern
@@ -223,6 +227,26 @@ export const PART_SWATCH_FORM: Record<PartFamily, PartSwatchForm> = {
 	densityCurveFill: "body",
 	densityCurveStroke: "line",
 	dataLabels: "text",
+}
+
+/** The width (px) a line part (a LINE form: the Line, a Stem, the
+ *  Regression line, the density curve's outline) draws at in a swatch while
+ *  its thickness is one for every mark: the chart's own, at its true width
+ *  (at least 1 px, so it shows). Null for a part that isn't a line. */
+export const partLineWidth = (family: PartFamily, configs: ChannelConfigs): number | null => {
+	if (PART_SWATCH_FORM[family] !== "line") return null
+	const connection = configs.connection
+	const thickness = connection?.thickness ?? DEFAULT_CONNECTION_CONFIG.thickness
+	switch (family) {
+		case "line":
+			return Math.max(1, thickness)
+		case "stem":
+			return Math.max(1, connection?.stemThickness ?? thickness)
+		case "regressionStroke":
+			return Math.max(1, { ...DEFAULT_REGRESSION_CONFIG, ...configs.x?.regression }.strokeWidth)
+		default:
+			return Math.max(1, configs.shape?.densityCurveOutlineWidth ?? 2)
+	}
 }
 
 /** One part's "Vary by" that draws a legend. */
@@ -598,6 +622,69 @@ const labelPaletteOf = (member: PartLegendMember, ctx: PartLookContext): readonl
 	if (!dl) return []
 	if (member.slot === "") return labelHueScaleParts(dl.cfg, ctx.type, ctx.configs).customPalette ?? []
 	return labelEntry(dl.cfg, "fieldColors", member.slot)?.palette ?? []
+}
+
+/** Where a part's color comes from in a swatch of a section on `field`:
+ *  its one color (`single`), its slot's scale or rules on the section's
+ *  variable (`slot`), Color's scale or Outline color's on it (`hue`,
+ *  `outlineHue`), the marks' one outline color (`marksOutline`), its
+ *  theme / legacy color (`theme`) — or NEUTRAL: it varies by another
+ *  variable (or follows Color's, a different one), so a color there would
+ *  claim a meaning it doesn't have, and the swatch draws it in the legend's
+ *  swatch color. `configs` are the RENDER configs. The one rule the
+ *  swatches (`partPainter`) and the sidebar's "Swatch color" row read. */
+export type PartColorSource = "single" | "slot" | "hue" | "outlineHue" | "marksOutline" | "theme" | "neutral"
+
+export const partColorSource = (
+	family: PartFamily,
+	args: { configs: ChannelConfigs; encodings: Pick<Encodings, "hue" | "outlineHue">; field: string }
+): PartColorSource => {
+	const { configs, encodings, field } = args
+	// The labels' color is the member's own, resolved by its member.
+	if (family === "dataLabels") return "slot"
+	if (family === "ownOutline" || family === "areaPointOutline") {
+		const outlineField = encodings.outlineHue?.field ?? null
+		if (outlineField && outlineField === field) return "outlineHue"
+		const uniform = !outlineField && (configs.shape?.outlineColorRules?.length ?? 0) === 0
+		return uniform ? "marksOutline" : "neutral"
+	}
+	const key = PART_FAMILY_SLOTS[family].color
+	if (!key) return "neutral"
+	const slot = configs.colorSlots?.[key]
+	if (slot) {
+		const varies = !!slot.field || !!slot.measureSource
+		if (!varies && (slot.colorRules?.length ?? 0) === 0) return "single"
+		if (!varies || slot.field === field) return "slot"
+		return "neutral"
+	}
+	// Untouched: one color, or — a part following its series / group /
+	// line — Color's, which the swatch can show only on Color's variable.
+	const hueField = encodings.hue?.field ?? null
+	if ((COLOR_SLOT_DEFS[key].inherit || key === "line") && hueField) return hueField === field ? "hue" : "neutral"
+	return "theme"
+}
+
+/** A part section's swatches paint something in the neutral color: a part
+ *  whose color says nothing there (`partColorSource`), or a point / the
+ *  marks' outline drawn over the marks' fill while Color varies that fill
+ *  (`thicknessPaintNeutral`) — what the sidebar's "Swatch color" row
+ *  edits. */
+export const partSectionPaintsNeutral = (args: {
+	families: readonly PartFamily[]
+	configs: ChannelConfigs
+	encodings: Pick<Encodings, "hue" | "outlineHue">
+	field: string
+	glyphMarks: boolean
+}): boolean => {
+	const { families, configs, encodings, field, glyphMarks } = args
+	if (families.some((f) => f !== "dataLabels" && partColorSource(f, { configs, encodings, field }) === "neutral"))
+		return true
+	const form = (f: PartFamily) => PART_SWATCH_FORM[f]
+	const has = (x: PartSwatchForm) => families.some((f) => form(f) === x)
+	// A point's outline, or the marks' outline, around the marks' own fill.
+	const overMarksFill =
+		!has("point") && (has("pointOutline") || (has("markOutline") && (glyphMarks || !has("body"))))
+	return overMarksFill && thicknessPaintNeutral({ configs, encodings }).fill
 }
 
 /** Members drawn THROUGH a section's swatches when they differ from it: the

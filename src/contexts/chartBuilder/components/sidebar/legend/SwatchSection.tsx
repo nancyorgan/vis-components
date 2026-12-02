@@ -4,6 +4,7 @@ import { LABEL_COL } from "../../../../../components/ui/LabeledField"
 import { NumberInput } from "../../../../../components/ui/NumberInput"
 import { ResetLink } from "../../../../../components/ui/ResetLink"
 import {
+	isMarkSwatchChannel,
 	LEGEND_FRIENDLY_NAME,
 	legendSwatchOutlineColor,
 	resolveLegendSwatchOutlineColor,
@@ -14,6 +15,7 @@ import {
 import { swatchOutlineWidthPatch, swatchShapePatch } from "../../../lib/legendEdits"
 import {
 	legendSwatchControls,
+	resolveMarkSwatchShape,
 	resolveSectionOutlineWidth,
 	resolveSectionSwatchShape,
 	sectionOutlineWidthAuto,
@@ -26,8 +28,11 @@ import { PatternFillRows } from "./PatternFillRows"
 import { type LegendPanelModel } from "./useLegendPanelModel"
 
 /** One swatch-drawing legend section's subsection ("Color swatch",
- *  "Brightness · Pattern swatch", "Rug swatch", …), keyed by the channel that
- *  leads the section. Renders nothing when the section has nothing to choose. */
+ *  "Brightness · Pattern swatch", "Rug swatch", "Line thickness swatch", …),
+ *  keyed by the channel that leads the section — or a mark legend's lead key
+ *  (an interval's, a thickness's, a part's section of its own), whose
+ *  swatch starts from its mark's own form. Renders nothing when the section
+ *  has nothing to choose. */
 export const SwatchSection = ({
 	m,
 	ch,
@@ -55,7 +60,16 @@ export const SwatchSection = ({
 		breaksSet,
 		resolvedAuxSwatchColor,
 		resolvedAuxSwatchStroke,
+		markOpts,
+		legendNameOf,
+		markSwatchSections,
+		hostSwatchExtras,
 	} = m
+	// A mark legend's own section (`markSwatchSections`), else an ordinary
+	// one, with any mark legends drawn through or folded into it.
+	const mark = isMarkSwatchChannel(ch) ? (markSwatchSections.find((x) => x.key === ch) ?? null) : null
+	const group: SwatchGroupChannel | null = mark || ch === "rug" ? null : (ch as SwatchGroupChannel)
+	const extras = mark ? null : (hostSwatchExtras[ch] ?? null)
 	// Group channels folded into this section (lead first). Drives
 	// which color rows are live: pattern tiles
 	// own the swatch background, so the aux Swatch-color row is
@@ -64,16 +78,21 @@ export const SwatchSection = ({
 	// the pattern Background / Pattern-color rows surface on
 	// whichever section pattern folded into (unless hue leads —
 	// hue owns the tile background there).
-	const members: readonly SwatchGroupChannel[] =
-		ch === "rug" ? [] : swatchSectionMembers(ch)
+	const members: readonly SwatchGroupChannel[] = group ? swatchSectionMembers(group) : []
 	const patternInSection = members.includes("pattern")
 	// Every channel the section's swatches depict → the rows
 	// this subsection offers (see legendSwatchControls).
-	const sectionField = ch === "rug" ? rugField : encodings[ch]?.field
-	const swatchMembers: SwatchMember[] =
-		ch === "rug" ? ["rug"] : sectionMembersOf(sectionField, ch)
+	const sectionField = mark ? null : ch === "rug" ? rugField : group ? encodings[group]?.field : null
+	const swatchMembers: SwatchMember[] = mark
+		? mark.members
+		: ch === "rug"
+			? ["rug"]
+			: [...sectionMembersOf(sectionField, ch as SwatchMember), ...(extras?.through ?? [])]
 	const controls = legendSwatchControls(swatchMembers, swatchCtx)
 	const glyphSection = controls.shapeOptions === "glyphs"
+	// The shape's own default: a mark legend's mark, a glyph section's
+	// marks' shape, else the theme's.
+	const autoShape = mark ? mark.natural : glyphSection ? marksShape : undefined
 	const outlineAuto = sectionOutlineWidthAuto(
 		swatchMembers,
 		isQuantField(sectionField),
@@ -85,19 +104,18 @@ export const SwatchSection = ({
 		ch,
 		outlineAuto
 	)
-	const shapeValue = resolveSectionSwatchShape(
-		merged,
-		theme,
-		ch,
-		swatchMembers,
-		marksShape,
-		swatchCtx
-	)
-	const auxColorRow =
-		(ch === "opacity" ||
-			ch === "saturation" ||
-			ch === "brightness") &&
-		(!patternInSection || !!encodings.connection?.field)
+	const shapeValue = mark
+		? resolveMarkSwatchShape(merged, ch, swatchMembers, markOpts)
+		: resolveSectionSwatchShape(merged, theme, ch, swatchMembers, marksShape, swatchCtx)
+	// "Aa" takes no outline.
+	const outlineLive = shapeValue !== "text"
+	// The shared swatch color: the opacity / saturation / brightness
+	// swatches' fill, and a mark legend's neutral color (a part whose color
+	// varies by another variable draws in it).
+	const auxColorRow = mark
+		? mark.neutral
+		: (ch === "opacity" || ch === "saturation" || ch === "brightness") &&
+			(!patternInSection || !!encodings.connection?.field)
 	// Nothing to choose (e.g. a Color · Length vector-field
 	// legend: segments in the hue color) → no subsection.
 	const breaksHere =
@@ -115,17 +133,19 @@ export const SwatchSection = ({
 	// Each swatch-drawing legend section gets its OWN collapsible
 	// subsection, titled by the channels it represents — matching
 	// the standalone "Shape swatch" / "Size swatch" subsections.
-	const sectionName =
-		ch === "rug"
+	const sectionName = mark
+		? mark.names.map(legendNameOf).join(" · ")
+		: ch === "rug"
 			? LEGEND_FRIENDLY_NAME.rug
-			: swatchMembers
-					.map((c) => LEGEND_FRIENDLY_NAME[c as LegendChannel])
+			: [...new Set([...sectionMembersOf(sectionField, ch as SwatchMember), ...(extras?.names ?? [])])]
+					.map((c) => legendNameOf(c as LegendChannel))
 					.join(" · ")
 	// The dot lights when ANY member channel's swatch settings
 	// deviate — a combined "Brightness · Pattern" subsection also
 	// hosts the pattern rows, so it tracks both channels.
-	const sectionChanged =
-		ch === "rug"
+	const sectionChanged = mark
+		? groupChanged(`swatch:${ch}`) || (mark.neutral && merged.auxLegendSwatchColor != null)
+		: ch === "rug"
 			? groupChanged("swatch:rug")
 			: members.some((m) => groupChanged(`swatch:${m}`)) ||
 				(breaksHere && breaksSet(sectionField))
@@ -148,21 +168,10 @@ export const SwatchSection = ({
 					 *  control column (MapsSection's no-data pattern row). */}
 					<SwatchShapePicker
 						value={shapeValue}
-						defaultShape={
-							glyphSection ? marksShape : theme.legendSwatchShape
-						}
+						defaultShape={autoShape !== undefined ? autoShape : theme.legendSwatchShape}
+						defaultNote={mark ? "as the mark" : "theme default"}
 						options={controls.shapeOptions}
-						onChange={(shape) =>
-							update(
-								swatchShapePatch(
-									merged,
-									ch,
-									shape,
-									theme,
-									glyphSection ? marksShape : undefined
-								)
-							)
-						}
+						onChange={(shape) => update(swatchShapePatch(merged, ch, shape, theme, autoShape))}
 					/>
 				</div>
 			)}
@@ -239,7 +248,7 @@ export const SwatchSection = ({
 			 *  swatches aren't mark stand-ins: those seed from the
 			 *  theme's legend-swatch outline, matching the
 			 *  renderer. */}
-			{controls.outlineColor && (
+			{controls.outlineColor && outlineLive && (
 					<div className="flex flex-wrap items-center gap-2">
 						<ColorInput
 							label="Outline color"
@@ -266,7 +275,7 @@ export const SwatchSection = ({
 						)}
 					</div>
 			)}
-			{controls.outlineWidth && (
+			{controls.outlineWidth && outlineLive && (
 					<div className="flex items-center gap-2">
 						<NumberInput
 							label="Outline thickness"

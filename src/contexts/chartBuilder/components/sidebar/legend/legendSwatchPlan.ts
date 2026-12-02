@@ -7,10 +7,23 @@ import {
 	type RampLegendChannel,
 	type EncodingLegendChannel,
 	type LegendChannel,
+	type MarkSwatchChannel,
+	type SwatchForm,
 	type SwatchShapeChannel,
 } from "../../../lib/labelsConfig"
 import { swatchSizePatch } from "../../../lib/legendEdits"
-import { legendSwatchControls, type SwatchMember } from "../../../lib/legendSwatchControls"
+import {
+	sectionLegendKeys,
+	sectionPaintsNeutral,
+	sectionSwatchKey,
+	sectionSwatchMembers,
+	sectionThroughKeys,
+} from "../../../lib/legendSections"
+import {
+	legendSwatchControls,
+	naturalSwatchShape,
+	type SwatchMember,
+} from "../../../lib/legendSwatchControls"
 import { type LegendPanelBase } from "./useLegendPanelBase"
 
 /** Fallbacks when neither the legend config nor the theme provides a swatch
@@ -51,8 +64,11 @@ export const planLegendSwatches = (base: LegendPanelBase) => {
 		densityCurveLegendMapped,
 		intervalLegendFields,
 		thicknessLegendFields,
+		thicknessLegendMapped,
 		partLegendFields,
+		partLegendMapped,
 		coalescedSlots,
+		legendSections,
 		quantChannelGroups,
 		opacityMeasureActive,
 		hueDerivedActive,
@@ -317,14 +333,76 @@ export const planLegendSwatches = (base: LegendPanelBase) => {
 		combineLegendSections && shapeField
 			? auxSwatchActiveChannels.filter((ch) => encodings[ch]?.field === shapeField)
 			: []
+	// --- Mark legends (interval, thickness, part) ---
+	// Each is a legend like any: a section of its own gets its own swatch
+	// subsection, keyed by its lead key and titled for every legend it shows;
+	// one drawn THROUGH another section's swatches (a line across its glyphs,
+	// a thickness on its outline) joins that section's subsection, whose
+	// controls then follow what it draws (legendSwatchControls); one folded
+	// into another is named there too, as channels sharing a variable are.
+	const glyphMarks = modeDef.canvas.shapeRole === "glyph"
+	const markOpts = { glyphMarks, marksShape: renderConfigs.defaultShape ?? 0 }
+	// The names "Legends shown" gives the mark legends ("Line thickness",
+	// "Point outline opacity"), else their generic names.
+	const markNames: Partial<Record<LegendChannel, string>> = {}
+	for (const { key, label } of thicknessLegendMapped) markNames[key] = label
+	for (const { key, label } of partLegendMapped) markNames[key] = label
+	const legendNameOf = (k: LegendChannel): string => markNames[k] ?? LEGEND_FRIENDLY_NAME[k]
+	const markSwatchSections = legendSections.flatMap((sec) => {
+		if (sec.kind !== "interval" && sec.kind !== "thickness" && sec.kind !== "part") return []
+		// A part's lone color or shading on a number drawn as a gradient bar
+		// has no swatches to style — like Color's bar, no subsection.
+		if (sec.kind === "part" && (sec.type === "quantitative" || sec.type === "temporal") && sec.members.length === 1) {
+			const lone = sec.members[0]
+			const bar =
+				lone?.kind === "color"
+					? (merged.gradientLegendStyle ?? "bar") === "bar"
+					: lone?.kind === "opacity" || lone?.kind === "saturation" || lone?.kind === "brightness"
+						? resolveRampLegendStyle(merged, lone.kind, false) === "bar"
+						: false
+			if (bar) return []
+		}
+		const members = sectionSwatchMembers(sec)
+		return [
+			{
+				key: sec.legendKey as MarkSwatchChannel,
+				members,
+				names: sectionLegendKeys(sec),
+				natural: naturalSwatchShape(members, markOpts) as SwatchForm,
+				neutral: sectionPaintsNeutral(sec, { configs: renderConfigs, encodings, glyphMarks }),
+			},
+		]
+	})
+	// Ordinary sections hosting mark legends, by the subsection that edits
+	// their swatches (a section with Shape: the Shape swatch's): the mark
+	// legends drawn through it (they change its controls) and every one it
+	// shows (its name).
+	const hostSwatchExtras: Partial<Record<SwatchShapeChannel, { through: SwatchMember[]; names: LegendChannel[] }>> =
+		{}
+	for (const sec of legendSections) {
+		if (sec.kind !== "combined" && sec.kind !== "single") continue
+		const own: readonly string[] = sec.kind === "combined" ? sec.channels : [sec.channel]
+		const names = sectionLegendKeys(sec).filter((k) => !own.includes(k))
+		if (names.length === 0) continue
+		const key: SwatchShapeChannel = own.includes("shape") ? "shape" : sectionSwatchKey(sec)
+		const prev = hostSwatchExtras[key]
+		hostSwatchExtras[key] = {
+			through: [...new Set([...(prev?.through ?? []), ...sectionThroughKeys(sec)])],
+			names: [...new Set([...(prev?.names ?? []), ...names])],
+		}
+	}
+
 	// Every channel the Shape legend section depicts, and the rows it gets
 	// (legendSwatchControls): Color on the field owns the fill, Pattern
 	// tiles it, Outline color owns the stroke color, Size the radius.
-	const shapeMembers: SwatchMember[] = sectionMembersOf(shapeField, "shape")
+	const shapeMembers: SwatchMember[] = [
+		...sectionMembersOf(shapeField, "shape"),
+		...(hostSwatchExtras.shape?.through ?? []),
+	]
 	const shapeControls = legendSwatchControls(shapeMembers)
 	// ≥2 members → the combined renderer (its defaults differ from the
 	// standalone Shape legend's).
-	const shapeSectionCombined = shapeMembers.length > 1
+	const shapeSectionCombined = sectionMembersOf(shapeField, "shape").length > 1
 	// Aux channels shown in their OWN swatch subsection = the active ones not
 	// folded into the Shape swatch above.
 	const auxSwatchDisplayChannels = auxSwatchActiveChannels.filter(
@@ -381,8 +459,10 @@ export const planLegendSwatches = (base: LegendPanelBase) => {
 	// Header for the shape swatch subsection: when a same-field aux channel
 	// (e.g. Size) merged in, name both — "Size · Shape" — so it's clear this
 	// one control drives the combined legend's swatch.
-	const shapeSwatchHeader = shapeMembers
-		.map((ch) => LEGEND_FRIENDLY_NAME[ch as LegendChannel])
+	const shapeSwatchHeader = [
+		...new Set([...sectionMembersOf(shapeField, "shape"), ...(hostSwatchExtras.shape?.names ?? [])]),
+	]
+		.map((ch) => legendNameOf(ch as LegendChannel))
 		.join(" · ")
 	// The combine toggle only makes sense when ≥2 legend channels actually
 	// share a field; otherwise there's nothing to combine. The rug and
@@ -401,16 +481,14 @@ export const planLegendSwatches = (base: LegendPanelBase) => {
 		if (densityCurveLegendMapped && !effHidden.densityCurve) {
 			count(densityCurveGroupField(renderConfigs))
 		}
-		// An interval part on a variable another legend shows folds into it
-		// (or draws through its swatches) under the same toggle
-		// (lib/intervalLegend): it counts once, however many of its parts vary
-		// by the variable.
+		// The mark legends count like channels: once per legend — each
+		// interval part (lib/intervalLegend), each stroke's thickness
+		// (lib/thicknessLegend), each part's look (lib/partLegend) — on its
+		// variable. With another legend on that variable they fold into it or
+		// draw through its swatches under this toggle; two on one variable
+		// (the Interval fill and line, say) are one section until it is off.
 		for (const f of intervalLegendFields) count(f)
-		// A thickness on a variable another legend shows folds into its
-		// swatches under the same toggle (lib/thicknessLegend): one count per
-		// variable, however many strokes vary by it.
 		for (const f of thicknessLegendFields) count(f)
-		// A part's color / opacity / shading likewise (lib/partLegend).
 		for (const f of partLegendFields) count(f)
 		for (const n of byField.values()) if (n >= 2) return true
 		return false
@@ -449,5 +527,9 @@ export const planLegendSwatches = (base: LegendPanelBase) => {
 		resolvedAuxSwatchStroke,
 		shapeSwatchHeader,
 		sharedVariableExists,
+		markOpts,
+		legendNameOf,
+		markSwatchSections,
+		hostSwatchExtras,
 	}
 }

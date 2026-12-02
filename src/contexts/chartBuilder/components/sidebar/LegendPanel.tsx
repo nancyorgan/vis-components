@@ -55,6 +55,14 @@ export const LegendPanel = () => {
 			))}
 
 			{m.showShapeSwatch && <ShapeSwatchSection m={m} />}
+
+			{/* The mark legends drawn as sections of their own — an
+			 *  interval's, a thickness's, a part's look — each take the
+			 *  same swatch subsection as any legend, starting from the
+			 *  mark's own form. */}
+			{m.markSwatchSections.map((sec) => (
+				<SwatchSection key={sec.key} m={m} ch={sec.key} />
+			))}
 		</div>
 	)
 }

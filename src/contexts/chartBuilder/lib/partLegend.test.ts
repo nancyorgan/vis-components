@@ -17,7 +17,14 @@ import { DEFAULT_LABELS_CONFIG, DEFAULT_LEGEND_CONFIG, type LegendConfig } from 
 import { planLegendSections, type SectionInfo } from "./legendSections"
 import { linkColorConfigs } from "./linkedHueColors"
 import { lineSlotFollowingHue } from "./lineFollowsColor"
-import { partLegendLabel, partMemberVaries, partSlotFields } from "./partLegend"
+import {
+	partColorSource,
+	partLegendLabel,
+	partLineWidth,
+	partMemberVaries,
+	partSectionPaintsNeutral,
+	partSlotFields,
+} from "./partLegend"
 import { CATEGORICAL_HUE_PALETTE } from "./scales"
 import { LIGHT_THEME_BASE } from "./systemThemes"
 import {
@@ -332,6 +339,24 @@ describe("overlays", () => {
 		).toEqual(["combined:region", "part:priority[violinFill.color,violinOutline.color]"])
 	})
 
+	it("Combine off: each part on the variable is a section of its own; two distinct titles split it too", () => {
+		const c = violin({ colorSlots: { violinFill: slot("priority"), violinStroke: slot("priority", { palette: OTHER_PALETTE }) } })
+		expect(plan(c, { combineSameVariable: false }).map(describeSection)).toEqual([
+			"combined:region",
+			"part:priority[violinFill.color]",
+			"part:priority[violinOutline.color]",
+		])
+		expect(plan(c, {}, { partViolinFill: "Bodies", partViolinOutline: "Edges" }).map(describeSection)).toEqual([
+			"combined:region",
+			"part:priority[violinFill.color]",
+			"part:priority[violinOutline.color]",
+		])
+		// One title: one section, titled by it.
+		const one = plan(c, {}, { partViolinOutline: "Edges" })
+		expect(one.map(describeSection)).toEqual(["combined:region", "part:priority[violinFill.color,violinOutline.color]"])
+		expect(one[1]).toMatchObject({ legendKey: "partViolinFill", titleKey: "partViolinOutline" })
+	})
+
 	it("the body's own pattern by a variable: a section once a level has a pick", () => {
 		const pattern = (over: Record<string, unknown>) => ({ pattern: { overrides: {}, inkColors: {}, ...over } as never })
 		expect(plan(violin(pattern({ violinField: "priority" }))).map(describeSection)).toEqual(["combined:region"])
@@ -394,6 +419,39 @@ describe("the data labels' color", () => {
 		const c = labelled({}, "priority")
 		const off = { ...c, dataLabels: { cfg: c.dataLabels!.cfg, encodings: { ...c.dataLabels!.encodings, value: { field: null } } } }
 		expect(plan(off).map(describeSection)).toEqual(["combined:region"])
+	})
+})
+
+describe("the neutral color", () => {
+	const args = (configs: ChannelConfigs, field: string, hue?: string) => ({
+		configs,
+		encodings: enc({ x: "month", y: "value", ...(hue ? { hue } : {}) }),
+		field,
+	})
+	it("a part's color says something only while one color, or on the section's variable", () => {
+		expect(partColorSource("line", args(baseConfigs({ colorSlots: { line: slot("priority") } }), "priority"))).toBe("slot")
+		expect(partColorSource("line", args(baseConfigs({ colorSlots: { line: slot("priority") } }), "region"))).toBe("neutral")
+		expect(
+			partColorSource("line", args(baseConfigs({ colorSlots: { line: { ...slot("priority"), field: null } } }), "region"))
+		).toBe("single")
+		// Untouched: the Line follows Color — on Color's variable only.
+		expect(partColorSource("line", args(baseConfigs(), "region", "region"))).toBe("hue")
+		expect(partColorSource("line", args(baseConfigs(), "priority", "region"))).toBe("neutral")
+		expect(partColorSource("ownOutline", args(baseConfigs(), "priority"))).toBe("marksOutline")
+		expect(partColorSource("dataLabels", args(baseConfigs(), "priority"))).toBe("slot")
+	})
+	it("a section paints neutral when one of its parts does, or a point sits on a Color-varied fill", () => {
+		const neutral = (families: Parameters<typeof partSectionPaintsNeutral>[0]["families"], hue?: string) =>
+			partSectionPaintsNeutral({ ...args(baseConfigs(), "priority", hue), families, glyphMarks: true })
+		expect(neutral(["line"], "region")).toBe(true)
+		expect(neutral(["line"])).toBe(false)
+		expect(neutral(["areaPointOutline"], "region")).toBe(true)
+		expect(neutral(["dataLabels"], "region")).toBe(false)
+	})
+	it("a line part's width is the chart's own, at its true width", () => {
+		expect(partLineWidth("line", baseConfigs({ connection: { thickness: 30 } as never }))).toBe(30)
+		expect(partLineWidth("stem", baseConfigs({ connection: { thickness: 2, stemThickness: 0 } as never }))).toBe(1)
+		expect(partLineWidth("polygonFill", baseConfigs())).toBeNull()
 	})
 })
 

@@ -7,6 +7,7 @@ import {
 	type IntervalLegendKey,
 } from "../lib/intervalLegend"
 import { effectiveType } from "../lib/fieldType"
+import { INTERVALS_KEY } from "../lib/intervalsVariable"
 import { DEFAULT_LEGEND_CONFIG, resolveLegendHidden } from "../lib/labelsConfig"
 import { planLegendSections, type IntervalSection } from "../lib/legendSections"
 import { fieldLevels } from "../lib/thicknessVaryBy"
@@ -34,8 +35,9 @@ const NO_EXTRAS = { top: 0, right: 0, bottom: 0, left: 0 }
 export const useIntervalLegend = (): {
 	mapped: IntervalLegendKey[]
 	sections: IntervalSection[]
-	/** The real variables a shown part varies by — what the "Combine
-	 *  legends with same variables" toggle can fold (or not). */
+	/** The variables a shown part varies by, once per part ("Intervals" as
+	 *  its in-memory key) — what the "Combine legends with same variables"
+	 *  toggle can fold or split, counted like channels sharing a variable. */
 	fields: string[]
 } => {
 	const { plan } = useIntervalPlan()
@@ -62,13 +64,11 @@ export const useIntervalLegend = (): {
 		const mapped = [...new Set(members.map((m) => INTERVAL_LEGEND_KEYS[m.side]))]
 		const merged = { ...DEFAULT_LEGEND_CONFIG, ...legendCfg }
 		const hidden = resolveLegendHidden(merged.hidden, modeDef.legend)
-		const fields = [
-			...new Set(
-				members
-					.filter((m) => m.field !== null && !hidden[INTERVAL_LEGEND_KEYS[m.side]])
-					.map((m) => m.field as string)
-			),
-		]
+		const byPart = new Map<string, string>()
+		for (const m of members)
+			if (!hidden[INTERVAL_LEGEND_KEYS[m.side]])
+				byPart.set(`${m.side}:${m.field ?? INTERVALS_KEY}`, m.field ?? INTERVALS_KEY)
+		const fields = [...byPart.values()]
 		if (mapped.length === 0 || !dataset) return { mapped, sections: [], fields }
 		const planned = planLegendSections({
 			encodings: storedEncodings,

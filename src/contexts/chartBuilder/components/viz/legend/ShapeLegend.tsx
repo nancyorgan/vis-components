@@ -2,7 +2,7 @@ import { max } from "d3-array"
 import { DEFAULT_SHAPE_CONFIG } from "../../../lib/channelConfig"
 import { GlyphMark, resolveGlyph, stripNudge } from "../../../lib/customGlyphs"
 import { orderCategories, type ThicknessFold } from "../../../lib/legendSections"
-import { legendStrokeScale, outlineSwatchRadius } from "../../../lib/thicknessLegend"
+import { outlineSwatchRadius } from "../../../lib/thicknessLegend"
 import { uniqueValues } from "../../../lib/uniqueFieldValues"
 import { makeShapeIndexer } from "../../../lib/scales"
 import { swatchGlyphBox } from "../../../lib/swatchBox"
@@ -75,12 +75,9 @@ export const ShapeLegend = ({
 	// the labels align, sized to the widest glyph among them — pointed
 	// symbols reach past the radius (see `swatchGlyphBox`) — with a 16px
 	// floor that keeps the default look unchanged.
+	// A folded outline thickness draws at its TRUE width, however thick.
 	const outlineFold = thickness?.find((f) => f.stroke === "outline")
-	const foldScale = outlineFold ? legendStrokeScale(Object.values(outlineFold.widths)) : 1
-	const strokeWidthOf = (v: string): number => {
-		const w = outlineFold?.widths[v]
-		return w === undefined ? (legendStrokeWidth ?? 1) : w * foldScale
-	}
+	const strokeWidthOf = (v: string): number => outlineFold?.widths[v] ?? legendStrokeWidth ?? 1
 	const widestStroke = max(unique, strokeWidthOf) ?? 1
 	const r = outlineFold
 		? outlineSwatchRadius(swatchSize ?? 5, widestStroke)

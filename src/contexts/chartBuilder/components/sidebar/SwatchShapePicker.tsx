@@ -1,25 +1,29 @@
 import { CHIP_INK } from "../../lib/previewInk"
-import type { LegendSwatchShape } from "../../lib/labelsConfig"
+import type { SwatchForm } from "../../lib/labelsConfig"
 import { SHAPE_PALETTE, symbolPath } from "../../lib/scales"
 
 import { shapeName, swatchChipClass } from "./channelOptions/glyphShared"
 
 const PREVIEW_SIZE = 20
 
-/** Every glyph a legend swatch can take: the rounded rectangle, a line
- *  segment, then the shape palette. */
-const SWATCH_SHAPE_OPTIONS: LegendSwatchShape[] = [
+/** Every form a legend swatch can take: the rounded rectangle, a line
+ *  segment, "Aa" (text — offered only to a text legend, the data labels'
+ *  color), then the shape palette. */
+const SWATCH_SHAPE_OPTIONS: SwatchForm[] = [
 	null,
 	"line",
+	"text",
 	...SHAPE_PALETTE.map((_, i) => i),
 ]
 
-const swatchShapeName = (shape: LegendSwatchShape): string =>
+const swatchShapeName = (shape: SwatchForm): string =>
 	shape === null
 		? "Rectangle"
 		: shape === "line"
 			? "Line segment"
-			: shapeName(shape)
+			: shape === "text"
+				? "Text"
+				: shapeName(shape)
 
 /** Preview glyph for the swatch shape picker. `null` renders the default
  *  rounded rectangle, `"line"` a short line segment, otherwise the matching
@@ -28,7 +32,7 @@ const SwatchShapeGlyph = ({
 	idx,
 	selected,
 }: {
-	idx: LegendSwatchShape
+	idx: SwatchForm
 	selected: boolean
 }) => {
 	const fill = selected ? "currentColor" : CHIP_INK
@@ -49,6 +53,29 @@ const SwatchShapeGlyph = ({
 					fill={fill}
 					fillOpacity={0.9}
 				/>
+			</svg>
+		)
+	}
+	if (idx === "text") {
+		return (
+			<svg
+				width={PREVIEW_SIZE}
+				height={PREVIEW_SIZE}
+				viewBox={`0 0 ${PREVIEW_SIZE} ${PREVIEW_SIZE}`}
+				aria-hidden="true"
+			>
+				<text
+					x={PREVIEW_SIZE / 2}
+					y={PREVIEW_SIZE / 2}
+					textAnchor="middle"
+					dominantBaseline="central"
+					fill={fill}
+					fillOpacity={0.9}
+					fontSize={11}
+					fontWeight={700}
+				>
+					Aa
+				</text>
 			</svg>
 		)
 	}
@@ -88,40 +115,48 @@ const SwatchShapeGlyph = ({
 /** The row of glyph buttons that picks a legend swatch shape — shared by
  *  the Legend panel (per-section, per-visual) and the theme editor (the
  *  default every section starts from). Gray toggles, like every glyph
- *  swatch picker. `defaultShape` marks the theme's default in the button
- *  title so the per-visual picker says what "back to default" means. */
-export const SwatchShapePicker = ({
+ *  swatch picker. `defaultShape` marks the default in the button label so
+ *  the per-visual picker says what "back to default" means: the theme's,
+ *  or — for a legend whose swatch draws a mark — the mark's own form
+ *  (`defaultNote`). */
+export const SwatchShapePicker = <T extends SwatchForm>({
 	value,
 	onChange,
 	defaultShape,
+	defaultNote = "theme default",
 	options = "all",
 }: {
-	value: LegendSwatchShape
-	onChange: (shape: LegendSwatchShape) => void
-	defaultShape?: LegendSwatchShape
+	value: T
+	onChange: (shape: T) => void
+	defaultShape?: SwatchForm
+	defaultNote?: string
 	/** Which shapes to offer (legendSwatchControls' `shapeOptions`):
 	 *  "glyphs" for swatches the data sizes or rotates (Size / Angle), which
 	 *  a rectangle or line can't show; "noRect" where the swatch is always a
-	 *  glyph or a line (Outline-color glyphs, line-chart dash swatches). */
-	options?: "all" | "glyphs" | "noRect"
+	 *  glyph or a line (Outline-color glyphs, line-chart dash swatches);
+	 *  "withText" every shape plus "Aa", for a text legend. Text is offered
+	 *  nowhere else, so `T` holds it only where "withText" is passed. */
+	options?: "all" | "glyphs" | "noRect" | "withText"
 }) => (
 	<div className="flex flex-wrap gap-1">
 		{SWATCH_SHAPE_OPTIONS.filter((o) =>
-			options === "glyphs"
-				? typeof o === "number"
-				: options === "noRect"
-					? o !== null
-					: true
+			o === "text"
+				? options === "withText"
+				: options === "glyphs"
+					? typeof o === "number"
+					: options === "noRect"
+						? o !== null
+						: true
 		).map((opt) => {
 			const selected = value === opt
 			const name = swatchShapeName(opt)
 			const isDefault = defaultShape !== undefined && opt === defaultShape
-			const label = isDefault ? `${name} (theme default)` : name
+			const label = isDefault ? `${name} (${defaultNote})` : name
 			return (
 				<button
 					key={opt === null ? "rect" : String(opt)}
 					type="button"
-					onClick={() => onChange(opt)}
+					onClick={() => onChange(opt as T)}
 					aria-pressed={selected}
 					aria-label={label}
 					className={swatchChipClass(selected, "w-7")}

@@ -40,13 +40,14 @@ const drawnMembers = (sections: ReturnType<typeof planLegendSections>): PartLege
 /** The part legends (`lib/partLegend`) as the sidebar reads them: which
  *  parts have one at all (`mapped` — one "Legends shown" toggle each, named
  *  for the chart's part and what varies: "Line color", "Point outline
- *  opacity"; a member that folds into another legend adds no toggle, it
- *  draws nothing of its own), the part sections the Legend draws on their
- *  own (`sections` — after hiding and folding, one "Legend titles" row
- *  each), and the variables a shown one varies by (`fields` — what
- *  "Combine legends with same variables" can fold or compose). The same
- *  planner the Legend runs, so the lists can't disagree with what is
- *  drawn. */
+ *  opacity"; offered whether or not it is combined with another legend —
+ *  folded into it, or drawn through its swatches — as a Color and a Shape
+ *  legend on one variable each keep their toggle while drawn as one), the
+ *  part sections the Legend draws on their own (`sections` — after hiding
+ *  and folding, one "Legend titles" row each), and the variables a shown
+ *  one varies by (`fields` — what "Combine legends with same variables" can
+ *  fold or compose). The same planner the Legend runs, so the lists can't
+ *  disagree with what is drawn. */
 export const usePartLegend = (): {
 	mapped: Array<{ key: PartLegendKey; label: string }>
 	sections: PartSection[]
@@ -83,8 +84,9 @@ export const usePartLegend = (): {
 				levelOrders,
 				dataLabels: { cfg: dataLabelsCfg, encodings: dataLabelsEncodings },
 			})
-		// Every part that would draw, shown or not, as the user combines.
-		const shown = drawnMembers(plan(unhidden, merged.combineSameVariable))
+		// Every part that would draw a legend, shown or not, combined or not:
+		// planned uncombined, where nothing folds away.
+		const shown = drawnMembers(plan(unhidden, false))
 		const mapped = PART_LEGEND_ORDER.flatMap((part) => {
 			const of = shown.filter((m) => m.part === part)
 			const first = of[0]
@@ -96,15 +98,12 @@ export const usePartLegend = (): {
 				},
 			]
 		})
-		// The variables a shown part varies by, folded or not: what the
-		// combine toggle acts on.
-		const fields = [
-			...new Set(
-				drawnMembers(plan(hidden, false))
-					.filter((m) => !hidden[PART_LEGEND_KEYS[m.part]])
-					.map((m) => m.field)
-			),
-		]
+		// The variables a shown part varies by, folded or not, once per part:
+		// what the combine toggle acts on.
+		const byPart = new Map<string, string>()
+		for (const m of drawnMembers(plan(hidden, false)))
+			if (!hidden[PART_LEGEND_KEYS[m.part]]) byPart.set(`${m.part}:${m.field}`, m.field)
+		const fields = [...byPart.values()]
 		if (mapped.length === 0) return { mapped, sections: [], fields }
 		return {
 			mapped,

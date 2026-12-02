@@ -6,6 +6,7 @@ import { buildDataset } from "../../../../../testSupport/fixtures"
 import { installInMemoryLocalStorage } from "../../../../../testSupport/localStorageShim"
 import {
 	DEFAULT_CATEGORICAL_HUE_CONFIG,
+	DEFAULT_PATTERN_CONFIG,
 	EMPTY_CHANNEL_CONFIGS,
 	type ChannelConfigs,
 	type StoredIntervalDrawAs,
@@ -61,6 +62,8 @@ const mount = (
 		hue: { ...DEFAULT_CATEGORICAL_HUE_CONFIG, colors: {} },
 		...opts.configs,
 		interval: {
+			// The Interval line's own settings (cap, gap fill) beside the pairs.
+			...opts.configs?.interval,
 			pairs: [
 				{ from: "lo", to: "hi" },
 				{ from: "q1", to: "q3" },
@@ -129,6 +132,33 @@ describe("the Legend draws the intervals' section", () => {
 		const c = mount("legend", { hue: "division", drawAs: "box" })
 		expect(titles(c)).toEqual(["division"])
 		expect(c.querySelector("[data-interval-swatch]")).toBeNull()
+	})
+
+	it("a line swatch draws with the Interval line's Line cap, over its gap color while Fill dash gaps is on", () => {
+		const c = mount("legend", {
+			configs: {
+				...LINE_BY_INTERVALS,
+				pattern: { ...DEFAULT_PATTERN_CONFIG, intervalLineDash: "dashed" },
+				interval: { lineCap: "square", dashGapFill: true, dashGapColor: "#00ff00" },
+			},
+		})
+		const lines = [...(c.querySelector("[data-interval-swatch='line']")?.querySelectorAll("line") ?? [])]
+		expect(
+			lines.map((l) => [
+				l.getAttribute("stroke")?.toLowerCase(),
+				l.getAttribute("stroke-linecap"),
+				l.getAttribute("stroke-dasharray"),
+			])
+		).toEqual([
+			["#00ff00", "butt", null],
+			["#ff0000", "butt", "8,7"],
+		])
+	})
+
+	it("untouched, a line swatch is round with no underlay, as the marks draw", () => {
+		const c = mount("legend", { configs: LINE_BY_INTERVALS })
+		const lines = [...(c.querySelector("[data-interval-swatch='line']")?.querySelectorAll("line") ?? [])]
+		expect(lines.map((l) => l.getAttribute("stroke-linecap"))).toEqual(["round"])
 	})
 
 	it("Intervals: titled Intervals, entries named from the data, line swatches in each interval's color", () => {

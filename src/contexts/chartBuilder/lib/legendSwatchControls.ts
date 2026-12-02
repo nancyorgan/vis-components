@@ -22,20 +22,38 @@
  *
  *  Channels on OTHER fields never add or remove a section's controls, and
  *  Saturation / Brightness / Opacity / Pattern never touch the shape, size or
- *  outline rows. Renderers honor every control this offers. */
+ *  outline rows. Renderers honor every control this offers.
+ *
+ *  MARK legends (`MarkSwatchChannel`: the intervals' parts, a thickness, a
+ *  part's look) are members too, by how their mark draws in a swatch
+ *  (`MARK_MEMBER_FORM`). A section of their own takes every control the
+ *  same way: its shape and size are free, starting from the mark's own form
+ *  (`naturalSwatchShape` — a line for a stroke, a body for a fill, the
+ *  marks' glyph for a point or a glyph's outline, "Aa" for the labels); its
+ *  outline is free unless a member IS a stroke (a line, an outline, a
+ *  thickness), whose stroke then outlines any shape picked. Folded into, or
+ *  drawn through, another section, they encode what they draw there: a
+ *  line drawn through the glyph (the dash route — a glyph or a line, no
+ *  rectangle), the marks' outline thickness (the outline's width and
+ *  color), the Outline's look (its color), a segment (the swatch IS the
+ *  segment: no shape, size or outline). */
 
 import {
+	isMarkSwatchChannel,
 	legendSwatchOutlineWidth,
 	legendSwatchShape,
 	resolveLegendSwatchShape,
 	type LegendConfig,
 	type LegendSwatchShape,
+	type MarkSwatchChannel,
+	type SwatchForm,
 	type SwatchShapeChannel,
 } from "./labelsConfig"
 import type { Theme } from "./types"
 
 /** A section member: any legend channel that can fold into a swatch list,
- *  plus the rug color slot (its slot palette colors the fill). */
+ *  plus the rug color slot (its slot palette colors the fill) and the mark
+ *  legends' keys. */
 export type SwatchMember =
 	| "hue"
 	| "outlineHue"
@@ -48,11 +66,70 @@ export type SwatchMember =
 	| "angle"
 	| "area"
 	| "rug"
+	| MarkSwatchChannel
+
+/** How a mark legend's member draws in its swatch: a LINE across it (a
+ *  line, a stem, a regression line, a density curve's outline, the
+ *  Interval line), a SEGMENT, a rug's TICK, a BODY (a polygon, a band, a
+ *  violin / box, an interval's body) or its OUTLINE, a POINT glyph or its
+ *  outline, the marks' own OUTLINE (a glyph on a chart of glyphs, else a
+ *  rectangle), or TEXT for the labels. */
+export type MarkSwatchForm =
+	| "line"
+	| "segment"
+	| "tick"
+	| "body"
+	| "bodyOutline"
+	| "point"
+	| "pointOutline"
+	| "markOutline"
+	| "text"
+
+export const MARK_MEMBER_FORM: Record<MarkSwatchChannel, MarkSwatchForm> = {
+	intervalFill: "body",
+	intervalLine: "line",
+	outlineWidth: "markOutline",
+	segmentWidth: "segment",
+	lineWidth: "line",
+	partMarkOutline: "markOutline",
+	partPointOutline: "pointOutline",
+	partPointFill: "point",
+	partLine: "line",
+	partBody: "body",
+	partStem: "line",
+	partRegressionLine: "line",
+	partRegressionBand: "body",
+	partViolinFill: "body",
+	partViolinOutline: "bodyOutline",
+	partDensityFill: "body",
+	partDensityOutline: "line",
+	partRug: "tick",
+	dataLabelColor: "text",
+}
+
+const STROKE_FORMS: ReadonlySet<MarkSwatchForm> = new Set([
+	"line",
+	"segment",
+	"tick",
+	"bodyOutline",
+	"pointOutline",
+	"markOutline",
+])
+
+/** The forms of a section's mark members. */
+const markForms = (members: ReadonlyArray<SwatchMember>): MarkSwatchForm[] =>
+	members.filter(isMarkSwatchChannel).map((k) => MARK_MEMBER_FORM[k])
+
+/** A section of a mark legend's own (its lead is a mark key — no channel
+ *  encoding leads it). */
+export const isMarkSection = (members: ReadonlyArray<SwatchMember>): boolean =>
+	members.length > 0 && members.every(isMarkSwatchChannel)
 
 export type SwatchFillControl = "encoded" | "pattern" | "hollow" | "color"
 
-/** Which swatch shapes the picker offers (see the rule above). */
-export type SwatchShapeOptions = "all" | "glyphs" | "noRect"
+/** Which swatch shapes the picker offers (see the rule above): "withText"
+ *  is every shape plus "Aa", for the data labels' color legend. */
+export type SwatchShapeOptions = "all" | "glyphs" | "noRect" | "withText"
 
 /** Context outside the section's members that changes what a swatch draws. */
 export type SwatchContext = {
@@ -75,12 +152,29 @@ export const legendSwatchControls = (
 	ctx: SwatchContext = {}
 ): SwatchControls => {
 	const has = (c: SwatchMember) => members.includes(c)
-	const lines = has("length")
+	const forms = markForms(members)
+	// A mark legend's own section: its mark's form is where every control
+	// starts; a stroke member's stroke outlines whatever shape is picked.
+	if (isMarkSection(members)) {
+		const stroke = forms.some((f) => STROKE_FORMS.has(f))
+		return {
+			shape: true,
+			shapeOptions: forms.includes("text") ? "withText" : "all",
+			size: true,
+			fill: "encoded",
+			outlineColor: !stroke,
+			outlineWidth: !stroke,
+		}
+	}
+	// Folded into another section: a segment IS the swatch (like Length); a
+	// line drawn through the glyph takes the dash route (a glyph or a line).
+	const lines = has("length") || forms.includes("segment")
+	const lineThrough = forms.includes("line")
 	return {
 		shape: !has("shape") && !lines,
 		shapeOptions: isGlyphSection(members)
 			? "glyphs"
-			: (has("outlineHue") && !has("shape")) || (ctx.connection && has("pattern"))
+			: (has("outlineHue") && !has("shape")) || (ctx.connection && has("pattern")) || lineThrough
 				? "noRect"
 				: "all",
 		size: !has("area") && !lines,
@@ -92,9 +186,58 @@ export const legendSwatchControls = (
 					: has("outlineHue") && !has("shape")
 						? "hollow"
 						: "color",
-		outlineColor: !has("outlineHue") && !lines,
-		outlineWidth: !lines,
+		// The marks' outline thickness draws the outline (its width, in the
+		// marks' outline color — a Shape glyph keeps its own stroke color);
+		// the Outline's look its color.
+		outlineColor:
+			!has("outlineHue") &&
+			!lines &&
+			!(has("outlineWidth") && !has("shape")) &&
+			!has("partMarkOutline"),
+		outlineWidth: !lines && !has("outlineWidth"),
 	}
+}
+
+/** The form a mark legend's swatch starts from — its mark's own form, the
+ *  value its swatch-shape setting holds while unset: the marks' glyph for a
+ *  point, a point's outline or (on a chart of glyphs) the marks' outline;
+ *  a rectangle for a body, a body's outline or another mark's outline; "Aa"
+ *  for the labels alone; else a line (a line, a segment, a rug's tick). A
+ *  line drawn with a glyph (a line chart's Line and points) starts from the
+ *  glyph, the line through it. */
+export const naturalSwatchShape = (
+	members: ReadonlyArray<SwatchMember>,
+	opts: { glyphMarks: boolean; marksShape: number }
+): SwatchForm => {
+	const forms = markForms(members)
+	if (
+		forms.includes("point") ||
+		forms.includes("pointOutline") ||
+		(forms.includes("markOutline") && opts.glyphMarks)
+	)
+		return opts.marksShape
+	if (forms.includes("body") || forms.includes("bodyOutline") || forms.includes("markOutline")) return null
+	if (forms.length > 0 && forms.every((f) => f === "text")) return "text"
+	return "line"
+}
+
+/** The form a mark legend's swatches draw with: the visual's choice (the
+ *  rectangle spelled "rect"), else its mark's own form
+ *  (`naturalSwatchShape`) — never the theme's swatch shape, which is for
+ *  swatches that stand in for a color. "Aa" only where the picker offers
+ *  it. */
+export const resolveMarkSwatchShape = (
+	cfg: Pick<LegendConfig, "swatchShapes" | "hueLegendSwatchShape">,
+	key: SwatchShapeChannel,
+	members: ReadonlyArray<SwatchMember>,
+	opts: { glyphMarks: boolean; marksShape: number }
+): SwatchForm => {
+	const natural = naturalSwatchShape(members, opts)
+	const choice = legendSwatchShape(cfg, key)
+	if (choice === null) return natural
+	if (choice === "rect") return null
+	if (choice === "text" && legendSwatchControls(members).shapeOptions !== "withText") return natural
+	return choice
 }
 
 /** A section whose swatches are mark-like GLYPHS sized / rotated by the data
@@ -115,6 +258,9 @@ export const sectionOutlineWidthAuto = (
 ): number | null => {
 	if (members.includes("outlineHue")) return 1
 	if (quantitative && isGlyphSection(members)) return marksOutlineWidth ?? 1
+	// A mark legend draws its mark as it is, unoutlined, whatever the
+	// theme's swatch outline says; an outline is the user's to add.
+	if (isMarkSection(members)) return 0
 	return null
 }
 

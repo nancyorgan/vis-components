@@ -37,6 +37,7 @@ import { UNTITLED_VISUAL_NAME } from "../../lib/nameUniqueness"
 import { defaultAxisTitles } from "../../lib/axisTitleDefaults"
 import { effectiveType } from "../../lib/fieldType"
 import { resolveHistogramMeasure } from "../../lib/histogramMeasure"
+import { sectionLegendKeys, sectionTitleKey } from "../../lib/legendSections"
 import {
 	INTERVAL_ENDS_LABEL,
 	intervalEndsChannels,
@@ -62,7 +63,7 @@ import { useCurrentDatasetView } from "../../store/useCurrentDatasetView"
 import { useCurrentTheme } from "../../store/useCurrentTheme"
 import { useFacetTitleLinkedColors } from "../../store/useFacetTitleLinkedColors"
 import { useIntervalPlan } from "../../store/useIntervalPlan"
-import { useIntervalLegend } from "../../store/useIntervalLegend"
+import { useLegendPlan } from "../../store/useLegendPlan"
 import { usePartLegend } from "../../store/usePartLegend"
 import { useThicknessLegend } from "../../store/useThicknessLegend"
 import {
@@ -319,34 +320,38 @@ export const LabelsPanel = () => {
 	} else {
 		for (const ch of activeLegendChannels) legendTitleGroups.push([ch])
 	}
-	// The intervals' parts' legend sections (lib/intervalLegend): one row
-	// each, writing every part it shows (Interval fill · Interval line on one
-	// variable), headed by its variable ("Intervals" for the derived one).
-	const intervalLegend = useIntervalLegend()
+	// The mark legends — the intervals' parts (lib/intervalLegend), the
+	// thicknesses (lib/thicknessLegend), the parts' looks (lib/partLegend) —
+	// title like any legend, from the sections the Legend draws
+	// (`useLegendPlan`): one drawn on its own is a row of its own, writing
+	// every legend it shows (Interval fill · Interval line on one variable)
+	// and headed by its variable ("Intervals" for the derived one); one
+	// folded into another section, or drawn through its swatches, joins that
+	// section's row ("Color · Line thickness legend"), whose edits fan out to
+	// it too — as a Color and a Shape legend on one variable share a row.
+	const legendPlan = useLegendPlan()
 	const intervalTitleFallback: Partial<Record<LegendChannel, string>> = {}
-	for (const section of intervalLegend.sections) {
-		legendTitleGroups.push([...section.legendKeys])
-		for (const key of section.legendKeys) intervalTitleFallback[key] = section.field
+	for (const section of legendPlan?.sections ?? []) {
+		const keys = sectionLegendKeys(section)
+		if (section.kind === "interval" || section.kind === "thickness" || section.kind === "part") {
+			legendTitleGroups.push(keys)
+			for (const key of keys) intervalTitleFallback[key] = section.field
+			continue
+		}
+		if (section.kind !== "combined" && section.kind !== "single") continue
+		const own: readonly string[] = section.kind === "combined" ? section.channels : [section.channel]
+		const extra = keys.filter((k) => !own.includes(k))
+		if (extra.length === 0) continue
+		const host = legendTitleGroups.find((g) => g.includes(sectionTitleKey(section)))
+		if (host) for (const k of extra) if (!host.includes(k)) host.push(k)
 	}
-	// The thickness legends drawn on their own (lib/thicknessLegend): one row
-	// each, likewise, named for the chart's stroke ("Point outline
-	// thickness"). One folded into another legend is titled by that one's.
+	// Mark legends named for the chart's stroke or part ("Point outline
+	// thickness", "Line color").
 	const thicknessLegend = useThicknessLegend()
 	const legendRowName: Partial<Record<LegendChannel, string>> = {}
 	for (const { key, label } of thicknessLegend.mapped) legendRowName[key] = label
-	for (const section of thicknessLegend.sections) {
-		legendTitleGroups.push([...section.legendKeys])
-		for (const key of section.legendKeys) intervalTitleFallback[key] = section.field
-	}
-	// The part legends drawn on their own (lib/partLegend): one row each,
-	// named for the chart's part ("Line color"). One folded into, or drawn
-	// through, another legend is titled by that one's.
 	const partLegend = usePartLegend()
 	for (const { key, label } of partLegend.mapped) legendRowName[key] = label
-	for (const section of partLegend.sections) {
-		legendTitleGroups.push([...section.legendKeys])
-		for (const key of section.legendKeys) intervalTitleFallback[key] = section.field
-	}
 	const legendNameOf = (c: LegendChannel): string => legendRowName[c] ?? LEGEND_FRIENDLY_NAME[c]
 	// The text the chart draws as each axis title while the user hasn't
 	// typed one (`defaultAxisTitles` mirrors every renderer's inline

@@ -7648,9 +7648,60 @@
 			]
 		},
 		"channelConfigs.interval": {
-			"doc": "The Interval row's From / To pairs (\"Two variables…\") and its Draw-as pick. The single ± variable is the `interval` encoding, not stored here. Absent = no pairs, Draw as on auto.",
+			"doc": "The Interval row's From / To pairs (\"Two variables…\") and its Draw-as pick, and the Interval line's cap, dash-gap fill and dash range. The single ± variable is the `interval` encoding, not stored here. Absent = no pairs, Draw as on auto, round caps, no gap fill, no range.",
 			"kinds": [
 				"object"
+			]
+		},
+		"channelConfigs.interval.dashAlternateColors": {
+			"doc": "Per-Color-category gap colors for the Interval line, keyed by the Color variable's value, like `connection.dashAlternateColors`.",
+			"kinds": [
+				"object"
+			]
+		},
+		"channelConfigs.interval.dashAlternateColors.*": {
+			"color": true,
+			"kinds": [
+				"string"
+			]
+		},
+		"channelConfigs.interval.dashGapColor": {
+			"color": true,
+			"doc": "The Interval line's gap color with no Color variable (one line color, one swatch), like `connection.dashGapColor`. Absent = the pattern ink paired with the line's color.",
+			"kinds": [
+				"null",
+				"string"
+			]
+		},
+		"channelConfigs.interval.dashGapFill": {
+			"doc": "\"Fill dash gaps\" for the Interval line's dash: true paints the gaps between dashes with a solid underlay in the gap color; absent = off (the gaps stay empty, as the interval dashes always drew).",
+			"kinds": [
+				"boolean"
+			]
+		},
+		"channelConfigs.interval.dashRange": {
+			"doc": "\"Apply pattern to range\" for the Interval line's dash (absent = off): only the interval marks whose POSITION on the category axis (not the value axis) falls within [min, max] take the dash; the rest draw solid. Raw axis values (numbers, dates, or category names); blank = unbounded; From > To swaps.",
+			"kinds": [
+				"object"
+			]
+		},
+		"channelConfigs.interval.dashRange.enabled": {
+			"kinds": [
+				"boolean"
+			]
+		},
+		"channelConfigs.interval.dashRange.max": {
+			"kinds": [
+				"null",
+				"number",
+				"string"
+			]
+		},
+		"channelConfigs.interval.dashRange.min": {
+			"kinds": [
+				"null",
+				"number",
+				"string"
 			]
 		},
 		"channelConfigs.interval.drawAs": {
@@ -7664,6 +7715,16 @@
 				"errorBars",
 				"segment",
 				"ticks"
+			]
+		},
+		"channelConfigs.interval.lineCap": {
+			"doc": "The Interval line's end caps (the Interval panel's Line cap; absent = \"round\"), its own — not Length's or Connection's. \"square\" ends each stroke flush at its end point (SVG butt), dash ends included.",
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"round",
+				"square"
 			]
 		},
 		"channelConfigs.interval.pairs": {
@@ -21238,7 +21299,33 @@
 				"string"
 			]
 		},
+		"legendConfig.swatchOutlineColors.dataLabelColor": {
+			"color": true,
+			"kinds": [
+				"null",
+				"string"
+			]
+		},
 		"legendConfig.swatchOutlineColors.hue": {
+			"kinds": [
+				"null",
+				"string"
+			]
+		},
+		"legendConfig.swatchOutlineColors.intervalFill": {
+			"color": true,
+			"kinds": [
+				"null",
+				"string"
+			]
+		},
+		"legendConfig.swatchOutlineColors.intervalLine": {
+			"kinds": [
+				"null",
+				"string"
+			]
+		},
+		"legendConfig.swatchOutlineColors.lineWidth": {
 			"kinds": [
 				"null",
 				"string"
@@ -21251,6 +21338,93 @@
 			]
 		},
 		"legendConfig.swatchOutlineColors.outlineHue": {
+			"kinds": [
+				"null",
+				"string"
+			]
+		},
+		"legendConfig.swatchOutlineColors.outlineWidth": {
+			"kinds": [
+				"null",
+				"string"
+			]
+		},
+		"legendConfig.swatchOutlineColors.partBody": {
+			"kinds": [
+				"null",
+				"string"
+			]
+		},
+		"legendConfig.swatchOutlineColors.partDensityFill": {
+			"color": true,
+			"kinds": [
+				"null",
+				"string"
+			]
+		},
+		"legendConfig.swatchOutlineColors.partDensityOutline": {
+			"kinds": [
+				"null",
+				"string"
+			]
+		},
+		"legendConfig.swatchOutlineColors.partLine": {
+			"kinds": [
+				"null",
+				"string"
+			]
+		},
+		"legendConfig.swatchOutlineColors.partMarkOutline": {
+			"kinds": [
+				"null",
+				"string"
+			]
+		},
+		"legendConfig.swatchOutlineColors.partPointFill": {
+			"color": true,
+			"kinds": [
+				"null",
+				"string"
+			]
+		},
+		"legendConfig.swatchOutlineColors.partPointOutline": {
+			"kinds": [
+				"null",
+				"string"
+			]
+		},
+		"legendConfig.swatchOutlineColors.partRegressionBand": {
+			"kinds": [
+				"null",
+				"string"
+			]
+		},
+		"legendConfig.swatchOutlineColors.partRegressionLine": {
+			"kinds": [
+				"null",
+				"string"
+			]
+		},
+		"legendConfig.swatchOutlineColors.partRug": {
+			"kinds": [
+				"null",
+				"string"
+			]
+		},
+		"legendConfig.swatchOutlineColors.partStem": {
+			"kinds": [
+				"null",
+				"string"
+			]
+		},
+		"legendConfig.swatchOutlineColors.partViolinFill": {
+			"color": true,
+			"kinds": [
+				"null",
+				"string"
+			]
+		},
+		"legendConfig.swatchOutlineColors.partViolinOutline": {
 			"kinds": [
 				"null",
 				"string"
@@ -21269,6 +21443,12 @@
 			]
 		},
 		"legendConfig.swatchOutlineColors.saturation": {
+			"kinds": [
+				"null",
+				"string"
+			]
+		},
+		"legendConfig.swatchOutlineColors.segmentWidth": {
 			"kinds": [
 				"null",
 				"string"
@@ -21299,7 +21479,31 @@
 				"number"
 			]
 		},
+		"legendConfig.swatchOutlineWidths.dataLabelColor": {
+			"kinds": [
+				"null",
+				"number"
+			]
+		},
 		"legendConfig.swatchOutlineWidths.hue": {
+			"kinds": [
+				"null",
+				"number"
+			]
+		},
+		"legendConfig.swatchOutlineWidths.intervalFill": {
+			"kinds": [
+				"null",
+				"number"
+			]
+		},
+		"legendConfig.swatchOutlineWidths.intervalLine": {
+			"kinds": [
+				"null",
+				"number"
+			]
+		},
+		"legendConfig.swatchOutlineWidths.lineWidth": {
 			"kinds": [
 				"null",
 				"number"
@@ -21312,6 +21516,90 @@
 			]
 		},
 		"legendConfig.swatchOutlineWidths.outlineHue": {
+			"kinds": [
+				"null",
+				"number"
+			]
+		},
+		"legendConfig.swatchOutlineWidths.outlineWidth": {
+			"kinds": [
+				"null",
+				"number"
+			]
+		},
+		"legendConfig.swatchOutlineWidths.partBody": {
+			"kinds": [
+				"null",
+				"number"
+			]
+		},
+		"legendConfig.swatchOutlineWidths.partDensityFill": {
+			"kinds": [
+				"null",
+				"number"
+			]
+		},
+		"legendConfig.swatchOutlineWidths.partDensityOutline": {
+			"kinds": [
+				"null",
+				"number"
+			]
+		},
+		"legendConfig.swatchOutlineWidths.partLine": {
+			"kinds": [
+				"null",
+				"number"
+			]
+		},
+		"legendConfig.swatchOutlineWidths.partMarkOutline": {
+			"kinds": [
+				"null",
+				"number"
+			]
+		},
+		"legendConfig.swatchOutlineWidths.partPointFill": {
+			"kinds": [
+				"null",
+				"number"
+			]
+		},
+		"legendConfig.swatchOutlineWidths.partPointOutline": {
+			"kinds": [
+				"null",
+				"number"
+			]
+		},
+		"legendConfig.swatchOutlineWidths.partRegressionBand": {
+			"kinds": [
+				"null",
+				"number"
+			]
+		},
+		"legendConfig.swatchOutlineWidths.partRegressionLine": {
+			"kinds": [
+				"null",
+				"number"
+			]
+		},
+		"legendConfig.swatchOutlineWidths.partRug": {
+			"kinds": [
+				"null",
+				"number"
+			]
+		},
+		"legendConfig.swatchOutlineWidths.partStem": {
+			"kinds": [
+				"null",
+				"number"
+			]
+		},
+		"legendConfig.swatchOutlineWidths.partViolinFill": {
+			"kinds": [
+				"null",
+				"number"
+			]
+		},
+		"legendConfig.swatchOutlineWidths.partViolinOutline": {
 			"kinds": [
 				"null",
 				"number"
@@ -21335,6 +21623,12 @@
 				"number"
 			]
 		},
+		"legendConfig.swatchOutlineWidths.segmentWidth": {
+			"kinds": [
+				"null",
+				"number"
+			]
+		},
 		"legendConfig.swatchOutlineWidths.shape": {
 			"kinds": [
 				"null",
@@ -21342,7 +21636,7 @@
 			]
 		},
 		"legendConfig.swatchShapes": {
-			"doc": "Per-section swatch shape, keyed by the channel that LEADS the legend section (hue / outlineHue / saturation / brightness / pattern / opacity / rug). Lets each swatch-drawing legend use a distinct glyph so the user can tell them apart when several are mapped at once.",
+			"doc": "Per-section swatch shape, keyed by the channel that LEADS the legend section (hue / outlineHue / saturation / brightness / pattern / opacity / rug, or a mark legend's key — `MarkSwatchChannel`: the intervals' parts, a thickness, a part's look).",
 			"kinds": [
 				"object"
 			]
@@ -21355,7 +21649,20 @@
 			],
 			"values": [
 				"line",
-				"rect"
+				"rect",
+				"text"
+			]
+		},
+		"legendConfig.swatchShapes.dataLabelColor": {
+			"kinds": [
+				"null",
+				"number",
+				"string"
+			],
+			"values": [
+				"line",
+				"rect",
+				"text"
 			]
 		},
 		"legendConfig.swatchShapes.hue": {
@@ -21366,7 +21673,44 @@
 			],
 			"values": [
 				"line",
-				"rect"
+				"rect",
+				"text"
+			]
+		},
+		"legendConfig.swatchShapes.intervalFill": {
+			"kinds": [
+				"null",
+				"number",
+				"string"
+			],
+			"values": [
+				"line",
+				"rect",
+				"text"
+			]
+		},
+		"legendConfig.swatchShapes.intervalLine": {
+			"kinds": [
+				"null",
+				"number",
+				"string"
+			],
+			"values": [
+				"line",
+				"rect",
+				"text"
+			]
+		},
+		"legendConfig.swatchShapes.lineWidth": {
+			"kinds": [
+				"null",
+				"number",
+				"string"
+			],
+			"values": [
+				"line",
+				"rect",
+				"text"
 			]
 		},
 		"legendConfig.swatchShapes.opacity": {
@@ -21377,7 +21721,8 @@
 			],
 			"values": [
 				"line",
-				"rect"
+				"rect",
+				"text"
 			]
 		},
 		"legendConfig.swatchShapes.outlineHue": {
@@ -21388,7 +21733,176 @@
 			],
 			"values": [
 				"line",
-				"rect"
+				"rect",
+				"text"
+			]
+		},
+		"legendConfig.swatchShapes.outlineWidth": {
+			"kinds": [
+				"null",
+				"number",
+				"string"
+			],
+			"values": [
+				"line",
+				"rect",
+				"text"
+			]
+		},
+		"legendConfig.swatchShapes.partBody": {
+			"kinds": [
+				"null",
+				"number",
+				"string"
+			],
+			"values": [
+				"line",
+				"rect",
+				"text"
+			]
+		},
+		"legendConfig.swatchShapes.partDensityFill": {
+			"kinds": [
+				"null",
+				"number",
+				"string"
+			],
+			"values": [
+				"line",
+				"rect",
+				"text"
+			]
+		},
+		"legendConfig.swatchShapes.partDensityOutline": {
+			"kinds": [
+				"null",
+				"number",
+				"string"
+			],
+			"values": [
+				"line",
+				"rect",
+				"text"
+			]
+		},
+		"legendConfig.swatchShapes.partLine": {
+			"kinds": [
+				"null",
+				"number",
+				"string"
+			],
+			"values": [
+				"line",
+				"rect",
+				"text"
+			]
+		},
+		"legendConfig.swatchShapes.partMarkOutline": {
+			"kinds": [
+				"null",
+				"number",
+				"string"
+			],
+			"values": [
+				"line",
+				"rect",
+				"text"
+			]
+		},
+		"legendConfig.swatchShapes.partPointFill": {
+			"kinds": [
+				"null",
+				"number",
+				"string"
+			],
+			"values": [
+				"line",
+				"rect",
+				"text"
+			]
+		},
+		"legendConfig.swatchShapes.partPointOutline": {
+			"kinds": [
+				"null",
+				"number",
+				"string"
+			],
+			"values": [
+				"line",
+				"rect",
+				"text"
+			]
+		},
+		"legendConfig.swatchShapes.partRegressionBand": {
+			"kinds": [
+				"null",
+				"number",
+				"string"
+			],
+			"values": [
+				"line",
+				"rect",
+				"text"
+			]
+		},
+		"legendConfig.swatchShapes.partRegressionLine": {
+			"kinds": [
+				"null",
+				"number",
+				"string"
+			],
+			"values": [
+				"line",
+				"rect",
+				"text"
+			]
+		},
+		"legendConfig.swatchShapes.partRug": {
+			"kinds": [
+				"null",
+				"number",
+				"string"
+			],
+			"values": [
+				"line",
+				"rect",
+				"text"
+			]
+		},
+		"legendConfig.swatchShapes.partStem": {
+			"kinds": [
+				"null",
+				"number",
+				"string"
+			],
+			"values": [
+				"line",
+				"rect",
+				"text"
+			]
+		},
+		"legendConfig.swatchShapes.partViolinFill": {
+			"kinds": [
+				"null",
+				"number",
+				"string"
+			],
+			"values": [
+				"line",
+				"rect",
+				"text"
+			]
+		},
+		"legendConfig.swatchShapes.partViolinOutline": {
+			"kinds": [
+				"null",
+				"number",
+				"string"
+			],
+			"values": [
+				"line",
+				"rect",
+				"text"
 			]
 		},
 		"legendConfig.swatchShapes.pattern": {
@@ -21399,7 +21913,8 @@
 			],
 			"values": [
 				"line",
-				"rect"
+				"rect",
+				"text"
 			]
 		},
 		"legendConfig.swatchShapes.rug": {
@@ -21410,7 +21925,8 @@
 			],
 			"values": [
 				"line",
-				"rect"
+				"rect",
+				"text"
 			]
 		},
 		"legendConfig.swatchShapes.saturation": {
@@ -21421,7 +21937,20 @@
 			],
 			"values": [
 				"line",
-				"rect"
+				"rect",
+				"text"
+			]
+		},
+		"legendConfig.swatchShapes.segmentWidth": {
+			"kinds": [
+				"null",
+				"number",
+				"string"
+			],
+			"values": [
+				"line",
+				"rect",
+				"text"
 			]
 		},
 		"legendConfig.swatchShapes.shape": {
@@ -21432,7 +21961,8 @@
 			],
 			"values": [
 				"line",
-				"rect"
+				"rect",
+				"text"
 			]
 		},
 		"legendConfig.swatchSizes": {
@@ -21446,7 +21976,27 @@
 				"number"
 			]
 		},
+		"legendConfig.swatchSizes.dataLabelColor": {
+			"kinds": [
+				"number"
+			]
+		},
 		"legendConfig.swatchSizes.hue": {
+			"kinds": [
+				"number"
+			]
+		},
+		"legendConfig.swatchSizes.intervalFill": {
+			"kinds": [
+				"number"
+			]
+		},
+		"legendConfig.swatchSizes.intervalLine": {
+			"kinds": [
+				"number"
+			]
+		},
+		"legendConfig.swatchSizes.lineWidth": {
 			"kinds": [
 				"number"
 			]
@@ -21457,6 +22007,76 @@
 			]
 		},
 		"legendConfig.swatchSizes.outlineHue": {
+			"kinds": [
+				"number"
+			]
+		},
+		"legendConfig.swatchSizes.outlineWidth": {
+			"kinds": [
+				"number"
+			]
+		},
+		"legendConfig.swatchSizes.partBody": {
+			"kinds": [
+				"number"
+			]
+		},
+		"legendConfig.swatchSizes.partDensityFill": {
+			"kinds": [
+				"number"
+			]
+		},
+		"legendConfig.swatchSizes.partDensityOutline": {
+			"kinds": [
+				"number"
+			]
+		},
+		"legendConfig.swatchSizes.partLine": {
+			"kinds": [
+				"number"
+			]
+		},
+		"legendConfig.swatchSizes.partMarkOutline": {
+			"kinds": [
+				"number"
+			]
+		},
+		"legendConfig.swatchSizes.partPointFill": {
+			"kinds": [
+				"number"
+			]
+		},
+		"legendConfig.swatchSizes.partPointOutline": {
+			"kinds": [
+				"number"
+			]
+		},
+		"legendConfig.swatchSizes.partRegressionBand": {
+			"kinds": [
+				"number"
+			]
+		},
+		"legendConfig.swatchSizes.partRegressionLine": {
+			"kinds": [
+				"number"
+			]
+		},
+		"legendConfig.swatchSizes.partRug": {
+			"kinds": [
+				"number"
+			]
+		},
+		"legendConfig.swatchSizes.partStem": {
+			"kinds": [
+				"number"
+			]
+		},
+		"legendConfig.swatchSizes.partViolinFill": {
+			"kinds": [
+				"number"
+			]
+		},
+		"legendConfig.swatchSizes.partViolinOutline": {
 			"kinds": [
 				"number"
 			]
@@ -21472,6 +22092,11 @@
 			]
 		},
 		"legendConfig.swatchSizes.saturation": {
+			"kinds": [
+				"number"
+			]
+		},
+		"legendConfig.swatchSizes.segmentWidth": {
 			"kinds": [
 				"number"
 			]

@@ -190,6 +190,20 @@ export const intervalLegendLevels = (
 	return { values: levels.map((l) => l.key), labels }
 }
 
+/** The Interval line's color says nothing in a section on another variable:
+ *  while it varies by a variable (or by Intervals) that is not the
+ *  section's, a line swatch draws in the neutral color — the legend's
+ *  swatch color — since a color there would claim a meaning it doesn't
+ *  have. `lineSlot` is the RENDER config's (an untouched line follows
+ *  Color's variable there). */
+export const intervalLineColorNeutral = (
+	lineSlot: { field?: string | null; measureSource?: string | null } | undefined,
+	section: { field: string; byIntervals: boolean }
+): boolean =>
+	!!lineSlot &&
+	(!!lineSlot.field || !!lineSlot.measureSource) &&
+	!(section.byIntervals ? lineSlot.measureSource === "intervals" : lineSlot.field === section.field)
+
 /** A section's field as the legend names it, and its hover key. */
 export const intervalLegendField = (field: string | null): { field: string; highlightField: string } =>
 	field === null

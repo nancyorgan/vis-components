@@ -8,12 +8,18 @@ import {
 	type ColorSlotConfig,
 } from "./channelConfig"
 import { withColorSlotDefaults } from "./colorSlotDefaults"
-import { intervalLegendMembers } from "./intervalLegend"
+import { intervalLegendMembers, intervalLineColorNeutral } from "./intervalLegend"
 import { resolveIntervalPlan } from "./intervals"
 import { INTERVALS_KEY, withIntervalsPartPicked } from "./intervalsVariable"
 import { DEFAULT_LABELS_CONFIG, DEFAULT_LEGEND_CONFIG, type LegendConfig } from "./labelsConfig"
 import { linkColorConfigs } from "./linkedHueColors"
-import { planLegendSections, type SectionInfo } from "./legendSections"
+import {
+	planLegendSections,
+	sectionLegendKeys,
+	sectionSwatchMembers,
+	sectionThroughKeys,
+	type SectionInfo,
+} from "./legendSections"
 import { CATEGORICAL_HUE_PALETTE } from "./scales"
 import { LIGHT_THEME_BASE } from "./systemThemes"
 import { emptyEncodings, type DatasetView, type Encodings, type Field } from "./types"
@@ -230,6 +236,78 @@ describe("a real variable on the Interval line", () => {
 			},
 		})
 		expect(plan(c).map(describeSection)).toEqual(["combined:division", "interval:division[fill.color]"])
+	})
+})
+
+describe("combining, like channels sharing a variable", () => {
+	it("Combine off: the Interval fill and the Interval line on one variable are a section each", () => {
+		const base = chart({ pairs: 2, drawAs: "bars" })
+		const p = resolveIntervalPlan(ScatterMode, base.encodings, base.stored, typeOf)
+		const stored = withIntervalsPartPicked(
+			withIntervalsPartPicked(base.stored, "fillColor", { plan: p, theme }),
+			"lineOpacity",
+			{ plan: p, theme }
+		)
+		const off = plan({ ...base, stored }, { combineSameVariable: false })
+		expect(off.map(describeSection)).toEqual([
+			"interval:Intervals[fill.color]",
+			"interval:Intervals[line.opacity]",
+		])
+		expect(off.map((s) => s.kind === "interval" && s.legendKeys)).toEqual([["intervalFill"], ["intervalLine"]])
+	})
+
+	it("a folded part is named by the section it folds into", () => {
+		const c = chart({ hue: "division", configs: lineSlot({}) })
+		const sections = plan(c)
+		expect(sections.map(describeSection)).toEqual(["combined:division"])
+		expect(sections[0]?.kind === "combined" && sections[0].folded).toEqual(["intervalLine"])
+		expect(sectionLegendKeys(sections[0] as SectionInfo)).toEqual(["hue", "intervalLine"])
+	})
+
+	it("drawn through: the Interval line is one of the section's legends, and its swatch controls follow", () => {
+		const c = chart({ hue: "division", configs: lineSlot({ hue: { ...DEFAULT_CATEGORICAL_HUE_CONFIG, colors: { Medical: "#111111" } } }) })
+		const host = plan(c)[0] as SectionInfo
+		expect(sectionThroughKeys(host)).toEqual(["intervalLine"])
+		expect(sectionSwatchMembers(host)).toEqual(["hue", "intervalLine"])
+	})
+
+	it("a title of its own, distinct from Color's, keeps it apart — folded or drawn through", () => {
+		const titled = (c: ReturnType<typeof chart>, legendTitles: Record<string, string>) =>
+			(
+				planLegendSections({
+					encodings: c.encodings,
+					configs: linkColorConfigs(
+						withColorSlotDefaults(c.stored, c.encodings, "categorical", theme),
+						c.encodings,
+						"categorical"
+					),
+					storedConfigs: c.stored,
+					dataset: view,
+					overrides: {},
+					labels: { ...DEFAULT_LABELS_CONFIG, legendTitles },
+					legendCfg: { ...DEFAULT_LEGEND_CONFIG, hidden: {}, channels: {} },
+					modeDef: ScatterMode,
+					insideExtras: { top: 0, right: 0, bottom: 0, left: 0 },
+				})?.sections ?? []
+			).map(describeSection)
+		const same = chart({ hue: "division", configs: lineSlot({}) })
+		expect(titled(same, { intervalLine: "Bars" })).toEqual(["combined:division", "interval:division[line.color]"])
+		// The same title as Color's keeps it combined.
+		expect(titled(same, { hue: "Division", intervalLine: "Division" })).toEqual(["combined:division"])
+	})
+
+	it("the line's color says nothing in a section on another variable: drawn in the neutral color", () => {
+		const neutral = (field: string, slotField: string | null, measure?: string) =>
+			intervalLineColorNeutral(
+				{ field: slotField, ...(measure ? { measureSource: measure } : {}) },
+				{ field, byIntervals: field === INTERVALS_KEY }
+			)
+		expect(neutral("division", "division")).toBe(false)
+		expect(neutral("priority", "division")).toBe(true)
+		expect(neutral("priority", null)).toBe(false)
+		expect(neutral(INTERVALS_KEY, null, "intervals")).toBe(false)
+		expect(neutral(INTERVALS_KEY, "division")).toBe(true)
+		expect(intervalLineColorNeutral(undefined, { field: "x", byIntervals: false })).toBe(false)
 	})
 })
 

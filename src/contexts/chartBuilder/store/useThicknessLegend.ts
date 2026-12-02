@@ -33,8 +33,8 @@ const NO_EXTRAS = { top: 0, right: 0, bottom: 0, left: 0 }
  *  each, named for the chart's stroke: "Point outline thickness", "Line
  *  thickness"), the thickness sections the Legend draws on their own
  *  (`sections` — after hiding and folding, one "Legend titles" row each),
- *  and the variables a shown one varies by (`fields` — what "Combine
- *  legends with same variables" can fold). The same planner the Legend
+ *  and the variables a shown one varies by, once per stroke (`fields` —
+ *  what "Combine legends with same variables" can fold or split). The same planner the Legend
  *  runs, so the lists can't disagree with what is drawn. */
 export const useThicknessLegend = (): {
 	mapped: Array<{ key: ThicknessLegendKey; label: string }>
@@ -75,9 +75,11 @@ export const useThicknessLegend = (): {
 		)
 		const merged = { ...DEFAULT_LEGEND_CONFIG, ...legendCfg }
 		const hidden = resolveLegendHidden(merged.hidden, modeDef.legend)
-		const fields = [
-			...new Set(members.filter((m) => !hidden[THICKNESS_LEGEND_KEYS[m.stroke]]).map((m) => m.field)),
-		]
+		// Once per stroke: each is a legend of its own on its variable.
+		const byStroke = new Map<string, string>()
+		for (const m of members)
+			if (!hidden[THICKNESS_LEGEND_KEYS[m.stroke]]) byStroke.set(`${m.stroke}:${m.field}`, m.field)
+		const fields = [...byStroke.values()]
 		if (mapped.length === 0) return { mapped, sections: [], fields }
 		const planned = planLegendSections({
 			encodings: storedEncodings,

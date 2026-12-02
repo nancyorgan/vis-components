@@ -19,16 +19,25 @@ import {
 	type LegendConfig,
 } from "./labelsConfig"
 import { linkColorConfigs } from "./linkedHueColors"
-import { planLegendSections, type PlanLegendSectionsInput, type SectionInfo } from "./legendSections"
+import {
+	planLegendSections,
+	sectionLegendKeys,
+	sectionPaintsNeutral,
+	sectionSwatchKey,
+	sectionSwatchMembers,
+	sectionThroughKeys,
+	sectionTitleKey,
+	type PlanLegendSectionsInput,
+	type SectionInfo,
+} from "./legendSections"
 import { CATEGORICAL_HUE_PALETTE } from "./scales"
 import { LIGHT_THEME_BASE } from "./systemThemes"
 import {
-	LEGEND_STROKE_MAX,
 	intervalLineWidthLevels,
-	legendStrokeScale,
 	lineThicknessField,
 	outlineSwatchRadius,
 	thicknessLegendMembers,
+	thicknessPaintNeutral,
 	thicknessSwatchPaint,
 	thicknessVaries,
 } from "./thicknessLegend"
@@ -162,13 +171,7 @@ describe("thicknessVaries — the rule", () => {
 	})
 })
 
-describe("legendStrokeScale / outlineSwatchRadius — the cap", () => {
-	it("draws true widths up to the cap and scales every level alike past it", () => {
-		expect(legendStrokeScale([1, 4, LEGEND_STROKE_MAX])).toBe(1)
-		const k = legendStrokeScale([6, 24])
-		expect(24 * k).toBe(LEGEND_STROKE_MAX)
-		expect(6 * k).toBe(3)
-	})
+describe("outlineSwatchRadius", () => {
 	it("grows a glyph's radius so the fill shows inside the thickest outline", () => {
 		expect(outlineSwatchRadius(5, 2)).toBe(5)
 		expect(outlineSwatchRadius(5, 10)).toBe(8)
@@ -369,6 +372,53 @@ describe("planLegendSections — thickness legends", () => {
 		expect(sections[0]).toMatchObject({ legendKeys: ["outlineWidth", "lineWidth"] })
 	})
 
+	it("Combine off: each stroke on the variable is a section of its own", () => {
+		const sections = plan(
+			enc({ x: "day", y: "value", connection: "region" }),
+			baseConfigs({ ...outline("region", { North: 1, South: 3 }), ...lineThickness("region", { North: 2, South: 5 }) }),
+			{ legend: { combineSameVariable: false } }
+		)
+		expect(sections.map(describeSection)).toEqual(["thickness:region[outline]", "thickness:region[line]"])
+	})
+
+	it("two distinct titles on one variable split it, one section per title; one title alone keeps it", () => {
+		const e = enc({ x: "day", y: "value", connection: "region" })
+		const c = baseConfigs({ ...outline("region", { North: 1, South: 3 }), ...lineThickness("region", { North: 2, South: 5 }) })
+		expect(
+			plan(e, c, { labels: { legendTitles: { outlineWidth: "Ring", lineWidth: "Stroke" } } }).map(describeSection)
+		).toEqual(["thickness:region[outline]", "thickness:region[line]"])
+		const one = plan(e, c, { labels: { legendTitles: { lineWidth: "Stroke" } } })
+		expect(one.map(describeSection)).toEqual(["thickness:region[outline,line]"])
+		// Titled by the titled stroke; its swatch settings stay the lead's.
+		expect(one[0]).toMatchObject({ legendKey: "outlineWidth", titleKey: "lineWidth" })
+		expect(sectionTitleKey(one[0] as SectionInfo)).toBe("lineWidth")
+		expect(sectionSwatchKey(one[0] as SectionInfo)).toBe("outlineWidth")
+	})
+
+	it("folded into Color's section, the thickness is one of its legends (titles, swatch controls)", () => {
+		const host = plan(
+			enc({ x: "day", y: "value", connection: "region", hue: "region" }),
+			baseConfigs(lineThickness("region", { North: 2, South: 6 }))
+		)[0] as SectionInfo
+		expect(sectionThroughKeys(host)).toEqual(["lineWidth"])
+		expect(sectionLegendKeys(host)).toEqual(["hue", "lineWidth"])
+		expect(sectionSwatchMembers(host)).toEqual(["hue", "lineWidth"])
+	})
+
+	it("paints in the neutral color where the stroke's color varies by another variable", () => {
+		const configs = baseConfigs()
+		const n = (hue?: string) => thicknessPaintNeutral({ configs, encodings: enc(hue ? { hue } : {}) })
+		expect(n()).toEqual({ fill: false, outline: false, line: false })
+		expect(n("region")).toEqual({ fill: true, outline: false, line: true })
+		const own = plan(
+			enc({ x: "day", y: "value", connection: "region", hue: "region" }),
+			baseConfigs(lineThickness("tier", { Gold: 2, Silver: 6 }))
+		)
+		const section = own.find((x) => x.kind === "thickness") as SectionInfo
+		expect(sectionPaintsNeutral(section, { configs: baseConfigs(), encodings: enc({ hue: "region" }), glyphMarks: true })).toBe(true)
+		expect(sectionPaintsNeutral(section, { configs: baseConfigs(), encodings: enc({}), glyphMarks: true })).toBe(false)
+	})
+
 	it("Interval ends: the ends' outline thickness, titled Interval ends; folded into the ends' Color", () => {
 		const ends = { field: null, measureSource: "intervalEnds" as const }
 		const configs = baseConfigs({
@@ -483,5 +533,30 @@ describe("planLegendSections — the legend's width budgets thickness swatches",
 			expect(widthFor({ North: 1, South: 12 }, orientation)).toBeGreaterThan(
 				widthFor({ North: 1, South: 2 }, orientation)
 			)
+	})
+	it("no cap: a line past 12 px keeps widening it", () => {
+		for (const orientation of ["vertical", "horizontal"] as const)
+			expect(widthFor({ North: 1, South: 40 }, orientation)).toBeGreaterThan(
+				widthFor({ North: 1, South: 12 }, orientation)
+			)
+	})
+	it("the section's swatch settings count: a bigger picked glyph widens it", () => {
+		const encodings = enc({ x: "day", y: "value", connection: "region" })
+		const configs = baseConfigs(lineThickness("region", { North: 1, South: 3 }))
+		const width = (legend: Partial<LegendConfig>) =>
+			Number(
+				planLegendSections({
+					encodings,
+					configs,
+					dataset: view,
+					overrides: {},
+					labels: { ...DEFAULT_LABELS_CONFIG, legendTitles: {} },
+					legendCfg: { ...DEFAULT_LEGEND_CONFIG, hidden: {}, channels: {}, ...legend },
+					modeDef: ScatterMode,
+					insideExtras: { top: 0, right: 0, bottom: 0, left: 0 },
+					swatchTheme: theme,
+				})?.outerStyle?.width
+			)
+		expect(width({ swatchShapes: { lineWidth: 1 }, swatchSizes: { lineWidth: 20 } })).toBeGreaterThan(width({}))
 	})
 })

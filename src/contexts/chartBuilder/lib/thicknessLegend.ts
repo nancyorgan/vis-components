@@ -27,11 +27,9 @@
  * rule the pattern / dash legends follow ("counts once some level draws
  * one").
  *
- * The swatches are capped (`legendStrokeScale`): each level draws at its
- * own thickness until the widest passes `LEGEND_STROKE_MAX`; past it every
- * level of the section scales down by the same factor, so their ratios —
- * what the reader compares — hold, and a thick stroke never outgrows its
- * row. Pure: no store, no React. */
+ * The swatches draw every level at its TRUE thickness, however thick: no
+ * cap, no scaling. The row grows to fit the stroke, and the legend's width
+ * estimate budgets for it (`legendSections`). Pure: no store, no React. */
 
 import {
 	DEFAULT_CONNECTION_CONFIG,
@@ -50,7 +48,6 @@ import { intervalLevelDefaultWidth, intervalLevels } from "./intervalsVariable"
 import { connectionStrokeLinecap } from "./lineEndTicks"
 import type { SizeSection } from "./markParts"
 import { segmentStrokeLinecap } from "./segmentStroke"
-import { OVERLAY_LINE_THICKNESS_MAX } from "./thicknessRanges"
 import type { Encodings } from "./types"
 
 /** The strokes a thickness legend section decodes (the Interval line's is
@@ -248,19 +245,6 @@ export const intervalLineWidthLevels = (args: {
 	}
 }
 
-/** The widest stroke (px) a legend swatch draws at: the most any thickness
- *  box but the Line's allows (`OVERLAY_LINE_THICKNESS_MAX`). */
-export const LEGEND_STROKE_MAX = OVERLAY_LINE_THICKNESS_MAX
-
-/** The factor a section's strokes draw at in their swatches: 1 while the
- *  widest is at most `LEGEND_STROKE_MAX`, else the factor that brings it
- *  there — the same for every level, so they keep their ratios. */
-export const legendStrokeScale = (widths: Iterable<number>): number => {
-	let widest = 0
-	for (const w of widths) if (w > widest) widest = w
-	return widest > LEGEND_STROKE_MAX ? LEGEND_STROKE_MAX / widest : 1
-}
-
 /** The radius (px) a glyph swatch draws at under an outline of up to
  *  `widest` px: the swatch's own radius, grown so the fill still shows
  *  inside the thickest outline (a centered stroke covers half its width of
@@ -272,10 +256,11 @@ export const outlineSwatchRadius = (radius: number, widest: number): number =>
 /** How a stand-alone thickness section paints its swatches (a section on a
  *  variable another legend shows draws in that legend's colors instead).
  *  A part whose color is ONE color for every mark draws in it; a part whose
- *  color varies by another variable draws in the neutral colors — a color
- *  there would claim a meaning it doesn't have: a fill in the neutral
- *  swatch color, a stroke (an outline, a line, a segment) in the neutral
- *  stroke color, which reads on the legend's background however thin. */
+ *  color varies by another variable draws in the neutral color — a color
+ *  there would claim a meaning it doesn't have. The neutral color is what
+ *  every legend swatch with no color encoding draws in (a Size, Length or
+ *  Opacity legend's): the legend's swatch color (`auxLegendSwatchColor`,
+ *  else the theme's), for a fill and a stroke alike. */
 export type ThicknessSwatchPaint = {
 	/** The marks' fill, behind an outline. */
 	fill: string
@@ -291,28 +276,26 @@ export type ThicknessSwatchPaint = {
 	/** The neutral stroke color, for a line whose color varies by another
 	 *  variable (an interval section's, too). */
 	neutralStroke: string
+	/** Which of the paints above are the neutral color (a part whose color
+	 *  varies by another variable), for the sidebar's "Swatch color" row. */
+	neutral: ThicknessPaintNeutral
 }
 
-export const thicknessSwatchPaint = (args: {
+/** Which of a thickness swatch's paints draw in the neutral color: the
+ *  marks' fill (and the segments, which draw in it) while Color or a fill
+ *  rule varies it, the marks' outline while Outline color or an outline
+ *  rule does, the line while its color varies by anything. */
+export type ThicknessPaintNeutral = { fill: boolean; outline: boolean; line: boolean }
+
+export const thicknessPaintNeutral = (args: {
 	configs: ChannelConfigs
-	encodings: Pick<Encodings, "hue" | "outlineHue" | "pattern">
-	/** What an untouched line draws in: the theme's line color on a line
-	 *  chart, the series fill on a radar or an area chart. */
-	lineFallback: string
-	/** The legend's neutral swatch fill (the Length · Angle · Size swatch
-	 *  color) and stroke (its text color, which reads on its background). */
-	neutralFill: string
-	neutralStroke: string
-}): ThicknessSwatchPaint => {
-	const { configs, encodings, lineFallback, neutralFill, neutralStroke } = args
+	encodings: Pick<Encodings, "hue" | "outlineHue">
+}): ThicknessPaintNeutral => {
+	const { configs, encodings } = args
 	const hueVaries = !!encodings.hue?.field || !!encodings.hue?.measureSource
 	const fillUniform = !hueVaries && (configs.fillColorRules?.length ?? 0) === 0
-	const fill = fillUniform ? (configs.defaultFill ?? DEFAULT_FILL) : neutralFill
 	const outlineUniform =
 		!encodings.outlineHue?.field && (configs.shape?.outlineColorRules?.length ?? 0) === 0
-	const outline = outlineUniform
-		? (configs.shape?.outlineColor ?? DEFAULT_SHAPE_CONFIG.outlineColor)
-		: neutralStroke
 	const connection = configs.connection
 	const lineSlot = configs.colorSlots?.line
 	const lineUniform =
@@ -322,6 +305,30 @@ export const thicknessSwatchPaint = (args: {
 		(lineSlot?.colorRules?.length ?? 0) === 0 &&
 		Object.keys(connection?.lineColors ?? {}).length === 0 &&
 		(connection?.linePalette?.length ?? 0) === 0
+	return { fill: !fillUniform, outline: !outlineUniform, line: !lineUniform }
+}
+
+export const thicknessSwatchPaint = (args: {
+	configs: ChannelConfigs
+	encodings: Pick<Encodings, "hue" | "outlineHue" | "pattern">
+	/** What an untouched line draws in: the theme's line color on a line
+	 *  chart, the series fill on a radar or an area chart. */
+	lineFallback: string
+	/** The legend's neutral swatch color for a fill and for a stroke (both
+	 *  the swatch color every legend with no color encoding draws in). */
+	neutralFill: string
+	neutralStroke: string
+}): ThicknessSwatchPaint => {
+	const { configs, encodings, lineFallback, neutralFill, neutralStroke } = args
+	const neutral = thicknessPaintNeutral({ configs, encodings })
+	const fillUniform = !neutral.fill
+	const fill = fillUniform ? (configs.defaultFill ?? DEFAULT_FILL) : neutralFill
+	const outline = !neutral.outline
+		? (configs.shape?.outlineColor ?? DEFAULT_SHAPE_CONFIG.outlineColor)
+		: neutralStroke
+	const connection = configs.connection
+	const lineSlot = configs.colorSlots?.line
+	const lineUniform = !neutral.line
 	const line = lineUniform
 		? (lineSlot?.singleColor ?? connection?.strokeColor ?? lineFallback)
 		: neutralStroke
@@ -339,5 +346,6 @@ export const thicknessSwatchPaint = (args: {
 		segment: fillUniform ? fill : neutralStroke,
 		segmentCap: segmentStrokeLinecap(configs.length),
 		neutralStroke,
+		neutral,
 	}
 }

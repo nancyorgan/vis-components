@@ -14,7 +14,6 @@ import {
 import { INTERVAL_ENDS_KEY } from "../../../lib/intervalEnds"
 import { INTERVALS_KEY } from "../../../lib/intervalsVariable"
 import { DEFAULT_LABELS_CONFIG, DEFAULT_LEGEND_CONFIG, type LegendConfig } from "../../../lib/labelsConfig"
-import { LEGEND_STROKE_MAX } from "../../../lib/thicknessLegend"
 import { CATEGORICAL_HUE_PALETTE } from "../../../lib/scales"
 import { emptyEncodings, type Encodings } from "../../../lib/types"
 import {
@@ -160,10 +159,12 @@ describe("the Legend draws thickness", () => {
 			configs: outline("tier", { Gold: 1, Silver: 3 }),
 		})
 		expect(titles(c)).toEqual(["tier"])
+		// Vertical bars list their legends' levels flipped, like every section.
+		expect(labels(c)).toEqual(["Silver", "Gold"])
 		const rects = [...c.querySelectorAll("[data-thickness-entry] rect[stroke='#ff0000']")]
-		expect(rects.map((r) => r.getAttribute("stroke-width"))).toEqual(["1", "3"])
+		expect(rects.map((r) => r.getAttribute("stroke-width"))).toEqual(["3", "1"])
 		// Centered: inset by half the stroke, so the box holds all of it.
-		expect(rects.map((r) => r.getAttribute("x"))).toEqual(["0.5", "1.5"])
+		expect(rects.map((r) => r.getAttribute("x"))).toEqual(["1.5", "0.5"])
 	})
 
 	it("Line thickness on Color's variable: one section, the line drawn across each swatch at its thickness", () => {
@@ -183,12 +184,17 @@ describe("the Legend draws thickness", () => {
 		expect(lines).toEqual(["2", "6"])
 	})
 
-	it("caps a thick stroke: every level scales by one factor", () => {
-		const c = mount("legend", { encodings: LINE, configs: lineBy("region", { North: 6, South: 24 }) })
+	it("draws a thick stroke at its true width — no cap — and the row grows to fit it", () => {
+		const c = mount("legend", { encodings: LINE, configs: lineBy("region", { North: 6, South: 40 }) })
 		const lines = [...c.querySelectorAll("[data-thickness-entry] line")].map((l) =>
 			Number(l.getAttribute("stroke-width"))
 		)
-		expect(lines).toEqual([LEGEND_STROKE_MAX / 4, LEGEND_STROKE_MAX])
+		expect(lines).toEqual([6, 40])
+		const svgs = [...c.querySelectorAll("[data-thickness-entry] svg")]
+		const south = svgs[1]
+		// Taller than the stroke, and longer than it is thick.
+		expect(Number(south?.getAttribute("height"))).toBeGreaterThanOrEqual(44)
+		expect(Number(south?.getAttribute("width"))).toBeGreaterThanOrEqual(60)
 	})
 
 	it("Segment thickness: each swatch the segment at its level's thickness", () => {

@@ -4,7 +4,6 @@ import { color as parseColor, rgb as d3Rgb } from "d3-color"
 import { useAtomValue } from "jotai"
 
 import {
-	DEFAULT_CONNECTION_CONFIG,
 	DEFAULT_REGRESSION_CONFIG,
 	type ChannelConfigs,
 	type ColorSlotKey,
@@ -12,22 +11,30 @@ import {
 	type OpacitySlotKey,
 } from "../../../lib/channelConfig"
 import { COLOR_SLOT_DEFS, legacySlotColor } from "../../../lib/colorSlots"
-import { GlyphMark, resolveGlyph, stripNudge } from "../../../lib/customGlyphs"
+import { resolveGlyph } from "../../../lib/customGlyphs"
 import { dashArrayFor, sanitizeCustomDasharray } from "../../../lib/dashPatterns"
 import { intervalEndLevels, INTERVAL_ENDS_KEY } from "../../../lib/intervalEnds"
 import { intervalEndView } from "../../../lib/intervalEndScales"
 import type { GradientBarStyle } from "../../../lib/labelsConfig"
 import { buildLegendFormatter, defaultLegendFormatter, resolveLegendBreaks } from "../../../lib/legendBreaks"
 import { orderCategories, type CombinedSection, type PartSection, type ThicknessFold } from "../../../lib/legendSections"
+import {
+	markSwatchSize,
+	reshapeMarkSwatch,
+	withSwatchOutline,
+	type MarkSwatchSettings,
+	type MarkSwatchSpec,
+} from "../../../lib/markSwatch"
 import { OPACITY_SLOT_DEFS } from "../../../lib/opacitySlots"
 import {
 	PART_FAMILY_SLOTS,
 	PART_SWATCH_FORM,
+	partColorSource,
+	partLineWidth,
 	partMemberResolver,
 	type PartFamily,
 	type PartLegendMember,
 } from "../../../lib/partLegend"
-import { PatternTile, type PatternDefSpec } from "../../../lib/patternDefs"
 import {
 	resolveSlotColor,
 	resolveSlotOpacity,
@@ -35,7 +42,7 @@ import {
 	slotModulationUnitsResolver,
 } from "../../../lib/resolveLayerColor"
 import { applyHueScale, modulateColor } from "../../../lib/scales"
-import { LEGEND_STROKE_MAX, legendStrokeScale, type ThicknessSwatchPaint } from "../../../lib/thicknessLegend"
+import type { ThicknessSwatchPaint } from "../../../lib/thicknessLegend"
 import type { Encodings, FieldType } from "../../../lib/types"
 import { uniqueValues } from "../../../lib/uniqueFieldValues"
 import { currentEncodingsAtom } from "../../../store/atoms"
@@ -44,6 +51,7 @@ import { useAestheticScales, type AestheticScales } from "../../../store/useAest
 import { useCurrentTheme } from "../../../store/useCurrentTheme"
 import { useIntervalPlan } from "../../../store/useIntervalPlan"
 import { bodyPatternScales } from "../scatter/distributions"
+import { MarkSwatch } from "./MarkSwatch"
 import { EntryHoverWrap, GradientBarRamp, renderEntryList, SwatchCell } from "./swatches"
 
 /** A color at an opacity, as one paint string (an rgba) — what a CSS border
@@ -76,10 +84,10 @@ export type PartPaint = {
  *  `resolveSlotOpacity`, `slotModulationResolver`). A part's COLOR says
  *  something in the swatch only where it is one color, or varies by the
  *  section's variable; where it varies by another variable (or follows
- *  Color's, a different one) it draws in the neutral colors, as the
- *  thickness legend's do — a fill in the legend's swatch color, a stroke (a
- *  line, a tick, an outline) in its text color, which reads however thin:
- *  a color there would claim a meaning it doesn't have. */
+ *  Color's, a different one) it draws in the neutral color, as the
+ *  thickness legend's do — the legend's swatch color, what every swatch
+ *  with no color encoding draws in, for a fill and a stroke alike: a color
+ *  there would claim a meaning it doesn't have (`partColorSource`). */
 export const partPainter = (args: {
 	configs: ChannelConfigs
 	scales: AestheticScales
@@ -87,7 +95,7 @@ export const partPainter = (args: {
 	/** The section's variable (its hover key: a name, or Interval ends'). */
 	field: string
 	/** The legend's swatch color (the Length · Angle · Size swatch color),
-	 *  for a fill; a stroke takes `paint.neutralStroke`. */
+	 *  for a fill; a stroke takes `paint.neutralStroke` (the same color). */
 	neutral: string
 	/** The marks' outline color while it is one color, and the neutral
 	 *  stroke color (`thicknessSwatchPaint`). */
@@ -111,31 +119,43 @@ export const partPainter = (args: {
 			: { scales: args.scales, configs: args.configs }
 	const { scales, configs } = ends
 	const hueField = encodings.hue?.field ?? null
-	const colorAtHue = (row: Record<string, unknown>): string | null =>
-		hueField === field && scales.hue
-			? applyHueScale(scales.hue.scale, row[hueField], scales.hue.field.type)
-			: null
-	const slotColor = (key: ColorSlotKey, row: Record<string, unknown>, neutral: string): string => {
+	// Where each part's color comes from here: the one rule the sidebar's
+	// "Swatch color" row reads too (`partColorSource`).
+	const sourceOf = (family: PartFamily) => partColorSource(family, { configs, encodings, field })
+	const slotColor = (
+		family: PartFamily,
+		key: ColorSlotKey,
+		row: Record<string, unknown>,
+		neutral: string
+	): string => {
 		const slot = configs.colorSlots?.[key]
-		if (slot) {
-			const varies = !!slot.field || !!slot.measureSource
-			if (!varies && (slot.colorRules?.length ?? 0) === 0) return slot.singleColor
-			if (!varies || slot.field === field)
-				return resolveSlotColor(scales.colorSlots[key], slot, row, slot.singleColor)
-			return neutral
+		switch (sourceOf(family)) {
+			case "single":
+				return slot?.singleColor ?? neutral
+			case "slot":
+				return slot ? resolveSlotColor(scales.colorSlots[key], slot, row, slot.singleColor) : neutral
+			case "hue":
+				return (hueField && scales.hue
+					? applyHueScale(scales.hue.scale, row[hueField], scales.hue.field.type)
+					: null) ?? neutral
+			case "theme":
+				return legacySlotColor(key, configs) ?? themeColorOf(key)
+			default:
+				return neutral
 		}
-		// Untouched: one color, or — a part following its series / group /
-		// line — Color's, which the swatch can show only on Color's variable.
-		const def = COLOR_SLOT_DEFS[key]
-		if ((def.inherit || key === "line") && hueField) return colorAtHue(row) ?? neutral
-		return legacySlotColor(key, configs) ?? themeColorOf(key)
 	}
-	const outlineColor = (row: Record<string, unknown>, neutral: string): string => {
+	const outlineColor = (family: PartFamily, row: Record<string, unknown>, neutral: string): string => {
 		const outlineField = encodings.outlineHue?.field ?? null
-		if (outlineField && outlineField === field && scales.outlineHue)
-			return applyHueScale(scales.outlineHue.scale, row[outlineField], scales.outlineHue.field.type) ?? neutral
-		const uniform = !outlineField && (configs.shape?.outlineColorRules?.length ?? 0) === 0
-		return uniform ? paint.outline : neutral
+		switch (sourceOf(family)) {
+			case "outlineHue":
+				return outlineField && scales.outlineHue
+					? (applyHueScale(scales.outlineHue.scale, row[outlineField], scales.outlineHue.field.type) ?? neutral)
+					: neutral
+			case "marksOutline":
+				return paint.outline
+			default:
+				return neutral
+		}
 	}
 	const units = new Map<string, ReturnType<typeof slotModulationUnitsResolver>>()
 	const unitsOf = (key: ModulationSlotKey) => {
@@ -148,9 +168,9 @@ export const partPainter = (args: {
 			const neutralOf = STROKE_FORMS.has(PART_SWATCH_FORM[family]) ? paint.neutralStroke : neutral
 			const base =
 				family === "ownOutline" || family === "areaPointOutline"
-					? outlineColor(row, neutralOf)
+					? outlineColor(family, row, neutralOf)
 					: keys.color
-						? slotColor(keys.color, row, neutralOf)
+						? slotColor(family, keys.color, row, neutralOf)
 						: neutralOf
 			const u = keys.modulation ? (unitsOf(keys.modulation)?.(row) ?? null) : null
 			const sat = u?.sat ?? null
@@ -170,173 +190,34 @@ export const partPainter = (args: {
 }
 
 /** The width (px) and dash a line part draws at in a swatch while its
- *  thickness is one for every mark: the chart's own, capped like every
- *  thickness legend's swatch. */
+ *  thickness is one for every mark: the chart's own, at its true width
+ *  (`partLineWidth`). */
 const lineStroke = (family: PartFamily, configs: ChannelConfigs, paint: ThicknessSwatchPaint) => {
-	const clamp = (w: number) => Math.min(LEGEND_STROKE_MAX, Math.max(1, w))
-	const connection = configs.connection
-	const thickness = connection?.thickness ?? DEFAULT_CONNECTION_CONFIG.thickness
+	const width = partLineWidth(family, configs) ?? 1
 	switch (family) {
 		case "line":
-			return { width: clamp(thickness), dash: paint.lineDash }
-		case "stem":
-			return { width: clamp(connection?.stemThickness ?? thickness), dash: null }
+			return { width, dash: paint.lineDash }
 		case "regressionStroke": {
 			const reg = { ...DEFAULT_REGRESSION_CONFIG, ...configs.x?.regression }
 			return {
-				width: clamp(reg.strokeWidth),
+				width,
 				dash: (reg.customDasharray ? sanitizeCustomDasharray(reg.customDasharray) : null) ?? dashArrayFor(reg.lineStyle),
 			}
 		}
 		default:
-			return { width: clamp(configs.shape?.densityCurveOutlineWidth ?? 2), dash: null }
+			return { width, dash: null }
 	}
 }
 
-const SWATCH_W = 24
-const SWATCH_H = 16
+/** What one part swatch draws, by layer — the shared mark swatch
+ *  (`lib/markSwatch`). */
+export type PartSwatchSpec = MarkSwatchSpec
 
-/** What one swatch draws, by layer (each optional). */
-export type PartSwatchSpec = {
-	/** A body (a polygon, a band, a violin / box, the density fill; bars'
-	 *  rectangles under an Outline): fill and, for an outline part, stroke. */
-	body?: {
-		fill: string
-		fillOpacity: number
-		stroke?: string
-		strokeWidth?: number
-		/** A pattern tiled over the fill (the Violin / box fill's), and the
-		 *  document-unique id its tile takes. */
-		pattern?: { def: PatternDefSpec; id: string }
-	}
-	/** Lines across the swatch (the Line, a Stem, the Regression line, the
-	 *  density curve's outline) — several stack. */
-	lines?: Array<{ stroke: string; opacity: number; width: number; dash: string | null }>
-	/** A rug's tick. */
-	tick?: { stroke: string; opacity: number }
-	/** A point glyph (its fill; an outline part's stroke). */
-	glyph?: {
-		idx: number
-		glyph: ReturnType<typeof resolveGlyph>
-		r: number
-		fill: string
-		fillOpacity: number
-		stroke?: string
-		strokeWidth?: number
-	}
-	/** The data labels' text color. */
-	text?: { color: string }
-}
+/** The box a part swatch draws in (`markSwatchSize`). */
+export const partSwatchSize = markSwatchSize
 
-/** The box a part swatch draws in: grown for a thick stroke or a big glyph. */
-export const partSwatchSize = (spec: PartSwatchSpec): { w: number; h: number } => {
-	const lineW = max(spec.lines ?? [], (l) => l.width) ?? 0
-	const glyphD = spec.glyph ? Math.ceil(spec.glyph.r * 2 + (spec.glyph.strokeWidth ?? 1) + 2) : 0
-	const bodyW = spec.body?.strokeWidth ?? 0
-	const stack = (spec.lines?.length ?? 0) > 1 ? (spec.lines?.length ?? 0) * (lineW + 3) : lineW + 4
-	return {
-		w: Math.max(SWATCH_W, glyphD + 8, 18 + bodyW + 4),
-		h: Math.max(SWATCH_H, glyphD, stack, 12 + bodyW + 2),
-	}
-}
-
-/** One part section entry's swatch: a body, the lines across it, a tick, a
- *  glyph on top, or text — the part as it looks on the chart. */
-export const PartSwatch = ({ spec }: { spec: PartSwatchSpec }) => {
-	const { w, h } = partSwatchSize(spec)
-	const cx = w / 2
-	const cy = h / 2
-	const lines = spec.lines ?? []
-	const gap = lines.length > 1 ? h / (lines.length + 1) : 0
-	const bodyStroke = spec.body?.stroke ? (spec.body.strokeWidth ?? 1) : 0
-	return (
-		<svg
-			width={w}
-			height={h}
-			viewBox={`0 0 ${w} ${h}`}
-			aria-hidden="true"
-			className="flex-shrink-0"
-			data-part-swatch=""
-		>
-			{spec.body?.pattern && (
-				<defs>
-					<PatternTile
-						id={spec.body.pattern.id}
-						paletteIdx={spec.body.pattern.def.paletteIdx}
-						bgColor={spec.body.pattern.def.bgColor}
-						inkColor={spec.body.pattern.def.inkColor}
-						scale={spec.body.pattern.def.scale}
-						rotation={spec.body.pattern.def.rotation}
-					/>
-				</defs>
-			)}
-			{spec.body && (
-				<rect
-					x={cx - 9 + bodyStroke / 2}
-					y={cy - 6 + bodyStroke / 2}
-					width={18 - bodyStroke}
-					height={12 - bodyStroke}
-					rx={1}
-					fill={spec.body.pattern ? `url(#${spec.body.pattern.id})` : spec.body.fill}
-					fillOpacity={spec.body.fillOpacity}
-					stroke={spec.body.stroke ?? "none"}
-					strokeWidth={spec.body.stroke ? bodyStroke : undefined}
-				/>
-			)}
-			{spec.tick && (
-				<line
-					x1={cx}
-					y1={2}
-					x2={cx}
-					y2={h - 2}
-					stroke={spec.tick.stroke}
-					strokeOpacity={spec.tick.opacity}
-					strokeWidth={1.5}
-				/>
-			)}
-			{lines.map((l, i) => (
-				<line
-					// eslint-disable-next-line react/no-array-index-key -- a fixed stack of strokes, never reordered
-					key={i}
-					x1={0}
-					y1={lines.length > 1 ? gap * (i + 1) : cy}
-					x2={w}
-					y2={lines.length > 1 ? gap * (i + 1) : cy}
-					stroke={l.stroke}
-					strokeOpacity={l.opacity}
-					strokeWidth={l.width}
-					strokeDasharray={l.dash ?? undefined}
-					strokeLinecap="butt"
-				/>
-			))}
-			{spec.glyph && (
-				<g transform={`translate(${cx}, ${cy})`}>
-					<GlyphMark
-						glyph={stripNudge(spec.glyph.glyph)}
-						r={spec.glyph.r}
-						fill={spec.glyph.fill}
-						fillOpacity={spec.glyph.fillOpacity}
-						stroke={spec.glyph.stroke ?? "none"}
-						strokeWidth={spec.glyph.stroke ? (spec.glyph.strokeWidth ?? 1) : 0}
-					/>
-				</g>
-			)}
-			{spec.text && (
-				<text
-					x={cx}
-					y={cy}
-					textAnchor="middle"
-					dominantBaseline="central"
-					fill={spec.text.color}
-					fontSize={12}
-					fontWeight={700}
-				>
-					Aa
-				</text>
-			)}
-		</svg>
-	)
-}
+/** One part section entry's swatch (`MarkSwatch`). */
+export const PartSwatch = MarkSwatch
 
 /** How the section's swatches draw the chart. */
 export type PartSwatchContext = {
@@ -357,18 +238,20 @@ export const partSwatchSpec = (args: {
 	row: Record<string, unknown>
 	configs: ChannelConfigs
 	ctx: PartSwatchContext
+	/** The swatch size (radius-like px): the glyph's radius, and the scale
+	 *  of the body and the box (`markSwatchSize`). */
 	radius: number
-	/** Each folded thickness's width at the level, scaled (null = uniform). */
+	/** Each folded thickness's width at the level (null = uniform). */
 	widthOf: (stroke: ThicknessFold["stroke"]) => number | null
 	labelColor: string | null
 }): PartSwatchSpec => {
 	const { families, paintOf, row, configs, ctx, radius, widthOf, labelColor } = args
-	const spec: PartSwatchSpec = {}
+	const spec: PartSwatchSpec = { size: radius }
 	const has = (form: string) => families.some((f) => PART_SWATCH_FORM[f] === form)
 	const first = (form: string) => families.find((f) => PART_SWATCH_FORM[f] === form)
 	const glyphIdx = configs.defaultShape ?? 0
 	const glyph = resolveGlyph(glyphIdx, configs.shape?.customGlyphs)
-	const outlineWidth = widthOf("outline") ?? Math.min(LEGEND_STROKE_MAX, Math.max(1, configs.shape?.outlineWidth ?? 1))
+	const outlineWidth = widthOf("outline") ?? Math.max(1, configs.shape?.outlineWidth ?? 1)
 	// A body, outlined by the violin / box outline.
 	const bodyFamily = first("body")
 	const bodyOutline = first("bodyOutline")
@@ -381,7 +264,7 @@ export const partSwatchSpec = (args: {
 			...(stroke
 				? {
 						stroke: withAlpha(stroke.color, stroke.opacity),
-						strokeWidth: Math.min(LEGEND_STROKE_MAX, Math.max(1, configs.shape?.distributionOutlineWidth ?? 1)),
+						strokeWidth: Math.max(1, configs.shape?.distributionOutlineWidth ?? 1),
 					}
 				: {}),
 		}
@@ -466,12 +349,17 @@ export const PartLegend = ({
 	gradientLegendStyle = "bar",
 	gradientBarStyle,
 	rampStyle = null,
+	swatch = null,
 }: {
 	section: PartSection
 	/** RENDER configs, as the layers draw with. */
 	configs: ChannelConfigs
 	ctx: PartSwatchContext
 	swatchSize?: number | null
+	/** The section's swatch settings (`MarkSwatchSettings`): the form the
+	 *  user picked — the parts' own while it is their natural one — and the
+	 *  outline. Null = the parts as they look, at `swatchSize`. */
+	swatch?: MarkSwatchSettings | null
 	pinnedOrder?: readonly string[]
 	reverseCategorical: boolean
 	orientation?: "vertical" | "horizontal"
@@ -510,8 +398,8 @@ export const PartLegend = ({
 			})()
 		: () => null
 	const widths = section.thickness ?? []
-	const widthScale = legendStrokeScale(widths.flatMap((f) => Object.values(f.widths)))
-	const radius = swatchSize ?? 5
+	const radius = swatch?.size ?? swatchSize ?? 5
+	const glyphOf = (idx: number) => resolveGlyph(idx, configs.shape?.customGlyphs)
 	// The Violin / box fill's pattern varying by this variable: each body
 	// tiled as the bodies are (`overlayPatternDef`'s scales and resolver).
 	const idBase = `legend-part-${useId().replace(/:/g, "")}`
@@ -528,10 +416,7 @@ export const PartLegend = ({
 			configs,
 			ctx,
 			radius,
-			widthOf: (stroke) => {
-				const w = widths.find((f) => f.stroke === stroke)?.widths[key]
-				return w === undefined ? null : w * widthScale
-			},
+			widthOf: (stroke) => widths.find((f) => f.stroke === stroke)?.widths[key] ?? null,
 			labelColor: labelColorOf(raw),
 		})
 		if (bodyScales && spec.body) {
@@ -546,6 +431,15 @@ export const PartLegend = ({
 		}
 		return spec
 	}
+	// The swatch as the user styles it: reshaped to the picked form, and
+	// outlined where the parts draw no stroke of their own.
+	const styled = (spec: PartSwatchSpec): PartSwatchSpec =>
+		swatch
+			? withSwatchOutline(
+					swatch.form === swatch.natural ? spec : reshapeMarkSwatch(spec, swatch.form, glyphOf),
+					swatch.outline
+				)
+			: spec
 	// The color a ramp bar draws a value in: the lone member's.
 	const rampColor = (raw: unknown): string => {
 		const spec = specOf(String(raw), raw)
@@ -584,7 +478,7 @@ export const PartLegend = ({
 					barStyle={gradientBarStyle}
 				/>
 			)
-		const entries: Entry[] = breaks.map((b) => ({ key: String(b), label: fmt(b), spec: specOf(String(b), b) }))
+		const entries: Entry[] = breaks.map((b) => ({ key: String(b), label: fmt(b), spec: styled(specOf(String(b), b)) }))
 		return renderEntries(entries, orientation, entryColumns, undefined)
 	}
 	const ordered =
@@ -592,7 +486,7 @@ export const PartLegend = ({
 			? uniqueValues(section.values, { type: "categorical" })
 			: orderCategories(uniqueValues(section.values, { type: section.type }), section.type, pinnedOrder)
 	const list = reverseCategorical ? [...ordered].reverse() : ordered
-	const entries: Entry[] = list.map((v) => ({ key: v, label: v, spec: specOf(v, v) }))
+	const entries: Entry[] = list.map((v) => ({ key: v, label: v, spec: styled(specOf(v, v)) }))
 	return renderEntries(entries, orientation, entryColumns, highlightField)
 }
 

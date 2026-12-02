@@ -418,13 +418,19 @@ export const QUANTITATIVE_LEGEND_CHANNELS: QuantitativeLegendChannel[] = [
  * `SHAPE_PALETTE` index = that symbol, `"line"` = a short line segment. */
 export type LegendSwatchShape = number | "line" | null
 
-/** A per-visual swatch-shape CHOICE. Same values as `LegendSwatchShape`,
- * but `null` means "follow the theme" and the rectangle is spelled out as
- * `"rect"` so a visual can pin it on a theme whose default is a glyph.
- * (Visuals saved before the theme carried a swatch shape stored the
- * rectangle as `null`; they now follow the theme — which was always the
- * rectangle until the theme says otherwise.) */
-export type LegendSwatchShapeChoice = LegendSwatchShape | "rect"
+/** Every form a swatch can take: the shapes above plus `"text"` — the
+ * letters "Aa" in the swatch's color, which a text legend (the data labels'
+ * color) draws and offers. The theme's default never is text. */
+export type SwatchForm = LegendSwatchShape | "text"
+
+/** A per-visual swatch-shape CHOICE. Same values as `SwatchForm`, but
+ * `null` means "follow the theme" (or, for a legend whose swatch draws a
+ * mark — an interval, thickness or part legend — its mark's own form) and
+ * the rectangle is spelled out as `"rect"` so a visual can pin it on a
+ * theme whose default is a glyph. (Visuals saved before the theme carried
+ * a swatch shape stored the rectangle as `null`; they now follow the theme
+ * — which was always the rectangle until the theme says otherwise.) */
+export type LegendSwatchShapeChoice = SwatchForm | "rect"
 
 /** Channels that can KEY a swatch-drawing legend section and so accept a
  * per-section swatch shape. A combined section resolves its shape from the
@@ -452,6 +458,45 @@ export const resolveRampLegendStyle = (
 ): "bar" | "swatches" =>
 	cfg.gradientLegendStyles?.[ch] ?? (measure ? "bar" : "swatches")
 
+/** The legends whose swatch draws one of the chart's MARKS — the
+ * intervals' parts (`lib/intervalLegend`), a thickness (`lib/thicknessLegend`)
+ * and every other part's look (`lib/partLegend`). Each keys its own swatch
+ * settings, like any legend, and starts from its mark's own form (a line
+ * for a stroke, a body for a fill, "Aa" for the labels) rather than the
+ * theme's swatch shape. */
+export type MarkSwatchChannel =
+	| "intervalFill"
+	| "intervalLine"
+	| "outlineWidth"
+	| "segmentWidth"
+	| "lineWidth"
+	| PartLegendChannel
+
+export const MARK_SWATCH_CHANNELS: readonly MarkSwatchChannel[] = [
+	"intervalFill",
+	"intervalLine",
+	"outlineWidth",
+	"segmentWidth",
+	"lineWidth",
+	"partMarkOutline",
+	"partPointOutline",
+	"partPointFill",
+	"partLine",
+	"partBody",
+	"partStem",
+	"partRegressionLine",
+	"partRegressionBand",
+	"partViolinFill",
+	"partViolinOutline",
+	"partDensityFill",
+	"partDensityOutline",
+	"partRug",
+	"dataLabelColor",
+]
+
+export const isMarkSwatchChannel = (ch: string): ch is MarkSwatchChannel =>
+	(MARK_SWATCH_CHANNELS as readonly string[]).includes(ch)
+
 export type SwatchShapeChannel =
 	| "hue"
 	| "outlineHue"
@@ -461,6 +506,7 @@ export type SwatchShapeChannel =
 	| "opacity"
 	| "shape"
 	| "rug"
+	| MarkSwatchChannel
 
 export const SWATCH_SHAPE_CHANNELS: SwatchShapeChannel[] = [
 	"hue",
@@ -471,6 +517,7 @@ export const SWATCH_SHAPE_CHANNELS: SwatchShapeChannel[] = [
 	"opacity",
 	"shape",
 	"rug",
+	...MARK_SWATCH_CHANNELS,
 ]
 
 /** Per-channel quantitative-legend display config. Controls how break
@@ -698,12 +745,15 @@ export type LegendConfig = {
 	hueLegendSwatchSize?: number | null
 	/** Per-section swatch shape, keyed by the channel that LEADS the legend
 	 *  section (hue / outlineHue / saturation / brightness / pattern / opacity
-	 *  / rug). Lets each swatch-drawing legend use a distinct glyph so the
-	 *  user can tell them apart when several are mapped at once. `null` / absent
-	 *  = the theme's default (`Theme.legendSwatchShape`); `"rect"` = the
-	 *  rectangle; a `SHAPE_PALETTE` index = that symbol; `"line"` = a short
-	 *  line segment (natural for the rug). For `hue` this supersedes the
-	 *  legacy global `hueLegendSwatchShape`. */
+	 *  / rug, or a mark legend's key — `MarkSwatchChannel`: the intervals'
+	 *  parts, a thickness, a part's look). Lets each swatch-drawing legend use
+	 *  a distinct glyph so the user can tell them apart when several are
+	 *  mapped at once. `null` / absent = the theme's default
+	 *  (`Theme.legendSwatchShape`) — for a mark legend, its mark's own form;
+	 *  `"rect"` = the rectangle; a `SHAPE_PALETTE` index = that symbol;
+	 *  `"line"` = a short line segment (natural for the rug); `"text"` = "Aa"
+	 *  (the data labels' color legend). For `hue` this supersedes the legacy
+	 *  global `hueLegendSwatchShape`. */
 	swatchShapes?: Partial<Record<SwatchShapeChannel, LegendSwatchShapeChoice>>
 	/** Per-section swatch radius (px), paired with `swatchShapes`. Absent =
 	 *  the theme's default (`Theme.legendSwatchSize`). */
@@ -1264,6 +1314,8 @@ export const resolveLegendSwatchShape = (
 ): LegendSwatchShape => {
 	const choice = legendSwatchShape(cfg, ch)
 	if (choice === "rect") return null
+	// Text is a text legend's form only; anywhere else it reads as unset.
+	if (choice === "text") return theme.legendSwatchShape
 	return choice ?? theme.legendSwatchShape
 }
 

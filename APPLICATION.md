@@ -6142,23 +6142,33 @@ another section already shows:
   (`CombinedSection.intervalLine`);
 - a fill that differs keeps a section of its own, placed right after
   that one (a body can't be drawn through a point's swatch).
-"Combine legends with same variables" off: none of this folds or
-composes — each part draws its own section. A part on a variable no
-other section shows (Color moved from `division` to `priority`, the
-error bars still on `division`) always draws its section, so the chart
-says what the error bars' colors mean. Each part has its own "Legends
-shown" toggle (**Interval fill**, **Interval line**) and title row (a
-section showing both writes both), takes no Swatches group (its swatch
-IS the mark, like a shape-glyph section's), and hovers like any
-categorical section: an entry of Intervals lights that interval and
-fades the others; a real variable's entry lights its rows' interval
-marks as it lights their points. The Interval line's thickness is one
+A title of its own on the part, distinct from that section's, keeps it
+apart too. "Combine legends with same variables" off: none of this folds
+or composes — each part draws its own section, and the Interval fill and
+the Interval line on one variable are a section each (combined, they
+are one, unless each is given its own distinct title). A part on a
+variable no other section shows (Color moved from `division` to
+`priority`, the error bars still on `division`) always draws its section,
+so the chart says what the error bars' colors mean. Each part is offered
+separately like any legend (see "Mark legends in the sidebar", below):
+its own "Legends shown" toggle (**Interval fill**, **Interval line**),
+folded or not; a title row of its own (a section showing both writes
+both), or — folded into, or drawn through, another section — a place in
+that section's row ("Color · Interval line legend"); and a swatch
+subsection. It hovers like any categorical section: an entry of
+Intervals lights that interval and fades the others; a real variable's
+entry lights its rows' interval marks as it lights their points. The Interval line's thickness is one
 more of its members (see "Thickness legends", below): each swatch's line
 draws at its level's thickness (`IntervalSwatch.lineWidth`) — through
 Color's swatches when the thickness varies by Color's variable, in a
-section of its own when it varies by one no other section shows. The
-other parts' "Vary by"s — the Violin / box parts among them — are the
-part legends' (below).
+section of its own when it varies by one no other section shows. A line
+swatch ends as the marks' strokes do — the Interval panel's Line cap
+under error bars and ticks (Square ends it flush), round otherwise
+(`resolveIntervalLineCap`) — and, while the Interval line's "Fill dash
+gaps" is on, a dashed swatch (a line, or a body's outline) draws over
+its gap color as the marks do (`IntervalSwatch` `cap` / `line.gap`).
+The other parts' "Vary by"s — the Violin / box parts among them — are
+the part legends' (below).
 
 **Thickness legends.** A thickness varying by a variable is an encoding
 too, so it decodes in the legend (`lib/thicknessLegend.ts`): every
@@ -6198,37 +6208,44 @@ draw none.
   section on its variable, else after the rest — unless a part legend
   on the variable already draws the stroke (the Line's color, the
   Outline's opacity: "Part legends", below), whose swatches then take
-  each level's thickness too — one per variable,
-  however many strokes vary by it, titled by the variable ("Interval
-  ends" for the derived one), its entries the levels in the order the
-  Size section lists them.
+  each level's thickness too — one per variable while legends combine,
+  however many strokes vary by it (two strokes given distinct titles
+  split it, one per title), one per stroke with the toggle off, titled
+  by the variable ("Interval ends" for the derived one), its entries the
+  levels in the order the Size section lists them (flipped with every
+  other list on stacked vertical bars).
 - **Swatches**: a line sample for the Line (in its dash), the segment
   for Segment, the marks' glyph (on a chart of glyphs) or a rectangle
   (bars, slices, cells, regions, nodes) outlined for an outline — a line
-  through an outlined glyph when both vary by the variable. A part with
-  one color draws in it; one whose color varies by another variable
-  draws in the neutral colors — a fill in the Length · Angle · Size
-  swatch color, a stroke (outline, line, segment) in the legend's text
-  color, which reads on its background however thin — since a color
-  there would claim a meaning it doesn't have; an interval section's
-  line likewise, when the Interval line's color varies by another
-  variable than the section's. An outline is centered on the
+  through an outlined glyph when both vary by the variable — each the
+  starting value of the section's swatch shape, which the user can change
+  like any legend's (below). A part with one color draws in it; one whose
+  color varies by another variable draws in the NEUTRAL color — a color
+  there would claim a meaning it doesn't have. The neutral color is the
+  one every legend swatch with no color encoding draws in (a Size,
+  Length, Angle or Opacity legend's): the legend's swatch color
+  (`auxLegendSwatchColor`, else the theme's `legendSwatchColor`), for a
+  fill and a stroke alike, and the section's swatch subsection offers
+  that same shared **Swatch color** row to change it; an interval
+  section's line likewise, when the Interval line's color varies by
+  another variable than the section's. An outline is centered on the
   glyph's or rectangle's edge, as on the marks, and the glyphs of a
   section grow alike (`outlineSwatchRadius`) so the fill shows inside
-  the thickest. Each level draws at its true thickness up to 12 px
-  (`LEGEND_STROKE_MAX`, the most any thickness box but the Line's
-  allows); past it every level of the section scales down by one factor,
-  so their ratios hold and no swatch outgrows its row. The rows reserve
-  the widest swatch so the labels line up, and the legend's width
-  estimate budgets for it.
+  the thickest. Every level draws at its TRUE thickness, however thick —
+  no cap, no scaling: the row grows to fit the stroke (a thick line, or
+  segment, stays at least 16–20 px longer than it is thick so it still
+  reads as a line), the rows reserve the widest swatch so the labels
+  line up, a horizontal legend's single row grows wider, and the
+  legend's width estimate budgets for it.
 - **Like any section**: each stroke has a "Legends shown" toggle named
   for the chart's stroke — **Point outline thickness** (Bar outline …),
   **Segment thickness**, **Line thickness**; the Interval line's is the
   existing **Interval line** toggle — stored in the same `hidden` map
   (`outlineWidth`, `segmentWidth`, `lineWidth`), so hiding one is a
   saved choice like any other. A section of its own has a legend-title
-  row and a "Titles shown" box; one folded in is titled by its host.
-  Hovering an entry lights the marks with that level (points, lines,
+  row and a "Titles shown" box; one folded in is titled by its host and
+  named in its row ("Color · Line thickness legend"). Hovering an entry
+  lights the marks with that level (points, lines,
   segments, interval marks and ends; a bar segment or a slice by its
   first row, the row its outline reads) and fades the rest. Horizontal
   orientation lays it in one row, and exports draw it like every
@@ -6291,10 +6308,12 @@ variable's) own color. The intervals' parts stay the intervals' legend.
   outlined for bars, slices, cells and regions; a tick for the Rug;
   "Aa" in each level's color for the data labels. Opacity, saturation and
   brightness apply as on the marks. A part's color says something only
-  while it is one color or varies by the section's variable; otherwise
-  it draws in the neutral colors, as thickness swatches do (a fill in the
-  Length · Angle · Size swatch color, a stroke in the legend's text
-  color). On a number or a date a lone color draws as Color's does (the
+  while it is one color or varies by the section's variable
+  (`partColorSource`); otherwise it draws in the neutral color, as
+  thickness swatches do (the legend's swatch color, fill and stroke
+  alike — its **Swatch color** row changes it). Each form is the
+  starting value of the section's swatch shape, which the user can
+  change like any legend's (below). On a number or a date a lone color draws as Color's does (the
   gradient bar, or stepped swatches in the "swatches" style); a lone
   opacity, saturation or brightness as that menu's legend does (stepped
   swatches, or its ramp bar); several draw stepped swatches at the
@@ -6306,10 +6325,16 @@ variable's) own color. The intervals' parts stay the intervals' legend.
   part (`partLine`, `partPointOutline`, `partMarkOutline`, `partPointFill`,
   `partBody`, `partStem`, `partRegressionLine`, `partRegressionBand`,
   `partViolinFill`, `partViolinOutline`, `partDensityFill`,
-  `partDensityOutline`, `partRug`, `dataLabelColor`); a member that only
-  folds into another legend adds no toggle. A section of its own has a
-  legend-title row and a "Titles shown" box; one drawn through another is
-  titled by its host. Hovering an entry lights the marks drawn with that
+  `partDensityOutline`, `partRug`, `dataLabelColor`); offered whether or
+  not it is combined — a member that folds into another legend keeps its
+  toggle, as a Color and a Shape legend on one variable each keep theirs
+  while drawn as one (only a color that merely follows Color, the
+  untouched default, has none). A section of its own has a legend-title
+  row and a "Titles shown" box; one folded into or drawn through another
+  is titled by its host and named in its row ("Color · Line color
+  legend"). Combined, the parts on one variable are one section (two
+  given distinct titles split it); "Combine legends with same variables"
+  off, each part is a section of its own. Hovering an entry lights the marks drawn with that
   level and fades the rest: points, stems and labels by their row; a
   line, a radar polygon and an area layer by the row its parts resolve
   off; a regression fit and a violin / box by their group's first row
@@ -6322,6 +6347,64 @@ This is a deliberate change to saved charts: one that already varied a
 part's color, opacity, saturation, brightness or pattern by a variable
 (or its labels' color), with levels that differ, gains the legend on
 load. Nothing is stored for it; "Legends shown" hides it.
+
+**Mark legends in the sidebar.** The interval, thickness and part
+legends (together the "mark" legends: their swatch draws one of the
+chart's marks — `MarkSwatchChannel`) behave like every other legend in
+the sidebar, following exactly how the channel legends do it
+(`useLegendPlan` hands the sidebar the sections the Legend draws):
+- **Legends shown**: one toggle each, offered whether the legend is
+  combined with another or not.
+- **Combine legends with same variables** counts each of them like a
+  channel on its variable (once per part or stroke), so the toggle is
+  offered whenever one shares a variable with another legend — a Color
+  legend, or another mark legend (the Interval fill and the Interval line
+  on one variable).
+- **Legend titles** (Labels panel) and **Titles shown**: a section of
+  its own is a row of its own; one folded into or drawn through another
+  section joins that section's row, named with it ("Color · Line
+  thickness legend"), and the row's edits fan out to every legend it
+  names — which is what keeps them combined, as for channels sharing a
+  variable (`sectionLegendKeys`).
+- **Swatches**: a section of its own gets its own swatch subsection
+  ("Line thickness swatch", "Interval fill · Interval line swatch",
+  "Data labels color swatch"), keyed by its lead key and stored in the
+  same per-section maps (`swatchShapes` / `swatchSizes` /
+  `swatchOutlineColors` / `swatchOutlineWidths`), so it takes the same
+  Swatch shape, Swatch size and outline rows as any legend (rules in
+  `legendSwatchControls`). One folded into or drawn through another
+  section is named in that section's subsection ("Color · Line thickness
+  swatch"), whose rows then follow what it draws there: a line drawn
+  through the glyph takes the line-chart rule (a glyph or a line, no
+  rectangle); the marks' outline thickness IS the outline (no Outline
+  rows — a Shape glyph keeps its Outline color); the Outline's look owns
+  the outline color; a segment is the whole swatch (no shape, size or
+  outline rows).
+
+A mark legend's swatch shape STARTS from its mark's own form
+(`naturalSwatchShape`), not the theme's swatch shape: a line for a line,
+a segment, an Interval line or a rug's tick; a rectangle for a body (an
+interval's, a polygon, a band, a violin / box) or another mark's outline
+(bars, slices, cells); the marks' glyph for a point, a point's outline, or
+the outline of a chart of glyphs (a line drawn with points: the glyph,
+the line through it); "Aa" for the data labels' color. The picker marks
+that form "(as the mark)" and a reset to it clears the setting, so a
+chart nobody styled looks exactly as before. "Aa" (Text) is a swatch
+shape of its own, offered only to the data labels' color legend. Picking
+another form redraws every level in it (`reshapeMarkSwatch`): the level's
+fill fills the shape and its stroke draws it — a line in the stroke's
+color, dash and width; a rectangle or glyph outlined in it (hollow when
+the mark has no fill); "Aa" in the fill's color. So a THICKNESS shows as
+the line's width, or as the width of the outline around a rectangle or a
+glyph (a square per level, outlined at that level's thickness); a line
+running through a glyph stays across whatever shape is picked. Swatch
+size scales every form (5 = the historical look). The outline rows show
+only where no member is itself a stroke (an interval fill, a point fill,
+a body; not for "Aa"), starting at no outline whatever the theme's
+swatch outline (`sectionOutlineWidthAuto`). The **Swatch color** row (the
+shared `auxLegendSwatchColor`) shows where the section paints the
+neutral color (`sectionPaintsNeutral`). Nothing is stored until the
+user picks; no migration.
 
 **Draw order** ("Draw order" → by a variable) has no legend: it decides
 which marks sit on top, not how any mark looks, so there is nothing for
@@ -6479,7 +6562,9 @@ differs from the theme — picking the theme's own value clears the
 override, so the subsection's dot goes out and a later theme edit flows
 through again. One group appears per rendered section, keyed by the
 channel that leads it: Color, Outline color, Saturation, Brightness,
-Pattern, Opacity, and Rug. Channels sharing a field collapse into one
+Pattern, Opacity, and Rug — and every interval, thickness or part
+legend drawn as a section of its own (see "Mark legends in the sidebar",
+above). Channels sharing a field collapse into one
 combined legend section, so only the leading channel's group shows (a
 pattern mapped to hue's field is covered by the Color group; mapped to
 its own field, it gets a Pattern group). Saturation / brightness never
@@ -7619,6 +7704,25 @@ Theme settings:
 - **Tickmarks, background colors, text encoding font,
   distribution overlay defaults, connection thickness, scale-channel
   min/max ranges** — all theme-controlled.
+- **Intervals** (in the **Distribution, regression and intervals**
+  group, after Distribution overlay and Regression line) — an
+  **Interval line** and an **Interval fill** color: what the Interval
+  row's strokes (error bars and their caps, a Segment's line, the
+  Ticks, a box's or a bar's outline and median) and bodies (a band, a
+  bar, a box) draw in while nothing is mapped to Color, and what their
+  Color-following "Vary by" falls back to (§4.1). Both are empty by
+  default and on both System themes: empty follows the marks' color —
+  the line that color, the fill a pale version of it — which each row
+  shows as its placeholder (for a chart in the theme's own fill color).
+  Read live, like the legend swatch defaults: a chart that hasn't picked
+  an Interval color follows a theme edit, and the Color menu's Interval
+  swatches show the theme's color. Not theme-controlled, like their
+  siblings: the Interval line's thickness (3 px for strokes, 1 px for
+  an outline — as line segments, the violin / box outline and the
+  regression line have no theme thickness), its dash, line cap and gap
+  fill (as a connecting line's), the band's 0.3 opacity (as the
+  confidence band's 0.15), the Width, cap and tick lengths (as the box
+  width), and the label placement and its 4px pad (as bar labels').
 - **Data label defaults** — font size, weight, and style (italic /
   underline) used by the Data Labels layer. Applied when a chart is
   created or re-themed; the Data Labels panel's reset links restore
@@ -7704,25 +7808,6 @@ Theme settings:
   against them. Then the look of the optional data table under the
   chart (§10b), in the sidebar's order and wording: Title (family,
   size, weight — semibold by default — color, alignment), Header
-- **Intervals** (in the **Distribution, regression and intervals**
-  group, after Distribution overlay and Regression line) — an
-  **Interval line** and an **Interval fill** color: what the Interval
-  row's strokes (error bars and their caps, a Segment's line, the
-  Ticks, a box's or a bar's outline and median) and bodies (a band, a
-  bar, a box) draw in while nothing is mapped to Color, and what their
-  Color-following "Vary by" falls back to (§4.1). Both are empty by
-  default and on both System themes: empty follows the marks' color —
-  the line that color, the fill a pale version of it — which each row
-  shows as its placeholder (for a chart in the theme's own fill color).
-  Read live, like the legend swatch defaults: a chart that hasn't picked
-  an Interval color follows a theme edit, and the Color menu's Interval
-  swatches show the theme's color. Not theme-controlled, like their
-  siblings: the Interval line's thickness (3 px for strokes, 1 px for
-  an outline — as line segments, the violin / box outline and the
-  regression line have no theme thickness), its dash, line cap and gap
-  fill (as a connecting line's), the band's 0.3 opacity (as the
-  confidence band's 0.15), the Width, cap and tick lengths (as the box
-  width), and the label placement and its 4px pad (as bar labels').
   (family, size, weight — semibold by default — text
   color, background, and a Bottom line: thickness, 2px by default, and
   color), Table text (family, size, weight, color, Format first column

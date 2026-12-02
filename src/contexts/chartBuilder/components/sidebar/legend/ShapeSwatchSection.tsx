@@ -105,6 +105,9 @@ export const ShapeSwatchSection = ({ m }: { m: LegendPanelModel }) => {
 					)}
 			</div>
 			)}
+			{/* Hidden while the marks' outline thickness varies by the
+			 *  Shape variable: each glyph's outline IS that legend. */}
+			{shapeControls.outlineWidth && (
 			<div className="flex items-center gap-2">
 				<NumberInput
 					label="Outline thickness"
@@ -124,6 +127,7 @@ export const ShapeSwatchSection = ({ m }: { m: LegendPanelModel }) => {
 					<ResetLink onClick={() => update({ shapeLegendStrokeWidth: null })} />
 				)}
 			</div>
+			)}
 			{/* Glyph radius for shape swatches. Hidden when the Size (area)
 			 *  channel merged into this section — the size scale then owns
 			 *  each swatch's radius and this input would be inert. */}

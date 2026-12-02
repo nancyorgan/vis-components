@@ -1,0 +1,214 @@
+import { cleanup, fireEvent, render, within } from "@testing-library/react"
+import { afterEach, describe, expect, it } from "vitest"
+
+import { TestProvider, type TestStore } from "../../../../../testSupport/TestProvider"
+import { buildDataset } from "../../../../../testSupport/fixtures"
+import { installInMemoryLocalStorage } from "../../../../../testSupport/localStorageShim"
+import {
+	DEFAULT_CATEGORICAL_HUE_CONFIG,
+	DEFAULT_DATA_LABELS_CONFIG,
+	EMPTY_CHANNEL_CONFIGS,
+	type ChannelConfigs,
+	type ColorSlotConfig,
+	type DataLabelsConfig,
+} from "../../../lib/channelConfig"
+import { DEFAULT_LABELS_CONFIG, DEFAULT_LEGEND_CONFIG, type LegendConfig } from "../../../lib/labelsConfig"
+import { CATEGORICAL_HUE_PALETTE } from "../../../lib/scales"
+import { LIGHT_THEME_BASE } from "../../../lib/systemThemes"
+import { emptyDataLabelsEncodings, emptyEncodings, type DataLabelsEncodings, type Encodings } from "../../../lib/types"
+import {
+	currentChannelConfigsAtom,
+	currentDataLabelsConfigAtom,
+	currentDataLabelsEncodingsAtom,
+	currentDatasetIdAtom,
+	currentEncodingsAtom,
+	currentFieldLevelOrdersAtom,
+	currentFieldOverridesAtom,
+	currentLabelsAtom,
+	currentLegendConfigAtom,
+	loadedDatasetsAtom,
+	previewVersionIdAtom,
+} from "../../../store/atoms"
+
+import { LabelsPanel } from "../../sidebar/LabelsPanel"
+import { LegendPanel } from "../../sidebar/LegendPanel"
+import { Legend } from "../Legend"
+
+/** The interval, thickness and part legends behave like every legend: they
+ *  combine with the legend on their variable or not ("Combine legends with
+ *  same variables"), each is offered separately in the sidebar (its
+ *  "Legends shown" toggle, its title row, its swatch subsection — or a
+ *  place in the combined one's), and their swatches take the ordinary
+ *  swatch settings, starting from the mark's own form. */
+
+const ID = "ds-mark-legend-parity"
+const ROWS = [
+	{ day: "1", value: "5", region: "North", tier: "Gold" },
+	{ day: "2", value: "6", region: "North", tier: "Gold" },
+	{ day: "1", value: "4", region: "South", tier: "Silver" },
+	{ day: "2", value: "3", region: "South", tier: "Silver" },
+]
+const OTHER = ["#111111", "#222222", "#333333"]
+
+let snap: TestStore | null = null
+
+const mount = (
+	ui: "legend" | "legendPanel" | "labels",
+	opts: {
+		encodings: Partial<Encodings>
+		configs?: Partial<ChannelConfigs>
+		legend?: Partial<LegendConfig>
+		dataLabels?: { cfg?: Partial<DataLabelsConfig>; encodings: Partial<DataLabelsEncodings> }
+	}
+) => {
+	installInMemoryLocalStorage()
+	const init = (s: TestStore) => {
+		snap = s
+		s.set(loadedDatasetsAtom, {
+			[ID]: buildDataset({
+				id: ID,
+				name: "d",
+				fields: [
+					{ name: "day", inferredType: "quantitative" },
+					{ name: "value", inferredType: "quantitative" },
+					{ name: "region", inferredType: "categorical" },
+					{ name: "tier", inferredType: "categorical" },
+				],
+				rows: ROWS,
+			}),
+		})
+		s.set(currentDatasetIdAtom, ID)
+		s.set(previewVersionIdAtom, null)
+		s.set(currentEncodingsAtom, { ...emptyEncodings(), ...opts.encodings })
+		s.set(currentChannelConfigsAtom, {
+			...EMPTY_CHANNEL_CONFIGS,
+			categoricalPalette: [...CATEGORICAL_HUE_PALETTE],
+			hue: { ...DEFAULT_CATEGORICAL_HUE_CONFIG, colors: {} },
+			...opts.configs,
+		})
+		s.set(currentFieldOverridesAtom, {})
+		s.set(currentFieldLevelOrdersAtom, {})
+		s.set(currentLabelsAtom, { ...DEFAULT_LABELS_CONFIG, legendTitles: {} })
+		s.set(currentLegendConfigAtom, { ...DEFAULT_LEGEND_CONFIG, ...opts.legend })
+		if (opts.dataLabels) {
+			s.set(currentDataLabelsConfigAtom, { ...DEFAULT_DATA_LABELS_CONFIG, ...opts.dataLabels.cfg })
+			s.set(currentDataLabelsEncodingsAtom, { ...emptyDataLabelsEncodings(), ...opts.dataLabels.encodings })
+		}
+	}
+	return render(
+		<TestProvider initializeState={init}>
+			{ui === "legend" ? <Legend /> : ui === "legendPanel" ? <LegendPanel /> : <LabelsPanel />}
+		</TestProvider>
+	).container
+}
+
+afterEach(cleanup)
+
+const titles = (c: HTMLElement) => [...c.querySelectorAll("[data-legend-title]")].map((t) => t.textContent)
+const subsections = (c: HTMLElement) =>
+	[...c.querySelectorAll("button[aria-expanded]")].map((b) => b.textContent?.trim() ?? "")
+
+const LINE = { x: { field: "day" }, y: { field: "value" }, connection: { field: "region" } }
+const slot = (field: string, over: Partial<ColorSlotConfig> = {}): ColorSlotConfig => ({
+	field,
+	singleColor: "#000000",
+	hue: { ...DEFAULT_CATEGORICAL_HUE_CONFIG, colors: {} },
+	palette: [...OTHER],
+	...over,
+})
+/** The Line's color on Color's variable in its own colors: drawn through
+ *  Color's swatches while legends combine. */
+const LINE_THROUGH = { encodings: { ...LINE, hue: { field: "region" } }, configs: { colorSlots: { line: slot("region") } } }
+const thickness = (field: string, byValue: Record<string, number>): Partial<ChannelConfigs> => ({
+	connection: { ...EMPTY_CHANNEL_CONFIGS.connection, thickness: 2, thicknessField: field, thicknessByValue: byValue } as never,
+})
+
+describe("combined or not, each mark legend is offered separately", () => {
+	it("combined: one section; its toggle, its place in the title row and the swatch subsection", () => {
+		expect(titles(mount("legend", LINE_THROUGH))).toEqual(["region"])
+		cleanup()
+		const panel = mount("legendPanel", LINE_THROUGH)
+		fireEvent.click(within(panel).getByText("Legends shown"))
+		expect((within(panel).getByLabelText("Line color") as HTMLInputElement).checked).toBe(true)
+		expect(subsections(panel)).toContain("Color · Line color swatch")
+		cleanup()
+		const labels = mount("labels", LINE_THROUGH)
+		fireEvent.click(within(labels).getByText("Legend titles"))
+		expect(labels.textContent).toContain("Color · Line color legend")
+		const input = [...labels.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea")].find(
+			(i) => i.value === "region"
+		)
+		fireEvent.change(input!, { target: { value: "Regions" } })
+		// The edit fans out to every legend the section shows, so it stays one.
+		expect(snap?.get(currentLabelsAtom).legendTitles).toMatchObject({ hue: "Regions", partLine: "Regions" })
+	})
+
+	it("not combined: a section, a swatch subsection and a title row of its own", () => {
+		const off = { ...LINE_THROUGH, legend: { combineSameVariable: false } }
+		expect(titles(mount("legend", off))).toEqual(["region", "region"])
+		cleanup()
+		const panel = mount("legendPanel", off)
+		expect(subsections(panel)).toEqual(expect.arrayContaining(["Color swatch", "Line color swatch"]))
+		cleanup()
+		const labels = mount("labels", off)
+		fireEvent.click(within(labels).getByText("Legend titles"))
+		expect(labels.textContent).toContain("Color legend")
+		expect(labels.textContent).toContain("Line color legend")
+	})
+
+	it("a part that folds away (it shows what the section shows) keeps its Legends shown toggle", () => {
+		const folded = {
+			encodings: { ...LINE, hue: { field: "region" }, opacity: { field: "region" } },
+			configs: { opacitySlots: { line: { field: "region", level: 1 } } },
+		}
+		const panel = mount("legendPanel", folded)
+		fireEvent.click(within(panel).getByText("Legends shown"))
+		expect(within(panel).getByLabelText("Line opacity")).toBeTruthy()
+	})
+})
+
+describe("the ordinary swatch settings apply", () => {
+	it("a thickness legend: starts as the line, the mark's own form; a square outlines at each level's thickness", () => {
+		const opts = { encodings: LINE, configs: thickness("region", { North: 2, South: 30 }) }
+		const panel = mount("legendPanel", opts)
+		fireEvent.click(within(panel).getByText("Line thickness swatch"))
+		const line = within(panel).getByLabelText("Line segment (as the mark)")
+		expect(line.getAttribute("aria-pressed")).toBe("true")
+		fireEvent.click(within(panel).getByLabelText("Square"))
+		expect(snap?.get(currentLegendConfigAtom).swatchShapes).toMatchObject({ lineWidth: 1 })
+		// Back to the mark's own form: stored as unset.
+		fireEvent.click(within(panel).getByLabelText("Line segment (as the mark)"))
+		expect(snap?.get(currentLegendConfigAtom).swatchShapes?.lineWidth).toBeUndefined()
+		cleanup()
+		const legend = mount("legend", { ...opts, legend: { swatchShapes: { lineWidth: 1 }, swatchSizes: { lineWidth: 9 } } })
+		const rings = [...legend.querySelectorAll("[data-thickness-entry] path")].map((p) => p.getAttribute("stroke-width"))
+		expect(rings).toEqual(["2", "30"])
+	})
+
+	it("a thickness drawn in the neutral color offers the shared Swatch color, and draws in it", () => {
+		const opts = { encodings: { ...LINE, hue: { field: "region" } }, configs: thickness("tier", { Gold: 2, Silver: 6 }) }
+		const legend = mount("legend", opts)
+		const strokes = [...legend.querySelectorAll("[data-thickness-entry] line")].map((l) => l.getAttribute("stroke"))
+		expect(new Set(strokes)).toEqual(new Set([LIGHT_THEME_BASE.legendSwatchColor]))
+		cleanup()
+		const panel = mount("legendPanel", opts)
+		fireEvent.click(within(panel).getByText("Line thickness swatch"))
+		expect(within(panel).getByLabelText("Swatch color")).toBeTruthy()
+	})
+
+	it("the data labels' color starts as Aa, and offers it among the shapes", () => {
+		const opts = {
+			encodings: { x: { field: "day" }, y: { field: "value" } },
+			dataLabels: { encodings: { value: { field: "value" }, hue: { field: "tier" } } },
+		}
+		const panel = mount("legendPanel", opts)
+		fireEvent.click(within(panel).getByText("Data labels color swatch"))
+		expect(within(panel).getByLabelText("Text (as the mark)").getAttribute("aria-pressed")).toBe("true")
+		fireEvent.click(within(panel).getByLabelText("Rectangle"))
+		expect(snap?.get(currentLegendConfigAtom).swatchShapes).toMatchObject({ dataLabelColor: "rect" })
+		cleanup()
+		const legend = mount("legend", { ...opts, legend: { swatchShapes: { dataLabelColor: "rect" } } })
+		expect(legend.querySelectorAll("[data-part-swatch] text")).toHaveLength(0)
+		expect(legend.querySelectorAll("[data-part-swatch] rect").length).toBeGreaterThan(0)
+	})
+})

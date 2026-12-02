@@ -32,7 +32,6 @@ import {
 	type ThicknessFold,
 } from "../../../lib/legendSections"
 import {
-	legendStrokeScale,
 	outlineSwatchRadius,
 	type ThicknessStroke,
 	type ThicknessSwatchPaint,
@@ -387,20 +386,12 @@ export const CombinedGroupLegend = ({
 	const shapeStrokeOverrides = configs.shape?.strokeOverrides ?? {}
 	const shapeOutlineColor =
 		configs.shape?.outlineColor ?? DEFAULT_SHAPE_CONFIG.outlineColor
-	// Folded thicknesses (lib/thicknessLegend): each level's stroke width,
-	// every stroke scaled by one factor so the widest stays in its row.
-	const foldScale =
-		thickness && thickness.length > 0
-			? legendStrokeScale(thickness.flatMap((f) => Object.values(f.widths)))
-			: 1
-	const foldWidth = (stroke: ThicknessStroke, v: string): number | null => {
-		const w = thickness?.find((f) => f.stroke === stroke)?.widths[v]
-		return w === undefined ? null : w * foldScale
-	}
+	// Folded thicknesses (lib/thicknessLegend): each level's stroke at its
+	// TRUE width, however thick — the row grows to fit it.
+	const foldWidth = (stroke: ThicknessStroke, v: string): number | null =>
+		thickness?.find((f) => f.stroke === stroke)?.widths[v] ?? null
 	const outlineFold = thickness?.find((f) => f.stroke === "outline")
-	const outlineFoldWidest = outlineFold
-		? (max(Object.values(outlineFold.widths)) ?? 0) * foldScale
-		: 0
+	const outlineFoldWidest = outlineFold ? (max(Object.values(outlineFold.widths)) ?? 0) : 0
 	// Every glyph of the section grows alike so the fill shows inside the
 	// thickest outline (`outlineSwatchRadius`); only the outline differs.
 	const entrySwatchSize = outlineFold

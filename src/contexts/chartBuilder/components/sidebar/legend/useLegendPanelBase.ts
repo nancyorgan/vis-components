@@ -18,7 +18,6 @@ import {
 	type QuantitativeLegendChannel,
 } from "../../../lib/labelsConfig"
 import { legendHiddenPatch } from "../../../lib/legendEdits"
-import { planLegendSections } from "../../../lib/legendSections"
 import { isHierarchyModeId, packedSourceOf } from "../../../lib/packedMeasure"
 import { explainLegendCustomization, legendConfigFromTheme, type LegendDotGroup } from "../../../lib/themeConfig"
 import {
@@ -35,6 +34,7 @@ import { useChartModeDef } from "../../../store/useChartModeDef"
 import { useCurrentDatasetView } from "../../../store/useCurrentDatasetView"
 import { useCurrentTheme } from "../../../store/useCurrentTheme"
 import { useIntervalLegend } from "../../../store/useIntervalLegend"
+import { useLegendPlan } from "../../../store/useLegendPlan"
 import { usePartLegend } from "../../../store/usePartLegend"
 import { useThicknessLegend } from "../../../store/useThicknessLegend"
 
@@ -188,27 +188,16 @@ export const useLegendPanelBase = () => {
 	const densityCurveLegendMapped =
 		!!densityCurveGroupField(renderConfigs) && densityCurveOn(configs)
 
-	// Slot legends the renderer folds into another legend on their field (a
-	// rug / density curve colored exactly like the Color legend — see the
-	// coalescing pass in planLegendSections). Mirrored here so the panel
-	// doesn't offer swatch controls for a section that isn't drawn. Same
-	// inputs the Legend hands the planner; the inside offsets only place the
-	// box and don't change which sections exist.
-	const coalescedSlots: readonly LegendChannel[] =
-		dataset && (rugLegendMapped || densityCurveLegendMapped)
-			? (planLegendSections({
-					encodings,
-					configs: renderConfigs,
-					dataset,
-					overrides,
-					labels,
-					storedConfigs: configs,
-					legendCfg: { ...merged, hidden: effHidden },
-					modeDef,
-					insideExtras: { top: 0, right: 0, bottom: 0, left: 0 },
-					levelOrders,
-				})?.coalescedSlots ?? [])
-			: []
+	// The legend's sections as the Legend draws them (`useLegendPlan`): the
+	// slot legends folded into another legend on their field (a rug / density
+	// curve colored exactly like the Color legend — mirrored so the panel
+	// doesn't offer swatch controls for a section that isn't drawn), and the
+	// mark legends (interval, thickness, part) — each section of its own gets
+	// a swatch subsection, and one folded into or drawn through another is
+	// named in that one's.
+	const legendPlan = useLegendPlan()
+	const legendSections = legendPlan?.sections ?? []
+	const coalescedSlots: readonly LegendChannel[] = legendPlan?.coalescedSlots ?? []
 
 	// The intervals' parts draw a legend while one varies by a variable
 	// (lib/intervalLegend): one "Legends shown" toggle per part, as the rug's.
@@ -328,6 +317,7 @@ export const useLegendPanelBase = () => {
 		partLegendMapped: partLegend.mapped,
 		partLegendFields: partLegend.fields,
 		coalescedSlots,
+		legendSections,
 		anyLegendVisible,
 		quantChannelGroups,
 		updateChannelGroup,

@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest"
 import {
 	isGlyphSection,
+	isMarkSection,
 	legendSwatchControls,
+	naturalSwatchShape,
+	resolveMarkSwatchShape,
 	sectionOutlineWidthAuto,
 	type SwatchMember,
 } from "./legendSwatchControls"
@@ -85,5 +88,60 @@ describe("shape options — the picker only offers what the swatch can draw", ()
 			legendSwatchControls(["hue", "pattern"], { connection: true }).shapeOptions
 		).toBe("noRect")
 		expect(legendSwatchControls(["hue"], { connection: true }).shapeOptions).toBe("all")
+	})
+})
+
+describe("mark legends (interval, thickness, part) take the same controls", () => {
+	const glyphs = { glyphMarks: true, marksShape: 3 }
+	const bars = { glyphMarks: false, marksShape: 0 }
+
+	it("a section of their own: shape and size free; the outline free unless a member is a stroke", () => {
+		expect(isMarkSection(["intervalFill"])).toBe(true)
+		expect(isMarkSection(["hue", "lineWidth"])).toBe(false)
+		expect(rows(["intervalFill"])).toMatchObject({ shape: true, size: true, outlineColor: true, outlineWidth: true })
+		for (const stroke of ["intervalLine", "lineWidth", "outlineWidth", "partLine", "partRug"] as const)
+			expect(rows([stroke]), stroke).toMatchObject({ shape: true, size: true, outlineColor: false, outlineWidth: false })
+		expect(rows(["lineWidth"]).shapeOptions).toBe("all")
+		// "Aa" only for the labels' color.
+		expect(rows(["dataLabelColor"]).shapeOptions).toBe("withText")
+		expect(sectionOutlineWidthAuto(["partPointFill"], false, 3)).toBe(0)
+	})
+
+	it("folded into or drawn through a section: they encode what they draw there", () => {
+		// A line across the glyph: the dash route — a glyph or a line.
+		expect(rows(["hue", "lineWidth"]).shapeOptions).toBe("noRect")
+		expect(rows(["hue", "intervalLine"]).shapeOptions).toBe("noRect")
+		// The marks' outline thickness IS the outline (a Shape glyph keeps its
+		// own stroke color); the Outline's look its color.
+		expect(rows(["hue", "outlineWidth"])).toMatchObject({ outlineColor: false, outlineWidth: false })
+		expect(rows(["shape", "outlineWidth"])).toMatchObject({ outlineColor: true, outlineWidth: false })
+		expect(rows(["hue", "partMarkOutline"])).toMatchObject({ outlineColor: false, outlineWidth: true })
+		// A segment IS the swatch.
+		expect(rows(["hue", "segmentWidth"])).toMatchObject({ shape: false, size: false, outlineWidth: false })
+	})
+
+	it("each starts from its mark's own form", () => {
+		expect(naturalSwatchShape(["intervalFill", "intervalLine"], glyphs)).toBeNull()
+		expect(naturalSwatchShape(["intervalLine"], glyphs)).toBe("line")
+		expect(naturalSwatchShape(["lineWidth"], glyphs)).toBe("line")
+		expect(naturalSwatchShape(["segmentWidth"], glyphs)).toBe("line")
+		expect(naturalSwatchShape(["outlineWidth"], glyphs)).toBe(3)
+		expect(naturalSwatchShape(["outlineWidth"], bars)).toBeNull()
+		expect(naturalSwatchShape(["outlineWidth", "lineWidth"], glyphs)).toBe(3)
+		expect(naturalSwatchShape(["partPointFill"], glyphs)).toBe(3)
+		expect(naturalSwatchShape(["partBody"], glyphs)).toBeNull()
+		expect(naturalSwatchShape(["partRug"], glyphs)).toBe("line")
+		expect(naturalSwatchShape(["dataLabelColor"], glyphs)).toBe("text")
+	})
+
+	it("resolves the user's pick, else the mark's form — never the theme's shape", () => {
+		expect(resolveMarkSwatchShape({}, "lineWidth", ["lineWidth"], glyphs)).toBe("line")
+		expect(resolveMarkSwatchShape({ swatchShapes: { lineWidth: 1 } }, "lineWidth", ["lineWidth"], glyphs)).toBe(1)
+		expect(resolveMarkSwatchShape({ swatchShapes: { lineWidth: "rect" } }, "lineWidth", ["lineWidth"], glyphs)).toBeNull()
+		// "Aa" only where offered.
+		expect(resolveMarkSwatchShape({ swatchShapes: { lineWidth: "text" } }, "lineWidth", ["lineWidth"], glyphs)).toBe("line")
+		expect(
+			resolveMarkSwatchShape({ swatchShapes: { dataLabelColor: "line" } }, "dataLabelColor", ["dataLabelColor"], glyphs)
+		).toBe("line")
 	})
 })

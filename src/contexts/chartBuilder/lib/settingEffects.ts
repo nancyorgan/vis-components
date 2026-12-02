@@ -66,9 +66,16 @@ import {
 	withoutIntervalsPart,
 	type IntervalsPart,
 } from "./intervalsVariable"
-import { intervalLineWidthVaryBy, withIntervalLineDashVaryBy } from "./intervalLineStyle"
+import {
+	INTERVAL_LINE_SETTING_KEYS,
+	intervalLineWidthVaryBy,
+	withIntervalLineDashVaryBy,
+	withIntervalLineSettings,
+	type IntervalLineSettings,
+} from "./intervalLineStyle"
 import { resolveIntervalPlan } from "./intervals"
 import {
+	isMarkSwatchChannel,
 	LEGEND_CHANNELS,
 	legendTitleChannels,
 	mirroredVisualName,
@@ -94,6 +101,7 @@ import {
 	swatchShapePatch,
 	swatchSizePatch,
 } from "./legendEdits"
+import { naturalSwatchShape } from "./legendSwatchControls"
 import { partPaletteKind } from "./markParts"
 import { MODULATION_SLOT_REGISTRY, MODULATION_SLOTS_KEY } from "./modulationSlots"
 import { UNTITLED_VISUAL_NAME } from "./nameUniqueness"
@@ -570,6 +578,16 @@ export const applySettingEffects = (
 		v.encodings = interval.visual.encodings
 		setConfigs(interval.visual.channelConfigs)
 		for (const p of interval.problems) problems.push(p)
+		// The Interval line's cap and dash follow-ons, stored sparse as the
+		// Interval / Pattern panels store them (`withIntervalLineSettings`):
+		// a value sent at its untouched state ("round", false, null, {}) drops.
+		const sentLine = INTERVAL_LINE_SETTING_KEYS.filter((k) => has(patch, "channelConfigs", "interval", k))
+		if (sentLine.length > 0) {
+			const iv = configs().interval ?? {}
+			const next: Partial<IntervalLineSettings> = {}
+			for (const k of sentLine) Object.assign(next, { [k]: iv[k] })
+			setConfigs(withIntervalLineSettings(configs(), next))
+		}
 	}
 	if (
 		has(patch, "channelConfigs", "length", "segmentThicknessField") &&
@@ -1028,7 +1046,19 @@ export const applySettingEffects = (
 			if (isObj(shapes))
 				for (const ch of Object.keys(shapes) as SwatchShapeChannel[]) {
 					const shape = legend.swatchShapes?.[ch]
-					if (shape !== undefined) legend = { ...legend, ...swatchShapePatch(legend, ch, shape, theme) }
+					// A mark legend starts from its mark's own form, as the
+					// panel's picker does (`naturalSwatchShape`, of the key).
+					const auto = isMarkSwatchChannel(ch)
+						? naturalSwatchShape([ch], {
+								glyphMarks: mode.canvas.shapeRole === "glyph",
+								marksShape: v.channelConfigs.defaultShape ?? 0,
+							})
+						: undefined
+					if (shape !== undefined)
+						legend = {
+							...legend,
+							...swatchShapePatch(legend, ch, auto !== undefined && shape === "rect" ? null : shape, theme, auto),
+						}
 				}
 			const sizes = sent(legendSent, "swatchSizes")
 			if (isObj(sizes))
