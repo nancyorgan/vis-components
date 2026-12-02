@@ -211,6 +211,12 @@ const upload = async (page: Page, name: string, csv: string) => {
 
 const quickStart = (page: Page, label: string) => page.getByRole("button", { name: label, exact: true }).first()
 
+/** The first autosave of a new visual (800 ms after the last change) moves
+ *  `/editor/new` to `/editor/<id>`, and that route change mounts the editor
+ *  afresh: an options panel opened before it closes again. Read the panel
+ *  only once the move has landed, or the read races it. */
+const waitForFirstSave = (page: Page) => page.waitForURL((url) => /^\/editor\/(?!new$)[^/]+$/.test(url.pathname))
+
 /** The Interval panel's pairs as headed and picked, in slot order. */
 const intervalGroups = async (page: Page): Promise<Array<[string, string, string]>> => {
 	const encodings = page.locator("#aside-section-encodings")
@@ -258,6 +264,7 @@ for (const file of FILES) {
 
 				await upload(page, file.name, file.csv)
 				await quickStart(page, click.button).click()
+				await waitForFirstSave(page)
 				await page.waitForTimeout(600)
 				await page.screenshot({ path: fullScreenshotPath, fullPage: false })
 				const issues = await collectIssues(page)

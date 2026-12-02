@@ -112,6 +112,48 @@ describe("serializeEmbedCapture: an explicit root (the editor's figure)", () => 
 	})
 })
 
+describe("serializeEmbedCapture: legend swatch text", () => {
+	it("pins the legend's font onto a swatch's own text (the data-label color legend's \"Aa\")", () => {
+		// MarkSwatch draws "Aa" with no font-family: on screen it inherits
+		// the legend's font from the HTML. The cloned swatch <svg> leaves that
+		// CSS behind, so the export drew it in the renderer's default serif.
+		document.body.innerHTML = `
+			<div data-export-root>
+				<svg id="${PLOT_SVG_ID}" width="400" height="300"></svg>
+				<div data-legend-root style="font-family: Fraunces, serif; font-style: italic">
+					<svg width="24" height="16" data-part-swatch="">
+						<text x="12" y="8" fill="#BD002C" font-size="12" font-weight="700">Aa</text>
+					</svg>
+				</div>
+			</div>`
+		const root = document.querySelector<HTMLElement>("[data-export-root]")!
+		stubRect(root, { left: 0, top: 0, width: 520, height: 300 })
+		stubRect(root.querySelector(`#${PLOT_SVG_ID}`)!, {
+			left: 0,
+			top: 0,
+			width: 400,
+			height: 300,
+		})
+		stubRect(root.querySelector("[data-part-swatch]")!, {
+			left: 420,
+			top: 20,
+			width: 24,
+			height: 16,
+		})
+
+		const out = serializeEmbedCapture(document)
+		expect(out).not.toBeNull()
+		const aa = /<text[^>]*>Aa<\/text>/.exec(out!)?.[0] ?? ""
+		expect(aa).toMatch(/font-family="Fraunces, serif"/)
+		expect(aa).toMatch(/font-style="italic"/)
+		// The swatch's own weight and size are kept, not overwritten.
+		expect(aa).toMatch(/font-weight="700"/)
+		expect(aa).toMatch(/font-size="12"/)
+		// The live legend is untouched.
+		expect(root.querySelector("[data-part-swatch] text")!.hasAttribute("font-family")).toBe(false)
+	})
+})
+
 describe("serializeEmbedCapture: included data table", () => {
 	it("redraws the table's text and paints a bottom-only border as an edge, not an outline", () => {
 		document.body.innerHTML = `

@@ -299,6 +299,41 @@ export const parseLinearGradient = (bgImage: string): ParsedGradient | null => {
 
 const BORDER_SIDES = ["top", "right", "bottom", "left"] as const
 
+/** Pin the font each `<text>` / `<tspan>` of a live inline swatch `<svg>`
+ * resolves to onto its clone. A swatch's text — the "Aa" of a data-label
+ * color legend, a custom text glyph — sets no family of its own: it
+ * inherits the legend's font from the HTML around it. The clone leaves that
+ * CSS behind, so without this the image draws it in the renderer's default
+ * face (a serif) and `embedFontsInSvg` never sees the family to inline.
+ * `live` and `clone` are the same markup, so their texts pair up in
+ * document order. Only what the swatch leaves to inheritance is pinned: a
+ * font attribute the swatch sets itself (on the text or an ancestor inside
+ * the swatch) already travels with the clone. Run it BEFORE the clone is
+ * attached, so that lookup stops at the swatch's own root. */
+const pinSwatchFonts = (
+	live: Element,
+	clone: Element,
+	view: Pick<Window, "getComputedStyle">
+): void => {
+	const liveTexts = live.querySelectorAll("text, tspan")
+	if (liveTexts.length === 0) return
+	const cloneTexts = clone.querySelectorAll("text, tspan")
+	for (let i = 0; i < liveTexts.length; i++) {
+		const target = cloneTexts[i]
+		if (!target) continue
+		const style = view.getComputedStyle(liveTexts[i])
+		const pin = (attr: string, value: string) => {
+			if (value && !target.closest(`[${attr}]`)) target.setAttribute(attr, value)
+		}
+		// Single quotes, as stampResolvedFonts writes them: computed stacks
+		// quote names with `"`, which would end the attribute.
+		pin("font-family", style.fontFamily.replaceAll('"', "'"))
+		pin("font-weight", style.fontWeight)
+		pin("font-size", style.fontSize)
+		if (style.fontStyle !== "normal") pin("font-style", style.fontStyle)
+	}
+}
+
 /** Recreate an HTML subtree — the legend, or the data table an export
  * includes — as SVG primitives appended to `wrapper`: inline swatch <svg>s
  * are cloned wholesale (their pattern defs are self-contained),
@@ -513,6 +548,7 @@ const appendHtmlCapture = (
 			nested.setAttribute("width", String(r.width))
 			nested.setAttribute("height", String(r.height))
 			nested.removeAttribute("id")
+			pinSwatchFonts(el, nested, view)
 			if (inherited < 1) {
 				nested.setAttribute("opacity", String(inherited))
 			}

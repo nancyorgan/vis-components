@@ -390,11 +390,11 @@ export const Legend = ({
 								: s.kind === "combined"
 									? `combined:${s.field}:${s.titleChannel ?? s.channels[0]}`
 									: s.kind === "interval"
-										? `interval:${s.highlightField}`
+										? `interval:${s.highlightField}:${s.legendKey}`
 										: s.kind === "thickness"
-											? `thickness:${s.highlightField}`
+											? `thickness:${s.highlightField}:${s.legendKey}`
 											: s.kind === "part"
-												? `part:${s.highlightField}`
+												? `part:${s.highlightField}:${s.legendKey}`
 												: `slot:${s.legendKey}`
 						// Categorical sections publish their field so each entry can
 						// highlight matching marks on hover. Quantitative / temporal

@@ -111,6 +111,10 @@ const freePort = (): Promise<number> =>
 		})
 	})
 
+/** How long the server gets to answer before the test gives up with its
+ *  log, rather than hanging until the test's own timeout. */
+const SERVER_READY_MS = 15_000
+
 const startVisServer = async (publishDir: string, staticPort: number) => {
 	const port = await freePort()
 	return new Promise<{ child: ChildProcess; port: number }>((resolve, reject) => {
@@ -126,19 +130,44 @@ const startVisServer = async (publishDir: string, staticPort: number) => {
 			},
 			stdio: ["ignore", "pipe", "pipe"],
 		})
-		let out = ""
-		child.stdout?.on("data", (chunk: Buffer) => {
-			out += chunk.toString()
-			if (out.includes("listening on port")) resolve({ child, port })
-		})
-		let err = ""
-		child.stderr?.on("data", (chunk: Buffer) => {
-			err += chunk.toString()
-		})
-		child.on("error", reject)
-		child.on("exit", (code) =>
-			reject(new Error(`server exited early (${code}): ${err}`))
-		)
+		let log = ""
+		const collect = (chunk: Buffer) => {
+			log += chunk.toString()
+		}
+		child.stdout?.on("data", collect)
+		child.stderr?.on("data", collect)
+		let settled = false
+		const fail = (error: Error) => {
+			if (settled) return
+			settled = true
+			reject(error)
+		}
+		child.on("error", fail)
+		child.on("exit", (code) => fail(new Error(`server exited early (${code}): ${log}`)))
+		// Ready means answering HTTP (`/alive`, the server's liveness route),
+		// not a log line's wording: waiting for "listening on port" hung
+		// until the test timeout once the line became "listening on all
+		// interfaces, port N" (VIS_HOST).
+		const deadline = Date.now() + SERVER_READY_MS
+		const poll = async () => {
+			if (settled) return
+			try {
+				if ((await fetch(`http://localhost:${port}/alive`)).ok) {
+					settled = true
+					resolve({ child, port })
+					return
+				}
+			} catch {
+				// Not listening yet.
+			}
+			if (Date.now() > deadline) {
+				child.kill()
+				fail(new Error(`server not answering on port ${port} after ${SERVER_READY_MS} ms: ${log}`))
+				return
+			}
+			setTimeout(() => void poll(), 100)
+		}
+		void poll()
 	})
 }
 
