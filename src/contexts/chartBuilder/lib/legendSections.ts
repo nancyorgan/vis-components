@@ -58,7 +58,7 @@ import {
 	intervalEndsType,
 	withIntervalEndsFields,
 } from "./intervalEnds"
-import { resolveIntervalPlan } from "./intervals"
+import { resolveIntervalPlan, type IntervalThicknessTheme } from "./intervals"
 import { INTERVALS_KEY } from "./intervalsVariable"
 import { resolveComputedOverlay } from "./computedOverlay"
 import { isPureDensityCurve, sizeSections, type PartsContext } from "./markParts"
@@ -67,6 +67,7 @@ import {
 	outlineSwatchRadius,
 	thicknessLegendMembers,
 	thicknessPaintNeutral,
+	type NeutralPaints,
 	type ThicknessLegendKey,
 	type ThicknessLegendMember,
 	type ThicknessStroke,
@@ -120,7 +121,7 @@ import {
 	partMemberVaries,
 	partLineWidth,
 	partProbes,
-	partSectionPaintsNeutral,
+	partSectionNeutralPaints,
 	type PartLegendKey,
 	type PartLegendMember,
 } from "./partLegend"
@@ -477,42 +478,61 @@ export const sectionLegendKeys = (s: SectionInfo): LegendChannel[] => {
 	return [...new Set([...own, ...sectionThroughKeys(s), ...folded])]
 }
 
-/** A mark legend's own section paints something in the neutral color — the
- *  legend's swatch color, what every swatch with no color encoding draws in
- *  — so its swatch subsection offers that color ("Swatch color", the shared
- *  `auxLegendSwatchColor`): a thickness whose stroke, or the marks' fill
+/** Which paints of a mark legend's own section are the neutral color — what
+ *  every swatch with no color encoding draws in: the legend's swatch color
+ *  for a FILL, the dark legend stroke for a STROKE
+ *  (`resolveLegendNeutralStroke`) — so its swatch subsection offers that
+ *  color ("Swatch color", the shared `auxLegendSwatchColor`) and shows the
+ *  default of what it paints: a thickness whose stroke, or the marks' fill
  *  under it, varies by another variable's color (`thicknessPaintNeutral`);
  *  an interval section's line whose color does (`intervalLineColorNeutral`);
- *  a part whose color does (`partSectionPaintsNeutral`). `configs` are the
+ *  a part whose color does (`partSectionNeutralPaints`). `configs` are the
  *  RENDER configs. */
-export const sectionPaintsNeutral = (
+export const sectionNeutralPaints = (
 	s: SectionInfo,
 	args: { configs: ChannelConfigs; encodings: Pick<Encodings, "hue" | "outlineHue">; glyphMarks: boolean }
-): boolean => {
+): NeutralPaints => {
 	const { configs, encodings, glyphMarks } = args
 	if (s.kind === "thickness") {
 		const n = thicknessPaintNeutral({ configs, encodings })
-		return s.members.some((m) =>
-			m.stroke === "outline" ? n.outline || n.fill : m.stroke === "line" ? n.line : n.fill
-		)
+		return {
+			// The marks' fill behind an outline.
+			fill: s.members.some((m) => m.stroke === "outline" && n.fill),
+			// The outline, the line, a segment (drawn in the marks' fill).
+			stroke: s.members.some((m) =>
+				m.stroke === "outline" ? n.outline : m.stroke === "line" ? n.line : n.fill
+			),
+		}
 	}
 	if (s.kind === "interval")
-		return (
-			s.members.some((m) => m.side === "line") &&
-			intervalLineColorNeutral(configs.colorSlots?.intervalLine, {
-				field: s.highlightField,
-				byIntervals: s.highlightField === INTERVALS_KEY,
-			})
-		)
+		return {
+			fill: false,
+			stroke:
+				s.members.some((m) => m.side === "line") &&
+				intervalLineColorNeutral(configs.colorSlots?.intervalLine, {
+					field: s.highlightField,
+					byIntervals: s.highlightField === INTERVALS_KEY,
+				}),
+		}
 	if (s.kind === "part")
-		return partSectionPaintsNeutral({
+		return partSectionNeutralPaints({
 			families: [...new Set(s.members.map((m) => m.family))],
 			configs,
 			encodings,
 			field: s.highlightField,
 			glyphMarks,
 		})
-	return false
+	return { fill: false, stroke: false }
+}
+
+/** A mark legend's own section paints something in the neutral color
+ *  (`sectionNeutralPaints`). */
+export const sectionPaintsNeutral = (
+	s: SectionInfo,
+	args: Parameters<typeof sectionNeutralPaints>[1]
+): boolean => {
+	const n = sectionNeutralPaints(s, args)
+	return n.fill || n.stroke
 }
 
 /** Every channel a section's swatches depict (see legendSwatchControls):
@@ -652,6 +672,10 @@ export type PlanLegendSectionsInput = {
 	 *  so pure callers/tests can omit it (then only per-visual choices
 	 *  count). */
 	swatchTheme?: LegendSwatchThemeDefaults
+	/** The theme's Interval line thickness defaults, for an interval
+	 *  thickness "Vary by"'s untouched levels (`intervalLineDefaultWidth`).
+	 *  Optional so pure callers/tests can omit it (then 3 / 1 px). */
+	intervalTheme?: IntervalThicknessTheme | null
 	/** The theme's legend box margins (`Theme.legendPadding`), the live
 	 *  fallback for each side the visual hasn't set. Optional: absent sides
 	 *  are automatic. */
@@ -715,6 +739,7 @@ export const planLegendSections = ({
 	insideSize,
 	levelOrders,
 	swatchTheme,
+	intervalTheme,
 	themePadding,
 	measureText,
 	dataLabels,
@@ -1143,6 +1168,7 @@ export const planLegendSections = ({
 			stored: storedConfigs ?? configs,
 			patternField: storedEncodings.pattern?.field ?? null,
 			levelsOf,
+			theme: intervalTheme,
 		}).filter((m) => !legendCfg.hidden[INTERVAL_LEGEND_KEYS[m.side]])
 		const keyOf = (m: IntervalLegendMember): LegendChannel => INTERVAL_LEGEND_KEYS[m.side]
 		for (const group of groupIntervalLegendMembers(members)) {

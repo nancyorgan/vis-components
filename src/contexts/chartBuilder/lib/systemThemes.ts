@@ -379,11 +379,11 @@ export const SYSTEM_LIGHT_THEME: SavedTheme = {
 
 /** Dark overrides of `SYSTEM_THEME_STYLE`: every ink that is black in the
  * light theme goes near-white, plus per-axis gridlines, the annotation text
- * box fill, map leader lines and map no-data colors that the light theme
- * leaves unset. The data table swaps the light theme's pink header fill and
- * stripe color (they'd sit on a navy chart) for a solid near-white header
- * rule, and lets the body font, weight and header size follow the table text
- * again. */
+ * box fill, map leader lines, map no-data colors and the legends' neutral
+ * stroke that the light theme leaves unset. The data table swaps the light
+ * theme's pink header fill and stripe color (they'd sit on a navy chart)
+ * for a solid near-white header rule, and lets the body font, weight and
+ * header size follow the table text again. */
 const DARK_THEME_STYLE: Partial<Theme> = {
 	dataLabelsColor: DARK_INK,
 	xGridlineColor: DARK_INK,
@@ -397,6 +397,10 @@ const DARK_THEME_STYLE: Partial<Theme> = {
 	annotationTextBoxFillColor: DARK_BG,
 	annotationTextBoxBorderColor: DARK_INK,
 	mapLeaderLineColor: DARK_INK,
+	// A legend stroke with no color encoding (the Shape legend's glyph
+	// outlines, a thickness / part / interval legend's neutral lines): the
+	// built-in dark stroke would vanish on the navy background.
+	legendNeutralStroke: DARK_INK,
 	// No-data map regions: the built-in stone-200 fill would glare on the navy
 	// background, so a dark stone fill with a lighter stone pattern ink.
 	mapNoDataFill: "#44403c", // stone-700

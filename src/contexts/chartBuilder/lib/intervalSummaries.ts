@@ -60,8 +60,10 @@
  *  7. Business words: q1–q4 side by side are quarters, not quartiles (q1 /
  *     q3 count only alongside a min, max or median); a stem with two or more
  *     sibling columns ending in non-role words (`sales_ne`, `sales_sw`) is a
- *     category, so `sales_se` is no standard error; "pm" beside "am" is a
- *     time of day. The columns a guard speaks for take no part in rule 9.
+ *     category, so `sales_se` is no standard error by name; "pm" beside "am"
+ *     is a time of day. The quarters and am / pm take no part in rule 9;
+ *     the siblings are merely role-less, so rule 9 judges them by their
+ *     values (an accepted risk, as for any unrecognised name).
  *  8. A candlestick's direction: an existing column of exactly two values
  *     that tells "close above open" on every row. It only picks a Color
  *     column (without one the chart is an OHLC), so it stays strict. A set
@@ -69,11 +71,12 @@
  *  9. Values alone (`valueSummaries`): quantitative columns with no role,
  *     no guard, in no summary the names found, and not named as something
  *     else (an id or code, a coordinate, a year — by name or by whole
- *     values 1800–2200 —, one of three or more names that differ in one
- *     category word: `pct_white`, `pct_black`, `pct_other`). Columns in ONE
- *     order on every row (zero exceptions, strictly on one row, at least
- *     `MIN_ROWS` rows), of one format, within 100× and never a rate beside a
- *     count are a summary by their count (see `valueSummaries`).
+ *     values 1800–2200). A name the rules don't know never blocks:
+ *     look-alike names (`pct_white`, `pct_black`, `pct_other`) are left to
+ *     the values, an accepted risk. Columns in ONE order on every row (zero
+ *     exceptions, strictly on one row, at least `MIN_ROWS` rows), of one
+ *     format, within 100× and never a rate beside a count are a summary by
+ *     their count (see `valueSummaries`).
  *
  * Cost: rules 1–8 read names only, so a data set with no role and fewer
  * than two free quantitative columns stops without reading a row. Each
@@ -483,13 +486,17 @@ const columnOf = (field: Field, index: number, type: FieldType): Column => {
 	}
 }
 
-/** Business-word guards (rule 7), applied to the columns in place. A
- * column a guard speaks for is marked `guarded`, so the values can't make
- * it a summary either (`valueSummaries`). */
+/** Business-word guards (rule 7), applied to the columns in place. The
+ * quarters and am / pm guards mark the columns they speak for `guarded`, so
+ * the values can't make them a summary either (`valueSummaries`). The
+ * sibling rule only declines a ROLE: its columns are left role-less, and
+ * role-less columns are the values' to judge like any other. */
 const applyNameGuards = (columns: Column[], all: readonly Column[]): void => {
 	// Siblings: a role word whose place, in a name with a stem, is taken by
-	// non-role words in two or more other columns is a category label — and
-	// so are those siblings.
+	// non-role words in two or more other columns is a category label, not a
+	// role (`sales_se` beside `sales_ne` / `sales_sw` is no standard error) —
+	// by name. An unrecognised name never blocks, so the columns stay free
+	// for the values (rule 9).
 	for (const c of columns) {
 		if (!c.role || c.tokens.length < 2) continue
 		const siblings: Column[] = []
@@ -507,11 +514,11 @@ const applyNameGuards = (columns: Column[], all: readonly Column[]): void => {
 		}
 		// "pm" beside "am" is the afternoon (and "am" the morning).
 		const afternoon = c.role.kind === "spread" && c.tokens[c.roleAt] === "pm" && am.length > 0
-		if (siblings.length >= 2 || afternoon) {
+		if (afternoon) {
 			c.role = null
 			c.guarded = true
-			for (const s of afternoon ? am : siblings) s.guarded = true
-		}
+			for (const s of am) s.guarded = true
+		} else if (siblings.length >= 2) c.role = null
 	}
 	// Quarters: q1–q4 side by side are quarters; q1 / q3 are quartiles only
 	// alongside a min, max or median of the same stem.
@@ -886,33 +893,6 @@ const MAX_GROUP = 1 + 2 * MAX_PAIRS
 const MAX_VALUE_COLUMNS = 60
 /** The first order check reads an even sample of at most this many rows. */
 const SAMPLE_ROWS = 1000
-
-/** A word that can name a category: two letters or more (`ne`, `white`) —
- * not a letter or a number, which number columns (`col_a`, `x1`). */
-const isCategoryWord = (t: string | undefined): boolean => !!t && /^[a-z]{2,}$/.test(t)
-
-/** Three or more names that differ in one word only, each a category word
- * (`pct_white`, `pct_black`, `pct_other`; `commercial_rate`,
- * `medicare_rate`, `medicaid_rate`): one measure per category — the
- * sibling rule of the names (rule 7) — not one summary. */
-const inCategoryFamily = (c: Column, all: readonly Column[]): boolean => {
-	if (c.tokens.length < 2) return false
-	for (let at = 0; at < c.tokens.length; at++) {
-		if (!isCategoryWord(c.tokens[at])) continue
-		let members = 1
-		for (const other of all) {
-			if (other === c || other.tokens.length !== c.tokens.length) continue
-			if (other.tokens[at] === c.tokens[at] || !isCategoryWord(other.tokens[at])) continue
-			let same = true
-			for (let i = 0; i < c.tokens.length && same; i++) {
-				if (i !== at && other.tokens[i] !== c.tokens[i]) same = false
-			}
-			if (same) members++
-		}
-		if (members >= 3) return true
-	}
-	return false
-}
 
 /** A free column as the values path reads it: an even sample of its cells
  * first, the whole column (`Values`) only once a sample says it may be in
@@ -1436,16 +1416,16 @@ export const detectIntervalSummaries = (
 
 	// Values alone (rule 9), over the columns the names left: no role, no
 	// guard, in no summary the names found (names win), and not named as
-	// something else — an identifier or code, a coordinate, a year, one of a
-	// family of categories.
+	// something else — an identifier or code, a coordinate, a year. Names
+	// the rules don't know (look-alikes such as `pct_white` / `pct_black`
+	// included) never block.
 	const used = new Set(summaries.flatMap(summaryFields))
 	const unnamed = numeric.filter(
 		(c) =>
 			c.role === null &&
 			!c.guarded &&
 			!used.has(c.name) &&
-			!c.tokens.some((t) => ID_WORDS.has(t) || COORDINATE_WORDS.has(t) || YEAR_NAME_WORDS.has(t)) &&
-			!inCategoryFamily(c, all)
+			!c.tokens.some((t) => ID_WORDS.has(t) || COORDINATE_WORDS.has(t) || YEAR_NAME_WORDS.has(t))
 	)
 	const fromValues = valueSummaries(all, unnamed, rows, values)
 

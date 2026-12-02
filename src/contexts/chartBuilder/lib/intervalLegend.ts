@@ -40,6 +40,7 @@ import {
 	intervalDrawsFill,
 	intervalDrawsLine,
 	type IntervalPlan,
+	type IntervalThicknessTheme,
 } from "./intervals"
 import {
 	INTERVALS_KEY,
@@ -100,8 +101,11 @@ export const intervalLegendMembers = (args: {
 	/** A variable's levels in the Size section's order, for the thickness
 	 *  "Vary by" (`fieldLevels`). Omitted = no thickness member. */
 	levelsOf?: (name: string) => string[]
+	/** The theme's Interval line thickness defaults, for the thickness's
+	 *  untouched levels (`intervalLineDefaultWidth`). */
+	theme: IntervalThicknessTheme | null | undefined
 }): IntervalLegendMember[] => {
-	const { plan, stored, patternField, levelsOf } = args
+	const { plan, stored, patternField, levelsOf, theme } = args
 	if (!plan) return []
 	const active = new Set(intervalsActiveParts(stored, plan))
 	const out: IntervalLegendMember[] = []
@@ -152,6 +156,7 @@ export const intervalLegendMembers = (args: {
 						shape: stored.shape,
 						byIntervals: active.has("lineWidth"),
 						levelsOf,
+						theme,
 					})
 				: null
 			if (width && thicknessVaries(width.levels))
@@ -192,9 +197,9 @@ export const intervalLegendLevels = (
 
 /** The Interval line's color says nothing in a section on another variable:
  *  while it varies by a variable (or by Intervals) that is not the
- *  section's, a line swatch draws in the neutral color — the legend's
- *  swatch color — since a color there would claim a meaning it doesn't
- *  have. `lineSlot` is the RENDER config's (an untouched line follows
+ *  section's, a line swatch draws in the neutral color — the dark legend
+ *  stroke (`resolveLegendNeutralStroke`), or the visual's "Swatch color" —
+ *  since a color there would claim a meaning it doesn't have. `lineSlot` is the RENDER config's (an untouched line follows
  *  Color's variable there). */
 export const intervalLineColorNeutral = (
 	lineSlot: { field?: string | null; measureSource?: string | null } | undefined,

@@ -199,10 +199,17 @@ describe("detectIntervalSummaries — the verdict table's counter-examples", () 
 		expect(summariesOf({ region: ["a", "b", "c"], "2019": [1, 2, 3], "2024": [4, 5, 6] })).toEqual([])
 	})
 
-	it("pct_white / pct_black / pct_other summing to 100", () => {
+	it("pct_white / pct_black / pct_other summing to 100: in one order on every row, the values find a range (an accepted risk)", () => {
 		expect(
 			summariesOf({ pct_white: [60, 50, 70, 40], pct_black: [30, 30, 20, 40], pct_other: [10, 20, 10, 20] })
-		).toEqual([])
+		).toEqual<IntervalSummary[]>([
+			{
+				kind: "limits",
+				center: "pct_black",
+				pairs: [{ from: "pct_other", to: "pct_white" }],
+				fromValues: true,
+			},
+		])
 	})
 
 	it("sales_2022 / 2023 / 2024: three time columns are no dumbbell", () => {
@@ -238,15 +245,30 @@ describe("detectIntervalSummaries — the verdict table's counter-examples", () 
 	})
 
 	it("sales plus sales_ne / nw / sw / se: se is a region, not a standard error", () => {
-		expect(
-			summariesOf({
-				sales: [100, 120, 140, 160],
-				sales_ne: [30, 35, 40, 45],
-				sales_nw: [20, 25, 30, 35],
-				sales_sw: [25, 30, 35, 40],
-				sales_se: [25, 30, 35, 40],
-			})
-		).toEqual([])
+		const s = summariesOf({
+			sales: [100, 120, 140, 160],
+			sales_ne: [30, 35, 40, 45],
+			sales_nw: [20, 25, 30, 35],
+			sales_sw: [25, 30, 35, 40],
+			sales_se: [25, 30, 35, 40],
+		})
+		// By name: no sales ± sales_se, nothing at all.
+		expect(s.filter((x) => !x.fromValues)).toEqual([])
+		expect(s.some((x) => x.kind === "plusMinus")).toBe(false)
+		// The sibling rule only declines the role: the columns are role-less,
+		// and these happen to keep one order on every row, so the values find
+		// them (an accepted false positive, as for any unrecognised name).
+		expect(s).toEqual<IntervalSummary[]>([
+			{
+				kind: "limits",
+				center: null,
+				pairs: [
+					{ from: "sales_sw", to: "sales_ne" },
+					{ from: "sales_nw", to: "sales" },
+				],
+				fromValues: true,
+			},
+		])
 	})
 
 	it("five ordered columns a–e: no names, so the values make the box (formerly a deliberate miss)", () => {
@@ -633,9 +655,24 @@ describe("detectIntervalSummaries — values alone (names OR values)", () => {
 		expect(summariesOf({ clinic: ["a", "b", "c"], banda_inf: [4, 5, 6], banda_sup: [6, 7, 9] })).toEqual([
 			{ kind: "limits", center: null, pairs: [{ from: "banda_inf", to: "banda_sup" }], fromValues: true },
 		])
-		// Letters and numbers number columns; they never make a category family.
 		expect(summariesOf({ col_a: [1, 2, 3], col_b: [2, 3, 4], col_c: [3, 4, 5] })).toEqual([
 			{ kind: "limits", center: "col_b", pairs: [{ from: "col_a", to: "col_c" }], fromValues: true },
+		])
+	})
+
+	it("look-alike names never block, the accepted false positives included", () => {
+		expect(summariesOf({ pct_white: [60, 50, 70], pct_black: [30, 30, 20], pct_other: [10, 20, 10] })).toEqual([
+			{ kind: "limits", center: "pct_black", pairs: [{ from: "pct_other", to: "pct_white" }], fromValues: true },
+		])
+		expect(
+			summariesOf({ commercial_rate: [30, 32, 35], medicare_rate: [20, 21, 22], medicaid_rate: [10, 11, 12] })
+		).toEqual([
+			{
+				kind: "limits",
+				center: "medicare_rate",
+				pairs: [{ from: "medicaid_rate", to: "commercial_rate" }],
+				fromValues: true,
+			},
 		])
 	})
 
@@ -711,12 +748,20 @@ describe("detectIntervalSummaries — values alone (names OR values)", () => {
 		expect(s).toEqual([{ kind: "limits", center: "mean", pairs: [{ from: "lower", to: "upper" }] }])
 	})
 
-	it("the names' guards hold: quarters, a category family, am / pm, ids, coordinates, years", () => {
-		expect(summariesOf({ q1_sales: [1, 2, 3], q2_sales: [2, 3, 4], q3_sales: [3, 4, 5] })).toEqual([])
-		expect(summariesOf({ pct_white: [60, 50, 70], pct_black: [30, 30, 20], pct_other: [10, 20, 10] })).toEqual([])
+	it("the sibling rule declines a role by name, never the values: banda_inf / banda_est / banda_sup", () => {
+		// `est` is a center word, but beside two siblings ending in other words
+		// it is a category label by name (rule 7, `sales_se` beside `sales_ne`
+		// / `sales_sw`) — and so role-less, which leaves all three to the
+		// values: the estimate inside its bands.
 		expect(
-			summariesOf({ commercial_rate: [30, 32, 35], medicare_rate: [20, 21, 22], medicaid_rate: [10, 11, 12] })
-		).toEqual([])
+			summariesOf({ clinic: ["a", "b", "c"], banda_inf: [4, 5, 6], banda_est: [5, 6, 8], banda_sup: [6, 7, 9] })
+		).toEqual([
+			{ kind: "limits", center: "banda_est", pairs: [{ from: "banda_inf", to: "banda_sup" }], fromValues: true },
+		])
+	})
+
+	it("the names' guards hold: quarters, am / pm, ids, coordinates, years", () => {
+		expect(summariesOf({ q1_sales: [1, 2, 3], q2_sales: [2, 3, 4], q3_sales: [3, 4, 5] })).toEqual([])
 		expect(summariesOf({ sales: [100, 120, 140], sales_am: [60, 70, 80], sales_pm: [40, 50, 60] })).toEqual([])
 		expect(summariesOf({ store_id: [1, 2, 3], visits: [40, 50, 60] })).toEqual([])
 		expect(summariesOf({ lat: [40, 41, 42], lon: [-100, -99, -98] })).toEqual([])

@@ -44,3 +44,28 @@ describe("DistributionRegressionSection — Intervals", () => {
 		expect(clear).toHaveBeenCalledWith("intervalFillColor", undefined)
 	})
 })
+
+describe("DistributionRegressionSection — Interval thicknesses", () => {
+	const box = (label: string) => screen.getByLabelText(label) as HTMLInputElement
+
+	it("empty by default, the built-in 3 px stroke and 1 px outline as placeholders", () => {
+		mount()
+		expect(box("Line thickness").value).toBe("")
+		expect(box("Line thickness").placeholder).toBe("3")
+		expect(box("Outline thickness").value).toBe("")
+		expect(box("Outline thickness").placeholder).toBe("1")
+	})
+
+	it("writes a typed thickness, each to its own field; emptying clears it", () => {
+		const set = mount()
+		fireEvent.change(box("Line thickness"), { target: { value: "2" } })
+		expect(set).toHaveBeenCalledWith("intervalLineThickness", 2)
+		fireEvent.change(box("Outline thickness"), { target: { value: "1.5" } })
+		expect(set).toHaveBeenCalledWith("intervalOutlineThickness", 1.5)
+		cleanup()
+		const clear = mount({ ...THEME, intervalLineThickness: 4 })
+		expect(box("Line thickness").value).toBe("4")
+		fireEvent.change(box("Line thickness"), { target: { value: "" } })
+		expect(clear).toHaveBeenCalledWith("intervalLineThickness", undefined)
+	})
+})

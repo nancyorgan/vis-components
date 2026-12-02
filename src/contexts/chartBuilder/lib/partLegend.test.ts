@@ -22,6 +22,7 @@ import {
 	partLegendLabel,
 	partLineWidth,
 	partMemberVaries,
+	partSectionNeutralPaints,
 	partSectionPaintsNeutral,
 	partSlotFields,
 } from "./partLegend"
@@ -447,6 +448,16 @@ describe("the neutral color", () => {
 		expect(neutral(["line"])).toBe(false)
 		expect(neutral(["areaPointOutline"], "region")).toBe(true)
 		expect(neutral(["dataLabels"], "region")).toBe(false)
+	})
+	it("which neutral paint: a line or an outline is a STROKE, a point over a Color-varied fill a FILL", () => {
+		const paints = (families: Parameters<typeof partSectionNeutralPaints>[0]["families"], hue?: string) =>
+			partSectionNeutralPaints({ ...args(baseConfigs(), "priority", hue), families, glyphMarks: true })
+		expect(paints(["line"], "region")).toEqual({ fill: false, stroke: true })
+		expect(paints(["line"])).toEqual({ fill: false, stroke: false })
+		// The point's outline is the marks' one outline color, but the marks'
+		// fill it is drawn around varies by Color's variable.
+		expect(paints(["areaPointOutline"], "region")).toEqual({ fill: true, stroke: false })
+		expect(paints(["dataLabels"], "region")).toEqual({ fill: false, stroke: false })
 	})
 	it("a line part's width is the chart's own, at its true width", () => {
 		expect(partLineWidth("line", baseConfigs({ connection: { thickness: 30 } as never }))).toBe(30)

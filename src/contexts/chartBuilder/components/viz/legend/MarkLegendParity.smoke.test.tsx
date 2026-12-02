@@ -12,9 +12,14 @@ import {
 	type ColorSlotConfig,
 	type DataLabelsConfig,
 } from "../../../lib/channelConfig"
-import { DEFAULT_LABELS_CONFIG, DEFAULT_LEGEND_CONFIG, type LegendConfig } from "../../../lib/labelsConfig"
+import {
+	DEFAULT_LABELS_CONFIG,
+	DEFAULT_LEGEND_CONFIG,
+	DEFAULT_LEGEND_NEUTRAL_STROKE,
+	type LegendConfig,
+} from "../../../lib/labelsConfig"
 import { CATEGORICAL_HUE_PALETTE } from "../../../lib/scales"
-import { LIGHT_THEME_BASE } from "../../../lib/systemThemes"
+import { LIGHT_THEME_BASE, SYSTEM_DARK_THEME, SYSTEM_LIGHT_THEME } from "../../../lib/systemThemes"
 import { emptyDataLabelsEncodings, emptyEncodings, type DataLabelsEncodings, type Encodings } from "../../../lib/types"
 import {
 	currentChannelConfigsAtom,
@@ -26,8 +31,10 @@ import {
 	currentFieldOverridesAtom,
 	currentLabelsAtom,
 	currentLegendConfigAtom,
+	currentThemeIdAtom,
 	loadedDatasetsAtom,
 	previewVersionIdAtom,
+	themesAtom,
 } from "../../../store/atoms"
 
 import { LabelsPanel } from "../../sidebar/LabelsPanel"
@@ -59,11 +66,17 @@ const mount = (
 		configs?: Partial<ChannelConfigs>
 		legend?: Partial<LegendConfig>
 		dataLabels?: { cfg?: Partial<DataLabelsConfig>; encodings: Partial<DataLabelsEncodings> }
+		/** A system theme to render under (none = the store's default). */
+		themeId?: string
 	}
 ) => {
 	installInMemoryLocalStorage()
 	const init = (s: TestStore) => {
 		snap = s
+		if (opts.themeId) {
+			s.set(themesAtom, [SYSTEM_LIGHT_THEME, SYSTEM_DARK_THEME])
+			s.set(currentThemeIdAtom, opts.themeId)
+		}
 		s.set(loadedDatasetsAtom, {
 			[ID]: buildDataset({
 				id: ID,
@@ -187,13 +200,40 @@ describe("the ordinary swatch settings apply", () => {
 
 	it("a thickness drawn in the neutral color offers the shared Swatch color, and draws in it", () => {
 		const opts = { encodings: { ...LINE, hue: { field: "region" } }, configs: thickness("tier", { Gold: 2, Silver: 6 }) }
+		const lineStrokes = (c: HTMLElement) =>
+			new Set([...c.querySelectorAll("[data-thickness-entry] line")].map((l) => l.getAttribute("stroke")))
+		// A neutral STROKE draws in the dark legend stroke (the Shape
+		// legend's), not the pale swatch color a fill takes.
 		const legend = mount("legend", opts)
-		const strokes = [...legend.querySelectorAll("[data-thickness-entry] line")].map((l) => l.getAttribute("stroke"))
-		expect(new Set(strokes)).toEqual(new Set([LIGHT_THEME_BASE.legendSwatchColor]))
+		expect(lineStrokes(legend)).toEqual(new Set([DEFAULT_LEGEND_NEUTRAL_STROKE]))
+		expect(lineStrokes(legend).has(LIGHT_THEME_BASE.legendSwatchColor)).toBe(false)
 		cleanup()
+		// The row shows that default as its placeholder, and is unchanged.
 		const panel = mount("legendPanel", opts)
 		fireEvent.click(within(panel).getByText("Line thickness swatch"))
-		expect(within(panel).getByLabelText("Swatch color")).toBeTruthy()
+		const row = within(panel).getByLabelText("Swatch color").closest("div")
+		const hex = row?.parentElement?.querySelector("input[type=text]") as HTMLInputElement | null
+		expect(hex?.value).toBe("")
+		expect(hex?.placeholder).toBe(DEFAULT_LEGEND_NEUTRAL_STROKE.toUpperCase())
+		cleanup()
+		// The visual's Swatch color still overrides it.
+		const own = mount("legend", { ...opts, legend: { auxLegendSwatchColor: "#ff0000" } })
+		expect(lineStrokes(own)).toEqual(new Set(["#ff0000"]))
+		cleanup()
+		// The theme's stroke governs it: the dark system theme's near-white.
+		const dark = mount("legend", { ...opts, themeId: SYSTEM_DARK_THEME.id })
+		expect(lineStrokes(dark)).toEqual(new Set([SYSTEM_DARK_THEME.legendNeutralStroke]))
+	})
+
+	it("the Shape legend's glyph outlines take the same theme stroke", () => {
+		const opts = { encodings: { x: { field: "day" }, y: { field: "value" }, shape: { field: "tier" } } }
+		const outlines = (c: HTMLElement) =>
+			new Set([...c.querySelectorAll("[data-legend-label]")].map((l) => l.parentElement?.querySelector("svg [stroke]")?.getAttribute("stroke")))
+		expect(outlines(mount("legend", opts))).toEqual(new Set([DEFAULT_LEGEND_NEUTRAL_STROKE]))
+		cleanup()
+		expect(outlines(mount("legend", { ...opts, themeId: SYSTEM_DARK_THEME.id }))).toEqual(
+			new Set([SYSTEM_DARK_THEME.legendNeutralStroke])
+		)
 	})
 
 	it("the data labels' color starts as Aa, and offers it among the shapes", () => {

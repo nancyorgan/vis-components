@@ -316,10 +316,10 @@ describe("members", () => {
 		const c = chart({ hue: "division", pairs: 2, drawAs: "errorBars", configs: { opacitySlots: { intervalFill: { field: "division", level: 1 } } } })
 		const p = resolveIntervalPlan(ScatterMode, c.encodings, c.stored, typeOf)
 		// Error bars draw no body.
-		expect(intervalLegendMembers({ plan: p, stored: c.stored, patternField: null })).toEqual([])
+		expect(intervalLegendMembers({ plan: p, stored: c.stored, patternField: null, theme: null })).toEqual([])
 		const lines = chart({ pairs: 2, configs: { pattern: { overrides: {}, inkColors: {}, intervalLineField: "division", intervalLineDashOverrides: { Medical: 1 } } as never } })
 		const lp = resolveIntervalPlan(ScatterMode, lines.encodings, lines.stored, typeOf)
-		expect(intervalLegendMembers({ plan: lp, stored: lines.stored, patternField: null })).toEqual([
+		expect(intervalLegendMembers({ plan: lp, stored: lines.stored, patternField: null, theme: null })).toEqual([
 			{ side: "line", kind: "dash", field: "division" },
 		])
 	})

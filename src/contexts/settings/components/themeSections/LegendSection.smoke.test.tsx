@@ -156,3 +156,24 @@ describe("LegendSection — layout, box, gradient defaults", () => {
 		expect(screen.getByLabelText("Border color")).toBeTruthy()
 	})
 })
+
+describe("LegendSection — the legends' neutral stroke", () => {
+	const hexBox = () => screen.getByLabelText("Stroke hex") as HTMLInputElement
+
+	it("empty by default, the dark stroke as its placeholder", () => {
+		mount()
+		expect(hexBox().value).toBe("")
+		expect(hexBox().placeholder).toBe("#1F2937")
+	})
+
+	it("writes a typed color, and emptying the box clears the field", () => {
+		const set = mount()
+		fireEvent.change(hexBox(), { target: { value: "#444444" } })
+		expect(set).toHaveBeenCalledWith("legendNeutralStroke", "#444444")
+		cleanup()
+		const clear = mount({ ...THEME, legendNeutralStroke: "#FAFAFA" })
+		expect(hexBox().value).toBe("#FAFAFA")
+		fireEvent.change(hexBox(), { target: { value: "" } })
+		expect(clear).toHaveBeenCalledWith("legendNeutralStroke", undefined)
+	})
+})

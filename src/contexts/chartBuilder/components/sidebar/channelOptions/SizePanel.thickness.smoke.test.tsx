@@ -5,7 +5,9 @@ import { buildDataset as buildDatasetFixture } from "../../../../../testSupport/
 import { afterEach, describe, expect, it } from "vitest"
 
 import { DEFAULT_LABELS_CONFIG } from "../../../lib/labelsConfig"
+import { SYSTEM_LIGHT_THEME } from "../../../lib/systemThemes"
 import { emptyEncodings, type Dataset, type Encodings } from "../../../lib/types"
+import { currentThemeIdAtom, themesAtom } from "../../../store/atoms"
 
 import { ConnectionOptionsPanel } from "./ConnectionOptionsPanel"
 import { IntervalOptionsPanel } from "./IntervalOptionsPanel"
@@ -354,6 +356,43 @@ describe("Size panel — Interval line Vary by", () => {
 		line = await openSection(await mount(), "Interval line")
 		fireEvent.change(line.getByLabelText("Vary by"), { target: { value: "region" } })
 		expect(savedShape(box).intervalLineWidthByValue).toEqual({ north: 1, south: 1 })
+	})
+
+	it("untouched, it shows and seeds the theme's thickness for its kind, undotted", async () => {
+		const theme = {
+			...SYSTEM_LIGHT_THEME,
+			id: "t-interval-thickness",
+			isSystem: false,
+			intervalLineThickness: 5,
+			intervalOutlineThickness: 2,
+		}
+		const mountThemed = async () => {
+			const { container } = render(
+				<TestProvider
+					initializeState={(st) => {
+						st.set(themesAtom, [theme])
+						st.set(currentThemeIdAtom, theme.id)
+					}}
+				>
+					<AreaOptionsPanel />
+				</TestProvider>
+			)
+			await new Promise((r) => setTimeout(r, 50))
+			return within(container)
+		}
+		const bars = seed(CAT, pairs())
+		let q = await mountThemed()
+		expect(dotted(q, "Interval line")).toBe(false)
+		let line = await openSection(q, "Interval line")
+		expect((line.getByLabelText("Thickness") as HTMLInputElement).value).toBe("5")
+		fireEvent.change(line.getByLabelText("Vary by"), { target: { value: "region" } })
+		expect(savedShape(bars).intervalLineWidthByValue).toEqual({ north: 5, south: 5 })
+		cleanup()
+		seed(CAT, pairs("box"))
+		q = await mountThemed()
+		line = await openSection(q, "Interval line")
+		expect((line.getByLabelText("Thickness") as HTMLInputElement).value).toBe("2")
+		expect(dotted(q, "Interval line")).toBe(false)
 	})
 
 	it("a stored variable that is gone from the data set reads as — none —", async () => {

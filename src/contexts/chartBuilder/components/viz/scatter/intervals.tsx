@@ -60,6 +60,7 @@ import {
 	intervalFillDefaultOpacity,
 	intervalHasWidth,
 	type IntervalPlan,
+	type IntervalThicknessTheme,
 } from "../../../lib/intervals"
 import {
 	intervalLineDashAt,
@@ -364,6 +365,9 @@ export type IntervalLayerArgs = {
 	yType: FieldType
 	channelConfigs: ChannelConfigs
 	aestheticScales: AestheticScales
+	/** The theme's Interval line thickness defaults: the line's thickness
+	 *  while the chart sets none (`intervalLineDefaultWidth`). */
+	theme: IntervalThicknessTheme | null
 	/** The encodings a point reads, for the ones that vary a Segment's ends
 	 *  by Interval ends; none when omitted. */
 	encodings?: Partial<Pick<Encodings, IntervalEndsChannel>>
@@ -418,9 +422,10 @@ export const intervalMarkHalfWidth = (args: {
  *  data label beside them clears. */
 export const intervalStrokeWidthsResolver = (
 	plan: Pick<IntervalPlan, "drawAs" | "specs" | "roles">,
-	channelConfigs: ChannelConfigs
+	channelConfigs: ChannelConfigs,
+	theme: IntervalThicknessTheme | null
 ): ((row: Row) => number[]) => {
-	const rowWidthOf = intervalLineWidthResolver(channelConfigs.shape, plan.drawAs)
+	const rowWidthOf = intervalLineWidthResolver(channelConfigs.shape, plan.drawAs, theme)
 	const byIntervals = intervalsActiveParts(channelConfigs, plan).includes("lineWidth")
 	return (row) => {
 		const rowWidth = rowWidthOf(row)
@@ -432,6 +437,7 @@ export const intervalStrokeWidthsResolver = (
 				rowWidth,
 				slot: spec.index,
 				role: plan.roles[k] ?? "unused",
+				theme,
 			})
 		)
 	}
@@ -498,7 +504,7 @@ export const renderIntervalMarks = (args: IntervalLayerArgs): React.ReactNode =>
 	 *  varies by Intervals; the row's own otherwise. */
 	const slotHighlight = (row: Row, slot: number, rowMh: MarkHighlight): MarkHighlight =>
 		byIntervals ? rowHighlight(highlight, markRow(row, slot)) : rowMh
-	const widthsOf = intervalStrokeWidthsResolver(plan, channelConfigs)
+	const widthsOf = intervalStrokeWidthsResolver(plan, channelConfigs, args.theme)
 	const patternField = aestheticScales.pattern?.field.name ?? null
 	const dashOf = intervalLineDashResolver(painter.configs.pattern, patternField)
 	// "Apply pattern to range": only the marks whose position along the

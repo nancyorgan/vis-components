@@ -88,6 +88,10 @@ export type LegendSectionProps = {
 	 * host an aux-painted channel (e.g. a pattern-only legend) rest on this
 	 * so they follow the theme but not another legend's swatch-color picker. */
 	themeSwatchColor?: string | null
+	/** The theme's stroke for a legend glyph with no color encoding
+	 * (`resolveLegendNeutralStroke`), WITHOUT any per-visual override: the
+	 * standalone Shape legend's outline unless the visual sets its own. */
+	neutralStroke?: string
 	/** Standalone-pattern swatch overrides (LegendConfig.patternLegendBgColor
 	 * / patternLegendInkColor). Only consulted when the section draws pattern
 	 * tiles WITHOUT a hue color — with hue mapped the swatch follows the hue
@@ -184,6 +188,7 @@ export const LegendSection = ({
 	auxSwatchColor,
 	auxSwatchStroke,
 	themeSwatchColor = null,
+	neutralStroke,
 	patternLegendBgColor = null,
 	patternLegendInkColor = null,
 	splitOutlineEligible = false,
@@ -601,6 +606,7 @@ export const LegendSection = ({
 						pinnedOrder={pinnedOrder}
 						legendFillColor={legendFillColor}
 						legendStrokeColor={legendStrokeColor}
+						neutralStroke={neutralStroke}
 						legendStrokeWidth={legendStrokeWidth}
 						orientation={orientation}
 						entryColumns={entryColumns}

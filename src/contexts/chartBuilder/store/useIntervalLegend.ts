@@ -21,6 +21,7 @@ import {
 } from "./atoms"
 import { renderChannelConfigsAtom } from "./renderConfigs"
 import { useChartModeDef } from "./useChartModeDef"
+import { useCurrentTheme } from "./useCurrentTheme"
 import { useCurrentDatasetView } from "./useCurrentDatasetView"
 import { useIntervalPlan } from "./useIntervalPlan"
 
@@ -50,11 +51,13 @@ export const useIntervalLegend = (): {
 	const levelOrders = useAtomValue(currentFieldLevelOrdersAtom)
 	const dataset = useCurrentDatasetView()
 	const modeDef = useChartModeDef()
+	const theme = useCurrentTheme()
 	return useMemo(() => {
 		const members = intervalLegendMembers({
 			plan,
 			stored: configs,
 			patternField: storedEncodings.pattern?.field ?? null,
+			theme,
 			// The thickness "Vary by" lists its levels as the Size section does.
 			levelsOf: (n) =>
 				dataset?.fields.some((f) => f.name === n)
@@ -80,6 +83,7 @@ export const useIntervalLegend = (): {
 			legendCfg: { ...merged, hidden },
 			modeDef,
 			insideExtras: NO_EXTRAS,
+			intervalTheme: theme,
 			levelOrders,
 		})
 		return {
@@ -87,5 +91,5 @@ export const useIntervalLegend = (): {
 			sections: (planned?.sections ?? []).filter((s): s is IntervalSection => s.kind === "interval"),
 			fields,
 		}
-	}, [plan, storedEncodings, configs, renderConfigs, legendCfg, labels, overrides, levelOrders, dataset, modeDef])
+	}, [plan, storedEncodings, configs, renderConfigs, legendCfg, labels, overrides, levelOrders, dataset, modeDef, theme])
 }

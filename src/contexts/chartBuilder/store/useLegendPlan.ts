@@ -57,6 +57,7 @@ export const useLegendPlan = (): LegendPlan | null => {
 			insideExtras: NO_EXTRAS,
 			levelOrders,
 			swatchTheme: theme,
+			intervalTheme: theme,
 			dataLabels: { cfg: dataLabelsCfg, encodings: dataLabelsEncodings },
 		})
 	}, [

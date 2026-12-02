@@ -39,7 +39,7 @@ import {
 	type ShapeConfig,
 } from "./channelConfig"
 import { resolveConnectionThickness } from "./connectionThickness"
-import { resolveIntervalLineWidth } from "./intervals"
+import { resolveIntervalLineWidth, type IntervalThicknessTheme } from "./intervals"
 import { thicknessByLevel } from "./thicknessVaryBy"
 
 type Row = Record<string, unknown>
@@ -51,7 +51,8 @@ type IntervalLineWidthShape = Pick<
 
 /** The Interval line's thickness for one mark: its row's level's thickness
  *  while the line varies by a variable, else the single thickness (its own,
- *  else its Draw as's default — `resolveIntervalLineWidth`). The same lookup
+ *  else its Draw as's default, the theme's where it sets one —
+ *  `resolveIntervalLineWidth`). The same lookup
  *  a line's and an outline's thickness use (`resolveConnectionThickness`),
  *  so a blank or missing value, or a level with no entry, takes the single
  *  thickness. ONE resolver for everything that needs the width — the
@@ -59,9 +60,10 @@ type IntervalLineWidthShape = Pick<
  *  thick error bar) — so a varied thickness is honored everywhere. */
 export const intervalLineWidthResolver = (
 	shape: IntervalLineWidthShape | undefined,
-	drawAs: IntervalDrawAs | null | undefined
+	drawAs: IntervalDrawAs | null | undefined,
+	theme: IntervalThicknessTheme | null | undefined
 ): ((row: Row | undefined) => number) => {
-	const thickness = resolveIntervalLineWidth(shape, drawAs)
+	const thickness = resolveIntervalLineWidth(shape, drawAs, theme)
 	const field = shape?.intervalLineWidthField ?? null
 	const byValue = shape?.intervalLineWidthByValue
 	if (!field || !byValue) return () => thickness
@@ -78,13 +80,14 @@ export const intervalLineWidthVaryBy = (
 	shape: Pick<ShapeConfig, "intervalLineWidth"> | undefined,
 	field: string | null,
 	levels: readonly string[],
-	drawAs: IntervalDrawAs | null | undefined
+	drawAs: IntervalDrawAs | null | undefined,
+	theme: IntervalThicknessTheme | null | undefined
 ): Required<Pick<ShapeConfig, "intervalLineWidthField" | "intervalLineWidthByValue">> =>
 	field === null
 		? { intervalLineWidthField: null, intervalLineWidthByValue: {} }
 		: {
 				intervalLineWidthField: field,
-				intervalLineWidthByValue: thicknessByLevel(levels, resolveIntervalLineWidth(shape, drawAs)),
+				intervalLineWidthByValue: thicknessByLevel(levels, resolveIntervalLineWidth(shape, drawAs, theme)),
 			}
 
 /** The variable the Interval line's dash varies by: under Auto (the key

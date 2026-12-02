@@ -75,7 +75,7 @@ import {
 	makeSaturationScale,
 } from "./scales"
 import { resolveRuleColor } from "./textColorRules"
-import { thicknessPaintNeutral } from "./thicknessLegend"
+import { thicknessPaintNeutral, type NeutralPaints } from "./thicknessLegend"
 import type { DataLabelsEncodings, Encodings, FieldType } from "./types"
 
 /** What a member varies. "pattern" is the Violin / box fill's own pattern
@@ -208,6 +208,17 @@ export type PartSwatchForm =
 	| "pointOutline"
 	| "markOutline"
 	| "text"
+
+/** The forms a part swatch draws as a STROKE: a neutral color there is the
+ *  dark legend stroke (`resolveLegendNeutralStroke`), elsewhere the swatch
+ *  color. */
+export const PART_STROKE_FORMS: ReadonlySet<PartSwatchForm> = new Set([
+	"line",
+	"tick",
+	"bodyOutline",
+	"pointOutline",
+	"markOutline",
+])
 
 export const PART_SWATCH_FORM: Record<PartFamily, PartSwatchForm> = {
 	ownOutline: "markOutline",
@@ -664,27 +675,40 @@ export const partColorSource = (
 	return "theme"
 }
 
-/** A part section's swatches paint something in the neutral color: a part
- *  whose color says nothing there (`partColorSource`), or a point / the
- *  marks' outline drawn over the marks' fill while Color varies that fill
- *  (`thicknessPaintNeutral`) — what the sidebar's "Swatch color" row
- *  edits. */
-export const partSectionPaintsNeutral = (args: {
+/** Which paints of a part section's swatches are the neutral color: a part
+ *  whose color says nothing there (`partColorSource`) — a STROKE where the
+ *  part draws as one (`PART_STROKE_FORMS`), else a FILL — and the marks'
+ *  fill under a point's or the marks' outline while Color varies that fill
+ *  (`thicknessPaintNeutral`), a FILL. What the sidebar's "Swatch color" row
+ *  edits, and which default it shows. */
+export const partSectionNeutralPaints = (args: {
 	families: readonly PartFamily[]
 	configs: ChannelConfigs
 	encodings: Pick<Encodings, "hue" | "outlineHue">
 	field: string
 	glyphMarks: boolean
-}): boolean => {
+}): NeutralPaints => {
 	const { families, configs, encodings, field, glyphMarks } = args
-	if (families.some((f) => f !== "dataLabels" && partColorSource(f, { configs, encodings, field }) === "neutral"))
-		return true
+	const out: NeutralPaints = { fill: false, stroke: false }
+	for (const f of families) {
+		if (f === "dataLabels" || partColorSource(f, { configs, encodings, field }) !== "neutral") continue
+		if (PART_STROKE_FORMS.has(PART_SWATCH_FORM[f])) out.stroke = true
+		else out.fill = true
+	}
 	const form = (f: PartFamily) => PART_SWATCH_FORM[f]
 	const has = (x: PartSwatchForm) => families.some((f) => form(f) === x)
 	// A point's outline, or the marks' outline, around the marks' own fill.
 	const overMarksFill =
 		!has("point") && (has("pointOutline") || (has("markOutline") && (glyphMarks || !has("body"))))
-	return overMarksFill && thicknessPaintNeutral({ configs, encodings }).fill
+	if (overMarksFill && thicknessPaintNeutral({ configs, encodings }).fill) out.fill = true
+	return out
+}
+
+/** A part section's swatches paint something in the neutral color
+ *  (`partSectionNeutralPaints`). */
+export const partSectionPaintsNeutral = (args: Parameters<typeof partSectionNeutralPaints>[0]): boolean => {
+	const n = partSectionNeutralPaints(args)
+	return n.fill || n.stroke
 }
 
 /** Members drawn THROUGH a section's swatches when they differ from it: the

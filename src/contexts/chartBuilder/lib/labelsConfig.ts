@@ -1296,6 +1296,21 @@ export const legendSwatchShape = (
 	return ch === "hue" ? (cfg.hueLegendSwatchShape ?? null) : null
 }
 
+/** The stroke a legend draws where no color encoding speaks for it, when
+ * the theme sets none (`Theme.legendNeutralStroke`): the dark contrast the
+ * Shape legend's glyph outlines have always drawn in. */
+export const DEFAULT_LEGEND_NEUTRAL_STROKE = "#1f2937"
+
+/** THE color of a legend stroke with no color encoding — the standalone
+ * Shape legend's glyph outlines, and the neutral line / outline of a
+ * thickness, part or interval legend (a stroke whose color varies by
+ * another variable): the theme's `legendNeutralStroke`, else
+ * `DEFAULT_LEGEND_NEUTRAL_STROKE`. The renderer, the Legend panel's rows
+ * (their defaults) and the theme editor's placeholder read it. Neutral
+ * FILLS keep the swatch color (`legendSwatchColor`). */
+export const resolveLegendNeutralStroke = (theme: Pick<Theme, "legendNeutralStroke">): string =>
+	theme.legendNeutralStroke ?? DEFAULT_LEGEND_NEUTRAL_STROKE
+
 /** Theme defaults the swatch resolvers below fall back to. */
 export type LegendSwatchThemeDefaults = Pick<
 	Theme,

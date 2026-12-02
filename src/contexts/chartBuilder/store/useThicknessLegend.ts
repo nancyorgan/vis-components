@@ -23,6 +23,7 @@ import {
 } from "./atoms"
 import { renderChannelConfigsAtom } from "./renderConfigs"
 import { useChartModeDef } from "./useChartModeDef"
+import { useCurrentTheme } from "./useCurrentTheme"
 import { useCurrentDatasetView } from "./useCurrentDatasetView"
 import { usePartsContext } from "./usePartsContext"
 
@@ -51,6 +52,7 @@ export const useThicknessLegend = (): {
 	const levelOrders = useAtomValue(currentFieldLevelOrdersAtom)
 	const dataset = useCurrentDatasetView()
 	const modeDef = useChartModeDef()
+	const theme = useCurrentTheme()
 	return useMemo(() => {
 		if (!dataset) return { mapped: [], sections: [], fields: [] }
 		const sizes = sizeSections(parts)
@@ -91,6 +93,7 @@ export const useThicknessLegend = (): {
 			legendCfg: { ...merged, hidden },
 			modeDef,
 			insideExtras: NO_EXTRAS,
+			intervalTheme: theme,
 			levelOrders,
 		})
 		return {
@@ -98,5 +101,5 @@ export const useThicknessLegend = (): {
 			sections: (planned?.sections ?? []).filter((s): s is ThicknessSection => s.kind === "thickness"),
 			fields,
 		}
-	}, [parts, storedEncodings, configs, renderConfigs, legendCfg, labels, overrides, levelOrders, dataset, modeDef])
+	}, [parts, storedEncodings, configs, renderConfigs, legendCfg, labels, overrides, levelOrders, dataset, modeDef, theme])
 }

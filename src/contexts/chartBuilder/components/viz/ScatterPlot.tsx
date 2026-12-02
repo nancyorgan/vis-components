@@ -1061,6 +1061,7 @@ export const ScatterPlot = (props: ScatterPlotProps = {}) => {
 					yType,
 					channelConfigs,
 					aestheticScales,
+					theme: liveTheme,
 					encodings,
 					hoveredIdx,
 					setHovered,
@@ -1104,7 +1105,7 @@ export const ScatterPlot = (props: ScatterPlotProps = {}) => {
 								categoryRows: intervalCategoryRows,
 								positionsPx: () => [],
 							}),
-							lineWidth: resolveIntervalLineWidth(channelConfigs.shape, plan.drawAs),
+							lineWidth: resolveIntervalLineWidth(channelConfigs.shape, plan.drawAs, liveTheme),
 							// A Segment's ends are points, styled per end.
 							end:
 								plan.drawAs === "segment"
@@ -1121,11 +1122,11 @@ export const ScatterPlot = (props: ScatterPlotProps = {}) => {
 					}
 					// The Interval line's thickness for a row's mark (one thickness
 					// for every row while it varies by nothing).
-					const lineWidthOf = intervalLineWidthResolver(channelConfigs.shape, plan.drawAs)
+					const lineWidthOf = intervalLineWidthResolver(channelConfigs.shape, plan.drawAs, liveTheme)
 					// While the thickness varies by Intervals each interval draws
 					// its own (`intervalStrokeWidth`), and a label clears that one.
 					const ownWidths = intervalsActiveParts(channelConfigs, plan).includes("lineWidth")
-						? intervalStrokeWidthsResolver(plan, channelConfigs)
+						? intervalStrokeWidthsResolver(plan, channelConfigs, liveTheme)
 						: null
 					const pointOutline = outlineWidthResolver(channelConfigs)
 					/** A point glyph's drawn radius: its size plus half its outline. */

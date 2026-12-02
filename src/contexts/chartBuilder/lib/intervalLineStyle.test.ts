@@ -20,17 +20,31 @@ type Shape = Pick<ShapeConfig, "intervalLineWidth" | "intervalLineWidthField" | 
 
 describe("intervalLineWidthResolver", () => {
 	it("one thickness: its own, else its Draw as's default", () => {
-		expect(intervalLineWidthResolver(undefined, "errorBars")({ g: "a" })).toBe(3)
-		expect(intervalLineWidthResolver(undefined, "box")({ g: "a" })).toBe(1)
-		expect(intervalLineWidthResolver(undefined, "bars")({ g: "a" })).toBe(1)
-		expect(intervalLineWidthResolver({ intervalLineWidth: 5 }, "box")({ g: "a" })).toBe(5)
+		expect(intervalLineWidthResolver(undefined, "errorBars", null)({ g: "a" })).toBe(3)
+		expect(intervalLineWidthResolver(undefined, "box", null)({ g: "a" })).toBe(1)
+		expect(intervalLineWidthResolver(undefined, "bars", null)({ g: "a" })).toBe(1)
+		expect(intervalLineWidthResolver({ intervalLineWidth: 5 }, "box", null)({ g: "a" })).toBe(5)
 		// A per-level map with no variable is inert.
-		expect(intervalLineWidthResolver({ intervalLineWidthByValue: { a: 9 } }, "segment")({ g: "a" })).toBe(3)
+		expect(intervalLineWidthResolver({ intervalLineWidthByValue: { a: 9 } }, "segment", null)({ g: "a" })).toBe(3)
+	})
+
+	it("an untouched thickness is the theme's, each kind its own; a level with no entry takes it", () => {
+		const theme = { intervalLineThickness: 5, intervalOutlineThickness: 2 }
+		expect(intervalLineWidthResolver(undefined, "errorBars", theme)({ g: "a" })).toBe(5)
+		expect(intervalLineWidthResolver(undefined, "box", theme)({ g: "a" })).toBe(2)
+		expect(intervalLineWidthResolver({ intervalLineWidth: 1 }, "segment", theme)({ g: "a" })).toBe(1)
+		const varied = intervalLineWidthResolver(
+			{ intervalLineWidthField: "g", intervalLineWidthByValue: { a: 9 } },
+			"ticks",
+			theme
+		)
+		expect(varied({ g: "a" })).toBe(9)
+		expect(varied({ g: "z" })).toBe(5)
 	})
 
 	it("a categorical variable: each row takes its level's thickness", () => {
 		const shape: Shape = { intervalLineWidthField: "g", intervalLineWidthByValue: { a: 1, b: 6 } }
-		const widthOf = intervalLineWidthResolver(shape, "errorBars")
+		const widthOf = intervalLineWidthResolver(shape, "errorBars", null)
 		expect(widthOf({ g: "a" })).toBe(1)
 		expect(widthOf({ g: "b" })).toBe(6)
 	})
@@ -41,7 +55,7 @@ describe("intervalLineWidthResolver", () => {
 			intervalLineWidthField: "rank",
 			intervalLineWidthByValue: { "1": 4, "2": 8, Low: 0.5 },
 		}
-		const widthOf = intervalLineWidthResolver(shape, "ticks")
+		const widthOf = intervalLineWidthResolver(shape, "ticks", null)
 		expect(widthOf({ rank: 1 })).toBe(4)
 		expect(widthOf({ rank: "2" })).toBe(8)
 		expect(widthOf({ rank: "Low" })).toBe(0.5)
@@ -53,21 +67,22 @@ describe("intervalLineWidthResolver", () => {
 			intervalLineWidthField: "g",
 			intervalLineWidthByValue: { a: 7 },
 		}
-		const widthOf = intervalLineWidthResolver(shape, "errorBars")
+		const widthOf = intervalLineWidthResolver(shape, "errorBars", null)
 		expect(widthOf({ g: "" })).toBe(2)
 		expect(widthOf({ g: null })).toBe(2)
 		expect(widthOf({})).toBe(2)
 		expect(widthOf(undefined)).toBe(2)
 		expect(widthOf({ g: "z" })).toBe(2)
 		// Untouched single: the Draw as's default.
-		const auto = intervalLineWidthResolver({ ...shape, intervalLineWidth: undefined }, "box")
+		const auto = intervalLineWidthResolver({ ...shape, intervalLineWidth: undefined }, "box", null)
 		expect(auto({ g: "z" })).toBe(1)
 	})
 
 	it("0 hides a level's strokes; a negative entry draws as 0", () => {
 		const widthOf = intervalLineWidthResolver(
 			{ intervalLineWidthField: "g", intervalLineWidthByValue: { a: 0, b: -3 } },
-			"errorBars"
+			"errorBars",
+			null
 		)
 		expect(widthOf({ g: "a" })).toBe(0)
 		expect(widthOf({ g: "b" })).toBe(0)
@@ -76,23 +91,36 @@ describe("intervalLineWidthResolver", () => {
 
 describe("intervalLineWidthVaryBy — the pick", () => {
 	it("seeds every level at the single thickness shown: its own, else its Draw as's", () => {
-		expect(intervalLineWidthVaryBy({ intervalLineWidth: 4 }, "g", ["a", "b"], "errorBars")).toEqual({
+		expect(intervalLineWidthVaryBy({ intervalLineWidth: 4 }, "g", ["a", "b"], "errorBars", null)).toEqual({
 			intervalLineWidthField: "g",
 			intervalLineWidthByValue: { a: 4, b: 4 },
 		})
-		expect(intervalLineWidthVaryBy(undefined, "g", ["a", "b"], "errorBars").intervalLineWidthByValue).toEqual({
+		expect(intervalLineWidthVaryBy(undefined, "g", ["a", "b"], "errorBars", null).intervalLineWidthByValue).toEqual({
 			a: 3,
 			b: 3,
 		})
-		expect(intervalLineWidthVaryBy({}, "g", ["a"], "box").intervalLineWidthByValue).toEqual({ a: 1 })
+		expect(intervalLineWidthVaryBy({}, "g", ["a"], "box", null).intervalLineWidthByValue).toEqual({ a: 1 })
+	})
+
+	it("an untouched line seeds at the theme's thickness for its kind", () => {
+		const theme = { intervalLineThickness: 2, intervalOutlineThickness: 0.5 }
+		expect(intervalLineWidthVaryBy(undefined, "g", ["a", "b"], "errorBars", theme).intervalLineWidthByValue).toEqual({
+			a: 2,
+			b: 2,
+		})
+		expect(intervalLineWidthVaryBy({}, "g", ["a"], "box", theme).intervalLineWidthByValue).toEqual({ a: 0.5 })
+		// Its own thickness still wins.
+		expect(intervalLineWidthVaryBy({ intervalLineWidth: 4 }, "g", ["a"], "box", theme).intervalLineWidthByValue).toEqual({
+			a: 4,
+		})
 	})
 
 	it("none clears both keys; no levels seeds an empty map", () => {
-		expect(intervalLineWidthVaryBy({ intervalLineWidth: 4 }, null, ["a"], "errorBars")).toEqual({
+		expect(intervalLineWidthVaryBy({ intervalLineWidth: 4 }, null, ["a"], "errorBars", null)).toEqual({
 			intervalLineWidthField: null,
 			intervalLineWidthByValue: {},
 		})
-		expect(intervalLineWidthVaryBy(undefined, "g", [], "errorBars")).toEqual({
+		expect(intervalLineWidthVaryBy(undefined, "g", [], "errorBars", null)).toEqual({
 			intervalLineWidthField: "g",
 			intervalLineWidthByValue: {},
 		})

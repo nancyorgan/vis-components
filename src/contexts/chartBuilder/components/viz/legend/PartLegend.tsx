@@ -28,6 +28,7 @@ import {
 import { OPACITY_SLOT_DEFS } from "../../../lib/opacitySlots"
 import {
 	PART_FAMILY_SLOTS,
+	PART_STROKE_FORMS,
 	PART_SWATCH_FORM,
 	partColorSource,
 	partLineWidth,
@@ -65,9 +66,6 @@ export const withAlpha = (c: string, opacity: number): string => {
 	return parsed.formatRgb()
 }
 
-/** The forms a swatch draws as a stroke. */
-const STROKE_FORMS: ReadonlySet<string> = new Set(["line", "tick", "bodyOutline", "pointOutline", "markOutline"])
-
 /** One part as it draws for a stand-in row: its color (shaded by its own
  *  saturation / brightness — `base` before it, with the shading's units, for
  *  a pattern's ink and tile) and its opacity. */
@@ -85,9 +83,10 @@ export type PartPaint = {
  *  something in the swatch only where it is one color, or varies by the
  *  section's variable; where it varies by another variable (or follows
  *  Color's, a different one) it draws in the neutral color, as the
- *  thickness legend's do — the legend's swatch color, what every swatch
- *  with no color encoding draws in, for a fill and a stroke alike: a color
- *  there would claim a meaning it doesn't have (`partColorSource`). */
+ *  thickness legend's do — what every legend with no color encoding draws
+ *  in: the swatch color for a fill, the dark legend stroke for a stroke
+ *  (`PART_STROKE_FORMS`): a color there would claim a meaning it doesn't
+ *  have (`partColorSource`). */
 export const partPainter = (args: {
 	configs: ChannelConfigs
 	scales: AestheticScales
@@ -95,7 +94,8 @@ export const partPainter = (args: {
 	/** The section's variable (its hover key: a name, or Interval ends'). */
 	field: string
 	/** The legend's swatch color (the Length · Angle · Size swatch color),
-	 *  for a fill; a stroke takes `paint.neutralStroke` (the same color). */
+	 *  for a fill; a stroke takes `paint.neutralStroke` (the dark legend
+	 *  stroke). */
 	neutral: string
 	/** The marks' outline color while it is one color, and the neutral
 	 *  stroke color (`thicknessSwatchPaint`). */
@@ -165,7 +165,7 @@ export const partPainter = (args: {
 	return {
 		paintOf: (family, row) => {
 			const keys = PART_FAMILY_SLOTS[family]
-			const neutralOf = STROKE_FORMS.has(PART_SWATCH_FORM[family]) ? paint.neutralStroke : neutral
+			const neutralOf = PART_STROKE_FORMS.has(PART_SWATCH_FORM[family]) ? paint.neutralStroke : neutral
 			const base =
 				family === "ownOutline" || family === "areaPointOutline"
 					? outlineColor(family, row, neutralOf)

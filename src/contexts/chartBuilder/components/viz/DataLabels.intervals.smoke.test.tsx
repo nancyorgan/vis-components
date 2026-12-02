@@ -60,8 +60,8 @@ const inkBottom = (l: { text: string; y: number }) =>
 	l.y + estimateLabelInk(l.text, FONT_PX).below
 /** How far each mark is DRAWN past its value: half the Interval line (a
  *  cap, a bar's or box's edge), a dot's radius plus half its outline. */
-const CAP_REACH = intervalLineDefaultWidth("errorBars") / 2
-const BODY_REACH = intervalLineDefaultWidth("bars") / 2
+const CAP_REACH = intervalLineDefaultWidth("errorBars", null) / 2
+const BODY_REACH = intervalLineDefaultWidth("bars", null) / 2
 const DOT_REACH = DEFAULT_RADIUS + DEFAULT_SHAPE_CONFIG.outlineWidth / 2
 
 type Rows = Array<Record<string, string>>

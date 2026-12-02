@@ -40,7 +40,7 @@ import type {
 	FieldTypeLookup,
 } from "./chartModes/types"
 import { parseNumericCell } from "./scales"
-import type { Encodings, FieldType } from "./types"
+import type { Encodings, FieldType, Theme } from "./types"
 
 export type { IntervalDrawAs, StoredIntervalDrawAs } from "./channelConfig"
 
@@ -184,19 +184,33 @@ export const intervalDrawsLine = (drawAs: IntervalDrawAs | null | undefined): bo
 export const intervalFillDefaultOpacity = (drawAs: IntervalDrawAs | null | undefined): number =>
 	drawAs === "band" ? INTERVAL_BAND_OPACITY : 1
 
-/** The Interval line's thickness when it has none of its own
- * (`ShapeConfig.intervalLineWidth` absent): 3 px for the kinds that are
- * strokes, 1 px where it outlines a box or a bar. */
-export const intervalLineDefaultWidth = (drawAs: IntervalDrawAs | null | undefined): number =>
-	drawAs === "box" || drawAs === "bars"
-		? INTERVAL_OUTLINE_DEFAULT_WIDTH
-		: INTERVAL_STROKE_DEFAULT_WIDTH
+/** The theme's Interval line thickness defaults (Settings → Themes →
+ * Intervals): a stroke's and an outline's. `null` / `undefined` (no theme
+ * at hand, or a theme without them) = the built-in 3 / 1 px. */
+export type IntervalThicknessTheme = Pick<Theme, "intervalLineThickness" | "intervalOutlineThickness">
 
-/** The Interval line's thickness: its own, else the Draw-as default. */
+/** The Interval line's thickness when it has none of its own
+ * (`ShapeConfig.intervalLineWidth` absent): where it is a stroke (error
+ * bars, a segment, ticks) the theme's `intervalLineThickness`, else 3 px;
+ * where it outlines a box or a bar the theme's `intervalOutlineThickness`,
+ * else 1 px. THE default every reader takes — the marks, the Size panel's
+ * value and reset, a "Vary by"'s seed, the legends — so `theme` is
+ * required (pass `null` only where no theme exists). */
+export const intervalLineDefaultWidth = (
+	drawAs: IntervalDrawAs | null | undefined,
+	theme: IntervalThicknessTheme | null | undefined
+): number =>
+	drawAs === "box" || drawAs === "bars"
+		? (theme?.intervalOutlineThickness ?? INTERVAL_OUTLINE_DEFAULT_WIDTH)
+		: (theme?.intervalLineThickness ?? INTERVAL_STROKE_DEFAULT_WIDTH)
+
+/** The Interval line's thickness: its own, else the Draw-as default
+ * (`intervalLineDefaultWidth`, the theme's where it sets one). */
 export const resolveIntervalLineWidth = (
 	shape: { intervalLineWidth?: number } | undefined,
-	drawAs: IntervalDrawAs | null | undefined
-): number => shape?.intervalLineWidth ?? intervalLineDefaultWidth(drawAs)
+	drawAs: IntervalDrawAs | null | undefined,
+	theme: IntervalThicknessTheme | null | undefined
+): number => shape?.intervalLineWidth ?? intervalLineDefaultWidth(drawAs, theme)
 
 export const INTERVAL_DRAW_AS_LABELS: Record<IntervalDrawAs, string> = {
 	band: "Band",

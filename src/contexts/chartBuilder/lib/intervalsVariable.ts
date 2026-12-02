@@ -63,6 +63,7 @@ import {
 	resolveIntervalLineWidth,
 	type IntervalPlan,
 	type IntervalRole,
+	type IntervalThicknessTheme,
 } from "./intervals"
 import { seedColorSlot } from "./seedColorSlot"
 import { patternConfigFromTheme, shapeConfigFromTheme } from "./themeConfig"
@@ -272,9 +273,10 @@ const slotKeyOf = (part: IntervalsPart): SlotKey =>
 export const intervalLevelDefaultWidth = (
 	shape: Pick<ShapeConfig, "intervalLineWidth"> | undefined,
 	drawAs: IntervalDrawAs | null | undefined,
-	role: IntervalRole
+	role: IntervalRole,
+	theme: IntervalThicknessTheme | null | undefined
 ): number => {
-	const single = resolveIntervalLineWidth(shape, drawAs)
+	const single = resolveIntervalLineWidth(shape, drawAs, theme)
 	return role === "thick" ? single * INTERVAL_THICK_STROKE_FACTOR : single
 }
 
@@ -442,10 +444,15 @@ export const intervalStrokeWidth = (args: {
 	rowWidth: number
 	slot: number
 	role: IntervalRole
+	/** The theme's thickness defaults (`intervalLineDefaultWidth`). */
+	theme: IntervalThicknessTheme | null | undefined
 }): number => {
-	const { shape, drawAs, byIntervals, rowWidth, slot, role } = args
+	const { shape, drawAs, byIntervals, rowWidth, slot, role, theme } = args
 	if (byIntervals)
-		return shape?.intervalLineWidthByValue?.[intervalLevelKey(slot)] ?? intervalLevelDefaultWidth(shape, drawAs, role)
+		return (
+			shape?.intervalLineWidthByValue?.[intervalLevelKey(slot)] ??
+			intervalLevelDefaultWidth(shape, drawAs, role, theme)
+		)
 	return role === "thick" ? rowWidth * INTERVAL_THICK_STROKE_FACTOR : rowWidth
 }
 

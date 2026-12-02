@@ -501,6 +501,7 @@ describe("planLegendSections — the Interval line's thickness", () => {
 				shape: c.stored.shape,
 				byIntervals: false,
 				levelsOf: () => ["Gold", "Silver"],
+				theme: null,
 			})
 		).toEqual({
 			field: "tier",

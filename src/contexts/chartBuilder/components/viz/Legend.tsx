@@ -14,6 +14,7 @@ import {
 	resolveRampLegendStyle,
 	resolveGradientBarStyle,
 	resolveLegendHidden,
+	resolveLegendNeutralStroke,
 	resolveTitleFont,
 	shownLegendTitle,
 	titleAlignmentOf,
@@ -188,6 +189,12 @@ export const Legend = ({
 	// predating the `legendSwatchStroke` field).
 	const resolvedAuxSwatchStroke =
 		legendCfg.auxLegendSwatchStroke ?? theme.legendSwatchStroke ?? "#ffffff"
+	// A legend stroke with no color encoding (lib/labelsConfig): the theme's
+	// dark stroke — the Shape legend's glyph outlines — and, with the
+	// per-visual swatch color folded in, a thickness / part / interval
+	// legend's line or outline whose color varies by another variable.
+	const themeNeutralStroke = resolveLegendNeutralStroke(theme)
+	const resolvedNeutralStroke = legendCfg.auxLegendSwatchColor ?? themeNeutralStroke
 	const dataset = useCurrentDatasetView()
 	const levelOrders = useAtomValue(currentFieldLevelOrdersAtom)
 	// The data labels as they draw: their text color's "Vary by" decodes in
@@ -299,6 +306,7 @@ export const Legend = ({
 		insideSize,
 		levelOrders,
 		swatchTheme: theme,
+		intervalTheme: theme,
 		themePadding: theme.legendPadding,
 		measureText: measureMaxLabelWidth,
 		dataLabels: { cfg: dataLabelsCfg, encodings: dataLabelsEncodings },
@@ -324,11 +332,11 @@ export const Legend = ({
 		titleGrowth,
 	)
 	// How a thickness legend draws the chart's strokes (lib/thicknessLegend):
-	// in the part's one color while it has one, else the neutral color — the
-	// swatch color every legend with no color encoding draws in (the Size,
-	// Length, Opacity legends'), for a fill and a stroke alike, edited by
-	// the same "Swatch color" row; the marks' glyph on a chart of glyphs,
-	// else a rectangle.
+	// in the part's one color while it has one, else the neutral color — for
+	// a fill the swatch color every legend with no color encoding draws in
+	// (the Size, Length, Opacity legends'), for a stroke the dark stroke the
+	// Shape legend's glyphs draw in — both edited by the same "Swatch color"
+	// row; the marks' glyph on a chart of glyphs, else a rectangle.
 	const thicknessCtx = {
 		paint: thicknessSwatchPaint({
 			configs,
@@ -338,13 +346,13 @@ export const Legend = ({
 					? theme.connectionColor
 					: (configs.defaultFill ?? DEFAULT_FILL),
 			neutralFill: resolvedAuxSwatchColor,
-			neutralStroke: resolvedAuxSwatchColor,
+			neutralStroke: resolvedNeutralStroke,
 		}),
 		glyphMarks: modeDef.canvas.shapeRole === "glyph",
 	}
 	// How a part legend draws the chart's parts (lib/partLegend): as the
-	// thickness legend does, a color that says nothing there in the legend's
-	// swatch color.
+	// thickness legend does, a color that says nothing there in the neutral
+	// color (the swatch color for a fill, the dark stroke for a stroke).
 	const partCtx = {
 		paint: thicknessCtx.paint,
 		glyphMarks: thicknessCtx.glyphMarks,
@@ -549,6 +557,7 @@ export const Legend = ({
 								auxSwatchColor={resolvedAuxSwatchColor}
 								auxSwatchStroke={resolvedAuxSwatchStroke}
 								themeSwatchColor={theme.legendSwatchColor ?? null}
+								neutralStroke={themeNeutralStroke}
 								patternLegendBgColor={legendCfg.patternLegendBgColor ?? null}
 								patternLegendInkColor={legendCfg.patternLegendInkColor ?? null}
 								splitOutlineEligible={

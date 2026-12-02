@@ -1,6 +1,7 @@
 import { SwatchShapePicker } from "../../../chartBuilder/components/sidebar/SwatchShapePicker"
 import {
 	DEFAULT_LEGEND_CONFIG,
+	DEFAULT_LEGEND_NEUTRAL_STROKE,
 	LEGEND_AUTO_PADDING,
 	LEGEND_ORIENTATION_OPTIONS,
 	LEGEND_POSITION_OPTIONS,
@@ -15,6 +16,7 @@ import {
 } from "../../../chartBuilder/lib/labelsConfig"
 import { legendConfigFromTheme } from "../../../chartBuilder/lib/themeConfig"
 import { Checkbox } from "../../../../components/ui/Checkbox"
+import { ColorInput as UiColorInput } from "../../../../components/ui/ColorInput"
 import { NumberInput as UiNumberInput } from "../../../../components/ui/NumberInput"
 import {
 	AlignmentRow,
@@ -161,7 +163,11 @@ export const LegendSection = ({ theme, set, isReadOnly }: ThemeSectionProps) => 
 					Default fill and outline for length / angle / area / opacity
 					legend swatches when they render alongside a gradient (no hue
 					color to inherit). The outline applies to the area (size)
-					swatch. Per-visual overrides live in Legend.
+					swatch. Stroke is the color a legend line or outline takes when
+					no color encoding speaks for it: the shape legend&apos;s glyph
+					outlines, and a thickness, part or interval legend&apos;s lines
+					whose color varies by another variable. Per-visual overrides
+					live in Legend.
 				</p>
 				<ColorInput
 					label="Fill"
@@ -172,6 +178,17 @@ export const LegendSection = ({ theme, set, isReadOnly }: ThemeSectionProps) => 
 					label="Outline"
 					value={theme.legendSwatchStroke}
 					onChange={(v) => set("legendSwatchStroke", v)}
+				/>
+				{/* Optional: empty is the dark stroke legends have always
+				    drawn (`resolveLegendNeutralStroke`). */}
+				<UiColorInput
+					label="Stroke"
+					labelClassName={THEME_LABEL_CLASS}
+					showPalettePicker={false}
+					value={theme.legendNeutralStroke ?? null}
+					placeholder={DEFAULT_LEGEND_NEUTRAL_STROKE.toUpperCase()}
+					onChange={(c) => set("legendNeutralStroke", c)}
+					onClear={() => set("legendNeutralStroke", undefined)}
 				/>
 			</Section>
 			<Section title="Legend swatches">

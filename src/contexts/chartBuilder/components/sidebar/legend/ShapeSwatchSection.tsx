@@ -4,7 +4,7 @@ import { LABEL_COL } from "../../../../../components/ui/LabeledField"
 import { NumberInput } from "../../../../../components/ui/NumberInput"
 import { ResetLink } from "../../../../../components/ui/ResetLink"
 import { DEFAULT_FILL } from "../../../lib/channelConfig"
-import { resolveLegendSwatchSize } from "../../../lib/labelsConfig"
+import { resolveLegendNeutralStroke, resolveLegendSwatchSize } from "../../../lib/labelsConfig"
 import { type SwatchMember } from "../../../lib/legendSwatchControls"
 import { DEFAULT_SWATCH_STROKE } from "./legendSwatchPlan"
 import { PatternFillRows } from "./PatternFillRows"
@@ -81,8 +81,8 @@ export const ShapeSwatchSection = ({ m }: { m: LegendPanelModel }) => {
 			{/* Outline color: hidden when an Outline color channel
 			 *  shares the field (it strokes each glyph). Default shown is
 			 *  what the renderer draws: the combined legend follows the
-			 *  marks' outline (Shape menu), the standalone one a dark
-			 *  contrast stroke. */}
+			 *  marks' outline (Shape menu), the standalone one the theme's
+			 *  dark legend stroke (`resolveLegendNeutralStroke`). */}
 			{shapeControls.outlineColor && (
 			<div className="flex flex-wrap items-center gap-2">
 				<ColorInput
@@ -92,7 +92,7 @@ export const ShapeSwatchSection = ({ m }: { m: LegendPanelModel }) => {
 						merged.shapeLegendStrokeColor ??
 						(shapeSectionCombined
 							? (configs.shape?.outlineColor ?? DEFAULT_SWATCH_STROKE)
-							: "#1f2937")
+							: resolveLegendNeutralStroke(theme))
 					}
 					onChange={(shapeLegendStrokeColor) =>
 						update({ shapeLegendStrokeColor })

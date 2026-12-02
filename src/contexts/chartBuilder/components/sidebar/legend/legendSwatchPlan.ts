@@ -2,6 +2,7 @@ import { densityCurveGroupField } from "../../../lib/colorSlots"
 import { effectiveType } from "../../../lib/fieldType"
 import {
 	LEGEND_FRIENDLY_NAME,
+	resolveLegendNeutralStroke,
 	resolveRampLegendStyle,
 	RAMP_LEGEND_CHANNELS,
 	type RampLegendChannel,
@@ -14,7 +15,7 @@ import {
 import { swatchSizePatch } from "../../../lib/legendEdits"
 import {
 	sectionLegendKeys,
-	sectionPaintsNeutral,
+	sectionNeutralPaints,
 	sectionSwatchKey,
 	sectionSwatchMembers,
 	sectionThroughKeys,
@@ -363,13 +364,21 @@ export const planLegendSwatches = (base: LegendPanelBase) => {
 			if (bar) return []
 		}
 		const members = sectionSwatchMembers(sec)
+		const neutralPaints = sectionNeutralPaints(sec, { configs: renderConfigs, encodings, glyphMarks })
 		return [
 			{
 				key: sec.legendKey as MarkSwatchChannel,
 				members,
 				names: sectionLegendKeys(sec),
 				natural: naturalSwatchShape(members, markOpts) as SwatchForm,
-				neutral: sectionPaintsNeutral(sec, { configs: renderConfigs, encodings, glyphMarks }),
+				neutral: neutralPaints.fill || neutralPaints.stroke,
+				// What its "Swatch color" row shows while the visual sets none:
+				// the dark legend stroke where only strokes paint neutral, else
+				// the swatch color (a fill's).
+				neutralDefault:
+					neutralPaints.stroke && !neutralPaints.fill
+						? resolveLegendNeutralStroke(theme)
+						: (theme.legendSwatchColor ?? DEFAULT_SWATCH_FILL),
 			},
 		]
 	})

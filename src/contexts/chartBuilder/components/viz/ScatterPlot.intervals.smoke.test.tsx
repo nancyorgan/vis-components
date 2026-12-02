@@ -926,6 +926,48 @@ describe("interval layer — the Interval fill and Interval line", () => {
 		for (const p of points(c)) expect(p.getAttribute("opacity") ?? p.getAttribute("fill-opacity")).not.toBe("0.4")
 	})
 
+	it("untouched, the theme's Interval line / outline thickness draw the strokes; the 2.5 × and 1.5 × scale from them", () => {
+		const theme: Theme = { ...LIGHT_THEME_BASE, intervalLineThickness: 2, intervalOutlineThickness: 1.5 }
+		const bars = mount({
+			fields: { g: "categorical", v: "quantitative", lo: "quantitative", hi: "quantitative", lo2: "quantitative", hi2: "quantitative" },
+			rows: [{ g: "a", v: "5", lo: "4", hi: "6", lo2: "2", hi2: "8" }],
+			encodings: { x: "g", y: "v" },
+			pairs: [
+				["lo", "hi"],
+				["lo2", "hi2"],
+			],
+			theme,
+		})
+		expect(num(bars.querySelector('[data-interval-role="thick"]'), "stroke-width")).toBe(2 * INTERVAL_THICK_STROKE_FACTOR)
+		expect(num(bars.querySelector('[data-interval-role="thin"]'), "stroke-width")).toBe(2)
+		cleanup()
+		const box = mount({
+			fields: { svc: "categorical", min: "quantitative", q1: "quantitative", median: "quantitative", q3: "quantitative", max: "quantitative" },
+			rows: [{ svc: "A", min: "1", q1: "3", median: "4", q3: "6", max: "11" }],
+			encodings: { x: "svc", y: "median" },
+			pairs: [
+				["q1", "q3"],
+				["min", "max"],
+			],
+			drawAs: "box",
+			theme,
+		})
+		const g = marksOf(box, "box")[0]
+		expect(num(g?.querySelector("g[stroke-width]"), "stroke-width")).toBe(1.5)
+		expect([...(g?.querySelectorAll("line[stroke-width]") ?? [])].map((l) => num(l, "stroke-width"))).toEqual([2.25])
+		cleanup()
+		// A thickness of the chart's own still wins.
+		const own = mount({
+			fields: { g: "categorical", v: "quantitative", lo: "quantitative", hi: "quantitative" },
+			rows: [{ g: "a", v: "5", lo: "4", hi: "6" }],
+			encodings: { x: "g", y: "v" },
+			pairs: [["lo", "hi"]],
+			configs: { shape: { ...EMPTY_SHAPE, intervalLineWidth: 4 } },
+			theme,
+		})
+		expect(num(marksOf(own, "errorBars")[0]?.querySelector("[data-interval-role]"), "stroke-width")).toBe(4)
+	})
+
 	it("a band's color and opacity are the Interval fill's, independent of the line", () => {
 		const c = mount({
 			fields: { m: "categorical", s: "categorical", v: "quantitative", lo: "quantitative", hi: "quantitative" },

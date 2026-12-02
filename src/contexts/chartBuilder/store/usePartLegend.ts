@@ -24,6 +24,7 @@ import {
 	renderDataLabelsEncodingsAtom,
 } from "./renderConfigs"
 import { useChartModeDef } from "./useChartModeDef"
+import { useCurrentTheme } from "./useCurrentTheme"
 import { useCurrentDatasetView } from "./useCurrentDatasetView"
 
 const NO_EXTRAS = { top: 0, right: 0, bottom: 0, left: 0 }
@@ -64,6 +65,7 @@ export const usePartLegend = (): {
 	const levelOrders = useAtomValue(currentFieldLevelOrdersAtom)
 	const dataset = useCurrentDatasetView()
 	const modeDef = useChartModeDef()
+	const theme = useCurrentTheme()
 	return useMemo(() => {
 		if (!dataset) return { mapped: [], sections: [], fields: [] }
 		const merged = { ...DEFAULT_LEGEND_CONFIG, ...legendCfg }
@@ -81,6 +83,7 @@ export const usePartLegend = (): {
 				legendCfg: { ...merged, hidden: h, combineSameVariable },
 				modeDef,
 				insideExtras: NO_EXTRAS,
+				intervalTheme: theme,
 				levelOrders,
 				dataLabels: { cfg: dataLabelsCfg, encodings: dataLabelsEncodings },
 			})
@@ -124,5 +127,6 @@ export const usePartLegend = (): {
 		levelOrders,
 		dataset,
 		modeDef,
+		theme,
 	])
 }

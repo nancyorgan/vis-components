@@ -2097,20 +2097,28 @@ draws ± its size, so a negative one would look right and hide the error,
 and a signed `…_error` column is a residual, not a margin. Business words are guarded: q1–q4 side by side are quarters
 (q1 / q3 count as quartiles only beside a min, max or median), and a
 stem with two or more siblings ending in other words (`sales_ne`,
-`sales_sw`) is a category, so `sales_se` is no standard error (nor are
-its siblings anything but categories), and "pm" beside "am" is a time
-of day.
+`sales_sw`) is a category, so `sales_se` is no standard error by name
+(nor are its siblings given any role), and "pm" beside "am" is a time
+of day. The sibling rule only declines a role: its columns are left
+role-less, and the values below judge them like any other.
 
 *By values alone* (`valueSummaries`), over the quantitative columns the
 names left: no role, in no summary the names found (names win), not
-spoken for by a guard above, and not named as something else — an id or
+spoken for by the quarters or am / pm guards above, and not named as something else — an id or
 code (`id`, `code`, `zip`, `fips`, `key`, `index`), a coordinate
-(`lat`, `lon`), a year (named so, or whole numbers 1800–2200), or one of
-three or more names that differ in a single category word (`pct_white`,
-`pct_black`, `pct_other`; `commercial_rate`, `medicare_rate`,
-`medicaid_rate` — one measure per category). A name the rules merely
-don't know never blocks (`banda_inf`, `col_a`: a letter or a number is
-no category word). Here the values are the only evidence, so they must
+(`lat`, `lon`), or a year (named so, or whole numbers 1800–2200). A name
+the rules merely don't know never blocks (`banda_inf`, `col_a`), and
+neither do look-alike names: three or more columns one word apart
+(`pct_white`, `pct_black`, `pct_other`; `commercial_rate`,
+`medicare_rate`, `medicaid_rate`) are left to their values, and if they
+keep one order on every row they are a summary — an accepted false
+positive (one measure per category, read as a range). A role word the
+sibling rule declines is role-less too: `banda_est` (`est` is an
+estimate) beside `banda_inf` and `banda_sup` gets no role by name, so
+the values find the estimate inside its bands (Error bars), and
+`sales_ne` / `sales_sw` / `sales_se` are no mean ± se by name but a
+range if their values keep one order on every row (accepted). Here the
+values are the only evidence, so they must
 keep ONE order on EVERY row — zero exceptions, strictly on at least one
 row, at least three rows holding them (two copies of one column are no
 pair) — share one $ / % format and typical values within 100×, and never
@@ -2418,7 +2426,7 @@ stroke's **Thickness** (`sizeSections`, lib/markParts;
 | Stem | the stems from each mark to an axis; untouched, the line's thickness | `connection.stemThickness` |
 | Density curve outline | the density curve's line (2 px until set) | `shape.densityCurveOutlineWidth` |
 | Segment | line segments (Length on a scatter) | `length.segmentThickness` |
-| Interval line | the intervals' strokes (§4.4b): error bars (the thick bar 2.5 × it), a Segment's line, the Ticks, a box's outline, whiskers and median (the median 1.5 × it), a bar's outline; untouched, 3 px for error bars, segments and ticks and 1 px for a box or a bar — what each drew at before | `shape.intervalLineWidth` (+ `intervalLineWidthField` / `intervalLineWidthByValue`) |
+| Interval line | the intervals' strokes (§4.4b): error bars (the thick bar 2.5 × it), a Segment's line, the Ticks, a box's outline, whiskers and median (the median 1.5 × it), a bar's outline; untouched, the theme's Interval Line / Outline thickness (Settings → Themes → Intervals), else 3 px for error bars, segments and ticks and 1 px for a box or a bar — what each drew at before | `shape.intervalLineWidth` (+ `intervalLineWidthField` / `intervalLineWidthByValue`) |
 | Violin / box outline | the computed violin / box overlay's strokes: the violin outline and every box stroke (listed only while that overlay draws — never for an interval Box, whose strokes are the Interval line) | `shape.distributionOutlineWidth` |
 | Regression line | the fitted line | `x.regression.strokeWidth` |
 | Region outline (dot map) | the geography behind the points; untouched, the points' thickness | `shape.regionOutlineWidth` |
@@ -6222,13 +6230,23 @@ draw none.
   like any legend's (below). A part with one color draws in it; one whose
   color varies by another variable draws in the NEUTRAL color — a color
   there would claim a meaning it doesn't have. The neutral color is the
-  one every legend swatch with no color encoding draws in (a Size,
-  Length, Angle or Opacity legend's): the legend's swatch color
-  (`auxLegendSwatchColor`, else the theme's `legendSwatchColor`), for a
-  fill and a stroke alike, and the section's swatch subsection offers
-  that same shared **Swatch color** row to change it; an interval
-  section's line likewise, when the Interval line's color varies by
-  another variable than the section's. An outline is centered on the
+  one every legend with no color encoding draws in, by what it paints: a
+  FILL takes the swatch color a Size, Length, Angle or Opacity legend's
+  swatches take (the theme's `legendSwatchColor`, #e0e0e0 on the stock
+  light theme); a STROKE — a line, a segment, an outline — takes the
+  dark stroke the Shape legend's glyph outlines take (the theme's
+  `legendNeutralStroke`, Settings → Themes → Legend → Swatch color →
+  Stroke; empty = #1f2937, and the System (Dark) theme sets its
+  near-white ink), so a thin line still shows on a light legend and a
+  dark one. One theme setting governs every legend stroke with no color
+  encoding (`resolveLegendNeutralStroke`). The section's swatch
+  subsection offers the shared **Swatch color** row
+  (`auxLegendSwatchColor`), which overrides fills and strokes alike;
+  empty, it shows its default as the placeholder — the dark stroke when
+  the section paints only strokes neutral, else the swatch color — and
+  its dot lights only once a color is set. An interval section's line
+  likewise, when the Interval line's color varies by another variable
+  than the section's. An outline is centered on the
   glyph's or rectangle's edge, as on the marks, and the glyphs of a
   section grow alike (`outlineSwatchRadius`) so the fill shows inside
   the thickest. Every level draws at its TRUE thickness, however thick —
@@ -6310,8 +6328,9 @@ variable's) own color. The intervals' parts stay the intervals' legend.
   brightness apply as on the marks. A part's color says something only
   while it is one color or varies by the section's variable
   (`partColorSource`); otherwise it draws in the neutral color, as
-  thickness swatches do (the legend's swatch color, fill and stroke
-  alike — its **Swatch color** row changes it). Each form is the
+  thickness swatches do (the swatch color for a fill, the dark legend
+  stroke for a line, a tick or an outline — `PART_STROKE_FORMS`; its
+  **Swatch color** row changes both). Each form is the
   starting value of the section's swatch shape, which the user can
   change like any legend's (below). On a number or a date a lone color draws as Color's does (the
   gradient bar, or stepped swatches in the "swatches" style); a lone
@@ -6403,8 +6422,10 @@ only where no member is itself a stroke (an interval fill, a point fill,
 a body; not for "Aa"), starting at no outline whatever the theme's
 swatch outline (`sectionOutlineWidthAuto`). The **Swatch color** row (the
 shared `auxLegendSwatchColor`) shows where the section paints the
-neutral color (`sectionPaintsNeutral`). Nothing is stored until the
-user picks; no migration.
+neutral color (`sectionNeutralPaints`), empty until the user picks, over
+a placeholder of what it draws (the dark legend stroke where only
+strokes paint neutral, else the swatch color). Nothing is stored until
+the user picks; no migration.
 
 **Draw order** ("Draw order" → by a variable) has no legend: it decides
 which marks sit on top, not how any mark looks, so there is nothing for
@@ -7716,10 +7737,18 @@ Theme settings:
   shows as its placeholder (for a chart in the theme's own fill color).
   Read live, like the legend swatch defaults: a chart that hasn't picked
   an Interval color follows a theme edit, and the Color menu's Interval
-  swatches show the theme's color. Not theme-controlled, like their
-  siblings: the Interval line's thickness (3 px for strokes, 1 px for
-  an outline — as line segments, the violin / box outline and the
-  regression line have no theme thickness), its dash, line cap and gap
+  swatches show the theme's color. Then the Interval line's **Line
+  thickness** (error bars and their caps, a Segment's line, the Ticks)
+  and **Outline thickness** (a box's strokes, a bar's outline) — two
+  rows, because the two start apart: empty is 3 px and 1 px, shown as
+  the placeholders, and both System themes leave them empty. Read live
+  through ONE resolver (`intervalLineDefaultWidth`): a chart that hasn't
+  set Size → Interval line's thickness draws at the theme's, the Size
+  section shows it as its value and resets to it (its dot lights only
+  for a thickness of the chart's own or a "Vary by"), a "Vary by" seeds
+  every level at it, and the interval legend's untouched levels read it;
+  a thick error bar's 2.5 × and a box median's 1.5 × scale from it. Not
+  theme-controlled, like their siblings: its dash, line cap and gap
   fill (as a connecting line's), the band's 0.3 opacity (as the
   confidence band's 0.15), the Width, cap and tick lengths (as the box
   width), and the label placement and its 4px pad (as bar labels').
@@ -7770,7 +7799,17 @@ Theme settings:
   the built-in look (right, stacked, no border, #e2e8f0 / 6px corners,
   12px bar with 2px corners, no ticks or border). The legend entry
   labels' italic / underline sit with the other Legend text fonts
-  under Text, falling back to the axis text style.
+  under Text, falling back to the axis text style. **Swatch color**:
+  the **Fill** and **Outline** a Length / Angle / Size / Opacity
+  legend's swatches take (no hue to inherit), and the **Stroke** — the
+  one color for a legend stroke with no color encoding: the Shape
+  legend's glyph outlines and a thickness, part or interval legend's
+  line or outline whose color varies by another variable (§8,
+  thickness legends). Stroke is optional: empty is the dark #1f2937 the Shape
+  legend has always drawn, shown as its placeholder; the System (Dark)
+  theme sets its near-white ink (#FAFAFA) so it shows on the navy
+  background. Read live; a visual overrides it with the Shape swatch's
+  Outline color or a mark legend's Swatch color.
 - **Legend swatches** — the glyph (rectangle / line segment / a shape
   from the palette), size, outline width, and outline color that the
   discrete swatches of a color / outline-color / saturation /

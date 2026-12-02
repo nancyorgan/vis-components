@@ -680,7 +680,8 @@ export const applySettingEffects = (
 	}
 	// The Interval line's thickness by a variable: the Size section's pick
 	// (one thickness per level at the single thickness it shows, its Draw
-	// as's default when it has none of its own).
+	// as's default — the theme's where it sets one — when it has none of
+	// its own).
 	const intervalShape = configs().shape
 	if (
 		intervalShape &&
@@ -693,7 +694,7 @@ export const applySettingEffects = (
 			...configs(),
 			shape: {
 				...intervalShape,
-				...intervalLineWidthVaryBy(intervalShape, field, field ? levelsOf(field) : [], drawAs),
+				...intervalLineWidthVaryBy(intervalShape, field, field ? levelsOf(field) : [], drawAs, theme),
 			},
 		})
 	}

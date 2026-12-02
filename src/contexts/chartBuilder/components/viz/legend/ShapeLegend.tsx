@@ -1,6 +1,7 @@
 import { max } from "d3-array"
 import { DEFAULT_SHAPE_CONFIG } from "../../../lib/channelConfig"
 import { GlyphMark, resolveGlyph, stripNudge } from "../../../lib/customGlyphs"
+import { DEFAULT_LEGEND_NEUTRAL_STROKE } from "../../../lib/labelsConfig"
 import { orderCategories, type ThicknessFold } from "../../../lib/legendSections"
 import { outlineSwatchRadius } from "../../../lib/thicknessLegend"
 import { uniqueValues } from "../../../lib/uniqueFieldValues"
@@ -16,6 +17,7 @@ export const ShapeLegend = ({
 	pinnedOrder,
 	legendFillColor,
 	legendStrokeColor,
+	neutralStroke = DEFAULT_LEGEND_NEUTRAL_STROKE,
 	legendStrokeWidth,
 	orientation = "vertical",
 	defaultSwatchOpacity = 1,
@@ -26,6 +28,10 @@ export const ShapeLegend = ({
 }: LegendProps & {
 	legendFillColor: string | null | undefined
 	legendStrokeColor: string | null | undefined
+	/** The theme's stroke for a legend glyph with no color encoding
+	 *  (`resolveLegendNeutralStroke`): the outline while the visual sets
+	 *  none of its own. */
+	neutralStroke?: string
 	/** `shapeLegendStrokeWidth`; null / undefined = 1px. */
 	legendStrokeWidth?: number | null
 	defaultSwatchOpacity?: number
@@ -55,12 +61,14 @@ export const ShapeLegend = ({
 	// channel was mapped — a neutral default makes the lack of a color
 	// encoding visually obvious.
 	//
-	// Default stroke is a DARK contrast (#1f2937). The chart's
-	// `outlineColor` defaults to "#ffffff" (white) so chart marks contrast
-	// against colored fills, but a white stroke against a white legend
-	// background disappears entirely — that was a separate bug.
+	// Default stroke is a DARK contrast: the theme's stroke for a legend
+	// glyph with no color encoding (`resolveLegendNeutralStroke`, #1f2937
+	// unless the theme sets one). The chart's `outlineColor` defaults to
+	// "#ffffff" (white) so chart marks contrast against colored fills, but a
+	// white stroke against a white legend background disappears entirely —
+	// that was a separate bug.
 	const fallbackFill = legendFillColor ?? "#9ca3af"
-	const fallbackStroke = legendStrokeColor ?? "#1f2937"
+	const fallbackStroke = legendStrokeColor ?? neutralStroke
 	void outlineColor
 	const isHorizontal = orientation === "horizontal"
 	// `vc-legend-hentry` / `vc-legend-label` let a fixed-width legend

@@ -43,7 +43,7 @@ import {
 import { MIN_LINE_THICKNESS, resolveConnectionThickness } from "./connectionThickness"
 import { dashArrayFor, sanitizeCustomDasharray } from "./dashPatterns"
 import { INTERVAL_ENDS_KEY } from "./intervalEnds"
-import { resolveIntervalLineWidth, type IntervalPlan } from "./intervals"
+import { resolveIntervalLineWidth, type IntervalPlan, type IntervalThicknessTheme } from "./intervals"
 import { intervalLevelDefaultWidth, intervalLevels } from "./intervalsVariable"
 import { connectionStrokeLinecap } from "./lineEndTicks"
 import type { SizeSection } from "./markParts"
@@ -213,14 +213,16 @@ export const intervalLineWidthLevels = (args: {
 		| undefined
 	byIntervals: boolean
 	levelsOf: (name: string) => string[]
+	/** The theme's thickness defaults (`intervalLineDefaultWidth`). */
+	theme: IntervalThicknessTheme | null | undefined
 }): { field: string | null; levels: ThicknessLevel[] } | null => {
-	const { plan, shape, byIntervals, levelsOf } = args
+	const { plan, shape, byIntervals, levelsOf, theme } = args
 	const drawAs: IntervalDrawAs = plan.drawAs
 	if (byIntervals)
 		return {
 			field: null,
 			levels: intervalLevels(plan, "line").map((l) => {
-				const untouched = intervalLevelDefaultWidth(shape, drawAs, l.role)
+				const untouched = intervalLevelDefaultWidth(shape, drawAs, l.role, theme)
 				const own = shape?.intervalLineWidthByValue?.[l.key]
 				return { level: l.key, width: own ?? untouched, untouched }
 			}),
@@ -228,7 +230,7 @@ export const intervalLineWidthLevels = (args: {
 	const field = shape?.intervalLineWidthField ?? null
 	const byValue = shape?.intervalLineWidthByValue
 	if (!field || !byValue) return null
-	const single = resolveIntervalLineWidth(shape, drawAs)
+	const single = resolveIntervalLineWidth(shape, drawAs, theme)
 	return {
 		field,
 		levels: levelsOf(field).map((level) => ({
@@ -258,9 +260,12 @@ export const outlineSwatchRadius = (radius: number, widest: number): number =>
  *  A part whose color is ONE color for every mark draws in it; a part whose
  *  color varies by another variable draws in the neutral color — a color
  *  there would claim a meaning it doesn't have. The neutral color is what
- *  every legend swatch with no color encoding draws in (a Size, Length or
- *  Opacity legend's): the legend's swatch color (`auxLegendSwatchColor`,
- *  else the theme's), for a fill and a stroke alike. */
+ *  every legend with no color encoding draws in: for a FILL the swatch
+ *  color a Size, Length or Opacity legend's swatches take
+ *  (`legendSwatchColor`), for a STROKE the dark stroke the Shape legend's
+ *  glyphs take (`resolveLegendNeutralStroke`) — so a thin line still shows
+ *  on a light legend. The legend's "Swatch color" (`auxLegendSwatchColor`)
+ *  overrides both. */
 export type ThicknessSwatchPaint = {
 	/** The marks' fill, behind an outline. */
 	fill: string
@@ -280,6 +285,12 @@ export type ThicknessSwatchPaint = {
 	 *  varies by another variable), for the sidebar's "Swatch color" row. */
 	neutral: ThicknessPaintNeutral
 }
+
+/** Which paints of a mark legend section's swatches draw in the neutral
+ *  color: a FILL (the swatch color) and / or a STROKE (the dark legend
+ *  stroke) — what the sidebar's "Swatch color" row edits, and which
+ *  default it shows. */
+export type NeutralPaints = { fill: boolean; stroke: boolean }
 
 /** Which of a thickness swatch's paints draw in the neutral color: the
  *  marks' fill (and the segments, which draw in it) while Color or a fill
@@ -314,8 +325,9 @@ export const thicknessSwatchPaint = (args: {
 	/** What an untouched line draws in: the theme's line color on a line
 	 *  chart, the series fill on a radar or an area chart. */
 	lineFallback: string
-	/** The legend's neutral swatch color for a fill and for a stroke (both
-	 *  the swatch color every legend with no color encoding draws in). */
+	/** The legend's neutral color for a fill (the swatch color) and for a
+	 *  stroke (the dark legend stroke), each with the visual's "Swatch
+	 *  color" folded in. */
 	neutralFill: string
 	neutralStroke: string
 }): ThicknessSwatchPaint => {

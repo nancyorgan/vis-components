@@ -1,5 +1,8 @@
 import { ColorInput as UiColorInput } from "../../../../components/ui/ColorInput"
+import { NumberInput as UiNumberInput } from "../../../../components/ui/NumberInput"
 import { intervalAutoColors } from "../../../chartBuilder/lib/colorSlotDefaults"
+import { intervalLineDefaultWidth } from "../../../chartBuilder/lib/intervals"
+import { OVERLAY_LINE_THICKNESS_MAX } from "../../../chartBuilder/lib/thicknessRanges"
 import { ColorInput, Section, SectionGroup, THEME_LABEL_CLASS } from "./controls"
 import type { ThemeSectionProps } from "./types"
 
@@ -27,6 +30,39 @@ const IntervalColorRow = ({
 		placeholder={placeholder.toUpperCase()}
 		onChange={(c) => set(field, c)}
 		onClear={() => set(field, undefined)}
+	/>
+)
+
+/** An Interval thickness the theme may leave empty: empty is the built-in
+ *  default for its kind (the placeholder) — what `intervalLineDefaultWidth`
+ *  returns with no theme value. */
+const IntervalThicknessRow = ({
+	label,
+	field,
+	placeholder,
+	theme,
+	set,
+}: {
+	label: string
+	field: "intervalLineThickness" | "intervalOutlineThickness"
+	placeholder: number
+	theme: ThemeSectionProps["theme"]
+	set: ThemeSectionProps["set"]
+}) => (
+	<UiNumberInput
+		label={label}
+		labelClassName={THEME_LABEL_CLASS}
+		value={theme[field] ?? null}
+		placeholder={String(placeholder)}
+		stepBase={placeholder}
+		onChange={(v) => set(field, v)}
+		onClear={() => set(field, undefined)}
+		min={0}
+		max={OVERLAY_LINE_THICKNESS_MAX}
+		step={0.5}
+		clamp
+		suffix="px"
+		inputClassName="w-20"
 	/>
 )
 
@@ -84,7 +120,11 @@ export const DistributionRegressionSection = ({
 					Colors of the Interval row&apos;s marks while nothing is mapped to
 					Color: the line draws error bars, segments, ticks and outlines,
 					the fill draws bands, bars and boxes. Leave empty to follow the
-					marks&apos; color (the fill takes a pale version of it).
+					marks&apos; color (the fill takes a pale version of it). The
+					thicknesses apply while a chart sets none of its own in Size →
+					Interval line: one for error bars, segments and ticks, one for
+					a box&apos;s or a bar&apos;s outline. Leave empty for 3 px and
+					1 px.
 				</p>
 				<IntervalColorRow
 					label="Interval line"
@@ -97,6 +137,20 @@ export const DistributionRegressionSection = ({
 					label="Interval fill"
 					field="intervalFillColor"
 					placeholder={auto.fill}
+					theme={theme}
+					set={set}
+				/>
+				<IntervalThicknessRow
+					label="Line thickness"
+					field="intervalLineThickness"
+					placeholder={intervalLineDefaultWidth("errorBars", null)}
+					theme={theme}
+					set={set}
+				/>
+				<IntervalThicknessRow
+					label="Outline thickness"
+					field="intervalOutlineThickness"
+					placeholder={intervalLineDefaultWidth("box", null)}
 					theme={theme}
 					set={set}
 				/>

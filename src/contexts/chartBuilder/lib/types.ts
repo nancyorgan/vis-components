@@ -954,6 +954,17 @@ export type Theme = {
 	 * (`intervalAutoColors`). */
 	intervalLineColor?: string
 	intervalFillColor?: string
+	/** The Interval line's thickness (px) when the chart sets none of its own
+	 * (Size → Interval line; same theme section as the colors above): where
+	 * it is a STROKE — error bars and their caps, a Segment's line, the
+	 * Ticks — and where it OUTLINES a body — a box's strokes, a bar's
+	 * outline. Two fields, because the two start apart (3 px and 1 px). A
+	 * thick error bar's 2.5 × and a box median's 1.5 × scale from it, and a
+	 * "Vary by" seeds every level at it. Read LIVE through
+	 * `intervalLineDefaultWidth` (lib/intervals), never seeded. Optional:
+	 * absent = 3 / 1, as before the fields existed. */
+	intervalLineThickness?: number
+	intervalOutlineThickness?: number
 	// Connection-line default — initial line thickness when a connection
 	// encoding is first mapped (line/area chart strokes).
 	connectionThickness: number
@@ -1022,6 +1033,15 @@ export type Theme = {
 	 * — that field's null value falls back to this theme default. Historical
 	 * look is a white outline. */
 	legendSwatchStroke: string
+	/** The color a legend STROKE draws in when no color encoding speaks for
+	 * it: the standalone Shape legend's glyph outlines, and a thickness,
+	 * part or interval legend's line or outline whose color varies by
+	 * another variable (`resolveLegendNeutralStroke`, lib/labelsConfig).
+	 * Neutral FILLS keep `legendSwatchColor`. Per-visual overrides:
+	 * `LegendConfig.shapeLegendStrokeColor` for the Shape legend,
+	 * `auxLegendSwatchColor` for the others. Optional: absent = the dark
+	 * #1f2937 the Shape legend has always drawn. */
+	legendNeutralStroke?: string
 	/** Default glyph for the discrete swatches of a legend section (color,
 	 * outline color, saturation, brightness, pattern, opacity, rug):
 	 * `null` = rounded rectangle, a `SHAPE_PALETTE` index = that symbol,

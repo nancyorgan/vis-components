@@ -681,15 +681,29 @@ describe("the Interval fill and Interval line", () => {
 	})
 
 	it("untouched, the strokes are 3 px and an outline 1 px; a thick error bar is 2.5 ×", () => {
-		for (const d of ["errorBars", "segment", "ticks"] as const) expect(intervalLineDefaultWidth(d)).toBe(3)
-		for (const d of ["box", "bars"] as const) expect(intervalLineDefaultWidth(d)).toBe(1)
+		for (const d of ["errorBars", "segment", "ticks"] as const) expect(intervalLineDefaultWidth(d, null)).toBe(3)
+		for (const d of ["box", "bars"] as const) expect(intervalLineDefaultWidth(d, null)).toBe(1)
 		expect(INTERVAL_THICK_STROKE_FACTOR).toBe(2.5)
+		// A theme that sets neither keeps them.
+		expect(intervalLineDefaultWidth("errorBars", {})).toBe(3)
+		expect(intervalLineDefaultWidth("box", {})).toBe(1)
 	})
 
-	it("a thickness of its own wins, whatever the Draw as, 0 included", () => {
-		expect(resolveIntervalLineWidth(undefined, "box")).toBe(1)
-		expect(resolveIntervalLineWidth({ intervalLineWidth: 4 }, "box")).toBe(4)
-		expect(resolveIntervalLineWidth({ intervalLineWidth: 4 }, "errorBars")).toBe(4)
-		expect(resolveIntervalLineWidth({ intervalLineWidth: 0 }, "errorBars")).toBe(0)
+	it("the theme's Interval line and outline thicknesses replace them, each for its own kind", () => {
+		const theme = { intervalLineThickness: 2, intervalOutlineThickness: 1.5 }
+		for (const d of ["errorBars", "segment", "ticks"] as const) expect(intervalLineDefaultWidth(d, theme)).toBe(2)
+		for (const d of ["box", "bars"] as const) expect(intervalLineDefaultWidth(d, theme)).toBe(1.5)
+		// One set, the other kind keeps its built-in default.
+		expect(intervalLineDefaultWidth("box", { intervalLineThickness: 6 })).toBe(1)
+		expect(intervalLineDefaultWidth("ticks", { intervalOutlineThickness: 4 })).toBe(3)
+		expect(intervalLineDefaultWidth("errorBars", { intervalLineThickness: 0 })).toBe(0)
+	})
+
+	it("a thickness of its own wins, whatever the Draw as or the theme, 0 included", () => {
+		expect(resolveIntervalLineWidth(undefined, "box", null)).toBe(1)
+		expect(resolveIntervalLineWidth(undefined, "box", { intervalOutlineThickness: 2 })).toBe(2)
+		expect(resolveIntervalLineWidth({ intervalLineWidth: 4 }, "box", { intervalOutlineThickness: 2 })).toBe(4)
+		expect(resolveIntervalLineWidth({ intervalLineWidth: 4 }, "errorBars", null)).toBe(4)
+		expect(resolveIntervalLineWidth({ intervalLineWidth: 0 }, "errorBars", { intervalLineThickness: 5 })).toBe(0)
 	})
 })

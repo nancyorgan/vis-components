@@ -185,8 +185,10 @@ describe("Intervals — the thickness replaces the role factor", () => {
 	const plan = planOf(2)
 	const shape = { intervalLineWidthByValue: { "1": 6 } }
 	it("a thick bar's 2.5 × is its level's untouched thickness; a level's own wins", () => {
-		expect(intervalLevelDefaultWidth(undefined, "errorBars", "thick")).toBe(7.5)
-		expect(intervalLevelDefaultWidth(undefined, "errorBars", "thin")).toBe(3)
+		expect(intervalLevelDefaultWidth(undefined, "errorBars", "thick", null)).toBe(7.5)
+		expect(intervalLevelDefaultWidth(undefined, "errorBars", "thin", null)).toBe(3)
+		// The 2.5 × scales from the theme's stroke thickness.
+		expect(intervalLevelDefaultWidth(undefined, "errorBars", "thick", { intervalLineThickness: 2 })).toBe(5)
 		const at = (slot: number, byIntervals: boolean) =>
 			intervalStrokeWidth({
 				shape,
@@ -195,6 +197,7 @@ describe("Intervals — the thickness replaces the role factor", () => {
 				rowWidth: 3,
 				slot,
 				role: plan.roles[slot] ?? "single",
+				theme: null,
 			})
 		expect([at(0, true), at(1, true)]).toEqual([7.5, 6])
 		// Untouched: the factor on the row's thickness, as before.
@@ -207,6 +210,7 @@ describe("Intervals — the thickness replaces the role factor", () => {
 				rowWidth: 3,
 				slot: 0,
 				role: "thick",
+				theme: null,
 			})
 		).toBe(2)
 	})

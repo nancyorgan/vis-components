@@ -272,6 +272,14 @@ describe("each button's cycle on the four example files", () => {
 		const bars = scaffold(service, "errorBars", "Points with error bars")
 		expect(bars.mapped).toEqual({ x: "servicio", y: "estimacion" })
 		expect(bars.headings).toEqual(["Interval 1: banda_inf → banda_sup"])
+		// Look-alike names never block: banda_inf / banda_est / banda_sup
+		// (`est` a center word the sibling rule declines) light Error bars
+		// from the values too.
+		const lookAlike = load(SERVICE_LINES_UNNAMED_CSV.replace("estimacion", "banda_est"))
+		expect(cycle(lookAlike, "errorBars")).toEqual(["Points with error bars", "Points with error bars (horizontal)"])
+		const lookAlikeBars = scaffold(lookAlike, "errorBars", "Points with error bars")
+		expect(lookAlikeBars.mapped).toEqual({ x: "servicio", y: "banda_est" })
+		expect(lookAlikeBars.headings).toEqual(["Interval 1: banda_inf → banda_sup"])
 		const prices = load(DAILY_PRICES_UNNAMED_CSV)
 		expect(cycle(prices, "candlestick")).toEqual([
 			"Candlestick",

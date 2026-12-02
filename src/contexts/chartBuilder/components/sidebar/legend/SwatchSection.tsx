@@ -206,10 +206,15 @@ export const SwatchSection = ({
 			 *  overlay (line context) strokes with this color. */}
 			{auxColorRow && (
 				<div className="flex flex-wrap items-center gap-2">
+					{/* A mark legend's neutral color: empty follows its
+					 *  default — the dark legend stroke where only strokes
+					 *  paint neutral, else the swatch color. */}
 					<ColorInput
 						label="Swatch color"
 						labelClassName={LABEL_COL}
-						value={resolvedAuxSwatchColor}
+						value={mark ? (merged.auxLegendSwatchColor ?? null) : resolvedAuxSwatchColor}
+						placeholder={mark ? mark.neutralDefault.toUpperCase() : undefined}
+						onClear={mark ? () => update({ auxLegendSwatchColor: null }) : undefined}
 						onChange={(auxLegendSwatchColor) =>
 							update({ auxLegendSwatchColor })
 						}

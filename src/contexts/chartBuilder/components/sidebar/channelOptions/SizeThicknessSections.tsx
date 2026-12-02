@@ -374,8 +374,9 @@ const useViolinOutlineThickness = (noun: string): ThicknessModel => {
 
 /** The intervals' Interval line (`shape.intervalLineWidth`): error bars,
  *  a segment's line, ticks, a box's or a bar's outline. Untouched it draws
- *  at its Draw as's default (`intervalLineDefaultWidth`: 3 px for the
- *  strokes, 1 px for an outline), shown as the value; a value here is the
+ *  at its Draw as's default (`intervalLineDefaultWidth`: the theme's
+ *  Interval line / outline thickness, else 3 px for the strokes and 1 px
+ *  for an outline), shown as the value; a value here is the
  *  intervals' own, kept across Draw as, and reset goes back to the default.
  *  Each interval mark is one row, so it can vary by a variable
  *  (`intervalLineWidthField` / `intervalLineWidthByValue`), each mark taking
@@ -389,7 +390,7 @@ const useIntervalLineThickness = (noun: string): ThicknessModel => {
 	const plan = usePartsContext().interval
 	const drawAs = plan?.drawAs ?? null
 	const own = cfg.intervalLineWidth
-	const auto = intervalLineDefaultWidth(drawAs)
+	const auto = intervalLineDefaultWidth(drawAs, theme)
 	const stored = cfg.intervalLineWidthField ?? null
 	const field = stored && fields.has(stored) ? stored : null
 	const byValue = cfg.intervalLineWidthByValue ?? {}
@@ -427,7 +428,7 @@ const useIntervalLineThickness = (noun: string): ThicknessModel => {
 			levels: intervalsActive ? intervalLevelList.map((l) => l.key) : field ? fields.levelsOf(field) : [],
 			labelOf: intervalsActive ? (key) => levelOf(key)?.label ?? key : undefined,
 			levelDefault: intervalsActive
-				? (key) => intervalLevelDefaultWidth(cfg, drawAs, levelOf(key)?.role ?? "single")
+				? (key) => intervalLevelDefaultWidth(cfg, drawAs, levelOf(key)?.role ?? "single", theme)
 				: undefined,
 			resetFor: intervalsActive
 				? (key) => {
@@ -438,7 +439,7 @@ const useIntervalLineThickness = (noun: string): ThicknessModel => {
 			byValue,
 			pick: (next) => {
 				if (intervalsPicked) setConfigs((prev) => withoutIntervalsPart(prev, "lineWidth"))
-				update(intervalLineWidthVaryBy(cfg, next, next ? fields.levelsOf(next) : [], drawAs))
+				update(intervalLineWidthVaryBy(cfg, next, next ? fields.levelsOf(next) : [], drawAs, theme))
 			},
 			setFor: (level, n) => update({ intervalLineWidthByValue: { ...byValue, [level]: n } }),
 		},
