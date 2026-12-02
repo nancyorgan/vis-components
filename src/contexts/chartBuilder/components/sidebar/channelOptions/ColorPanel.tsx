@@ -30,6 +30,9 @@ import { useColorLink } from "../../../store/useColorLink"
 import { useCurrentDatasetView } from "../../../store/useCurrentDatasetView"
 import { useCurrentTheme } from "../../../store/useCurrentTheme"
 import { usePartsContext } from "../../../store/usePartsContext"
+import { useIntervalPlan } from "../../../store/useIntervalPlan"
+import { useBandVaryBy, useIntervalsVariable } from "../../../store/useIntervalsVariable"
+import { withIntervalsPartPicked, withoutIntervalsPart } from "../../../lib/intervalsVariable"
 
 import {
 	explainChannelCustomization,
@@ -202,6 +205,21 @@ const RegressionLineElsewhere = () => (
  *  `field: null` config). */
 const SLOT_INHERIT_VALUE = "__inherit__"
 
+/** A derived variable a slot's "Vary by" offers after the fields — the
+ *  intervals' parts' "Intervals" (`lib/intervalsVariable`): its entry, whether
+ *  it is the pick and varies now, its levels (stored keys and names), and why
+ *  a kept pick changes nothing (`note`). */
+export type SlotDerivedVaryBy = {
+	option: { value: string; label: string } | null
+	picked: boolean
+	active: boolean
+	note: string | null
+	levels: { values: string[]; labels: string[] }
+	pick: () => void
+	/** Drop the pick before another "Vary by" is written. */
+	unpick: () => void
+}
+
 /** The uniform "None + single color | map a variable → palette → per-level /
  * gradient" control, decoupled from where the slot config is stored. Reused
  * for the mark color slots (below) AND the per-variable data-label colors, so
@@ -227,6 +245,10 @@ export const ColorSlotControls = ({
 	defaultField,
 	paletteKind = "categorical",
 	updateSlot,
+	derived,
+	canVary,
+	drawnLevels,
+	levelNote,
 }: {
 	labelPrefix: string
 	slotCfg: ColorSlotConfig | undefined
@@ -246,6 +268,15 @@ export const ColorSlotControls = ({
 	 *  slots keep the default categorical palette. */
 	paletteKind?: SlotPaletteKind
 	updateSlot: (partial: Partial<ColorSlotConfig>) => void
+	/** A derived variable listed after the fields ("Intervals"). */
+	derived?: SlotDerivedVaryBy
+	/** Which variables can vary the part (a band: those with one value per
+	 *  series); the current pick always stays listed. Absent = all. */
+	canVary?: (name: string, current: string | null) => boolean
+	/** The levels a picked variable can show, or null = all of them. */
+	drawnLevels?: (field: string) => string[] | null
+	/** Why a picked variable shows only some levels. */
+	levelNote?: (field: string) => string | null
 }) => {
 	const overrides = useAtomValue(currentFieldOverridesAtom)
 	const theme = useCurrentTheme()
@@ -268,11 +299,19 @@ export const ColorSlotControls = ({
 			: []),
 		{ value: "", label: "— none —" },
 		...(acceptsFieldMapping
-			? (dataset?.fields ?? []).map((f) => ({ value: f.name, label: f.name }))
+			? (dataset?.fields ?? [])
+					.filter((f) => !canVary || canVary(f.name, field))
+					.map((f) => ({ value: f.name, label: f.name }))
 			: []),
+		...(acceptsFieldMapping && derived?.option ? [derived.option] : []),
 	]
 
 	const setField = (fieldName: string) => {
+		if (derived?.option && fieldName === derived.option.value) {
+			derived.pick()
+			return
+		}
+		if (derived?.picked) derived.unpick()
 		if (
 			fieldName === SLOT_INHERIT_VALUE ||
 			(defaultField && fieldName === defaultField && clearSlot)
@@ -304,15 +343,33 @@ export const ColorSlotControls = ({
 				<SelectInput
 					label="Vary by"
 					labelClassName={LABEL_COL}
-					value={inheriting ? SLOT_INHERIT_VALUE : (field ?? "")}
+					value={
+						inheriting
+							? SLOT_INHERIT_VALUE
+							: derived?.picked && derived.option
+								? derived.option.value
+								: (field ?? "")
+					}
 					options={fieldOptions}
 					onChange={setField}
 					disabled={!dataset}
 					selectClassName="flex-1"
 				/>
 			) : null}
+			{derived?.note && <p className="vc-help">{derived.note}</p>}
+			{field !== null && levelNote?.(field) && <p className="vc-help">{levelNote(field)}</p>}
 			{inheriting && showSelect ? (
 				inheritHelp ? <p className="vc-help">{inheritHelp}</p> : null
+			) : derived?.active ? (
+				<SlotCategoricalControls
+					labelPrefix={labelPrefix}
+					slotCfg={slotCfg}
+					fieldName={null}
+					fieldType="categorical"
+					dataset={dataset}
+					updateSlot={updateSlot}
+					levels={derived.levels}
+				/>
 			) : field === null || !acceptsFieldMapping ? (
 				<div className="flex flex-wrap items-center gap-2">
 					<ColorInput
@@ -351,6 +408,10 @@ export const ColorSlotControls = ({
 					fieldType={fieldType ?? "categorical"}
 					dataset={dataset}
 					updateSlot={updateSlot}
+					shown={(() => {
+						const drawn = drawnLevels?.(field)
+						return drawn ? new Set(drawn) : undefined
+					})()}
 				/>
 			)}
 		</div>
@@ -459,6 +520,38 @@ const ColorSlotSubsection = ({
 	// Color dot so they can't drift.
 	const slotChanged = colorSlotEdited(def.key, storedCfg, configs, theme, hueField)
 
+	// The intervals' parts also vary by "Intervals" (lib/intervalsVariable),
+	// and a band's body only by what is constant along its series.
+	const intervalsPart =
+		def.key === "intervalFill" ? "fillColor" : def.key === "intervalLine" ? "lineColor" : null
+	const intervals = useIntervalsVariable()
+	const band = useBandVaryBy(def.key === "intervalFill")
+	const { plan: intervalPlan } = useIntervalPlan()
+	const derived: SlotDerivedVaryBy | undefined = intervalsPart
+		? {
+				option: intervals.option(intervalsPart),
+				picked: intervals.picked(intervalsPart),
+				active: intervals.active(intervalsPart),
+				note: intervals.note(intervalsPart),
+				levels: {
+					values: intervals.levels(intervalsPart).map((l) => l.key),
+					labels: intervals.levels(intervalsPart).map((l) => l.label),
+				},
+				pick: () =>
+					setConfigs((prev) =>
+						transformWrite(
+							withIntervalsPartPicked(prev, intervalsPart, {
+								plan: intervalPlan,
+								theme,
+								singleColor,
+							})
+						)
+					),
+				unpick: () => setConfigs((prev) => transformWrite(withoutIntervalsPart(prev, intervalsPart))),
+			}
+		: undefined
+	const bandPart = def.key === "intervalFill" && band.band
+
 	return (
 		<CollapsibleSubsection
 			title={def.label}
@@ -476,6 +569,10 @@ const ColorSlotSubsection = ({
 				defaultField={defaultField}
 				paletteKind={paletteKind}
 				updateSlot={updateSlot}
+				derived={derived}
+				canVary={bandPart ? band.canVary : undefined}
+				drawnLevels={bandPart ? band.drawnLevels : undefined}
+				levelNote={bandPart ? band.note : undefined}
 			/>
 			{/* Conditional line-color rules — the same "+ Add color rule" editor
 			 *  Fill and Outline carry. Stored on the slot (`colorRules`), so the
@@ -505,17 +602,26 @@ const SlotCategoricalControls = ({
 	fieldType,
 	dataset,
 	updateSlot,
+	levels,
+	shown,
 }: {
 	labelPrefix: string
 	slotCfg: ColorSlotConfig | undefined
-	fieldName: string
+	/** The variable the levels belong to; null for a derived one. */
+	fieldName: string | null
 	fieldType: string
 	dataset: ReturnType<typeof useCurrentDatasetView>
 	updateSlot: (partial: Partial<ColorSlotConfig>) => void
+	/** The levels to list in place of the variable's own: a derived
+	 *  variable's (keys and names). */
+	levels?: { values: string[]; labels: string[] }
+	/** Only these of the variable's levels get a row (a band draws only its
+	 *  series' first rows'). Absent = all. */
+	shown?: ReadonlySet<string>
 }) => {
 	const theme = useCurrentTheme()
 	const levelOrders = useAtomValue(currentFieldLevelOrdersAtom)
-	const levelOrder = levelOrders[fieldName]
+	const levelOrder = fieldName ? levelOrders[fieldName] : undefined
 	const colorLink = useColorLink()
 
 	const isOrdinal = fieldType === "ordinal"
@@ -527,9 +633,12 @@ const SlotCategoricalControls = ({
 	const catCfg =
 		slotCfg?.hue?.kind === "categorical" ? slotCfg.hue : DEFAULT_CATEGORICAL_HUE_CONFIG
 
-	const uniqueValues = uniqueFieldValues(dataset?.rows ?? [], fieldName, {
-		type: fieldType as FieldType,
-	})
+	// A level list given (a derived variable, a band's drawn levels) wins.
+	const uniqueValues =
+		levels?.values ??
+		(fieldName
+			? uniqueFieldValues(dataset?.rows ?? [], fieldName, { type: fieldType as FieldType })
+			: [])
 
 	const changePalette = (paletteId: string) =>
 		updateSlot(pickSlotPalette(theme, paletteId, fieldType as FieldType))
@@ -554,9 +663,11 @@ const SlotCategoricalControls = ({
 			)}
 			<CategoricalSwatchList
 				values={uniqueValues}
+				labels={levels?.labels}
+				shown={shown}
 				scheme={scheme}
 				colors={catCfg.colors}
-				defaults={linkedCategoryColors(colorLink, fieldName, scheme)}
+				defaults={fieldName ? linkedCategoryColors(colorLink, fieldName, scheme) : undefined}
 				onSetColor={setColor}
 				onResetColor={resetColor}
 				labelPrefix={labelPrefix}

@@ -62,6 +62,7 @@ import { useCurrentDatasetView } from "../../store/useCurrentDatasetView"
 import { useCurrentTheme } from "../../store/useCurrentTheme"
 import { useFacetTitleLinkedColors } from "../../store/useFacetTitleLinkedColors"
 import { useIntervalPlan } from "../../store/useIntervalPlan"
+import { useIntervalLegend } from "../../store/useIntervalLegend"
 import {
 	useFamilyDisplayName,
 	useFontFamilyOptions,
@@ -287,7 +288,7 @@ export const LabelsPanel = () => {
 	// member channel (keeping the renderer's titles equal so they stay
 	// combined). When off, each channel keeps its own row.
 	const combineLegends = legendCfg.combineSameVariable !== false
-	const legendTitleGroups: (typeof activeLegendChannels)[number][][] = []
+	const legendTitleGroups: LegendChannel[][] = []
 	if (combineLegends) {
 		const byField = new Map<string, number>()
 		for (const ch of activeLegendChannels) {
@@ -302,6 +303,15 @@ export const LabelsPanel = () => {
 		}
 	} else {
 		for (const ch of activeLegendChannels) legendTitleGroups.push([ch])
+	}
+	// The intervals' parts' legend sections (lib/intervalLegend): one row
+	// each, writing every part it shows (Interval fill · Interval line on one
+	// variable), headed by its variable ("Intervals" for the derived one).
+	const intervalLegend = useIntervalLegend()
+	const intervalTitleFallback: Partial<Record<LegendChannel, string>> = {}
+	for (const section of intervalLegend.sections) {
+		legendTitleGroups.push([...section.legendKeys])
+		for (const key of section.legendKeys) intervalTitleFallback[key] = section.field
 	}
 	// The text the chart draws as each axis title while the user hasn't
 	// typed one (`defaultAxisTitles` mirrors every renderer's inline
@@ -1049,8 +1059,12 @@ export const LabelsPanel = () => {
 						// Same three states as the axis titles: the box SHOWS the
 						// default the legend headers with (not a placeholder), so
 						// what the box reads is what the figure draws; "" = cleared.
+						const lead = group[0] as LegendChannel
 						const legendTitleFallback =
-							encodings[group[0]].field ?? derivedLegendLabels[group[0]] ?? ""
+							intervalTitleFallback[lead] ??
+							encodings[lead as EncodingLegendChannel]?.field ??
+							derivedLegendLabels[lead as EncodingLegendChannel] ??
+							""
 						const storedLegendTitle = labels.legendTitles?.[titleCh]
 						const fKey = keys.find((k) => overrides[k]) ?? keys[0]
 						const aKey = keys.find((k) => titleAlignments[k]) ?? keys[0]

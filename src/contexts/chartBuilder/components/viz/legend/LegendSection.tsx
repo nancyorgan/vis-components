@@ -17,6 +17,7 @@ import { useThemeInkFallback } from "../../../store/useThemeInkFallback"
 import { AngleLegend } from "./AngleLegend"
 import { AreaLegend } from "./AreaLegend"
 import { CombinedGroupLegend } from "./CombinedGroupLegend"
+import { IntervalLegend, WithIntervalLine } from "./IntervalLegend"
 import { ColorLegend } from "./ColorLegend"
 import { LengthLegend } from "./LengthLegend"
 import { OpacityLegend } from "./OpacityLegend"
@@ -325,60 +326,73 @@ export const LegendSection = ({
 					alignSelf: alignEntriesStart ? "flex-start" : undefined,
 				}}
 			>
-				{section.kind === "combined" && (
-					<CombinedGroupLegend
-						channels={section.channels}
-						rampStyle={rampStyle}
-						type={type}
-						areaType={section.areaType}
-						values={values}
-						configs={configs}
-						themeInkFallback={themeInkFallback}
-						pinnedOrder={pinnedOrder}
-						reverseCategorical={reverseCategorical}
-						gradientLegendStyle={gradientLegendStyle}
-						gradientBarStyle={gradientBarStyle}
-						orientation={orientation}
-						entryColumns={entryColumns}
-						highlightField={highlightField}
-						connectionMapped={connectionMapped}
-						polygonPatternFill={polygonPatternFill}
-						segmentSwatch={segmentSwatch}
-						defaultSwatchOpacity={defaultSwatchOpacity}
-						auxSwatchColor={auxSwatchColor}
-						auxSwatchStroke={auxSwatchStroke}
-						themeSwatchColor={themeSwatchColor}
-						patternLegendBgColor={patternLegendBgColor}
-						patternLegendInkColor={patternLegendInkColor}
-						shapeLegendFillColor={legendFillColor}
-						shapeLegendStrokeColor={legendStrokeColor}
-						shapeLegendStrokeWidth={legendStrokeWidth}
-						channelCfg={
-							// Combined sections always include hue as the leading
-							// visual cue, so the user's hue overrides drive the
-							// quant break behavior. opacity-without-hue combined
-							// legends are categorical-only today so this never
-							// fires for them.
-							channelLegendCfgs?.hue
-						}
-						swatchShape={hueSwatchShape}
-						swatchSize={hueSwatchSize}
-						shapeSwatchSize={shapeSwatchSize}
-						swatchOutline={swatchOutline}
-						// Area / radar: the fill (hue) and the line/outline use the
-						// same field but separate palettes, so outline each swatch in
-						// its line color. Same chain the renderer uses.
-						splitOutline={
-							splitOutlineEligible
-								? {
-										linePalette: configs.connection?.linePalette ?? null,
-										lineColors: configs.connection?.lineColors ?? {},
-										strokeOverride: configs.connection?.strokeColor ?? null,
-									}
-								: null
-						}
-					/>
-				)}
+				{section.kind === "combined" &&
+					(() => {
+						const combined = (
+							intervalLineFor?: Parameters<typeof CombinedGroupLegend>[0]["intervalLineFor"]
+						) => (
+							<CombinedGroupLegend
+								intervalLineFor={intervalLineFor}
+								channels={section.channels}
+								rampStyle={rampStyle}
+								type={type}
+								areaType={section.areaType}
+								values={values}
+								configs={configs}
+								themeInkFallback={themeInkFallback}
+								pinnedOrder={pinnedOrder}
+								reverseCategorical={reverseCategorical}
+								gradientLegendStyle={gradientLegendStyle}
+								gradientBarStyle={gradientBarStyle}
+								orientation={orientation}
+								entryColumns={entryColumns}
+								highlightField={highlightField}
+								connectionMapped={connectionMapped}
+								polygonPatternFill={polygonPatternFill}
+								segmentSwatch={segmentSwatch}
+								defaultSwatchOpacity={defaultSwatchOpacity}
+								auxSwatchColor={auxSwatchColor}
+								auxSwatchStroke={auxSwatchStroke}
+								themeSwatchColor={themeSwatchColor}
+								patternLegendBgColor={patternLegendBgColor}
+								patternLegendInkColor={patternLegendInkColor}
+								shapeLegendFillColor={legendFillColor}
+								shapeLegendStrokeColor={legendStrokeColor}
+								shapeLegendStrokeWidth={legendStrokeWidth}
+								channelCfg={
+									// Combined sections always include hue as the leading
+									// visual cue, so the user's hue overrides drive the
+									// quant break behavior. opacity-without-hue combined
+									// legends are categorical-only today so this never
+									// fires for them.
+									channelLegendCfgs?.hue
+								}
+								swatchShape={hueSwatchShape}
+								swatchSize={hueSwatchSize}
+								shapeSwatchSize={shapeSwatchSize}
+								swatchOutline={swatchOutline}
+								// Area / radar: the fill (hue) and the line/outline use the
+								// same field but separate palettes, so outline each swatch in
+								// its line color. Same chain the renderer uses.
+								splitOutline={
+									splitOutlineEligible
+										? {
+												linePalette: configs.connection?.linePalette ?? null,
+												lineColors: configs.connection?.lineColors ?? {},
+												strokeOverride: configs.connection?.strokeColor ?? null,
+											}
+										: null
+								}
+							/>
+						)
+						// The Interval line on this variable with a look of its own:
+						// drawn through these swatches (lib/intervalLegend).
+						return section.intervalLine ? (
+							<WithIntervalLine section={section} configs={configs} render={combined} />
+						) : (
+							combined()
+						)
+					})()}
 				{section.kind === "single" && section.channel === "hue" && (
 					<ColorLegend
 						type={type}
@@ -491,6 +505,17 @@ export const LegendSection = ({
 							/>
 						)
 					})()}
+				{section.kind === "interval" && (
+					<IntervalLegend
+						section={section}
+						configs={configs}
+						pinnedOrder={pinnedOrder}
+						reverseCategorical={reverseCategorical}
+						orientation={orientation}
+						entryColumns={entryColumns}
+						highlightField={highlightField}
+					/>
+				)}
 				{section.kind === "single" && section.channel === "shape" && (
 					<ShapeLegend
 						type={type}

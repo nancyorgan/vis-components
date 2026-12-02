@@ -46,6 +46,9 @@ import type { EncodingChannel } from "./channelNames"
 import { isAreaModeId, isBarModeId, isFlowModeId, isHierarchyModeId, isPieModeId } from "./chartModes/families"
 import { DEFAULT_HEXBIN_BIN_COUNT, resolveHexbinCells } from "./hexbins"
 import { histogramBinningForAxis } from "./histogramBins"
+import { intervalBoxReplacesOverlay } from "./computedOverlay"
+import { resolveIntervalPlan } from "./intervals"
+import { chartModeDefById } from "./chartMode"
 import { applyLevelOrder } from "./smartSort"
 import { aggregateCells } from "./tileCells"
 import type { DatasetView, Encodings, FieldType } from "./types"
@@ -624,6 +627,14 @@ const distributionData = (input: PlottedDataInput): PlottedData | null => {
 		overlay = overlayOf(channelConfigs.y?.distributionOverlay)
 	}
 	if (!valueField || !overlay) return null
+	// An interval Box replaces the computed box on its measure axis
+	// (`intervalBoxReplacesOverlay`, lib/computedOverlay): no box is computed
+	// there, so none is listed.
+	const valueAxis = valueField === xField ? "x" : "y"
+	if (overlay.box && input.mode === "scatter") {
+		const plan = resolveIntervalPlan(chartModeDefById("scatter"), encodings, channelConfigs, getType)
+		if (intervalBoxReplacesOverlay(plan, valueAxis)) overlay = { ...overlay, box: false }
+	}
 	if (!overlay.box) {
 		return overlay.curve && !categoryField
 			? { aggregated: false, note: "The density curve is computed from these rows." }

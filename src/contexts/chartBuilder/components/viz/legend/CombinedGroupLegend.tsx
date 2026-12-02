@@ -172,6 +172,10 @@ type CombinedGroupLegendProps = ReversibleLegendProps & {
 	 *  pattern swatch inks match marks whose hue override borrows a swatch
 	 *  from another theme palette. */
 	themeInkFallback?: ThemeInkFallback
+	/** The Interval line, where it varies by this section's variable with a
+	 *  look of its own (`CombinedSection.intervalLine`): each category's
+	 *  line, drawn across its swatch (the line-chart dash route). */
+	intervalLineFor?: (value: string) => { stroke: string; opacity: number; dash: string | null } | null
 }
 
 // Exported so smoke tests can prop-drive the component without spinning
@@ -209,6 +213,7 @@ export const CombinedGroupLegend = ({
 	themeInkFallback,
 	segmentSwatch = null,
 	rampStyle = null,
+	intervalLineFor,
 }: CombinedGroupLegendProps) => {
 	const hasHue = channels.includes("hue")
 	const hasOutline = channels.includes("outlineHue")
@@ -538,6 +543,12 @@ export const CombinedGroupLegend = ({
 					stroke: color,
 				}
 			}
+		}
+		// The Interval line varying by this variable with a look of its own:
+		// its line across the swatch, as a line chart's swatch draws its line.
+		if (!dash && intervalLineFor) {
+			const line = intervalLineFor(v)
+			if (line) dash = { strokeDashArray: line.dash, stroke: line.stroke, strokeOpacity: line.opacity }
 		}
 		// Segment scatter with pattern in the section: the swatch is the
 		// segment itself. Fill mode keeps `pattern` as the stroke paint; dash

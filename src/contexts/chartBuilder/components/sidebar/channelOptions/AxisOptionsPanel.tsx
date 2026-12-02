@@ -19,6 +19,7 @@ import {
 	type AxisSide,
 } from "../../../lib/channelConfig"
 import { distributionTypeOf, distributionTypePatch, type DistributionType } from "../../../lib/distributionType"
+import { intervalBoxReplacesOverlay } from "../../../lib/computedOverlay"
 import { naturalWrapAlignFor } from "../../../lib/tickLabelWrap"
 import {
 	angleConfigFromTheme,
@@ -44,6 +45,7 @@ import { useChartModeDef } from "../../../store/useChartModeDef"
 import { useCurrentTheme } from "../../../store/useCurrentTheme"
 import { useCurrentDatasetView } from "../../../store/useCurrentDatasetView"
 import { useIntervalPlan } from "../../../store/useIntervalPlan"
+import { useComputedOverlayHost } from "../../../store/usePartsContext"
 
 import { CollapsibleSubsection } from "../../../../../components/ui/CollapsibleSubsection"
 import {
@@ -115,8 +117,11 @@ export const AxisOptionsPanel = ({ channel }: Props) => {
 	// their Width while no box of its own shows — the Interval row's to dot,
 	// not this panel's (`axisConfigForDot`).
 	const { plan: intervalPlan } = useIntervalPlan()
+	// …and a violin / box switch stored where none can draw (a leftover on
+	// the category axis) is not this panel's to dot either.
+	const overlayHost = useComputedOverlayHost()
 	const dotConfig =
-		channel === "r" ? configs.r : axisConfigForDot(channel, configs, theme, intervalPlan)
+		channel === "r" ? configs.r : axisConfigForDot(channel, configs, theme, intervalPlan, overlayHost)
 	const ch = {
 		tickCount: valueChanged(configs[channel]?.tickCount, themeAxis.tickCount),
 		format: valueChanged(configs[channel]?.customFormat, themeAxis.customFormat),
@@ -561,6 +566,7 @@ export const AxisOptionsPanel = ({ channel }: Props) => {
 								// axis, so the channel tells us which way it fattens.
 								boxSizeLabel={channel === "x" ? "Box height" : "Box width"}
 								onChange={update}
+								replacedByIntervalBox={intervalBoxReplacesOverlay(intervalPlan, channel)}
 							/>
 						)}
 						{isCategoricalSide && (
@@ -2047,6 +2053,7 @@ const DistributionTypeControls = ({
 	overlay,
 	boxSizeLabel,
 	onChange,
+	replacedByIntervalBox = false,
 }: {
 	histogramAvailable: boolean
 	violinBoxAvailable: boolean
@@ -2056,6 +2063,10 @@ const DistributionTypeControls = ({
 	 * vertical box (value on y), "Box height" for a horizontal one (value on x). */
 	boxSizeLabel: string
 	onChange: (next: Partial<AxisConfig>) => void
+	/** The intervals draw as Box along this axis, replacing the computed
+	 *  violin / box (`intervalBoxReplacesOverlay`): the switch stays (it
+	 *  returns with another Draw as), its own options and links stand down. */
+	replacedByIntervalBox?: boolean
 }) => {
 	const selected = distributionTypeOf(histogram, overlay)
 
@@ -2155,7 +2166,13 @@ const DistributionTypeControls = ({
 					</div>
 				</>
 			)}
-			{(selected === "violin" || selected === "box") && (
+			{(selected === "violin" || selected === "box") && replacedByIntervalBox && (
+				<p className="vc-help">
+					The intervals draw as Box along this axis, which replaces the computed{" "}
+					{selected}: it draws again once the intervals draw as something else.
+				</p>
+			)}
+			{(selected === "violin" || selected === "box") && !replacedByIntervalBox && (
 				<>
 					<Checkbox
 						label="Show points"

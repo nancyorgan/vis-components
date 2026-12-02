@@ -1364,7 +1364,8 @@ median, a bar's outline), so switching Draw as keeps their colors; the
 points keep theirs. A thick error bar is 2.5 × the Interval line's
 thickness (its dash stretched to match). The Interval line's thickness
 and its dash can each vary by a variable, read off each mark's own row
-(Size → Interval line, Pattern → Interval line). Under Box the measure position draws as each box's median
+(Size → Interval line, Pattern → Interval line). Every part can also
+tell the intervals themselves apart — "Intervals", below. Under Box the measure position draws as each box's median
 line and the points are not drawn, nor offered in the menus that
 style points ("Options belong to the part", below); every other Draw
 as keeps the points. Interval marks sit at the category's centre — jitter never
@@ -1395,6 +1396,64 @@ label stays on the point; on `x + interval` labels need only the
 category row. A label is for a mark: one at an interval's end draws only
 in rows whose interval draws, and one showing only variables of
 intervals that draw nothing draws nowhere — never on the point.
+
+**Each interval is a unit you encode by: "Intervals".** With two or
+three pairs, each interval — a fan chart's inner and outer band, a thick
+and a thin error bar, a box's body and its whiskers, the Ticks' open /
+close ticks and their high–low line, two bars or segments — can take a
+look of its own. Every "Vary by" of the intervals' two parts offers one
+more entry after the variables, the derived variable **"Intervals"**
+(`lib/intervalsVariable.ts`): Color, Opacity, Saturation and Brightness
+→ Interval fill and Interval line, Pattern → Interval fill (its pattern)
+and Interval line (its dash), and Size → Interval line (its thickness).
+Its LEVELS are the intervals that draw that part, in stored order, named
+from the data: the pair's variables, "los_q1 – los_q3", "ci_low –
+ci_high" (display only, never stored). It is offered only while two or
+more intervals draw the part — with one there is nothing to tell apart —
+so a box's fill never offers it (only its body has a fill), and its line
+does (body and whiskers). Each level takes its own pick through the same
+per-value controls a categorical variable gets there: a palette and a
+color per level, an opacity, a saturation or brightness level, a
+pattern (with ink, scale and rotation) or a dash per level, a thickness
+per level; there are no interval controls of their own, in the Interval
+panel or anywhere. Every Draw as honors it: nested bands each in their
+own color, opacity and pattern; a thick and a thin error bar each at
+their own thickness and color; a box's body (outline and median) apart
+from its whiskers; the Ticks' ticks apart from their line. A thickness
+per interval REPLACES the role factor: the thick error bar's 2.5 × is
+just its level's untouched thickness (shown as that level's value until
+edited, and following the Draw as), and a box's median stays 1.5 × its
+body's line. Untouched charts draw exactly as before. Stored as a
+structured marker — `measureSource: "intervals"` on the part's color /
+opacity / saturation / brightness slot, `intervalFieldSource` /
+`intervalLineFieldSource` on the pattern config,
+`intervalLineWidthMeasureSource` on the shape config — with the part's
+field null; per-level picks are keyed by the interval's SLOT, its
+position in the pairs ("0", "1", "2"), in the part's usual per-value
+map. A slot is the identity the panel already gives an interval
+("Interval 2 · Whiskers"), not a user value, so nothing is joined from
+the two names: renaming either variable changes only the shown name;
+editing a side keeps the interval's picks (it is still Interval N);
+removing an interval drops its picks and moves the ones after it up a
+slot with their interval, as a settings patch that rewrites the pairs
+does (`intervalPairMoves`). A pick that stops applying (fewer than two
+intervals draw the part) is kept, stays listed so it shows and can be
+cleared, draws as unmapped, and its control says why in one line. A
+legend explains it (§8).
+
+**A band varies only by what is constant along its series.** A band is
+one shape per Connection series per interval, so it can take one color,
+opacity, level or pattern for the whole series and never one that
+changes along the line. Its Interval fill "Vary by"s (Color, Opacity,
+Saturation, Brightness, Pattern) list only "Intervals" and the variables
+with one value within every series — the Connection variable, or
+anything constant per series — the way a flow diagram's parts list only
+the columns with one value per node (`lib/bandVaryBy.ts`). A pick that
+does change along a series (chosen while the chart was another shape)
+stays listed so it can be cleared, and draws as every multi-row mark
+does, off the series' FIRST row (§4: a line, an area, a violin / box) —
+as the band always drew — so its per-level rows list only the levels a
+band actually takes, under a line saying why.
 
 **A Segment's ends.** Each end of a segment is a point, drawn exactly as
 the chart's points are (glyph, size, fill, outline, every variable the
@@ -2009,9 +2068,20 @@ rules hold in all of them (`lib/markParts.ts`):
      Neither the Draw as nor the Interval panel's Width (which writes
      only the axis's width scale) switches it on, and a switch stored
      where nothing draws it — the category axis, two numeric axes, a
-     bar chart — lists nothing. With the computed overlay switched on
-     beside the intervals, both draw and both sets are listed, each
-     styling its own marks.
+     bar chart — lists nothing. An interval **Box replaces** the
+     computed overlay on its own measure axis
+     (`intervalBoxReplacesOverlay`): a box per row from the data's own
+     statistics stands in for the computed one — which on summary data,
+     one row per category, is a zero-height line hidden under it — so
+     while the intervals draw as Box that axis's violin / box draws
+     nothing (nor its "Mark mean") and its Violin / box items are not
+     offered; the renderer, the menus and the data table ask the same
+     gate. The stored switch is left as it is — the axis panel keeps it,
+     says under it that the intervals replace it, and stands its own
+     options down (Show points, Mark mean, Box width — the Interval
+     panel's Width is that number — and the links to its items) — so it
+     returns when the interval Box goes. Beside any other Draw as, both
+     draw and both sets are listed, each styling its own marks.
    Where a row has nothing to offer, its panel says so in one line ("This
    chart draws no points, so there is no point size to set.") rather than
    showing a control that does nothing. The rows themselves always stay:
@@ -2163,8 +2233,11 @@ through one resolver (`intervalLineWidthResolver`,
 lib/intervalLineStyle), a blank value or a level with no thickness of
 its own taking the single one; the thick error bar's 2.5 × and the
 median's 1.5 × multiply the row's thickness as they multiply the single
-one. It lists only real variables: "Interval ends" styles a Segment's
-end points, not its line. A mark's outline takes its level's thickness
+one. "Interval ends" styles a Segment's end points, not its line, so it
+is not listed; "Intervals" is (§3.3): one thickness per interval that
+draws a line, each level showing its untouched thickness — the thick
+error bar's 2.5 × — until it is given one, which then replaces the
+factor (only edits are stored, so the defaults keep following Draw as). A mark's outline takes its level's thickness
 through the one outline resolver (`markOutlineResolver` /
 `outlineWidthResolver`, lib/markOutline) — points, bar segments, slices,
 cells, treemap / sunburst / packed-circle nodes, flow nodes and ribbons,
@@ -2179,7 +2252,8 @@ belongs to, so saved charts, themes and the API's setting paths are
 unchanged; the outline's "Vary by" adds two optional keys, and the
 Interval line's two more (`shape.intervalLineWidthField` /
 `intervalLineWidthByValue`), absent on every chart saved before them. No
-thickness "Vary by" draws a legend. The panels the
+thickness "Vary by" draws a legend yet (the interval legend's line swatch
+takes a width for when one does, §8). The panels the
 thicknesses used to sit in — Connection → Line properties, Shape, Length
 → Segment properties, Color → Regression line — each carry a link to the
 Size section instead, and the "edited" dot for a thickness lights the
@@ -2251,6 +2325,12 @@ palette section branches on field type:
   Segment draws, each shows the single color the marks draw in, under a
   line saying Interval ends changes nothing until the intervals draw as
   Segment; every other control holding it says the same.
+- **Intervals** (§3.3) — on the Interval fill and Interval line items
+  only: the Categorical editor over the intervals that draw the part,
+  each row named "from – to" and its color keyed by the interval's slot
+  (the fill palette for the fill, the categorical palette for the line,
+  no stack mode). While fewer than two intervals draw the part, the item
+  shows its single color under a line saying why.
 - **Other color encodings inherit Color's palette positions.** Any
   other categorical color encoding that varies by the SAME variable as
   Color — data labels (layer color and per-variable label colors), the
@@ -2395,8 +2475,11 @@ only when Color maps a variable the part can key by:
   Read-time only — nothing is stored, and an Interval fill color of the
   user's own always wins; the Color panel's Interval fill item reads the
   same default (`defaultColorSlot`), so its swatches show the pale
-  colors the chart draws. These two add no legend section, as the
-  Violin / box parts add none.
+  colors the chart draws. Untouched they add no legend section — the
+  Color legend already decodes them; once given a "Vary by" of their
+  own (another variable, Intervals, other colors) they draw one (§8).
+  On a band the fill lists only what is constant along its series
+  (§3.3).
 
 With NO Color variable, the marks draw their single default color. When
 that color is an entry of the categorical palette (the visual's, else
@@ -2855,7 +2938,11 @@ Behavior depends on chart context:
   one fill every body draws. The points' picks no longer reach the intervals: a
   band, bar or box draws plain until the Interval fill is given a
   pattern. Beside it, the points' own picks sit under their
-  **Point fill** title.
+  **Point fill** title. Its Vary by also lists **Intervals** (§3.3) while
+  two or more intervals draw a body: one pattern row per interval
+  ("los_q1 – los_q3"), keyed by its slot (`intervalFieldSource`), each
+  previewing that interval's own body — so a fan chart's inner band can
+  be hatched over the plain outer one.
 - **Intervals** (§4.4b) drawing a stroke — every Draw as but a band:
   an **Interval line** subsection, the dash of the strokes the Interval
   line draws (`IntervalLineSection`). It leads with its own **Vary by**
@@ -2882,8 +2969,11 @@ Behavior depends on chart context:
   close ticks — stay solid, since a dash a few pixels long reads as a
   broken cap rather than a pattern. There is no "Apply pattern to
   range" and no "Fill dash gaps": both belong to a long connecting line
-  (they live on its Connection config). The legend shows no Interval
-  line dash, as it shows no Interval fill pattern.
+  (they live on its Connection config). Its Vary by also lists
+  **Intervals** (§3.3) while two or more intervals draw a line: one dash
+  row per interval (`intervalLineFieldSource`). A dash or an Interval
+  fill pattern that varies by a variable draws in the intervals' legend
+  (§8), as the points' patterns draw in theirs.
 - **Geo and STRUCTURE modes** (choropleth / bubble map, hierarchy
   trees, chord / sankey): always the FILL form, even though
   `connection` is mapped — there it's a KEY (region join / parent
@@ -3323,8 +3413,9 @@ carries one line on what the row does. Mapped, top to bottom:
   pale version of its outline's color (so a box's median and the points
   on a bar stay visible), a band in its line's color — the theme's pale
   twin where it has a fill palette — at 0.3, a candlestick colored per
-  row by its Color variable. Several intervals share the two parts; a
-  thick error bar differs from a thin one only in width (2.5 ×).
+  row by its Color variable. Several intervals share the two parts
+  until one varies by **Intervals** (§3.3); untouched, a thick error bar
+  differs from a thin one only in width (2.5 ×).
 
 While the intervals draw nothing (`intervalInertReason`), Draw as and
 Width are hidden — not shown disabled — and the help says why instead
@@ -3556,7 +3647,12 @@ Size) as every part does — a stored Interval color is always an edit
 (nothing that says only the Color-following default is stored), the
 Interval fill's opacity is measured against its Draw as's level, and
 the Interval line's thickness counts once it has its own or varies by a
-variable, and its dash once it has one or its Vary by is off Auto.
+variable (Intervals included), and its dash once it has one or its Vary
+by is off Auto. A computed violin / box switch stored on an axis where no
+violin / box can draw — the category axis, left over from swapped axes —
+shows no control and draws nothing, so it lights neither that axis's
+row nor its Distribution section (`axisConfigForDot`, asking the same
+`computedOverlayHost` gate the menus do); the stored value is kept.
 
 A row's dot counts only what the current chart shows. A setting that
 styles a part the chart does not draw — a line thickness or cap with no
@@ -5660,6 +5756,50 @@ emits its own section, as if it were the only encoding on that field —
 so the "leading channel" rules below (the Swatches groups, say) apply
 only while the toggle is on.
 
+**The intervals' legend.** Encodings get legends, the intervals' parts
+included (`lib/intervalLegend.ts`). Whenever the Interval fill or the
+Interval line varies by a variable — a real one, or "Intervals" (§3.3) —
+through a menu whose encoding draws a legend for the points (Color,
+Opacity, Saturation, Brightness, and Pattern: the fill's pattern, the
+line's dash), the legend has a section for it, titled by the variable
+("Intervals" for the derived one, its entries named "from – to"), each
+swatch drawn as the interval mark looks through the same paint the
+layer draws with: a body (the Interval fill, its opacity and pattern,
+outlined in the Interval line where the level draws one) or a line (the
+Interval line, its opacity and dash) — a box's whiskers a line under
+its body. Only an explicit pick counts: untouched, both parts follow the
+Color variable, which the Color legend already decodes, so an untouched
+chart gains no section; a pattern or dash counts once some level draws
+one. Both parts on one variable are one section. A part on a variable
+another section already shows:
+- FOLDS into it while it shows the same thing (an Interval line whose
+  per-level colors are Color's draws no duplicate) — the rule the rug's
+  and the density curve's color-slot legends follow;
+- otherwise, when only the Interval line differs (Color on `division`,
+  one error-bar color edited), the line is drawn THROUGH that
+  section's swatches — each category's glyph with its interval line
+  across it, in the line's own color, opacity and dash, as a line chart's
+  swatch draws its line — so one section decodes both, the way an
+  Outline color on Color's variable composes into Color's swatches
+  (`CombinedSection.intervalLine`);
+- a fill that differs keeps a section of its own, placed right after
+  that one (a body can't be drawn through a point's swatch).
+"Combine legends with same variables" off: none of this folds or
+composes — each part draws its own section. A part on a variable no
+other section shows (Color moved from `division` to `priority`, the
+error bars still on `division`) always draws its section, so the chart
+says what the error bars' colors mean. Each part has its own "Legends
+shown" toggle (**Interval fill**, **Interval line**) and title row (a
+section showing both writes both), takes no Swatches group (its swatch
+IS the mark, like a shape-glyph section's), and hovers like any
+categorical section: an entry of Intervals lights that interval and
+fades the others; a real variable's entry lights its rows' interval
+marks as it lights their points. The Interval line's thickness draws no
+section yet: the line swatch takes a width (`IntervalSwatch.lineWidth`)
+for the thickness legends to pass each level's. The Violin / box parts
+draw no legend section even when varied by a variable — the same gap,
+not yet closed.
+
 **Hover to highlight.** Hovering a categorical legend entry publishes
 `{ field, value }` to `hoveredLegendEntryAtom`; the plot renderers read
 it through `useLegendHighlight` and repaint the matching marks, while
@@ -7216,7 +7356,13 @@ per-value map, a published embed keeps its column, and a settings
 patch reaches them by those paths — a thickness Vary by seeding its
 levels as the Size section does (`intervalLineWidthVaryBy`, lib/
 intervalLineStyle), the dash's stored as the Pattern section stores it
-(`withIntervalLineDashVaryBy`). Both slices were already in the
+(`withIntervalLineDashVaryBy`). The derived "Intervals" (§3.3) adds
+only optional markers beside those keys — `measureSource: "intervals"`
+on the slots, `pattern.intervalFieldSource` / `intervalLineFieldSource`,
+`shape.intervalLineWidthMeasureSource` — with its per-level picks in the
+same per-value maps, keyed by the interval's slot, and a settings patch
+reaches it the same way (`withIntervalsPartPicked`, the panels' pick;
+what a patch brings of its own is kept). Both slices were already in the
 draft the undo history snapshots and the save / load pair carries, so
 a row pick that changes both (Two variables… clearing the single
 variable) undoes as one step. The pairs

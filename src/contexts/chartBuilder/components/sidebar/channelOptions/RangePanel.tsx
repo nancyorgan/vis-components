@@ -40,6 +40,13 @@ import {
 	withoutIntervalEndsPart,
 } from "../../../lib/intervalEnds"
 import { useIntervalPlan } from "../../../store/useIntervalPlan"
+import { useBandVaryBy, useIntervalsVariable } from "../../../store/useIntervalsVariable"
+import {
+	INTERVALS_OPTION_VALUE,
+	withIntervalsPartPicked,
+	withoutIntervalsPart,
+	type IntervalsPart,
+} from "../../../lib/intervalsVariable"
 import type { FieldType } from "../../../lib/types"
 import { orderedLevels } from "../../../lib/smartSort"
 import { useChartModeDef } from "../../../store/useChartModeDef"
@@ -459,6 +466,25 @@ const ModulationSlotSubsection = ({
 	const endsActive = endsSource && intervalEnds.levels.length > 0
 	const endsLapsed = isOutline && intervalEndsPartLapsed(configs, endsPart, intervalPlan)
 	const endsOptions = isOutline ? intervalEnds.options(endsPart) : []
+	// The intervals' parts vary by "Intervals" too (lib/intervalsVariable),
+	// and a band's body only by what is constant along its series.
+	const intervalsPart: IntervalsPart | null =
+		def.key === "intervalFill"
+			? channel === "saturation"
+				? "fillSaturation"
+				: "fillBrightness"
+			: def.key === "intervalLine"
+				? channel === "saturation"
+					? "lineSaturation"
+					: "lineBrightness"
+				: null
+	const intervals = useIntervalsVariable()
+	const intervalsPicked = intervalsPart !== null && intervals.picked(intervalsPart)
+	const intervalsActive = intervalsPart !== null && intervals.active(intervalsPart)
+	const intervalsOption = intervalsPart ? intervals.option(intervalsPart) : null
+	const intervalLevelsShown = intervalsPart ? intervals.levels(intervalsPart) : []
+	const band = useBandVaryBy(def.key === "intervalFill")
+	const bandPart = def.key === "intervalFill" && band.band
 
 	// Merge a partial update, always carrying a concrete `field` and `level`
 	// so the stored slot is well-formed once created.
@@ -486,13 +512,15 @@ const ModulationSlotSubsection = ({
 			.filter(
 				(f) =>
 					channelAccepts(channel, fieldOverrides[f.name] ?? f.inferredType) &&
-					canVary(f.name, slotCfg?.field ?? null)
+					canVary(f.name, slotCfg?.field ?? null) &&
+					(!bandPart || band.canVary(f.name, slotCfg?.field ?? null))
 			)
 			.map((f) => ({ value: f.name, label: f.name })),
 		...endsOptions,
 		...(endsSource && endsOptions.length === 0
 			? [{ value: INTERVAL_ENDS_OPTION_VALUE, label: INTERVAL_ENDS_LABEL }]
 			: []),
+		...(intervalsOption ? [intervalsOption] : []),
 	]
 	const setField = (name: string) => {
 		if (intervalEndsSourceForOptionValue(name)) {
@@ -501,6 +529,12 @@ const ModulationSlotSubsection = ({
 			)
 			return
 		}
+		if (intervalsPart && name === INTERVALS_OPTION_VALUE) {
+			setConfigs((prev) => withIntervalsPartPicked(prev, intervalsPart, { plan: intervalPlan, theme }))
+			return
+		}
+		if (intervalsPart && intervalsPicked)
+			setConfigs((prev) => withoutIntervalsPart(prev, intervalsPart))
 		if (endsSource) setConfigs((prev) => withoutIntervalEndsPart(prev, endsPart))
 		updateSlot(
 			name === ""
@@ -511,7 +545,15 @@ const ModulationSlotSubsection = ({
 
 	const discrete = endsActive
 		? { values: intervalEnds.levels, type: "categorical" as FieldType }
-		: discreteValuesFor(dataset, field, fieldOverrides)
+		: intervalsActive
+			? {
+					values: intervalLevelsShown.map((l) => l.key),
+					labels: intervalLevelsShown.map((l) => l.label),
+					type: "categorical" as FieldType,
+				}
+			: discreteValuesFor(dataset, field, fieldOverrides)
+	// A band's body draws only its series' first rows' levels.
+	const shownLevels = bandPart && field !== null ? band.drawnLevels(field) : null
 	const setOverride = (value: string, level: number | null) => {
 		const { [value]: _removed, ...rest } = range.overrides ?? {}
 		updateSlot({
@@ -536,7 +578,13 @@ const ModulationSlotSubsection = ({
 					<SelectInput
 						label="Vary by"
 						labelClassName={LABEL_COL}
-						value={endsSource ? INTERVAL_ENDS_OPTION_VALUE : (field ?? "")}
+						value={
+							endsSource
+								? INTERVAL_ENDS_OPTION_VALUE
+								: intervalsPicked
+									? INTERVALS_OPTION_VALUE
+									: (field ?? "")
+						}
 						options={fieldOptions}
 						onChange={setField}
 						disabled={!dataset}
@@ -544,7 +592,11 @@ const ModulationSlotSubsection = ({
 					/>
 				)}
 				{endsLapsed && <p className="vc-help">{intervalEndsLapsedHelp(endsPart)}</p>}
-				{(field === null && !endsActive) || def.acceptsFieldMapping === false ? (
+				{intervalsPart && intervals.note(intervalsPart) && (
+					<p className="vc-help">{intervals.note(intervalsPart)}</p>
+				)}
+				{bandPart && field !== null && band.note(field) && <p className="vc-help">{band.note(field)}</p>}
+				{(field === null && !endsActive && !intervalsActive) || def.acceptsFieldMapping === false ? (
 					<ModulationLevelControl
 						label={label}
 						value={slotCfg?.level ?? null}
@@ -555,12 +607,13 @@ const ModulationSlotSubsection = ({
 					<ModulationCategoryList
 						channel={channel}
 						label={label}
-						fieldName={endsActive ? null : field}
+						fieldName={endsActive || intervalsActive ? null : field}
 						discrete={discrete}
 						min={range.min}
 						max={range.max}
 						overrides={range.overrides ?? {}}
 						onSetOverride={setOverride}
+						shown={shownLevels ? new Set(shownLevels) : undefined}
 					/>
 				) : (
 					<>
@@ -879,15 +932,21 @@ const ModulationCategoryList = ({
 	max,
 	overrides,
 	onSetOverride,
+	shown,
 }: {
 	channel: "saturation" | "brightness"
 	label: string
 	fieldName: string | null
-	discrete: { values: string[]; type: FieldType }
+	/** The levels; `labels` (parallel, by discovery index) name a derived
+	 *  variable's levels whose keys are not their names (Intervals). */
+	discrete: { values: string[]; labels?: string[]; type: FieldType }
 	min: number
 	max: number
 	overrides: Record<string, number>
 	onSetOverride: (value: string, level: number | null) => void
+	/** Only these levels get a row (a band draws only its series' first
+	 *  rows'); every level keeps its place in the spread. Absent = all. */
+	shown?: ReadonlySet<string>
 }) => {
 	const levelOrders = useAtomValue(currentFieldLevelOrdersAtom)
 	const dataset = useCurrentDatasetView()
@@ -916,12 +975,13 @@ const ModulationCategoryList = ({
 				discrete.values,
 				discrete.type,
 				fieldName ? levelOrders[fieldName] : undefined
-			).map(({ value }) => {
+			).map(({ value, index }) => {
+				if (shown && !shown.has(value)) return null
 				const overridden = overrides[value] !== undefined
 				return (
 					<div key={value} className="flex items-center gap-2 text-sm">
 						<Slider
-							label={value}
+							label={discrete.labels?.[index] ?? value}
 							labelClassName={`${LABEL_COL} truncate`}
 							className="min-w-0 flex-1"
 							changed={overridden}

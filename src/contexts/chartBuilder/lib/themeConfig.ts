@@ -766,6 +766,10 @@ type DotCtx = {
 	 *  (`axisConfigForDot`). Omitted = a stored Draw-as pick counts, and an
 	 *  axis counts all of its config (callers that do not know the chart). */
 	interval?: IntervalPlan | null
+	/** Where a computed violin / box could draw (`computedOverlayHost`; null =
+	 *  nowhere). An X / Y row ignores a violin / box switch stored where it
+	 *  cannot draw (`axisConfigForDot`). Omitted = unknown: it counts. */
+	overlayHost?: "x" | "y" | null
 }
 
 type SizeSectionKind = SizeSection["kind"]
@@ -782,6 +786,7 @@ const withoutThickness = (shape: ShapeConfig): Partial<ShapeConfig> => {
 		densityCurveOutlineWidth: _curve,
 		intervalLineWidth: _interval,
 		intervalLineWidthField: _intervalField,
+		intervalLineWidthMeasureSource: _intervalSource,
 		intervalLineWidthByValue: _intervalByValue,
 		...rest
 	} = shape
@@ -884,14 +889,49 @@ export const axisConfigForDot = (
 	axis: "x" | "y",
 	configs: ChannelConfigs,
 	theme: Theme,
-	interval: IntervalPlan | null | undefined
+	interval: IntervalPlan | null | undefined,
+	/** Where a computed violin / box COULD draw (`computedOverlayHost`,
+	 *  lib/computedOverlay; null = nowhere), when the chart is known. A
+	 *  violin / box switch stored on any other axis (left over from swapped
+	 *  axes) draws nothing and no control shows it, so here it reads as the
+	 *  theme's — the stored value is kept. Undefined = unknown: it counts. */
+	overlayHost?: "x" | "y" | null
 ): AxisConfig | undefined => {
-	const cfg = configs[axis]
+	const stored = configs[axis]
+	const cfg =
+		stored?.distributionOverlay && overlayHost !== undefined && overlayHost !== axis
+			? withoutStaleViolinBox(stored, axisConfigFromTheme(theme, axis))
+			: stored
 	if (!cfg || !interval || interval.axis !== axis) return cfg
 	const overlay = cfg.distributionOverlay
-	if (!overlay || distributionTypeOf(cfg.histogram ?? { enabled: false }, overlay) === "box") return cfg
+	// The axis's own computed box shows its Box width — unless an interval
+	// Box replaces it there, whose Width the same number is.
+	if (
+		!overlay ||
+		(distributionTypeOf(cfg.histogram ?? { enabled: false }, overlay) === "box" && interval.drawAs !== "box")
+	)
+		return cfg
 	const themeScale = axisConfigFromTheme(theme, axis).distributionOverlay.boxWidthScale
 	return { ...cfg, distributionOverlay: { ...overlay, boxWidthScale: themeScale } }
+}
+
+/** An axis config with its violin / box switch and that overlay's own
+ *  options (Show points, Mark mean) read as the theme's — what an axis that
+ *  can host no violin / box shows of them: nothing. */
+const withoutStaleViolinBox = (cfg: AxisConfig, themeAxis: AxisConfig): AxisConfig => {
+	const overlay = cfg.distributionOverlay
+	if (!overlay) return cfg
+	const base = themeAxis.distributionOverlay
+	return {
+		...cfg,
+		distributionOverlay: {
+			...overlay,
+			showDensityViolin: base.showDensityViolin,
+			showBoxPlot: base.showBoxPlot,
+			showPoints: base.showPoints,
+			markMean: base.markMean,
+		},
+	}
 }
 
 /** The controls each menu owns, with each control's default folded into
@@ -899,16 +939,22 @@ export const axisConfigForDot = (
 const CHANNEL_DOT_CONTROLS: Record<string, (ctx: DotCtx) => DotControl[]> = {
 	// An X / Y row: its axis config, less an interval's Width
 	// (`axisConfigForDot`), which the Interval row dots.
-	x: ({ configs, theme, interval }) => [
+	x: ({ configs, theme, interval, overlayHost }) => [
 		{
 			label: "axis",
-			changed: differs(axisConfigForDot("x", configs, theme, interval), axisConfigFromTheme(theme, "x")),
+			changed: differs(
+				axisConfigForDot("x", configs, theme, interval, overlayHost),
+				axisConfigFromTheme(theme, "x")
+			),
 		},
 	],
-	y: ({ configs, theme, interval }) => [
+	y: ({ configs, theme, interval, overlayHost }) => [
 		{
 			label: "axis",
-			changed: differs(axisConfigForDot("y", configs, theme, interval), axisConfigFromTheme(theme, "y")),
+			changed: differs(
+				axisConfigForDot("y", configs, theme, interval, overlayHost),
+				axisConfigFromTheme(theme, "y")
+			),
 		},
 	],
 	r: ({ configs, theme }) => [
@@ -1182,7 +1228,9 @@ const CHANNEL_DOT_CONTROLS: Record<string, (ctx: DotCtx) => DotControl[]> = {
 				label: "interval line thickness",
 				changed:
 					shown("intervalLine") &&
-					(configs.shape?.intervalLineWidth != null || !!configs.shape?.intervalLineWidthField),
+					(configs.shape?.intervalLineWidth != null ||
+						!!configs.shape?.intervalLineWidthField ||
+						!!configs.shape?.intervalLineWidthMeasureSource),
 			},
 			{
 				label: "violin / box outline thickness",
@@ -1429,11 +1477,12 @@ export const channelHasCustomization = (
 	fieldMapped = false,
 	hueField: string | null = null,
 	offered?: OfferedTargets,
-	interval?: IntervalPlan | null
+	interval?: IntervalPlan | null,
+	overlayHost?: "x" | "y" | null
 ): boolean => {
 	const spec = CHANNEL_DOT_CONTROLS[channel]
 	return spec
-		? spec({ configs, theme, fieldMapped, hueField, offered, interval }).some((c) => c.changed)
+		? spec({ configs, theme, fieldMapped, hueField, offered, interval, overlayHost }).some((c) => c.changed)
 		: false
 }
 
@@ -1446,11 +1495,12 @@ export const explainChannelCustomization = (
 	fieldMapped = false,
 	hueField: string | null = null,
 	offered?: OfferedTargets,
-	interval?: IntervalPlan | null
+	interval?: IntervalPlan | null,
+	overlayHost?: "x" | "y" | null
 ): string[] => {
 	const spec = CHANNEL_DOT_CONTROLS[channel]
 	if (!spec) return []
-	return spec({ configs, theme, fieldMapped, hueField, offered, interval })
+	return spec({ configs, theme, fieldMapped, hueField, offered, interval, overlayHost })
 		.filter((c) => c.changed)
 		.map((c) => c.label)
 }

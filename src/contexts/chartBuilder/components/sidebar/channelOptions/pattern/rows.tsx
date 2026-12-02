@@ -141,11 +141,15 @@ export const ScaleRotateRows = ({
  *  Rotate under it. `target` says which ink map the picker writes. */
 export const CategoryInkPicker = ({
 	v,
+	name,
 	ink,
 	hasInk,
 	target,
 }: {
 	v: string
+	/** The category's name in the accessible names, where its key is not
+	 *  one. Absent = the key. */
+	name?: string
 	ink: string
 	hasInk: boolean
 	target: {
@@ -162,12 +166,12 @@ export const CategoryInkPicker = ({
 			onChange={(color) => target.set(v, color)}
 			onClear={() => target.reset(v)}
 			placeholder={ink}
-			pickerLabel={`Pick palette ${target.ariaKind.toLowerCase()} color for ${v}`}
+			pickerLabel={`Pick palette ${target.ariaKind.toLowerCase()} color for ${name ?? v}`}
 			className="contents"
 		/>
 		{hasInk && (
 			<ResetLink
-				ariaLabel={`Reset ${target.ariaKind.toLowerCase()} ink color for ${v}`}
+				ariaLabel={`Reset ${target.ariaKind.toLowerCase()} ink color for ${name ?? v}`}
 				onClick={() => target.reset(v)}
 			/>
 		)}

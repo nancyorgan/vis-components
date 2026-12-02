@@ -855,6 +855,12 @@ export type ColorSlotConfig = {
 	 * slot's scale color / single color. Same shape as `fillColorRules`
 	 * and `ShapeConfig.outlineColorRules`. */
 	colorRules?: TextColorRule[]
+	/** A derived "Vary by" in place of `field` (which is then null): only
+	 * "intervals", on the Interval fill and Interval line — each interval
+	 * (each From / To pair) takes its own color, keyed in `hue.colors` by the
+	 * pair's position in `channelConfigs.interval.pairs` ("0", "1", "2";
+	 * `lib/intervalsVariable.ts`). Optional so saved configs load unchanged. */
+	measureSource?: "intervals"
 }
 
 export type ColorSlots = Partial<Record<ColorSlotKey, ColorSlotConfig>>
@@ -894,11 +900,13 @@ export type OpacitySlotConfig = {
 	field: string | null
 	level: number
 	opacity?: OpacityConfig
-	/** A derived "Vary by" in place of `field` (which is then null): only
+	/** A derived "Vary by" in place of `field` (which is then null):
 	 * "intervalEnds", on the point outline (`border`) — each end of a Segment
-	 * takes its variable's opacity (`lib/intervalEnds.ts`). Optional so saved
-	 * configs load unchanged. */
-	measureSource?: "intervalEnds"
+	 * takes its variable's opacity (`lib/intervalEnds.ts`); "intervals", on
+	 * the Interval fill and Interval line — each interval takes its own,
+	 * keyed in `opacity.overrides` by its pair's position
+	 * (`lib/intervalsVariable.ts`). Optional so saved configs load unchanged. */
+	measureSource?: "intervalEnds" | "intervals"
 }
 
 export type OpacitySlots = Partial<Record<OpacitySlotKey, OpacitySlotConfig>>
@@ -940,11 +948,13 @@ export type ModulationSlotConfig = {
 	field: string | null
 	level: number | null
 	range?: SaturationConfig
-	/** A derived "Vary by" in place of `field` (which is then null): only
+	/** A derived "Vary by" in place of `field` (which is then null):
 	 * "intervalEnds", on the point outline (`outline`) — each end of a Segment
-	 * takes its variable's level (`lib/intervalEnds.ts`). Optional so saved
-	 * configs load unchanged. */
-	measureSource?: "intervalEnds"
+	 * takes its variable's level (`lib/intervalEnds.ts`); "intervals", on the
+	 * Interval fill and Interval line — each interval takes its own, keyed in
+	 * `range.overrides` by its pair's position (`lib/intervalsVariable.ts`).
+	 * Optional so saved configs load unchanged. */
+	measureSource?: "intervalEnds" | "intervals"
 }
 
 export type ModulationSlots = Partial<
@@ -1026,6 +1036,12 @@ export type ShapeConfig = {
 	 * keyed by the stringified cell. Seeded with every level when a variable
 	 * is picked; a level with no entry takes the single thickness. */
 	intervalLineWidthByValue?: Record<string, number>
+	/** A derived "Vary by" for the Interval line's thickness in place of
+	 * `intervalLineWidthField` (which is then null): only "intervals" — each
+	 * interval takes its own thickness, keyed in `intervalLineWidthByValue`
+	 * by its pair's position, which then REPLACES the role factor (a thick
+	 * error bar's 2.5 ×; `lib/intervalsVariable.ts`). Absent = none. */
+	intervalLineWidthMeasureSource?: "intervals"
 	/** Outline thickness (px) of a DOT MAP's regions — the geography behind
 	 * its points (Size → Region outline). Absent = the points' own
 	 * `outlineWidth`, which is what the regions drew at before they could be
@@ -1218,6 +1234,12 @@ export type PatternConfig = {
 	 * `defaultIntervalPattern` fills every body. A name = that variable's
 	 * levels drive the per-level picks, independent of the points. */
 	intervalField?: string | null
+	/** A derived "Vary by" for the Interval fill's pattern in place of
+	 * `intervalField` (which is then null): only "intervals" — each interval
+	 * takes its own pattern, keyed in `intervalOverrides` / `intervalInkColors`
+	 * / `intervalScales` / `intervalRotations` by its pair's position
+	 * (`lib/intervalsVariable.ts`). Absent = none. */
+	intervalFieldSource?: "intervals"
 	/** INTERVAL LINE DASH — the intervals' strokes (error bars, a Segment's
 	 * line, the Ticks, a box's outline, whiskers and median, a bar's outline:
 	 * what the Color panel's "Interval line" slot colors) take a dash of their
@@ -1231,6 +1253,12 @@ export type PatternConfig = {
 	 * name = that variable's levels, independent of the points
 	 * (`lib/intervalLineStyle.ts`). */
 	intervalLineField?: string | null
+	/** A derived "Vary by" for the Interval line's dash in place of
+	 * `intervalLineField` (which is then null): only "intervals" — each
+	 * interval takes its own dash, keyed in `intervalLineDashOverrides` /
+	 * `intervalLineCustomDashOverrides` by its pair's position
+	 * (`lib/intervalsVariable.ts`). Absent = none. */
+	intervalLineFieldSource?: "intervals"
 	/** The default Interval line dash, while it varies by nothing. Absent =
 	 * solid. `customIntervalLineDash` is the picker's "Custom" dasharray and
 	 * wins over it when it parses (`sanitizeCustomDasharray`). */

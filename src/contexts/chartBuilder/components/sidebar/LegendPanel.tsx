@@ -23,7 +23,8 @@ export const LegendPanel = () => {
 			 *  that the "Show legend" master toggle has been retired. */}
 			{(m.mappedLegendChannels.length > 0 ||
 				m.rugLegendMapped ||
-				m.densityCurveLegendMapped) && <LegendsShownSection m={m} />}
+				m.densityCurveLegendMapped ||
+				m.intervalLegendMapped.length > 0) && <LegendsShownSection m={m} />}
 
 			{m.anyLegendVisible && <LegendPropertiesSection m={m} />}
 

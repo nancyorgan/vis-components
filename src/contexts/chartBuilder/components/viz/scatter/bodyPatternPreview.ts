@@ -9,7 +9,8 @@ import { fillTargetPreview, type PatternDefItem } from "../../../lib/resolveLaye
 import type { AestheticScales } from "../../../store/useAestheticScales"
 
 import { overlayStyler } from "./distributions"
-import { intervalStyler } from "./intervals"
+import { intervalLevels } from "../../../lib/intervalsVariable"
+import { intervalPainter } from "./intervals"
 
 type Row = Record<string, unknown>
 
@@ -70,7 +71,17 @@ export const bodyPatternPreview = (args: {
 			}
 			bodyRows = firsts
 		} else bodyRows = rows
-		paintOf = intervalStyler({ plan, channelConfigs, aestheticScales })
+		// While a part varies by "Intervals" each interval's body is its own
+		// (its row's stand-in per interval, `intervalPainter`), so a level of
+		// Intervals previews the first body of that interval.
+		const painter = intervalPainter({ plan, channelConfigs, aestheticScales })
+		if (painter.byIntervals) {
+			const slots = intervalLevels(plan, "fill").map((l) => l.slot)
+			const stands: Row[] = []
+			for (const r of bodyRows) for (const slot of slots) stands.push(painter.markRow(r, slot))
+			bodyRows = stands
+		}
+		paintOf = painter.paintOf
 	} else {
 		const overlay = args.overlay
 		if (!overlay) return null

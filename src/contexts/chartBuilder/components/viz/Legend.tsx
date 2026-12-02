@@ -33,6 +33,7 @@ import {
 	sectionOutlineWidthAuto,
 } from "../../lib/legendSwatchControls"
 import {
+	currentChannelConfigsAtom,
 	currentEncodingsAtom,
 	currentFieldLevelOrdersAtom,
 	currentFieldOverridesAtom,
@@ -113,6 +114,10 @@ export const Legend = ({
 	const overrides = useAtomValue(currentFieldOverridesAtom)
 	const encodings = useAtomValue(currentEncodingsAtom)
 	const renderConfigs = useAtomValue(renderChannelConfigsAtom)
+	// The visual's own configs: an interval part's explicit pick draws a
+	// legend section, its Color-following default does not
+	// (`lib/intervalLegend`).
+	const storedConfigs = useAtomValue(currentChannelConfigsAtom)
 	const modeDef = useChartModeDef()
 	// The Default shape only draws on marks in glyph modes (scatter, radar,
 	// combo points) — elsewhere the Shape panel hides its picker, so a
@@ -264,6 +269,7 @@ export const Legend = ({
 	const plan = planLegendSections({
 		encodings,
 		configs,
+		storedConfigs,
 		dataset,
 		overrides,
 		labels,
@@ -333,7 +339,9 @@ export const Legend = ({
 								? `single:${s.channel}`
 								: s.kind === "combined"
 									? `combined:${s.field}:${s.titleChannel ?? s.channels[0]}`
-									: `slot:${s.legendKey}`
+									: s.kind === "interval"
+										? `interval:${s.highlightField}`
+										: `slot:${s.legendKey}`
 						// Categorical sections publish their field so each entry can
 						// highlight matching marks on hover. Quantitative / temporal
 						// (gradient) and slot sections opt out — there are no discrete
@@ -343,7 +351,7 @@ export const Legend = ({
 						// column name.
 						const highlightField =
 							legendHighlightEnabled &&
-							(s.kind === "single" || s.kind === "combined") &&
+							(s.kind === "single" || s.kind === "combined" || s.kind === "interval") &&
 							s.type !== "quantitative" &&
 							s.type !== "temporal"
 								? (s.highlightField ?? s.field)

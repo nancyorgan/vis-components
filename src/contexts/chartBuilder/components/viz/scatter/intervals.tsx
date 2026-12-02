@@ -20,6 +20,13 @@
  *    (`intervalLineDashResolver`, stretched with a stroke thicker than the
  *    untouched 3 px — `intervalLineDashAt`; the caps and the open / close
  *    ticks stay solid).
+ * Each interval of a row resolves its paint through its own stand-in row
+ * (`intervalPainter`, `lib/intervalsScales`), so a part varying by
+ * "Intervals" gives each interval — an inner and an outer band, a thick and
+ * a thin bar, a box's body and its whiskers, the Ticks' ticks and their
+ * line — a look of its own; a thickness per interval replaces the thick
+ * bar's 2.5 × (`intervalStrokeWidth`). With no part on Intervals the
+ * stand-in is the row, and the marks draw exactly as before.
  * Untouched, both follow the Color variable (`defaultColorSlot`): the line
  * in the marks' colors, the fill in a pale version of them (the theme's
  * fill-palette twins, else computed — a band, translucent, keeps the
@@ -45,7 +52,6 @@ import {
 	type IntervalEndsChannel,
 } from "../../../lib/intervalEnds"
 import {
-	INTERVAL_THICK_STROKE_FACTOR,
 	intervalBounds,
 	intervalDrawsFill,
 	intervalFillDefaultOpacity,
@@ -54,6 +60,13 @@ import {
 } from "../../../lib/intervals"
 import { intervalLineDashAt, intervalLineDashResolver } from "../../../lib/intervalLineDash"
 import { intervalLineWidthResolver } from "../../../lib/intervalLineStyle"
+import { intervalsView } from "../../../lib/intervalsScales"
+import {
+	intervalLevels,
+	intervalRow,
+	intervalStrokeWidth,
+	intervalsActiveParts,
+} from "../../../lib/intervalsVariable"
 import { outlineWidthResolver } from "../../../lib/markOutline"
 import { OPACITY_SLOT_DEFS } from "../../../lib/opacitySlots"
 import type { PatternDefSpec } from "../../../lib/patternDefs"
@@ -267,11 +280,46 @@ export const intervalPatternDef = (
 	)
 }
 
+/** The paint of one interval of one row, through the parts' "Vary by"s —
+ *  Intervals included (`intervalsView`): each mark resolves against its
+ *  row's stand-in for its interval (`intervalRow`), so a part varying by
+ *  Intervals gives each interval its own pick, and a part varying by a
+ *  variable reads the row as always. With no part on Intervals the stand-in
+ *  IS the row, and every mark draws exactly as it did. */
+export type IntervalPainter = {
+	/** The parts varying by Intervals now. */
+	byIntervals: boolean
+	/** The row a mark of the interval at `slot` resolves against. */
+	markRow: (row: Row, slot: number) => Row
+	paintOf: (row: Row) => IntervalPaint
+	/** The scales / configs the parts resolve through. */
+	scales: AestheticScales
+	configs: ChannelConfigs
+}
+
+export const intervalPainter = (args: {
+	plan: Pick<IntervalPlan, "drawAs" | "specs" | "roles">
+	channelConfigs: ChannelConfigs
+	aestheticScales: AestheticScales
+}): IntervalPainter => {
+	const { plan, channelConfigs, aestheticScales } = args
+	const view = intervalsView({ plan, channelConfigs, base: aestheticScales })
+	const byIntervals = view.active.size > 0
+	return {
+		byIntervals,
+		markRow: byIntervals ? (row, slot) => intervalRow(row, slot) : (row) => row,
+		paintOf: intervalStyler({ plan, channelConfigs: view.configs, aestheticScales: view.scales }),
+		scales: view.scales,
+		configs: view.configs,
+	}
+}
+
 /** Every `<pattern>` def the interval bodies will reference — resolved per
- *  row through the same paint the layer draws with, for the renderer's
- *  upfront `<defs>` pass. Every row is resolved (not only the ones that end
- *  up drawn), so whichever row a band resolves against has its def. Empty
- *  unless the intervals draw a body and a pattern can tile it. */
+ *  row (and per interval, while a part varies by Intervals) through the same
+ *  paint the layer draws with, for the renderer's upfront `<defs>` pass.
+ *  Every row is resolved (not only the ones that end up drawn), so whichever
+ *  row a band resolves against has its def. Empty unless the intervals draw
+ *  a body and a pattern can tile it. */
 export const buildIntervalPatternDefs = (args: {
 	plan: IntervalPlan
 	rowsForChart: ReadonlyArray<Row>
@@ -280,13 +328,19 @@ export const buildIntervalPatternDefs = (args: {
 }): PatternDefSpec[] => {
 	const { plan, rowsForChart, channelConfigs, aestheticScales } = args
 	if (!intervalDrawsFill(plan.drawAs)) return []
-	const mapped = intervalPatternScales(aestheticScales, channelConfigs).pattern !== null
+	const painter = intervalPainter({ plan, channelConfigs, aestheticScales })
+	const mapped = intervalPatternScales(painter.scales, painter.configs).pattern !== null
 	if (!mapped && (channelConfigs.pattern?.defaultIntervalPattern ?? null) === null) return []
-	const paintOf = intervalStyler({ plan, channelConfigs, aestheticScales })
+	// The intervals that draw a body: one stand-in each while a part varies
+	// by Intervals, else the row itself.
+	const slots = painter.byIntervals ? intervalLevels(plan, "fill").map((l) => l.slot) : [0]
 	const defs = new Map<string, PatternDefSpec>()
 	for (const row of rowsForChart) {
-		const d = intervalPatternDef(row, paintOf(row), aestheticScales, channelConfigs)
-		if (d && !defs.has(d.svgId)) defs.set(d.svgId, d)
+		for (const slot of slots) {
+			const r = painter.markRow(row, slot)
+			const d = intervalPatternDef(r, painter.paintOf(r), painter.scales, painter.configs)
+			if (d && !defs.has(d.svgId)) defs.set(d.svgId, d)
+		}
 	}
 	return [...defs.values()]
 }
@@ -347,6 +401,32 @@ export const intervalMarkHalfWidth = (args: {
 	return intervalHalfWidth(step, intervalWidthScale(plan, channelConfigs))
 }
 
+/** Each interval's drawn stroke width for one row, parallel to
+ *  `plan.specs` (`intervalStrokeWidth`): the row's Interval line thickness,
+ *  a thick error bar 2.5 × it — or, while the thickness varies by
+ *  Intervals, each interval's own. What the strokes draw at and what a
+ *  data label beside them clears. */
+export const intervalStrokeWidthsResolver = (
+	plan: Pick<IntervalPlan, "drawAs" | "specs" | "roles">,
+	channelConfigs: ChannelConfigs
+): ((row: Row) => number[]) => {
+	const rowWidthOf = intervalLineWidthResolver(channelConfigs.shape, plan.drawAs)
+	const byIntervals = intervalsActiveParts(channelConfigs, plan).includes("lineWidth")
+	return (row) => {
+		const rowWidth = rowWidthOf(row)
+		return plan.specs.map((spec, k) =>
+			intervalStrokeWidth({
+				shape: channelConfigs.shape,
+				drawAs: plan.drawAs,
+				byIntervals,
+				rowWidth,
+				slot: spec.index,
+				role: plan.roles[k] ?? "unused",
+			})
+		)
+	}
+}
+
 /** Draw the chart's intervals. Null when no row has one. */
 export const renderIntervalMarks = (args: IntervalLayerArgs): React.ReactNode => {
 	const { plan, rowsForChart, channelConfigs, aestheticScales } = args
@@ -388,25 +468,34 @@ export const renderIntervalMarks = (args: IntervalLayerArgs): React.ReactNode =>
 			onMouseMove: show,
 		}
 	}
+	// The intervals' two parts, per row (and per interval while a part varies
+	// by Intervals — `intervalPainter`), and the Interval line's thickness and
+	// dash, per mark (each by its own "Vary by"; the dash follows the Pattern
+	// variable under Auto).
+	const painter = intervalPainter({ plan, channelConfigs, aestheticScales })
+	const { byIntervals, markRow, paintOf } = painter
 	/** A row's highlight and how far it recedes: the legend / mark-hover
-	 *  highlight, else the local dim while another row is hovered. */
+	 *  highlight, else the local dim while another row is hovered. While a
+	 *  part varies by Intervals each interval takes its own highlight
+	 *  (`slotFocus`), so the row's group keeps only the local dim. */
 	const focusOf = (it: RowIntervals) => {
 		const mh = rowHighlight(highlight, it.row)
 		const localDim = highlight ? 1 : hoveredIdx === null || hoveredIdx === it.i ? 1 : 0.3
-		return { mh, focus: localDim * mh.opacityMul }
+		return { mh, focus: byIntervals ? localDim : localDim * mh.opacityMul }
 	}
-	// The intervals' two parts, per row, and the Interval line's thickness
-	// and dash, per row (each by its own "Vary by"; the dash follows the
-	// Pattern variable under Auto).
-	const paintOf = intervalStyler({ plan, channelConfigs, aestheticScales })
-	const lineWidthOf = intervalLineWidthResolver(channelConfigs.shape, plan.drawAs)
+	/** One interval's highlight, off its stand-in row — a legend entry of
+	 *  Intervals lights that interval and fades the others. Only while a part
+	 *  varies by Intervals; the row's own otherwise. */
+	const slotHighlight = (row: Row, slot: number, rowMh: MarkHighlight): MarkHighlight =>
+		byIntervals ? rowHighlight(highlight, markRow(row, slot)) : rowMh
+	const widthsOf = intervalStrokeWidthsResolver(plan, channelConfigs)
 	const dashOf = intervalLineDashResolver(
-		channelConfigs.pattern,
+		painter.configs.pattern,
 		aestheticScales.pattern?.field.name ?? null
 	)
 	/** A body's paint: its pattern over its Interval fill, else the fill. */
 	const bodyFill = (row: Row, paint: IntervalPaint): string => {
-		const pattern = intervalPatternDef(row, paint, aestheticScales, channelConfigs)
+		const pattern = intervalPatternDef(row, paint, painter.scales, painter.configs)
 		return pattern ? `url(#${pattern.svgId})` : paint.fill
 	}
 
@@ -426,9 +515,7 @@ export const renderIntervalMarks = (args: IntervalLayerArgs): React.ReactNode =>
 		return (
 			<g data-interval-layer="band">
 				{series.map((s) => {
-					const paint = paintOf(s.rep.row)
 					const mh = rowHighlight(highlight, s.rep.row)
-					const fill = mh.fill ?? bodyFill(s.rep.row, paint)
 					const onMove = (e: React.MouseEvent<SVGPolygonElement>) => {
 						const local = clientToSvgLocal(e.currentTarget, e.clientX, e.clientY)
 						const near = nearestByCategory(
@@ -439,17 +526,22 @@ export const renderIntervalMarks = (args: IntervalLayerArgs): React.ReactNode =>
 							setHovered({ i: near.i, row: near.row, clientX: e.clientX, clientY: e.clientY })
 					}
 					return (
-						<g key={s.key} opacity={mh.opacityMul}>
+						<g key={s.key} opacity={byIntervals ? undefined : mh.opacityMul}>
 							{paintOrder(plan.specs.length).map((k) => {
 								const points = bandPolygonPoints(categoryAxis, s.items, k)
 								if (points === null) return null
+								const slot = plan.specs[k]?.index ?? k
+								const row = markRow(s.rep.row, slot)
+								const paint = paintOf(row)
+								const kMh = slotHighlight(s.rep.row, slot, mh)
 								return (
 									<polygon
 										key={k}
 										data-interval-role={plan.roles[k]}
 										points={points}
-										fill={fill}
+										fill={kMh.fill ?? bodyFill(row, paint)}
 										fillOpacity={paint.fillOpacity}
+										opacity={byIntervals ? kMh.opacityMul : undefined}
 										stroke="none"
 										onMouseEnter={(e) => {
 											onMove(e)
@@ -473,8 +565,13 @@ export const renderIntervalMarks = (args: IntervalLayerArgs): React.ReactNode =>
 		// that draws nothing leaves no body, never promoting the whiskers. A
 		// row with no body (that pair broken, or blank in this row) draws its
 		// whiskers as one stem with the median across; with neither, nothing.
+		// The body (its outline and median) is the body interval's line, the
+		// whiskers their own interval's — one look until a part varies by
+		// Intervals.
 		const bodyAt = plan.roles.indexOf("body")
 		const whiskersAt = plan.roles.indexOf("whiskers")
+		const bodySlot = bodyAt >= 0 ? (plan.specs[bodyAt]?.index ?? 0) : null
+		const whiskerSlot = whiskersAt >= 0 ? (plan.specs[whiskersAt]?.index ?? 1) : null
 		return (
 			<g data-interval-layer="box">
 				{sorted.map((it) => {
@@ -484,9 +581,31 @@ export const renderIntervalMarks = (args: IntervalLayerArgs): React.ReactNode =>
 					const whiskerValues = whiskers ? intervalBounds(it.row, whiskers) : null
 					if (!bodyValues && !whiskerValues) return null
 					const median = plan.measureField ? parseNumericCell(it.row[plan.measureField]) : null
-					const paint = paintOf(it.row)
-					const lineWidth = lineWidthOf(it.row)
+					// The box's own stroke is its body's interval, else (no body
+					// pair) its whiskers'.
+					const mainSlot = bodySlot ?? whiskerSlot ?? 0
+					const mainRow = markRow(it.row, mainSlot)
+					const paint = paintOf(mainRow)
+					const widths = widthsOf(it.row)
+					const lineWidth = widths[bodyAt >= 0 ? bodyAt : whiskersAt] ?? 1
 					const { mh, focus } = focusOf(it)
+					const bodyMh = slotHighlight(it.row, mainSlot, mh)
+					// The whiskers apart from the body: only while a part varies by
+					// Intervals (the untouched box is one look, as before).
+					const whiskerStyle = (() => {
+						if (!byIntervals || whiskerSlot === null || bodySlot === null) return undefined
+						const wRow = markRow(it.row, whiskerSlot)
+						const wPaint = paintOf(wRow)
+						const wMh = slotHighlight(it.row, whiskerSlot, mh)
+						const wWidth = widths[whiskersAt] ?? lineWidth
+						return {
+							color: wMh.outline ?? wPaint.line,
+							strokeOpacity: wMh.outline ? 1 : wPaint.lineOpacity,
+							strokeWidth: wMh.outline ? Math.max(wWidth, wMh.outlineWidth) : wWidth,
+							strokeDasharray: intervalLineDashAt(dashOf(wRow), wWidth),
+							opacity: wMh.opacityMul,
+						}
+					})()
 					return (
 						<g
 							key={it.i}
@@ -508,12 +627,14 @@ export const renderIntervalMarks = (args: IntervalLayerArgs): React.ReactNode =>
 								axis={categoryAxis}
 								valueScale={measureScale}
 								valueType="quantitative"
-								color={mh.outline ?? paint.line}
-								fillColor={mh.fill ?? bodyFill(it.row, paint)}
+								color={bodyMh.outline ?? paint.line}
+								fillColor={bodyMh.fill ?? bodyFill(mainRow, paint)}
 								fillOpacity={paint.fillOpacity}
-								strokeOpacity={mh.outline ? 1 : paint.lineOpacity}
-								strokeWidth={mh.outline ? Math.max(lineWidth, mh.outlineWidth) : lineWidth}
-								strokeDasharray={intervalLineDashAt(dashOf(it.row), lineWidth)}
+								strokeOpacity={bodyMh.outline ? 1 : paint.lineOpacity}
+								strokeWidth={bodyMh.outline ? Math.max(lineWidth, bodyMh.outlineWidth) : lineWidth}
+								strokeDasharray={intervalLineDashAt(dashOf(mainRow), lineWidth)}
+								whiskerStyle={whiskerStyle}
+								bodyOpacity={byIntervals ? bodyMh.opacityMul : undefined}
 							/>
 						</g>
 					)
@@ -526,26 +647,29 @@ export const renderIntervalMarks = (args: IntervalLayerArgs): React.ReactNode =>
 		return (
 			<g data-interval-layer="bars">
 				{sorted.map((it) => {
-					const paint = paintOf(it.row)
-					const fill = bodyFill(it.row, paint)
-					const lineWidth = lineWidthOf(it.row)
-					const dash = intervalLineDashAt(dashOf(it.row), lineWidth)
+					const widths = widthsOf(it.row)
 					const { mh, focus } = focusOf(it)
 					return (
 						<g key={it.i} data-interval-mark="bars" opacity={focus} {...hoverProps(it)}>
 							{paintOrder(plan.specs.length).map((k) => {
 								const sp = it.spans[k]
 								if (!sp) return null
+								const slot = plan.specs[k]?.index ?? k
+								const row = markRow(it.row, slot)
+								const paint = paintOf(row)
+								const kMh = slotHighlight(it.row, slot, mh)
+								const lineWidth = widths[k] ?? 1
 								return (
 									<rect
 										key={k}
 										{...intervalRect(categoryAxis, it.center, sp, halfWidth)}
-										fill={mh.fill ?? fill}
+										fill={kMh.fill ?? bodyFill(row, paint)}
 										fillOpacity={paint.fillOpacity}
-										stroke={mh.outline ?? paint.line}
-										strokeWidth={mh.outline ? Math.max(lineWidth, mh.outlineWidth) : lineWidth}
-										strokeOpacity={mh.outline ? 1 : paint.lineOpacity}
-										strokeDasharray={dash}
+										stroke={kMh.outline ?? paint.line}
+										strokeWidth={kMh.outline ? Math.max(lineWidth, kMh.outlineWidth) : lineWidth}
+										strokeOpacity={kMh.outline ? 1 : paint.lineOpacity}
+										strokeDasharray={intervalLineDashAt(dashOf(row), lineWidth)}
+										opacity={byIntervals ? kMh.opacityMul : undefined}
 									/>
 								)
 							})}
@@ -611,9 +735,7 @@ export const renderIntervalMarks = (args: IntervalLayerArgs): React.ReactNode =>
 		return (
 			<g data-interval-layer="segment">
 				{sorted.map((it) => {
-					const paint = paintOf(it.row)
-					const lineWidth = lineWidthOf(it.row)
-					const dash = intervalLineDashAt(dashOf(it.row), lineWidth)
+					const widths = widthsOf(it.row)
 					const { mh, focus } = focusOf(it)
 					return (
 						<g key={it.i} data-interval-mark="segment" opacity={focus} {...hoverProps(it)}>
@@ -621,20 +743,24 @@ export const renderIntervalMarks = (args: IntervalLayerArgs): React.ReactNode =>
 								const sp = it.spans[k]
 								const spec = plan.specs[k]
 								if (!sp || spec?.kind !== "pair") return null
+								const row = markRow(it.row, spec.index)
+								const paint = paintOf(row)
+								const kMh = slotHighlight(it.row, spec.index, mh)
+								const lineWidth = widths[k] ?? 1
 								const from = intervalPoint(categoryAxis, it.center, sp.from)
 								const to = intervalPoint(categoryAxis, it.center, sp.to)
 								return (
-									<g key={k}>
+									<g key={k} opacity={byIntervals && !endsHovered ? kMh.opacityMul : undefined}>
 										<line
 											{...intervalLine(categoryAxis, it.center, sp.from, it.center, sp.to)}
-											stroke={mh.fill ?? paint.line}
+											stroke={kMh.fill ?? paint.line}
 											strokeWidth={lineWidth}
 											strokeLinecap={INTERVAL_LINECAP}
-											strokeDasharray={dash}
+											strokeDasharray={intervalLineDashAt(dashOf(row), lineWidth)}
 											opacity={paint.lineOpacity}
 										/>
-										{endGlyph(it, mh, spec.from, from, "from")}
-										{endGlyph(it, mh, spec.to, to, "to")}
+										{endGlyph(it, kMh, spec.from, from, "from")}
+										{endGlyph(it, kMh, spec.to, to, "to")}
 									</g>
 								)
 							})}
@@ -648,22 +774,23 @@ export const renderIntervalMarks = (args: IntervalLayerArgs): React.ReactNode =>
 	// Error bars and ticks: strokes in the Interval line. The dash runs along
 	// the interval — an error bar, the ticks' high–low line — while the short
 	// strokes that end it (the caps, the open / close ticks) stay solid: a
-	// dash a few pixels long reads as a broken cap, not as a pattern.
+	// dash a few pixels long reads as a broken cap, not as a pattern. While a
+	// part varies by Intervals each interval carries its own stroke and
+	// opacity; untouched, the row's group does, as before.
 	const capHalf = halfWidth * INTERVAL_CAP_FRACTION
 	const ticks = plan.drawAs === "ticks"
 	return (
 		<g data-interval-layer={plan.drawAs}>
 			{sorted.map((it) => {
-				const paint = paintOf(it.row)
-				const lineWidth = lineWidthOf(it.row)
-				const dash = dashOf(it.row)
+				const rowPaint = paintOf(it.row)
+				const widths = widthsOf(it.row)
 				const { mh, focus } = focusOf(it)
 				return (
 					<g
 						key={it.i}
 						data-interval-mark={plan.drawAs}
-						opacity={focus * paint.lineOpacity}
-						stroke={mh.fill ?? paint.line}
+						opacity={byIntervals ? focus : focus * rowPaint.lineOpacity}
+						stroke={byIntervals ? undefined : (mh.fill ?? rowPaint.line)}
 						strokeLinecap={INTERVAL_LINECAP}
 						fill="none"
 						{...hoverProps(it)}
@@ -672,8 +799,20 @@ export const renderIntervalMarks = (args: IntervalLayerArgs): React.ReactNode =>
 							const sp = it.spans[k]
 							const role = plan.roles[k] ?? "unused"
 							if (!sp) return null
-							if (ticks)
-								return tickLines(role, categoryAxis, it.center, sp, halfWidth).map((l, j) => (
+							const slot = plan.specs[k]?.index ?? k
+							const row = markRow(it.row, slot)
+							const dash = dashOf(row)
+							const lineWidth = widths[k] ?? 1
+							/** This interval's own stroke and opacity, while a part
+							 *  varies by Intervals. */
+							const own = (() => {
+								if (!byIntervals) return {}
+								const paint = paintOf(row)
+								const kMh = slotHighlight(it.row, slot, mh)
+								return { stroke: kMh.fill ?? paint.line, opacity: paint.lineOpacity * kMh.opacityMul }
+							})()
+							if (ticks) {
+								const lines = tickLines(role, categoryAxis, it.center, sp, halfWidth).map((l, j) => (
 									<line
 										// eslint-disable-next-line react/no-array-index-key -- a role's ticks, at most two, in a fixed order
 										key={`${k}-${j}`}
@@ -685,11 +824,18 @@ export const renderIntervalMarks = (args: IntervalLayerArgs): React.ReactNode =>
 										}
 									/>
 								))
+								return byIntervals ? (
+									<g key={k} {...own}>
+										{lines}
+									</g>
+								) : (
+									lines
+								)
+							}
 							const { main, caps } = errorBarLines(role, categoryAxis, it.center, sp, capHalf)
-							const width = role === "thick" ? lineWidth * INTERVAL_THICK_STROKE_FACTOR : lineWidth
 							return (
-								<g key={k} data-interval-role={role} strokeWidth={width}>
-									<line {...main} strokeDasharray={intervalLineDashAt(dash, width)} />
+								<g key={k} data-interval-role={role} strokeWidth={lineWidth} {...own}>
+									<line {...main} strokeDasharray={intervalLineDashAt(dash, lineWidth)} />
 									{caps.map((c, j) => (
 										// eslint-disable-next-line react/no-array-index-key -- the From cap then the To cap
 										<line key={j} {...c} />

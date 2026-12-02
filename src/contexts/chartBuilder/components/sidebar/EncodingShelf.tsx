@@ -46,7 +46,7 @@ import { intervalSingleOptions } from "../../lib/intervals"
 import { offeredTargets } from "../../lib/markParts"
 import { useChartModeDef } from "../../store/useChartModeDef"
 import { useIntervalPlan } from "../../store/useIntervalPlan"
-import { useComputedOverlay } from "../../store/usePartsContext"
+import { useComputedOverlay, useComputedOverlayHost } from "../../store/usePartsContext"
 import { usePureDensityCurve } from "../../store/usePureDensityCurve"
 import {
 	channelHasCustomization,
@@ -481,6 +481,10 @@ export const EncodingShelf = ({ channel }: Props) => {
 	// their Width (its box width scale) to the Interval row.
 	const dotInterval =
 		channel === "interval" || channel === "x" || channel === "y" ? intervalPlan : undefined
+	// An X / Y row ignores a violin / box switch stored where none can draw
+	// (a leftover on the category axis — lib/computedOverlay).
+	const overlayHost = useComputedOverlayHost()
+	const dotOverlayHost = channel === "x" || channel === "y" ? overlayHost : undefined
 	const hasCustomization = useMemo(
 		() =>
 			channelHasCustomization(
@@ -490,9 +494,10 @@ export const EncodingShelf = ({ channel }: Props) => {
 				variesBy,
 				encodings.hue?.field ?? null,
 				offered,
-				dotInterval
+				dotInterval,
+				dotOverlayHost
 			),
-		[channel, configs, theme, variesBy, encodings.hue?.field, offered, dotInterval]
+		[channel, configs, theme, variesBy, encodings.hue?.field, offered, dotInterval, dotOverlayHost]
 	)
 
 	// DEV-only diagnostic: when a "changed" dot is lit, log exactly which config
@@ -510,7 +515,8 @@ export const EncodingShelf = ({ channel }: Props) => {
 				variesBy,
 				encodings.hue?.field ?? null,
 				offered,
-				dotInterval
+				dotInterval,
+				dotOverlayHost
 			)
 			// eslint-disable-next-line no-console
 			console.log(
@@ -518,7 +524,7 @@ export const EncodingShelf = ({ channel }: Props) => {
 				why.length ? why : "(special-cased, see helper)"
 			)
 		}
-	}, [hasCustomization, channel, configs, theme, variesBy, encodings.hue?.field, offered, dotInterval])
+	}, [hasCustomization, channel, configs, theme, variesBy, encodings.hue?.field, offered, dotInterval, dotOverlayHost])
 
 	// Once a field is selected, render the variable name in the section
 	// accent color (matching `AsideSection` titles) and bold so the user

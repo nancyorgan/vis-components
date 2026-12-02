@@ -148,6 +148,8 @@ const effectiveFieldType = (
  *  value cycles `scheme`; `colors` holds explicit per-value overrides. */
 export const CategoricalSwatchList = ({
 	values,
+	labels,
+	shown,
 	scheme,
 	colors,
 	onSetColor,
@@ -158,6 +160,13 @@ export const CategoricalSwatchList = ({
 	defaults,
 }: {
 	values: string[]
+	/** Display names parallel to `values` (by discovery index) where a level's
+	 *  stored key is not its name — the derived "Intervals" ("0" reads
+	 *  "ci_low – ci_high"). Storage keys always use `values`. */
+	labels?: string[]
+	/** Only these levels get a row (a band draws only its series' first
+	 *  rows' levels); every level keeps its palette position. Absent = all. */
+	shown?: ReadonlySet<string>
 	scheme: readonly string[]
 	colors: Record<string, string>
 	/** Per-value defaults that beat the `scheme` cycle — the palette
@@ -176,10 +185,12 @@ export const CategoricalSwatchList = ({
 }) => (
 	<div className="flex flex-col gap-1.5">
 		{orderedLevels(values, orderType, order).map(({ value: v, index: i }) => {
+			if (shown && !shown.has(v)) return null
 			const defaultColor =
 				defaults?.[v] ?? scheme[i % scheme.length] ?? CATEGORICAL_HUE_PALETTE[0]
 			const active = colors[v] ?? defaultColor
 			const isOverridden = colors[v] !== undefined
+			const name = labels?.[i] ?? v
 			return (
 				<div key={v} className="flex items-center gap-2 text-sm">
 					{/* Category name acts as the row's label column (w-24, matching
@@ -188,16 +199,16 @@ export const CategoricalSwatchList = ({
 					<span
 						className="w-24 flex-shrink-0 truncate vc-text"
 					>
-						{v}
+						{name}
 					</span>
 					<ColorInput
-						label={`${labelPrefix} for ${v}`}
+						label={`${labelPrefix} for ${name}`}
 						labelClassName="sr-only"
 						value={active}
 						onChange={(color) => onSetColor(v, color)}
 						className="contents"
 						palette={scheme}
-						pickerLabel={`Pick palette ${labelPrefix.toLowerCase()} for ${v}`}
+						pickerLabel={`Pick palette ${labelPrefix.toLowerCase()} for ${name}`}
 					/>
 					{isOverridden && (
 						<ResetLink onClick={() => onResetColor(v)} />

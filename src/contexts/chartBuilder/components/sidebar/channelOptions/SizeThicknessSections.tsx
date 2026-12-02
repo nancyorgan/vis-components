@@ -38,6 +38,12 @@ import { useDrawnParts, usePartsContext } from "../../../store/usePartsContext"
 import { useVaryByFieldFilter } from "../../../store/useVaryByFieldFilter"
 import { useIntervalEnds } from "../../../store/useIntervalEnds"
 import { useIntervalPlan } from "../../../store/useIntervalPlan"
+import { useIntervalsVariable } from "../../../store/useIntervalsVariable"
+import {
+	intervalLevelDefaultWidth,
+	withIntervalsPartPicked,
+	withoutIntervalsPart,
+} from "../../../lib/intervalsVariable"
 import {
 	INTERVAL_ENDS_LABEL,
 	INTERVAL_ENDS_OPTION_VALUE,
@@ -108,6 +114,16 @@ type ThicknessModel = {
 		/** The variables offered. */
 		fields: string[]
 		levels: string[]
+		/** A level's name where its stored key is not (Intervals: "0" reads
+		 *  "ci_low – ci_high"). Absent = the key. */
+		labelOf?: (level: string) => string
+		/** What a level draws with no thickness of its own, shown and reset
+		 *  to (Intervals: a thick error bar's 2.5 ×). Absent = the single. */
+		levelDefault?: (level: string) => number
+		/** A level's reset, where it drops the level's own thickness rather
+		 *  than writing the default (Intervals stores only edits). Absent =
+		 *  `setFor(level, default)`. */
+		resetFor?: (level: string) => void
 		byValue: Record<string, number>
 		pick: (field: string | null) => void
 		setFor: (level: string, n: number) => void
@@ -367,19 +383,29 @@ const useViolinOutlineThickness = (noun: string): ThicknessModel => {
  *  seeds every level at the value shown (`intervalLineWidthVaryBy`, the
  *  settings patch's pick too). */
 const useIntervalLineThickness = (noun: string): ThicknessModel => {
-	const { cfg, update } = useShapeConfig()
+	const { cfg, update, theme } = useShapeConfig()
+	const [, setConfigs] = useAtom(currentChannelConfigsAtom)
 	const fields = useFieldLevels()
-	const drawAs = usePartsContext().interval?.drawAs ?? null
+	const plan = usePartsContext().interval
+	const drawAs = plan?.drawAs ?? null
 	const own = cfg.intervalLineWidth
 	const auto = intervalLineDefaultWidth(drawAs)
 	const stored = cfg.intervalLineWidthField ?? null
 	const field = stored && fields.has(stored) ? stored : null
 	const byValue = cfg.intervalLineWidthByValue ?? {}
+	// "Intervals" (lib/intervalsVariable): a thickness per interval, which
+	// replaces the role factor — a thick error bar's 2.5 × is its level's
+	// untouched thickness, shown and reset to here.
+	const intervals = useIntervalsVariable()
+	const intervalsPicked = intervals.picked("lineWidth")
+	const intervalsActive = intervals.active("lineWidth")
+	const intervalLevelList = intervals.levels("lineWidth")
+	const levelOf = (key: string) => intervalLevelList.find((l) => l.key === key)
 	return {
 		noun,
 		value: own ?? auto,
 		resetTo: auto,
-		changed: own !== undefined || field !== null,
+		changed: own !== undefined || field !== null || intervalsPicked,
 		min: 0,
 		max: OVERLAY_LINE_THICKNESS_MAX,
 		clamp: true,
@@ -387,13 +413,33 @@ const useIntervalLineThickness = (noun: string): ThicknessModel => {
 		reset: () => update({ intervalLineWidth: undefined }),
 		varyBy: {
 			field,
+			derived: {
+				option: intervals.option("lineWidth"),
+				picked: intervalsPicked,
+				varies: intervalsActive,
+				note: intervals.note("lineWidth"),
+				pick: () =>
+					setConfigs((prev) => withIntervalsPartPicked(prev, "lineWidth", { plan, theme })),
+			},
 			fields: fields.names.filter(
 				(name) => name === field || VARY_BY_TYPES.has(fields.typeOf(name))
 			),
-			levels: field ? fields.levelsOf(field) : [],
+			levels: intervalsActive ? intervalLevelList.map((l) => l.key) : field ? fields.levelsOf(field) : [],
+			labelOf: intervalsActive ? (key) => levelOf(key)?.label ?? key : undefined,
+			levelDefault: intervalsActive
+				? (key) => intervalLevelDefaultWidth(cfg, drawAs, levelOf(key)?.role ?? "single")
+				: undefined,
+			resetFor: intervalsActive
+				? (key) => {
+						const { [key]: _removed, ...rest } = byValue
+						update({ intervalLineWidthByValue: rest })
+					}
+				: undefined,
 			byValue,
-			pick: (next) =>
-				update(intervalLineWidthVaryBy(cfg, next, next ? fields.levelsOf(next) : [], drawAs)),
+			pick: (next) => {
+				if (intervalsPicked) setConfigs((prev) => withoutIntervalsPart(prev, "lineWidth"))
+				update(intervalLineWidthVaryBy(cfg, next, next ? fields.levelsOf(next) : [], drawAs))
+			},
 			setFor: (level, n) => update({ intervalLineWidthByValue: { ...byValue, [level]: n } }),
 		},
 	}
@@ -561,14 +607,16 @@ const ThicknessControl = ({
 			) : (
 				<div className="flex flex-col gap-1.5">
 					{varyBy.levels.map((level) => {
-						const value = varyBy.byValue[level] ?? model.value
+						const dflt = varyBy.levelDefault?.(level) ?? model.value
+						const value = varyBy.byValue[level] ?? dflt
+						const name = varyBy.labelOf?.(level) ?? level
 						return (
 							<div key={level} className="flex items-center gap-2 text-sm">
 								<span className="w-24 shrink-0 truncate vc-text">
-									{level}
+									{name}
 								</span>
 								<NumberInput
-									label={`${model.noun} thickness for ${level}`}
+									label={`${model.noun} thickness for ${name}`}
 									labelClassName="sr-only"
 									value={value}
 									min={model.min}
@@ -579,11 +627,15 @@ const ThicknessControl = ({
 									inputClassName="w-16"
 									suffix="px"
 								/>
-								{value !== model.value && (
-									// Back to the single value WITHOUT removing the key, so a
-									// map saved before the field was stored stays populated
+								{value !== dflt && (
+									// Back to the level's default WITHOUT removing the key, so
+									// a map saved before the field was stored stays populated
 									// (its last key going would silently end "vary by").
-									<ResetLink onClick={() => varyBy.setFor(level, model.value)} />
+									<ResetLink
+										onClick={() =>
+											varyBy.resetFor ? varyBy.resetFor(level) : varyBy.setFor(level, dflt)
+										}
+									/>
 								)}
 							</div>
 						)

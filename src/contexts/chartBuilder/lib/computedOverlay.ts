@@ -20,12 +20,33 @@
  * Intervals are not this overlay, whatever they draw as: an interval Box is
  * styled by the Interval fill and line, and neither its Draw as nor its
  * Width (the measure axis's `boxWidthScale`, which a computed box shares)
- * switches the overlay on. With both on, both draw, each styled by its own
- * parts. Pure: no store, no React. */
+ * switches the overlay on. But an interval Box REPLACES the computed box on
+ * its own measure axis (`intervalBoxReplacesOverlay`): a box per row from
+ * the data's own quartiles, where the computed one (on summary data, one row
+ * per category) is a zero-height line hidden under it. While intervals draw
+ * as Box there, that axis's overlay draws nothing and offers nothing; its
+ * stored switch is kept, so it returns when the interval Box goes. Any other
+ * Draw as and the overlay both draw, each styled by its own parts.
+ * Pure: no store, no React. */
 
 import type { ChannelConfigs } from "./channelConfig"
 import type { ChartModeCanvasTraits, FieldTypeLookup } from "./chartModes/types"
+import type { IntervalPlan } from "./intervals"
 import type { Encodings } from "./types"
+
+/** The chart's intervals as this gate asks of them: whether any draw (a
+ * boolean, where only that is known) or how and along which axis. */
+export type OverlayIntervals = boolean | Pick<IntervalPlan, "drawAs" | "axis"> | null
+
+/** An interval Box on `valueAxis` stands in for the computed box there. */
+export const intervalBoxReplacesOverlay = (
+	intervals: OverlayIntervals,
+	valueAxis: "x" | "y"
+): boolean =>
+	typeof intervals === "object" &&
+	intervals !== null &&
+	intervals.drawAs === "box" &&
+	intervals.axis === valueAxis
 
 /** The overlay as it draws. */
 export type ComputedOverlay = {
@@ -43,41 +64,49 @@ export type ComputedOverlay = {
 
 const categoryLike = (t: string | undefined): boolean => t === "categorical" || t === "ordinal"
 
+/** Where the overlay COULD draw, whatever its switches say: the value axis
+ * of a strip plot or of a lone quantitative position (no intervals then),
+ * with the variable it groups by. Null where no overlay can draw at all —
+ * a switch stored on any other axis is a leftover (from swapped axes, say)
+ * that no control shows, so it must not light a dot either. */
+export const computedOverlayHost = (
+	canvas: Pick<ChartModeCanvasTraits, "statOverlays">,
+	encodings: Pick<Encodings, "x" | "y">,
+	getType: FieldTypeLookup | undefined,
+	intervals: OverlayIntervals
+): { valueAxis: "x" | "y"; categoryField: string | null } | null => {
+	if (!canvas.statOverlays || !getType) return null
+	const x = encodings.x?.field ?? null
+	const y = encodings.y?.field ?? null
+	if (x && y) {
+		const tx = getType(x)
+		const ty = getType(y)
+		if (categoryLike(tx) && ty === "quantitative") return { valueAxis: "y", categoryField: x }
+		if (categoryLike(ty) && tx === "quantitative") return { valueAxis: "x", categoryField: y }
+		return null
+	}
+	if (intervals) return null
+	if (x && getType(x) === "quantitative") return { valueAxis: "x", categoryField: null }
+	if (y && getType(y) === "quantitative") return { valueAxis: "y", categoryField: null }
+	return null
+}
+
 /** The computed violin / box overlay the chart draws, or null when it draws
  * none (see the module comment). Without field types nothing can be told,
- * and nothing draws without a data set: null. `intervalsDraw` — the chart's
- * intervals draw (`resolveIntervalPlan` is non-null). */
+ * and nothing draws without a data set: null. `intervals` — whether the
+ * chart's intervals draw (`resolveIntervalPlan` is non-null), or the plan
+ * itself, which also tells an interval Box that replaces the overlay. */
 export const resolveComputedOverlay = (
 	canvas: Pick<ChartModeCanvasTraits, "statOverlays">,
 	encodings: Pick<Encodings, "x" | "y">,
 	configs: Pick<ChannelConfigs, "x" | "y">,
 	getType: FieldTypeLookup | undefined,
-	intervalsDraw: boolean
+	intervals: OverlayIntervals
 ): ComputedOverlay | null => {
-	if (!canvas.statOverlays || !getType) return null
-	const x = encodings.x?.field ?? null
-	const y = encodings.y?.field ?? null
-	let valueAxis: "x" | "y"
-	let categoryField: string | null
-	if (x && y) {
-		const tx = getType(x)
-		const ty = getType(y)
-		if (categoryLike(tx) && ty === "quantitative") {
-			valueAxis = "y"
-			categoryField = x
-		} else if (categoryLike(ty) && tx === "quantitative") {
-			valueAxis = "x"
-			categoryField = y
-		} else return null
-	} else if (intervalsDraw) {
-		return null
-	} else if (x && getType(x) === "quantitative") {
-		valueAxis = "x"
-		categoryField = null
-	} else if (y && getType(y) === "quantitative") {
-		valueAxis = "y"
-		categoryField = null
-	} else return null
+	const host = computedOverlayHost(canvas, encodings, getType, intervals)
+	if (!host) return null
+	const { valueAxis, categoryField } = host
+	if (intervalBoxReplacesOverlay(intervals, valueAxis)) return null
 	const overlay = configs[valueAxis]?.distributionOverlay
 	const violin = overlay?.showDensityViolin === true
 	const box = overlay?.showBoxPlot === true

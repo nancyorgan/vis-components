@@ -125,7 +125,7 @@ export const partsContext = ({
 		configs,
 		pureDensityCurve: isPureDensityCurve(modeDef, encodings, configs, getType),
 		interval,
-		overlay: resolveComputedOverlay(modeDef.canvas, encodings, configs, getType, interval !== null),
+		overlay: resolveComputedOverlay(modeDef.canvas, encodings, configs, getType, interval),
 	}
 }
 

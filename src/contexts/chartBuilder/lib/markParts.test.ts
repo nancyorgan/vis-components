@@ -791,21 +791,47 @@ describe("mark parts — intervals", () => {
 		it("a leftover Violin / box outline thickness lights no Size dot while its section is hidden", () => {
 			const leftover = statsBox({ shape: { distributionOutlineWidth: 8.5 } as never })
 			expect(sizeCauses(leftover)).not.toContain("violin / box outline thickness")
-			// It is kept: with the computed box switched on it is listed, and dots.
-			const on = statsBox({
-				shape: { distributionOutlineWidth: 8.5 } as never,
-				y: { distributionOverlay: { showBoxPlot: true, showDensityViolin: false } } as never,
-			})
+			// It is kept: with the computed box switched on beside error bars it
+			// is listed, and dots.
+			const on = withInterval(
+				"scatter-plain",
+				{ pairs: PAIRS, drawAs: "errorBars" },
+				{
+					encodings: { x: { field: "Group" } },
+					configs: {
+						shape: { distributionOutlineWidth: 8.5 } as never,
+						y: { distributionOverlay: { showBoxPlot: true, showDensityViolin: false } } as never,
+					},
+				}
+			)
 			expect(sizeCauses(on)).toContain("violin / box outline thickness")
 		})
 
-		it("the computed box switched on too: both draw, both sets are listed", () => {
+		it("the computed box switched on too: the interval Box replaces it on its axis — only the interval items", () => {
 			const both = statsBox({ y: { distributionOverlay: { showBoxPlot: true, showDensityViolin: false } } as never })
-			expect(drawnParts(both)).toMatchObject({ violin: true, intervalFill: true, intervalLine: true })
+			expect(drawnParts(both)).toMatchObject({ violin: false, intervalFill: true, intervalLine: true })
 			for (const [menu, titles] of Object.entries(partsOffered(both)))
-				expect(titles, menu).toEqual(["Interval fill", "Interval line", "Violin / box fill", "Violin / box outline"])
-			expect(sizeSections(both).map((s) => s.title)).toEqual(["Interval line", "Violin / box outline"])
-			expect(patternMenu(both, false).sections.map((s) => s.title)).toEqual(["Interval fill", "Interval line", "Violin / box fill"])
+				expect(titles, menu).toEqual(["Interval fill", "Interval line"])
+			expect(sizeSections(both).map((s) => s.title)).toEqual(["Interval line"])
+			expect(patternMenu(both, false).sections.map((s) => s.title)).toEqual(["Interval fill", "Interval line"])
+		})
+
+		it("beside any other Draw as, the computed box and the intervals both draw, both sets listed", () => {
+			const both = withInterval(
+				"scatter-plain",
+				{ pairs: PAIRS, drawAs: "errorBars" },
+				{
+					encodings: { x: { field: "Group" } },
+					configs: { y: { distributionOverlay: { showBoxPlot: true, showDensityViolin: false } } as never },
+				}
+			)
+			expect(drawnParts(both)).toMatchObject({ violin: true, intervalFill: false, intervalLine: true })
+			for (const [menu, titles] of Object.entries(partsOffered(both)))
+				expect(titles.filter((t) => t.startsWith("Interval") || t.startsWith("Violin")), menu).toEqual([
+					"Interval line",
+					"Violin / box fill",
+					"Violin / box outline",
+				])
 		})
 
 		it("a switch left on the category axis draws nothing and lists nothing", () => {

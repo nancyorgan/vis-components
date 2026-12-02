@@ -15,6 +15,7 @@ export const LegendsShownSection = ({ m }: { m: LegendPanelModel }) => {
 		mappedLegendChannels,
 		rugLegendMapped,
 		densityCurveLegendMapped,
+		intervalLegendMapped,
 		combineLegendSections,
 		sharedVariableExists,
 	} = m
@@ -47,6 +48,14 @@ export const LegendsShownSection = ({ m }: { m: LegendPanelModel }) => {
 					onChange={(show) => setHidden("densityCurve", !show)}
 				/>
 			)}
+			{intervalLegendMapped.map((key) => (
+				<Checkbox
+					key={key}
+					label={LEGEND_FRIENDLY_NAME[key]}
+					checked={!effHidden[key]}
+					onChange={(show) => setHidden(key, !show)}
+				/>
+			))}
 			{/* Merge legends for encodings that share a field into one
 			 *  section + one title, instead of a legend per channel. Only
 			 *  offered when there's actually a shared field to combine. */}

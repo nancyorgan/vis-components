@@ -258,9 +258,12 @@ export type LegendChannel =
 	// Color-slot legends: not encoding channels, so they're NOT in
 	// LEGEND_CHANNELS (the encoding-backed iterator). They participate in the
 	// hidden / title / font systems, which key off this union. The rug and a
-	// field-grouped density curve surface here.
+	// field-grouped density curve surface here, and the intervals' two
+	// parts while one varies by a variable (`lib/intervalLegend`).
 	| "rug"
 	| "densityCurve"
+	| "intervalFill"
+	| "intervalLine"
 
 // `outlineHue` follows `hue` here so its "Legends shown" / legend-title rows
 // sit next to the fill-color ones. It's a first-class legend candidate
@@ -271,7 +274,10 @@ export type LegendChannel =
 // Every legend channel EXCEPT the color-slot pseudo-channels (e.g. "rug"),
 // which aren't encodings — `encodings[ch]` indexing in the sidebars relies on
 // this exclusion.
-export type EncodingLegendChannel = Exclude<LegendChannel, "rug" | "densityCurve">
+export type EncodingLegendChannel = Exclude<
+	LegendChannel,
+	"rug" | "densityCurve" | "intervalFill" | "intervalLine"
+>
 
 export const LEGEND_CHANNELS: EncodingLegendChannel[] = [
 	"hue",
@@ -299,6 +305,8 @@ export const LEGEND_FRIENDLY_NAME: Record<LegendChannel, string> = {
 	brightness: "Brightness",
 	rug: "Rug",
 	densityCurve: "Density curve",
+	intervalFill: "Interval fill",
+	intervalLine: "Interval line",
 }
 
 /** The slice of a chart mode's `legend` traits that drives DEFAULT legend

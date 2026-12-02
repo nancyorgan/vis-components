@@ -1,0 +1,226 @@
+import { cleanup, fireEvent, render, within } from "@testing-library/react"
+import { afterEach, describe, expect, it } from "vitest"
+
+import { TestProvider, type TestStore } from "../../../../../testSupport/TestProvider"
+import { buildDataset } from "../../../../../testSupport/fixtures"
+import { installInMemoryLocalStorage } from "../../../../../testSupport/localStorageShim"
+import {
+	DEFAULT_CATEGORICAL_HUE_CONFIG,
+	EMPTY_CHANNEL_CONFIGS,
+	type ChannelConfigs,
+	type StoredIntervalDrawAs,
+} from "../../../lib/channelConfig"
+import { INTERVALS_KEY } from "../../../lib/intervalsVariable"
+import { DEFAULT_LABELS_CONFIG, DEFAULT_LEGEND_CONFIG, type LegendConfig } from "../../../lib/labelsConfig"
+import { CATEGORICAL_HUE_PALETTE } from "../../../lib/scales"
+import { emptyEncodings, type Encodings } from "../../../lib/types"
+import {
+	currentChannelConfigsAtom,
+	currentDatasetIdAtom,
+	currentEncodingsAtom,
+	currentFieldLevelOrdersAtom,
+	currentFieldOverridesAtom,
+	currentLabelsAtom,
+	currentLegendConfigAtom,
+	hoveredLegendEntryAtom,
+	loadedDatasetsAtom,
+	previewVersionIdAtom,
+} from "../../../store/atoms"
+
+import { LabelsPanel } from "../../sidebar/LabelsPanel"
+import { LegendPanel } from "../../sidebar/LegendPanel"
+import { Legend } from "../Legend"
+
+/** The intervals' legend, as drawn: a section per variable the Interval fill
+ *  / line vary by, its swatches the interval mark (a body, a line), hovered
+ *  like any categorical section; the Legend sidebar's "Legends shown" and
+ *  the Labels panel's legend titles list it like any other. */
+
+const ID = "ds-interval-legend"
+const ROWS = [
+	{ svc: "A", division: "Medical", priority: "High", mean: "5", lo: "4", hi: "6", q1: "3", q3: "7" },
+	{ svc: "B", division: "Surgical", priority: "Low", mean: "6", lo: "5", hi: "7", q1: "4", q3: "8" },
+]
+
+let snap: TestStore | null = null
+
+const mount = (
+	ui: "legend" | "legendPanel" | "labels",
+	opts: { hue?: string; drawAs?: StoredIntervalDrawAs; configs?: Partial<ChannelConfigs>; legend?: Partial<LegendConfig> }
+) => {
+	installInMemoryLocalStorage()
+	const encodings: Encodings = {
+		...emptyEncodings(),
+		x: { field: "svc" },
+		y: { field: "mean" },
+		...(opts.hue ? { hue: { field: opts.hue } } : {}),
+	}
+	const configs: ChannelConfigs = {
+		...EMPTY_CHANNEL_CONFIGS,
+		categoricalPalette: [...CATEGORICAL_HUE_PALETTE],
+		hue: { ...DEFAULT_CATEGORICAL_HUE_CONFIG, colors: {} },
+		...opts.configs,
+		interval: {
+			pairs: [
+				{ from: "lo", to: "hi" },
+				{ from: "q1", to: "q3" },
+			],
+			...(opts.drawAs ? { drawAs: opts.drawAs } : {}),
+		},
+	}
+	const init = (s: TestStore) => {
+		snap = s
+		s.set(
+			loadedDatasetsAtom,
+			{
+				[ID]: buildDataset({
+					id: ID,
+					name: "d",
+					fields: [
+						{ name: "svc", inferredType: "categorical" },
+						{ name: "division", inferredType: "categorical" },
+						{ name: "priority", inferredType: "categorical" },
+						{ name: "mean", inferredType: "quantitative" },
+						{ name: "lo", inferredType: "quantitative" },
+						{ name: "hi", inferredType: "quantitative" },
+						{ name: "q1", inferredType: "quantitative" },
+						{ name: "q3", inferredType: "quantitative" },
+					],
+					rows: ROWS,
+				}),
+			}
+		)
+		s.set(currentDatasetIdAtom, ID)
+		s.set(previewVersionIdAtom, null)
+		s.set(currentEncodingsAtom, encodings)
+		s.set(currentChannelConfigsAtom, configs)
+		s.set(currentFieldOverridesAtom, {})
+		s.set(currentFieldLevelOrdersAtom, {})
+		s.set(currentLabelsAtom, { ...DEFAULT_LABELS_CONFIG, legendTitles: {} })
+		s.set(currentLegendConfigAtom, { ...DEFAULT_LEGEND_CONFIG, ...opts.legend })
+	}
+	return render(
+		<TestProvider initializeState={init}>
+			{ui === "legend" ? <Legend /> : ui === "legendPanel" ? <LegendPanel /> : <LabelsPanel />}
+		</TestProvider>
+	).container
+}
+
+afterEach(cleanup)
+
+const titles = (c: HTMLElement) => [...c.querySelectorAll("[data-legend-title]")].map((t) => t.textContent)
+const labels = (c: HTMLElement) =>
+	[...c.querySelectorAll("[data-legend-label]")].map((t) => t.getAttribute("data-legend-label"))
+
+const LINE_BY_INTERVALS: Partial<ChannelConfigs> = {
+	colorSlots: {
+		intervalLine: {
+			field: null,
+			measureSource: "intervals",
+			singleColor: "#999999",
+			hue: { ...DEFAULT_CATEGORICAL_HUE_CONFIG, colors: { "0": "#ff0000", "1": "#0000ff" } },
+			palette: ["#111111", "#222222"],
+		},
+	},
+}
+
+describe("the Legend draws the intervals' section", () => {
+	it("untouched: no section beyond Color's", () => {
+		const c = mount("legend", { hue: "division", drawAs: "box" })
+		expect(titles(c)).toEqual(["division"])
+		expect(c.querySelector("[data-interval-swatch]")).toBeNull()
+	})
+
+	it("Intervals: titled Intervals, entries named from the data, line swatches in each interval's color", () => {
+		const c = mount("legend", { configs: LINE_BY_INTERVALS })
+		expect(titles(c)).toEqual(["Intervals"])
+		expect(labels(c)).toEqual(["lo – hi", "q1 – q3"])
+		const swatches = [...c.querySelectorAll("[data-interval-swatch='line'] line")]
+		expect(swatches.map((l) => l.getAttribute("stroke")?.toLowerCase())).toEqual(["#ff0000", "#0000ff"])
+	})
+
+	it("a box: the body's entry a body swatch (fill + its line), the whiskers' a line", () => {
+		const c = mount("legend", {
+			drawAs: "box",
+			configs: {
+				...LINE_BY_INTERVALS,
+				opacitySlots: { intervalFill: { field: "priority", level: 1 } },
+			},
+		})
+		// Two sections, in the menus' order: priority (the fill's opacity: a
+		// body each), then Intervals (the line: the body's interval and the
+		// whiskers' both a line).
+		expect(titles(c)).toEqual(["priority", "Intervals"])
+		const kinds = [...c.querySelectorAll("[data-interval-swatch]")].map((s) => s.getAttribute("data-interval-swatch"))
+		expect(kinds).toEqual(["body", "body", "line", "line"])
+	})
+
+	it("hovering an Intervals entry publishes its key", () => {
+		const c = mount("legend", { configs: LINE_BY_INTERVALS })
+		const entry = c.querySelector("[data-legend-label='q1 – q3']")?.closest("div[style]")
+		fireEvent.mouseEnter(entry!)
+		expect(snap?.get(hoveredLegendEntryAtom)).toEqual({ field: INTERVALS_KEY, value: "1" })
+	})
+
+	it("her failure case: the line kept on division after Color moved to priority — explained", () => {
+		const c = mount("legend", {
+			hue: "priority",
+			configs: {
+				colorSlots: {
+					intervalLine: {
+						field: "division",
+						singleColor: "#000000",
+						hue: { ...DEFAULT_CATEGORICAL_HUE_CONFIG, colors: { Medical: "#111111" } },
+						palette: [...CATEGORICAL_HUE_PALETTE],
+					},
+				},
+			},
+		})
+		expect(titles(c)).toEqual(["priority", "division"])
+		expect(labels(c)).toEqual(["High", "Low", "Medical", "Surgical"])
+		expect(c.querySelector("[data-interval-swatch='line'] line")?.getAttribute("stroke")).toBe("#111111")
+	})
+
+	it("an edited line on Color's own variable: one section, the line drawn through each swatch", () => {
+		const c = mount("legend", {
+			hue: "division",
+			configs: {
+				colorSlots: {
+					intervalLine: {
+						field: "division",
+						singleColor: "#000000",
+						hue: { ...DEFAULT_CATEGORICAL_HUE_CONFIG, colors: { Medical: "#111111" } },
+						palette: [...CATEGORICAL_HUE_PALETTE],
+					},
+				},
+			},
+		})
+		expect(titles(c)).toEqual(["division"])
+		const lines = [...c.querySelectorAll("[data-legend-root] svg line")].map((l) => l.getAttribute("stroke"))
+		expect(lines[0]).toBe("#111111")
+		expect(lines[1]).toBe(CATEGORICAL_HUE_PALETTE[1])
+	})
+})
+
+describe("the sidebar lists it like any other legend", () => {
+	it("a Legends shown toggle per part that draws one; unchecking hides the section", () => {
+		const q = within(mount("legendPanel", { configs: LINE_BY_INTERVALS }))
+		fireEvent.click(q.getByText("Legends shown"))
+		const box = q.getByLabelText("Interval line") as HTMLInputElement
+		expect(box.checked).toBe(true)
+		fireEvent.click(box)
+		expect(snap?.get(currentLegendConfigAtom).hidden).toMatchObject({ intervalLine: true })
+	})
+
+	it("a legend-title row titled by the variable, writing the part's key", () => {
+		const c = mount("labels", { configs: LINE_BY_INTERVALS })
+		fireEvent.click(within(c).getByText("Legend titles"))
+		expect(c.textContent).toContain("Interval line legend")
+		const input = [...c.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea")].find(
+			(i) => i.value === "Intervals"
+		)
+		expect(input).toBeTruthy()
+		fireEvent.change(input!, { target: { value: "Ranges" } })
+		expect(snap?.get(currentLabelsAtom).legendTitles).toMatchObject({ intervalLine: "Ranges" })
+	})
+})

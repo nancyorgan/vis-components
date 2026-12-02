@@ -57,6 +57,17 @@ import {
 } from "./intervalEnds"
 import { resolveIntervalPlan } from "./intervals"
 import {
+	INTERVAL_LEGEND_KEYS,
+	groupIntervalLegendMembers,
+	intervalLegendField,
+	intervalLegendLevels,
+	intervalLegendMembers,
+	intervalMemberFolds,
+	pointSectionLook,
+	type IntervalLegendKey,
+	type IntervalLegendMember,
+} from "./intervalLegend"
+import {
 	buildLegendFormatter,
 	defaultLegendFormatter,
 	decorateOpenEndLabel,
@@ -232,6 +243,12 @@ export type CombinedSection = {
 	 * Interval ends is categorical for Color and Shape but sizes its levels
 	 * by rank, as an ordinal. Absent = `type`. */
 	areaType?: FieldType
+	/** The Interval line varies by this section's variable with a look of
+	 * its own (edited colors, its own opacity or dash): each swatch draws it
+	 * through the glyph, as a line chart's swatch draws its line — one
+	 * section decoding both, like an Outline color on Color's variable
+	 * (`lib/intervalLegend`). */
+	intervalLine?: true
 }
 /** A color slot (e.g. the rug) mapped to a field. Slots live outside the
  * encodings map, so they're built separately and rendered as a categorical
@@ -255,7 +272,28 @@ export type SlotSection = {
 	 * with the field name the way a combined section does. */
 	coalesced?: LegendChannel[]
 }
-export type SectionInfo = SingleSection | CombinedSection | SlotSection
+/** The intervals' parts varying by a variable (`lib/intervalLegend`): one
+ * section per variable — a real one, or the derived "Intervals" — its
+ * swatches drawn as the interval mark looks. */
+export type IntervalSection = {
+	kind: "interval"
+	/** The legend key the section's title / font answer to: its first
+	 * member's part (`intervalFill`, else `intervalLine`). */
+	legendKey: IntervalLegendKey
+	/** Every part's key it shows, for its "Legends shown" / title rows. */
+	legendKeys: IntervalLegendKey[]
+	/** The variable's name, or "Intervals". */
+	field: string
+	type: FieldType
+	values: unknown[]
+	/** The levels' names where a level's value is not its name (Intervals:
+	 * the slot "0" reads "ci_low – ci_high"). */
+	labels?: Record<string, string>
+	/** Hover-highlight key: the variable, or Intervals' in-memory key. */
+	highlightField: string
+	members: IntervalLegendMember[]
+}
+export type SectionInfo = SingleSection | CombinedSection | SlotSection | IntervalSection
 
 /** The key a section's swatch settings (shape / size / outline) live
  *  under: its LEAD channel — the first group channel on the field, which is
@@ -269,13 +307,16 @@ export const sectionSwatchKey = (s: SectionInfo): SwatchShapeChannel =>
 			? s.channels[0]
 			: s.legendKey) as SwatchShapeChannel
 
-/** Every channel a section's swatches depict (see legendSwatchControls). */
+/** Every channel a section's swatches depict (see legendSwatchControls). An
+ * interval section's swatch IS the interval mark: no swatch controls. */
 export const sectionSwatchMembers = (s: SectionInfo): SwatchMember[] =>
 	s.kind === "combined"
 		? [...s.channels]
 		: s.kind === "single"
 			? [s.channel as SwatchMember]
-			: ["rug"]
+			: s.kind === "interval"
+				? []
+				: ["rug"]
 
 /** The swatch rows a discrete color section renders, as a comparable
  *  string: each category → its fill, plus the outline where the section
@@ -359,7 +400,13 @@ const colorSwatchRows = (
 
 export type PlanLegendSectionsInput = {
 	encodings: Encodings
+	/** RENDER configs (the parts' untouched defaults folded in). */
 	configs: ChannelConfigs
+	/** The visual's own channel configs, where an untouched part has no
+	 * entry — what tells the intervals' parts' explicit picks (which draw a
+	 * legend) from their Color-following defaults (which don't). Omitted =
+	 * `configs`. */
+	storedConfigs?: ChannelConfigs
 	dataset: DatasetView
 	overrides: Record<string, FieldType>
 	labels: LabelsConfig
@@ -445,6 +492,7 @@ export type LegendPlan = {
 export const planLegendSections = ({
 	encodings: storedEncodings,
 	configs,
+	storedConfigs,
 	dataset,
 	overrides,
 	labels,
@@ -787,6 +835,91 @@ export const planLegendSections = ({
 		}
 	}
 
+	// --- The intervals' parts (lib/intervalLegend) ---
+	// One section per variable an Interval fill / line "Vary by" names — a
+	// real one or the derived "Intervals" — unless a section already on that
+	// variable shows the same thing (the slot legends' fold); else right
+	// after it, so the two read together.
+	if (intervalPlan) {
+		const combine = legendCfg.combineSameVariable !== false
+		const members = intervalLegendMembers({
+			plan: intervalPlan,
+			stored: storedConfigs ?? configs,
+			patternField: storedEncodings.pattern?.field ?? null,
+		}).filter((m) => !legendCfg.hidden[INTERVAL_LEGEND_KEYS[m.side]])
+		for (const group of groupIntervalLegendMembers(members)) {
+			const named = intervalLegendField(group.field)
+			let values: unknown[]
+			let type: FieldType
+			let levelLabels: Record<string, string> | undefined
+			if (group.field === null) {
+				const levels = intervalLegendLevels(intervalPlan)
+				values = levels.values
+				levelLabels = levels.labels
+				type = "categorical"
+			} else {
+				const name = group.field
+				values = dataset.rows.map((r) => r[name])
+				type = effectiveType(
+					dataset.fields.find((f) => f.name === name)?.inferredType,
+					overrides[name]
+				)
+			}
+			const atIndex =
+				group.field === null
+					? -1
+					: sections.findIndex(
+							(t) => (t.kind === "combined" || t.kind === "single") && t.field === group.field
+						)
+			const target = atIndex >= 0 ? sections[atIndex] : undefined
+			const look =
+				combine && target && (target.kind === "combined" || target.kind === "single")
+					? pointSectionLook({
+							channels: target.kind === "combined" ? target.channels : [target.channel],
+							values,
+							type,
+							configs,
+						})
+					: null
+			const kept = look
+				? group.members.filter((member) => !intervalMemberFolds({ member, look, values, type, configs }))
+				: group.members
+			if (kept.length === 0) continue
+			// Only the Interval line, on the variable of a section that draws
+			// composed swatches: drawn through that section's swatches — the
+			// glyph with the interval's line across it, in its own color and
+			// dash — so one section decodes the points and the intervals, as
+			// an Outline color on Color's variable does. A body can't be drawn
+			// through a point swatch, so a fill keeps a section of its own.
+			if (
+				combine &&
+				target?.kind === "combined" &&
+				type !== "quantitative" &&
+				type !== "temporal" &&
+				kept.every((m) => m.side === "line")
+			) {
+				target.intervalLine = true
+				continue
+			}
+			const legendKeys = [...new Set(kept.map((m) => INTERVAL_LEGEND_KEYS[m.side]))]
+			const section: IntervalSection = {
+				kind: "interval",
+				legendKey: legendKeys[0] as IntervalLegendKey,
+				legendKeys,
+				...named,
+				type,
+				values,
+				...(levelLabels ? { labels: levelLabels } : {}),
+				members: kept,
+			}
+			// Right after the section on its variable; with none, after the rest.
+			let after = atIndex
+			while (after >= 0 && sections[after + 1]?.kind === "interval") after++
+			if (atIndex >= 0) sections.splice(after + 1, 0, section)
+			else sections.push(section)
+		}
+	}
+
 	// --- Color-slot sections (e.g. the rug colored by a field) ---
 	// Color slots are a parallel color-encoding system that lives outside the
 	// encodings map, so the channel loop never sees them. Surface a categorical
@@ -853,7 +986,7 @@ export const planLegendSections = ({
 	if (legendCfg.combineSameVariable !== false) {
 		const titleOf = (s: SectionInfo): string =>
 			labels.legendTitles?.[
-				s.kind === "slot"
+				s.kind === "slot" || s.kind === "interval"
 					? s.legendKey
 					: ((s.kind === "combined"
 							? (s.titleChannel ?? s.channels[0])
@@ -919,6 +1052,7 @@ export const planLegendSections = ({
 	// the legend column makes room for the worst-case row without
 	// truncating its label.
 	const COMPOSED_SWATCH_W = 22
+	const INTERVAL_SWATCH_W = 22
 	const SWATCH_PAD = 4
 	const ANGLE_SWATCH_W = 24
 	const OPACITY_SWATCH_W = 22
@@ -1068,6 +1202,8 @@ export const planLegendSections = ({
 		// Slot sections render categorical color swatches (like hue) → the
 		// composed-swatch width.
 		if (s.kind === "slot") return composedSwatchW(key)
+		// An interval section draws the interval mark, a fixed box.
+		if (s.kind === "interval") return INTERVAL_SWATCH_W
 		// Combined section: widest channel in the group wins. Vector-field
 		// combinations (hue + length/angle) collapse to a single line-segment
 		// swatch whose width is driven by the length scale's range; hue+area
@@ -1079,7 +1215,7 @@ export const planLegendSections = ({
 			else if (c === "angle") w = Math.max(w, ANGLE_SWATCH_W)
 			else if (c === "shape") w = Math.max(w, shapeGlyphW(s))
 		}
-		if (connectionMapped && s.channels.includes("pattern")) {
+		if ((connectionMapped && s.channels.includes("pattern")) || s.intervalLine) {
 			const glyphR = Math.max(swatchSizeOf("shape"), swatchSizeOf(key))
 			const dashShape = swatchShapeOf(key)
 			const box = s.channels.includes("shape")
@@ -1105,7 +1241,11 @@ export const planLegendSections = ({
 	const SAFETY_PAD = 6
 	const labelTexts: string[] = []
 	const longestLabelChars = sections.reduce((max, s) => {
-		const uniques = new Set(uniqueValues(s.values, { skipBlank: false }))
+		// An Intervals section's entries read their names, not their keys.
+		const uniques =
+			s.kind === "interval" && s.labels
+				? new Set(Object.values(s.labels))
+				: new Set(uniqueValues(s.values, { skipBlank: false }))
 		// Quant sections render labels from RESOLVED BREAKS through the
 		// user's chosen formatter — not from raw data values. A user-set
 		// break of "100" or a format that adds " · 2024" can produce
@@ -1177,7 +1317,7 @@ export const planLegendSections = ({
 					: s.legendKey
 		const override = shownLegendTitle(labels, keyChannel as LegendChannel)
 		const fallback =
-			s.kind === "slot" ? LEGEND_FRIENDLY_NAME[s.legendKey] : s.field
+			s.kind === "slot" && !s.coalesced?.length ? LEGEND_FRIENDLY_NAME[s.legendKey] : s.field
 		// Three-state: undefined → fallback name, "" → no header (0 width).
 		const titleText = override === undefined ? fallback : override
 		if (titleText.length === 0) return max

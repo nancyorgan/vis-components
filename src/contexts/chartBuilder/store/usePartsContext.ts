@@ -1,7 +1,11 @@
 import { useMemo } from "react"
 import { useAtomValue } from "jotai"
 
-import { resolveComputedOverlay, type ComputedOverlay } from "../lib/computedOverlay"
+import {
+	computedOverlayHost,
+	resolveComputedOverlay,
+	type ComputedOverlay,
+} from "../lib/computedOverlay"
 import { effectiveType } from "../lib/fieldType"
 import { drawnParts, type DrawnParts, type PartsContext } from "../lib/markParts"
 import {
@@ -23,7 +27,9 @@ export const useComputedOverlay = (): ComputedOverlay | null => {
 	const overrides = useAtomValue(currentFieldOverridesAtom)
 	const dataset = useCurrentDatasetView()
 	const modeDef = useChartModeDef()
-	const intervalsDraw = useIntervalPlan().plan !== null
+	// The plan, not only whether it draws: an interval Box replaces the
+	// computed box on its measure axis.
+	const intervalPlan = useIntervalPlan().plan
 	return useMemo(
 		() =>
 			resolveComputedOverlay(
@@ -31,9 +37,30 @@ export const useComputedOverlay = (): ComputedOverlay | null => {
 				encodings,
 				configs,
 				dataset ? (name) => effectiveType(dataset, name, overrides) : undefined,
-				intervalsDraw
+				intervalPlan
 			),
-		[modeDef, encodings, configs, overrides, dataset, intervalsDraw]
+		[modeDef, encodings, configs, overrides, dataset, intervalPlan]
+	)
+}
+
+/** Where a computed violin / box could draw on the chart being edited
+ *  (`computedOverlayHost`), whatever its switches say: an X / Y row ignores a
+ *  switch stored anywhere else (`axisConfigForDot`). Null = nowhere. */
+export const useComputedOverlayHost = (): "x" | "y" | null => {
+	const encodings = useAtomValue(currentEncodingsAtom)
+	const overrides = useAtomValue(currentFieldOverridesAtom)
+	const dataset = useCurrentDatasetView()
+	const modeDef = useChartModeDef()
+	const intervalPlan = useIntervalPlan().plan
+	return useMemo(
+		() =>
+			computedOverlayHost(
+				modeDef.canvas,
+				encodings,
+				dataset ? (name) => effectiveType(dataset, name, overrides) : undefined,
+				intervalPlan
+			)?.valueAxis ?? null,
+		[modeDef, encodings, overrides, dataset, intervalPlan]
 	)
 }
 

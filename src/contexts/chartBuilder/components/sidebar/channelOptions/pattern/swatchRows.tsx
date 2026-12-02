@@ -204,6 +204,7 @@ export const SwatchRow = ({
 	setNone,
 	ariaKind,
 	label,
+	ariaName,
 	canReset,
 	onReset,
 }: {
@@ -229,6 +230,9 @@ export const SwatchRow = ({
 	/** The category's name, in the label column (its display text when the
 	 *  key isn't user-friendly, e.g. "Level 1"). */
 	label: string
+	/** The category's name in the buttons' accessible names where its key
+	 *  is not one ("Intervals": "0" is "p25 – p75"). Absent = the key. */
+	ariaName?: string
 	/** Something is picked for the category: its reset ends the chips. */
 	canReset: boolean
 	/** Clears everything picked for the category (pattern, ink, scale,
@@ -258,7 +262,7 @@ export const SwatchRow = ({
 						type="button"
 						onClick={setNone}
 						aria-pressed={isNone}
-						aria-label={`No ${kind} for ${v}`}
+						aria-label={`No ${kind} for ${ariaName ?? v}`}
 						className={swatchChipClass(isNone, "px-2 text-sm")}
 					>
 						None

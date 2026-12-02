@@ -1,0 +1,84 @@
+import { useMemo } from "react"
+import { useAtomValue } from "jotai"
+
+import {
+	INTERVAL_LEGEND_KEYS,
+	intervalLegendMembers,
+	type IntervalLegendKey,
+} from "../lib/intervalLegend"
+import { DEFAULT_LEGEND_CONFIG, resolveLegendHidden } from "../lib/labelsConfig"
+import { planLegendSections, type IntervalSection } from "../lib/legendSections"
+import {
+	currentChannelConfigsAtom,
+	currentEncodingsAtom,
+	currentFieldLevelOrdersAtom,
+	currentFieldOverridesAtom,
+	currentLabelsAtom,
+	currentLegendConfigAtom,
+} from "./atoms"
+import { renderChannelConfigsAtom } from "./renderConfigs"
+import { useChartModeDef } from "./useChartModeDef"
+import { useCurrentDatasetView } from "./useCurrentDatasetView"
+import { useIntervalPlan } from "./useIntervalPlan"
+
+const NO_EXTRAS = { top: 0, right: 0, bottom: 0, left: 0 }
+
+/** The intervals' parts' legend (`lib/intervalLegend`) as the sidebar reads
+ *  it: which parts have a legend at all (`mapped` — one "Legends shown"
+ *  toggle each, shown or not), and the interval sections the Legend draws
+ *  (`sections` — after hiding and folding, one "Legend titles" row each).
+ *  The same planner the Legend runs (`planLegendSections`), so the lists
+ *  can't disagree with what is drawn. */
+export const useIntervalLegend = (): {
+	mapped: IntervalLegendKey[]
+	sections: IntervalSection[]
+	/** The real variables a shown part varies by — what the "Combine
+	 *  legends with same variables" toggle can fold (or not). */
+	fields: string[]
+} => {
+	const { plan } = useIntervalPlan()
+	const storedEncodings = useAtomValue(currentEncodingsAtom)
+	const configs = useAtomValue(currentChannelConfigsAtom)
+	const renderConfigs = useAtomValue(renderChannelConfigsAtom)
+	const legendCfg = useAtomValue(currentLegendConfigAtom)
+	const labels = useAtomValue(currentLabelsAtom)
+	const overrides = useAtomValue(currentFieldOverridesAtom)
+	const levelOrders = useAtomValue(currentFieldLevelOrdersAtom)
+	const dataset = useCurrentDatasetView()
+	const modeDef = useChartModeDef()
+	return useMemo(() => {
+		const members = intervalLegendMembers({
+			plan,
+			stored: configs,
+			patternField: storedEncodings.pattern?.field ?? null,
+		})
+		const mapped = [...new Set(members.map((m) => INTERVAL_LEGEND_KEYS[m.side]))]
+		const merged = { ...DEFAULT_LEGEND_CONFIG, ...legendCfg }
+		const hidden = resolveLegendHidden(merged.hidden, modeDef.legend)
+		const fields = [
+			...new Set(
+				members
+					.filter((m) => m.field !== null && !hidden[INTERVAL_LEGEND_KEYS[m.side]])
+					.map((m) => m.field as string)
+			),
+		]
+		if (mapped.length === 0 || !dataset) return { mapped, sections: [], fields }
+		const planned = planLegendSections({
+			encodings: storedEncodings,
+			configs: renderConfigs,
+			storedConfigs: configs,
+			dataset,
+			overrides,
+			labels,
+			legendCfg: { ...merged, hidden },
+			modeDef,
+			insideExtras: NO_EXTRAS,
+			levelOrders,
+		})
+		return {
+			mapped,
+			sections: (planned?.sections ?? []).filter((s): s is IntervalSection => s.kind === "interval"),
+			fields,
+		}
+	}, [plan, storedEncodings, configs, renderConfigs, legendCfg, labels, overrides, levelOrders, dataset, modeDef])
+}

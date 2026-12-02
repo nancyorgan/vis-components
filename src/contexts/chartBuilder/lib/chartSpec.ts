@@ -24,6 +24,13 @@ import {
 	type IntervalEndsChannel,
 	type IntervalEndsPart,
 } from "./intervalEnds"
+import {
+	INTERVALS_LABEL,
+	INTERVALS_PARTS,
+	INTERVALS_SOURCE,
+	intervalsOffered,
+	type IntervalsPart,
+} from "./intervalsVariable"
 import { withSingleInterval } from "./intervalEncoding"
 import { INTERVAL_INERT_HELP, intervalInertReason, resolveIntervalPlan } from "./intervals"
 import { detectGeoFields, type GeoFieldDetection } from "./geo/detectGeoFields"
@@ -162,8 +169,7 @@ export const SPEC_KEYS: Readonly<Record<keyof ChartSpec, string>> = {
 	stack: `"stack", "group" or "overlay" for the hue levels.`,
 	themeId:
 		"The theme id the visual is styled under; on an edit, re-themes it as the Theme panel does (user overrides stay).",
-	settings:
-		"Any stored setting: slice → nested values, by list_settings paths. Objects merge; lists replace whole. Applied last.",
+	settings: `Any stored setting: slice → nested values, by list_settings paths. Objects merge; lists replace whole. Applied last. The intervals' two parts can vary by "${INTERVALS_LABEL}" (each From / To pair its own level, named "from – to"): channelConfigs.colorSlots / opacitySlots / saturationSlots / brightnessSlots .intervalFill and .intervalLine .measureSource, pattern.intervalFieldSource (the fill's pattern), pattern.intervalLineFieldSource (the line's dash) and shape.intervalLineWidthMeasureSource (the line's thickness), each "${INTERVALS_SOURCE}"; per-level picks are keyed by the pair's position in channelConfigs.interval.pairs ("0", "1", "2") in the part's usual per-level map. Offered while two or more intervals draw the part.`,
 }
 const CREATE_ONLY = new Set(["datasetId", "folderId"])
 
@@ -895,6 +901,50 @@ const noteLapsedIntervalEnds = (
 	)
 }
 
+/** The interval parts a spec's settings vary by Intervals. */
+const intervalsPartPicks = (settings: unknown): IntervalsPart[] => {
+	const cc = isObj(settings) && isObj(settings.channelConfigs) ? settings.channelConfigs : {}
+	const at = (...path: string[]): unknown =>
+		path.reduce<unknown>((o, k) => (isObj(o) ? o[k] : undefined), cc)
+	const side = (part: IntervalsPart) => (part.startsWith("fill") ? "intervalFill" : "intervalLine")
+	return INTERVALS_PARTS.filter((part) => {
+		const marker =
+			part === "fillPattern"
+				? at("pattern", "intervalFieldSource")
+				: part === "lineDash"
+					? at("pattern", "intervalLineFieldSource")
+					: part === "lineWidth"
+						? at("shape", "intervalLineWidthMeasureSource")
+						: part.endsWith("Color")
+							? at("colorSlots", side(part), "measureSource")
+							: part.endsWith("Opacity")
+								? at("opacitySlots", side(part), "measureSource")
+								: part.endsWith("Saturation")
+									? at("saturationSlots", side(part), "measureSource")
+									: at("brightnessSlots", side(part), "measureSource")
+		return marker === INTERVALS_SOURCE
+	})
+}
+
+/** A note when the spec varies an interval part by Intervals and fewer than
+ * two intervals draw it — the pick is kept and changes nothing until they
+ * do. Mutates `out`. */
+const noteLapsedIntervals = (
+	visual: Visual,
+	parts: readonly IntervalsPart[],
+	typeOf: (f: string) => FieldType | undefined,
+	out: { warnings: string[] }
+): void => {
+	if (parts.length === 0) return
+	const mode = getChartModeDef(visual.encodings, typeOf, visual.channelConfigs, visual.mapConfig)
+	const plan = resolveIntervalPlan(mode, visual.encodings, visual.channelConfigs, typeOf)
+	const lapsed = parts.filter((part) => !intervalsOffered(plan, part))
+	if (lapsed.length === 0) return
+	out.warnings.push(
+		`${quoted(lapsed)} ${lapsed.length === 1 ? "varies" : "vary"} by "${INTERVALS_SOURCE}", which gives each interval a look of its own; it changes nothing until two or more intervals draw that part (complete From / To pairs in settings.channelConfigs.interval.pairs)`
+	)
+}
+
 /** A note when the spec touches the interval and it draws nothing yet
  * (`intervalInertReason`), saying why. Mutates `out`. */
 const noteInertInterval = (
@@ -989,6 +1039,7 @@ export const composeVisual = (spec: ChartSpec, deps: ComposeDeps): ComposeResult
 	checkFlowTarget(picked, pick, deps, out)
 	noteInertInterval(picked, spec, typeOf, out)
 	noteLapsedIntervalEnds(picked, [...endsPicks, ...intervalEndsPartPicks(spec.settings)], typeOf, out)
+	noteLapsedIntervals(picked, intervalsPartPicks(spec.settings), typeOf, out)
 	return { visual: intake(picked), ...out }
 }
 
@@ -1100,5 +1151,6 @@ export const editVisual = (
 	checkFlowTarget(picked, pick, deps, out)
 	noteInertInterval(picked, patch, typeOf, out)
 	noteLapsedIntervalEnds(picked, [...endsPicks, ...intervalEndsPartPicks(patch.settings)], typeOf, out)
+	noteLapsedIntervals(picked, intervalsPartPicks(patch.settings), typeOf, out)
 	return { visual: intake(picked), ...out }
 }

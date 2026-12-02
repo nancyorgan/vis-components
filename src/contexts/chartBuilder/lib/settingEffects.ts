@@ -59,6 +59,13 @@ import {
 	type IntervalEndsPart,
 } from "./intervalEnds"
 import { intervalSettingsEffects } from "./intervalEncoding"
+import {
+	INTERVALS_PARTS,
+	INTERVALS_SOURCE,
+	withIntervalsPartPicked,
+	withoutIntervalsPart,
+	type IntervalsPart,
+} from "./intervalsVariable"
 import { intervalLineWidthVaryBy, withIntervalLineDashVaryBy } from "./intervalLineStyle"
 import { resolveIntervalPlan } from "./intervals"
 import {
@@ -125,6 +132,63 @@ const INTERVAL_ENDS_PART_PATHS: Record<IntervalEndsPart, readonly [string, strin
 	outlineSaturation: ["saturationSlots", "outline", "measureSource", "field"],
 	outlineBrightness: ["brightnessSlots", "outline", "measureSource", "field"],
 	outlineWidth: ["shape", null, "outlineWidthMeasureSource", "outlineWidthField"],
+}
+
+/** Where each interval part keeps its "Intervals" marker and its field,
+ * under `channelConfigs`: slice, slot key (none for the pattern and shape
+ * configs), marker key, field key. */
+const INTERVALS_PART_PATHS: Record<IntervalsPart, readonly [string, string | null, string, string]> = {
+	fillColor: ["colorSlots", "intervalFill", "measureSource", "field"],
+	lineColor: ["colorSlots", "intervalLine", "measureSource", "field"],
+	fillOpacity: ["opacitySlots", "intervalFill", "measureSource", "field"],
+	lineOpacity: ["opacitySlots", "intervalLine", "measureSource", "field"],
+	fillSaturation: ["saturationSlots", "intervalFill", "measureSource", "field"],
+	lineSaturation: ["saturationSlots", "intervalLine", "measureSource", "field"],
+	fillBrightness: ["brightnessSlots", "intervalFill", "measureSource", "field"],
+	lineBrightness: ["brightnessSlots", "intervalLine", "measureSource", "field"],
+	fillPattern: ["pattern", null, "intervalFieldSource", "intervalField"],
+	lineDash: ["pattern", null, "intervalLineFieldSource", "intervalLineField"],
+	lineWidth: ["shape", null, "intervalLineWidthMeasureSource", "intervalLineWidthField"],
+}
+
+/** The keys a part's entry brings that its "Intervals" pick would seed
+ * over: kept as sent, as a patch that sends a field with its own `hue` /
+ * `opacity` / `range` keeps them. */
+const INTERVALS_OWN_KEYS: Partial<Record<IntervalsPart, readonly string[]>> = {
+	fillColor: ["hue", "palette", "paletteId", "singleColor", "colorRules"],
+	lineColor: ["hue", "palette", "paletteId", "singleColor", "colorRules"],
+	fillOpacity: ["opacity", "level"],
+	lineOpacity: ["opacity", "level"],
+	fillSaturation: ["range", "level"],
+	lineSaturation: ["range", "level"],
+	fillBrightness: ["range", "level"],
+	lineBrightness: ["range", "level"],
+	lineWidth: ["intervalLineWidthByValue"],
+}
+
+/** `configs` (an Intervals pick just made) with the patch's own values for
+ * the part put back over the pick's seeds. */
+const keepSentOwn = (
+	configs: ChannelConfigs,
+	patch: unknown,
+	at: readonly string[],
+	part: IntervalsPart
+): ChannelConfigs => {
+	const own = INTERVALS_OWN_KEYS[part]
+	const entry = sent(patch, "channelConfigs", ...at)
+	if (!own || !isObj(entry)) return configs
+	const kept: Record<string, unknown> = {}
+	for (const k of own) if (entry[k] !== undefined) kept[k] = entry[k]
+	if (Object.keys(kept).length === 0) return configs
+	const root = { ...configs } as Record<string, unknown>
+	const slice = at[0] as string
+	if (at.length === 1) root[slice] = { ...(root[slice] as object), ...kept }
+	else {
+		const map = { ...(root[slice] as Record<string, unknown>) }
+		map[at[1] as string] = { ...(map[at[1] as string] as object), ...kept }
+		root[slice] = map
+	}
+	return root as ChannelConfigs
 }
 
 /** The settings paths whose effects read the data set rows. */
@@ -525,19 +589,32 @@ export const applySettingEffects = (
 	// holding it replaces it, as on the panel.
 	{
 		// The slots share one type, but only the point outline's are end
-		// glyphs: the marker anywhere else is refused.
+		// glyphs, and only the intervals' parts vary by Intervals: either
+		// marker anywhere else is refused.
 		for (const [map, own] of [
 			["opacitySlots", "border"],
 			["saturationSlots", "outline"],
 			["brightnessSlots", "outline"],
+			["colorSlots", null],
 		] as const) {
 			const slots = sent(patch, "channelConfigs", map)
-			for (const key of isObj(slots) ? Object.keys(slots) : [])
-				if (key !== own && sent(slots, key, "measureSource") !== undefined)
+			for (const key of isObj(slots) ? Object.keys(slots) : []) {
+				const marker = sent(slots, key, "measureSource")
+				if (marker === undefined || marker === null) continue
+				if (marker === INTERVALS_SOURCE) {
+					if (key !== "intervalFill" && key !== "intervalLine")
+						bad(
+							`channelConfigs.${map}.${key}.measureSource`,
+							`only the intervals' parts ("${map}.intervalFill", "${map}.intervalLine") can vary by "${INTERVALS_SOURCE}"`
+						)
+				} else if (key !== own || marker !== INTERVAL_ENDS_SOURCE)
 					bad(
 						`channelConfigs.${map}.${key}.measureSource`,
-						`only the point outline ("${map}.${own}") can vary by "${INTERVAL_ENDS_SOURCE}"`
+						own
+							? `only the point outline ("${map}.${own}") can vary by "${INTERVAL_ENDS_SOURCE}", and only the intervals' parts by "${INTERVALS_SOURCE}"`
+							: `only the intervals' parts ("${map}.intervalFill", "${map}.intervalLine") can vary by "${INTERVALS_SOURCE}"`
 					)
+			}
 		}
 		const chartMode = modeOf(v, typeOf)
 		const levels = intervalEndLevels(resolveIntervalPlan(chartMode, v.encodings, configs(), typeOf))
@@ -548,6 +625,24 @@ export const applySettingEffects = (
 				setConfigs(withIntervalEndsPartPicked(configs(), part, { levels, theme }))
 			else if (sent(patch, "channelConfigs", ...at, fieldKey) !== undefined)
 				setConfigs(withoutIntervalEndsPart(configs(), part))
+		}
+	}
+	// "Intervals" on an interval part's "Vary by" (lib/intervalsVariable): a
+	// sent marker is the pick the panel makes (the field cleared, the menu's
+	// seeds), with whatever the patch brings of its own (per-level colors,
+	// levels, a palette) kept; a field (or none) sent to a part holding it
+	// replaces it, as on the panel. Per-level picks are keyed by the
+	// interval's position in the pairs ("0", "1", "2").
+	{
+		const plan = resolveIntervalPlan(modeOf(v, typeOf), v.encodings, configs(), typeOf)
+		for (const part of INTERVALS_PARTS) {
+			const [slice, key, marker, fieldKey] = INTERVALS_PART_PATHS[part]
+			const at = key ? [slice, key] : [slice]
+			if (sent(patch, "channelConfigs", ...at, marker) === INTERVALS_SOURCE) {
+				const picked = withIntervalsPartPicked(configs(), part, { plan, theme })
+				setConfigs(keepSentOwn(picked, patch, at, part))
+			} else if (sent(patch, "channelConfigs", ...at, fieldKey) !== undefined)
+				setConfigs(withoutIntervalsPart(configs(), part))
 		}
 	}
 	const outlined = configs().shape

@@ -18,6 +18,13 @@ import type { Theme } from "../../../../lib/types"
 import { renderChannelConfigsAtom } from "../../../../store/renderConfigs"
 import { useAestheticScales } from "../../../../store/useAestheticScales"
 import { usePartsContext } from "../../../../store/usePartsContext"
+import { useBandVaryBy, useIntervalsVariable } from "../../../../store/useIntervalsVariable"
+import {
+	INTERVALS_KEY,
+	INTERVALS_OPTION_VALUE,
+	withIntervalsPartPicked,
+	withoutIntervalsPart,
+} from "../../../../lib/intervalsVariable"
 import { bodyPatternPreview, type BodyPreview } from "../../../viz/scatter/bodyPatternPreview"
 
 import { CollapsibleSubsection } from "../../../../../../components/ui/CollapsibleSubsection"
@@ -110,13 +117,45 @@ const BodyFillSection = ({ p, target }: { p: PatternPanel; target: BodyTarget })
 	// channel may map something else.
 	const varyBy = cfg[target.varyByKey]
 	const ownLevels = useUniqueValuesForField(typeof varyBy === "string" ? varyBy : null)
-	const levels = varyBy === undefined ? p.fieldValues : varyBy === null ? null : ownLevels
+	// The Interval fill varies by "Intervals" too (lib/intervalsVariable): its
+	// levels are the intervals that draw a body, keyed by slot, named from the
+	// data. A band's body varies only by what is constant along its series.
+	const intervals = useIntervalsVariable()
+	const intervalsTarget = target.kind === "intervalFill"
+	const intervalsPicked = intervalsTarget && intervals.picked("fillPattern")
+	const intervalsActive = intervalsTarget && intervals.active("fillPattern")
+	const intervalsOption = intervalsTarget ? intervals.option("fillPattern") : null
+	const band = useBandVaryBy(target.kind === "intervalFill")
+	const bandPart = intervalsTarget && band.band
+	const intervalLevelList = intervals.levels("fillPattern")
+	const ownShown =
+		bandPart && typeof varyBy === "string" && ownLevels
+			? (() => {
+					const drawn = band.drawnLevels(varyBy)
+					return drawn ? { ...ownLevels, values: ownLevels.values.filter((v) => drawn.includes(v)) } : ownLevels
+				})()
+			: ownLevels
+	const levels = intervalsActive
+		? {
+				values: intervalLevelList.map((l) => l.key),
+				labels: intervalLevelList.map((l) => l.label),
+				type: "categorical" as const,
+			}
+		: varyBy === undefined
+			? p.fieldValues
+			: varyBy === null
+				? null
+				: ownShown
 	const fieldMapped = varyBy === undefined ? patternFieldMapped : levels !== null
 	const render = useAtomValue(renderChannelConfigsAtom)
 	const tile = target.tile(render, configs, theme)
 	// The variable the levels belong to: the body's own, else the Pattern
 	// variable's (Auto).
-	const levelField = typeof varyBy === "string" ? varyBy : (p.encodings.pattern?.field ?? null)
+	const levelField = intervalsActive
+		? INTERVALS_KEY
+		: typeof varyBy === "string"
+			? varyBy
+			: (p.encodings.pattern?.field ?? null)
 	const aestheticScales = useAestheticScales()
 	const { interval, overlay } = usePartsContext()
 	const previews = useMemo(
@@ -144,9 +183,14 @@ const BodyFillSection = ({ p, target }: { p: PatternPanel; target: BodyTarget })
 	const state = fillTargetState(cfg, p.updateCfg, target.keys)
 	// Any explicit Vary by (a variable OR "none") is a deviation from Auto.
 	const changed = varyBy !== undefined || targetSubsectionChanged(state, fieldMapped)
-	/** Write the body's Vary by; `undefined` (Auto) drops the key. */
+	/** Write the body's Vary by; `undefined` (Auto) drops the key. Picking
+	 *  Intervals is its own pick (`withIntervalsPartPicked`); anything else
+	 *  drops it. */
 	const setVaryBy = (next: string | null | undefined) =>
-		setConfigs((prev) => {
+		setConfigs((prevConfigs) => {
+			if (intervalsTarget && next === INTERVALS_OPTION_VALUE)
+				return withIntervalsPartPicked(prevConfigs, "fillPattern", { plan: interval, theme })
+			const prev = intervalsTarget ? withoutIntervalsPart(prevConfigs, "fillPattern") : prevConfigs
 			const merged: PatternConfig = { ...patternConfigFromTheme(theme), ...prev.pattern }
 			const { [target.varyByKey]: _removed, ...rest } = merged
 			return {
@@ -167,14 +211,23 @@ const BodyFillSection = ({ p, target }: { p: PatternPanel; target: BodyTarget })
 				<SelectInput
 					label="Vary by"
 					labelClassName={LABEL_COL}
-					value={varyBy === undefined ? BODY_VARY_AUTO : (varyBy ?? "")}
+					value={
+						intervalsPicked
+							? INTERVALS_OPTION_VALUE
+							: varyBy === undefined
+								? BODY_VARY_AUTO
+								: (varyBy ?? "")
+					}
 					options={[
 						{ value: BODY_VARY_AUTO, label: "Auto" },
 						{ value: "", label: "— none —" },
-						...(dataset?.fields ?? []).map((f) => ({
-							value: f.name,
-							label: f.name,
-						})),
+						...(dataset?.fields ?? [])
+							.filter((f) => !bandPart || band.canVary(f.name, typeof varyBy === "string" ? varyBy : null))
+							.map((f) => ({
+								value: f.name,
+								label: f.name,
+							})),
+						...(intervalsOption ? [intervalsOption] : []),
 					]}
 					onChange={(v) => setVaryBy(v === BODY_VARY_AUTO ? undefined : v === "" ? null : v)}
 					disabled={!dataset}
@@ -186,6 +239,12 @@ const BodyFillSection = ({ p, target }: { p: PatternPanel; target: BodyTarget })
 							? "The Pattern variable, as for the points."
 							: "No Pattern variable is mapped, so one pattern fills every body."}
 					</p>
+				)}
+				{intervalsTarget && intervals.note("fillPattern") && (
+					<p className="vc-help">{intervals.note("fillPattern")}</p>
+				)}
+				{bandPart && typeof varyBy === "string" && band.note(varyBy) && (
+					<p className="vc-help">{band.note(varyBy)}</p>
 				)}
 				{fieldMapped && levels ? (
 					<div className="flex flex-col gap-4">
@@ -202,6 +261,7 @@ const BodyFillSection = ({ p, target }: { p: PatternPanel; target: BodyTarget })
 									v={v}
 									i={i}
 									display={levels.labels?.[i]}
+									ariaName={intervalsActive ? levels.labels?.[i] : undefined}
 									preview={levelPreview(v)}
 								/>
 							)

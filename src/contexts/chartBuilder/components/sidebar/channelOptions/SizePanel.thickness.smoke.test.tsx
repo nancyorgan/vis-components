@@ -251,9 +251,16 @@ describe("Size panel — an interval Box is not the Violin / box", () => {
 		expect(q.queryByText("Violin / box outline")).toBeNull()
 	})
 
-	it("with the axis's computed box switched on as well, both draw and both are listed", async () => {
+	it("with the axis's computed box switched on as well, the interval Box replaces it: only the Interval line", async () => {
 		seed(CAT, { ...BOX, y: { distributionOverlay: { showBoxPlot: true } } })
-		expect(sectionTitles(await mount())).toEqual(["Interval line", "Violin / box outline"])
+		expect(sectionTitles(await mount())).toEqual(["Interval line"])
+		cleanup()
+		// Beside error bars the computed box draws, and both are listed.
+		seed(CAT, {
+			interval: { pairs: [{ from: "month", to: "sales" }], drawAs: "errorBars" },
+			y: { distributionOverlay: { showBoxPlot: true } },
+		})
+		expect(sectionTitles(await mount())).toEqual(["Point", "Point outline", "Interval line", "Violin / box outline"])
 		cleanup()
 		// The computed box alone: its outline, no Interval line.
 		seed(CAT, { y: { distributionOverlay: { showBoxPlot: true } } })

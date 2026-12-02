@@ -10,6 +10,15 @@ import { CollapsibleSubsection } from "../../../../../../components/ui/Collapsib
 import { LABEL_COL, LabeledChipRow } from "../../../../../../components/ui/LabeledField"
 import { SelectInput } from "../../../../../../components/ui/SelectInput"
 
+import { useIntervalPlan } from "../../../../store/useIntervalPlan"
+import { useIntervalsVariable } from "../../../../store/useIntervalsVariable"
+import {
+	INTERVALS_KEY,
+	INTERVALS_OPTION_VALUE,
+	withIntervalsPartPicked,
+	withoutIntervalsPart,
+} from "../../../../lib/intervalsVariable"
+
 import { DashStylePicker } from "../dashControls"
 import { useUniqueValuesForField } from "../useUniqueValuesForChannel"
 
@@ -35,9 +44,29 @@ type DashPick = { pattern: LineDashPattern; customDasharray: string | null }
 export const IntervalLineSection = ({ p }: { p: PatternPanel }) => {
 	const { cfg, setConfigs, theme, dataset, overrides, patternFieldMapped } = p
 	const varyBy = cfg.intervalLineField
-	const field = intervalLineDashField(cfg, p.encodings.pattern?.field ?? null)
+	// "Intervals" (lib/intervalsVariable): a dash per interval that draws a
+	// line, keyed by its slot and named from the data.
+	const intervals = useIntervalsVariable()
+	const { plan } = useIntervalPlan()
+	const intervalsPicked = intervals.picked("lineDash")
+	const intervalsActive = intervals.active("lineDash")
+	const intervalsOption = intervals.option("lineDash")
+	const intervalLevelList = intervals.levels("lineDash")
+	const field = intervalsActive
+		? INTERVALS_KEY
+		: intervalLineDashField(cfg, p.encodings.pattern?.field ?? null)
 	const ownLevels = useUniqueValuesForField(typeof varyBy === "string" ? varyBy : null)
-	const levels = varyBy === undefined ? p.fieldValues : varyBy === null ? null : ownLevels
+	const levels = intervalsActive
+		? {
+				values: intervalLevelList.map((l) => l.key),
+				labels: intervalLevelList.map((l) => l.label),
+				type: "categorical" as const,
+			}
+		: varyBy === undefined
+			? p.fieldValues
+			: varyBy === null
+				? null
+				: ownLevels
 	const dashOverrides = cfg.intervalLineDashOverrides ?? {}
 	const customOverrides = cfg.intervalLineCustomDashOverrides ?? {}
 	const defaultDash: LineDashPattern = cfg.intervalLineDash ?? "solid"
@@ -93,20 +122,33 @@ export const IntervalLineSection = ({ p }: { p: PatternPanel }) => {
 				<SelectInput
 					label="Vary by"
 					labelClassName={LABEL_COL}
-					value={varyBy === undefined ? VARY_AUTO : (varyBy ?? "")}
+					value={
+						intervalsPicked ? INTERVALS_OPTION_VALUE : varyBy === undefined ? VARY_AUTO : (varyBy ?? "")
+					}
 					options={[
 						{ value: VARY_AUTO, label: "Auto" },
 						{ value: "", label: "— none —" },
 						...eligible.map((f) => ({ value: f.name, label: f.name })),
+						...(intervalsOption ? [intervalsOption] : []),
 					]}
 					onChange={(v) =>
-						write((prev) =>
-							withIntervalLineDashVaryBy(prev, v === VARY_AUTO ? undefined : v === "" ? null : v)
-						)
+						v === INTERVALS_OPTION_VALUE
+							? setConfigs((prev) => withIntervalsPartPicked(prev, "lineDash", { plan, theme }))
+							: setConfigs((prev) => {
+									const dropped = withoutIntervalsPart(prev, "lineDash")
+									return {
+										...dropped,
+										pattern: withIntervalLineDashVaryBy(
+											{ ...patternConfigFromTheme(theme), ...dropped.pattern },
+											v === VARY_AUTO ? undefined : v === "" ? null : v
+										),
+									}
+								})
 					}
 					disabled={!dataset}
 					selectClassName="flex-1"
 				/>
+				{intervals.note("lineDash") && <p className="vc-help">{intervals.note("lineDash")}</p>}
 				{varyBy === undefined && (
 					<p className="vc-help">
 						{patternFieldMapped
@@ -124,7 +166,7 @@ export const IntervalLineSection = ({ p }: { p: PatternPanel }) => {
 										pattern={intervalLineDashPattern(dashOverrides[v])}
 										customDasharray={custom}
 										onChange={(next) => setLevel(v, next)}
-										ariaContext={`interval line for ${v}`}
+										ariaContext={`interval line for ${intervalsActive ? (levels.labels?.[i] ?? v) : v}`}
 										changed={dashOverrides[v] !== undefined || custom !== null}
 										onReset={() => setLevel(v, { pattern: "solid", customDasharray: null })}
 									/>

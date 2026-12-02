@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest"
 
-import type { ChannelConfigs } from "./channelConfig"
-import { resolveComputedOverlay } from "./computedOverlay"
+import { EMPTY_CHANNEL_CONFIGS, type ChannelConfigs } from "./channelConfig"
+import { computedOverlayHost, intervalBoxReplacesOverlay, resolveComputedOverlay } from "./computedOverlay"
+import { LIGHT_THEME_BASE } from "./systemThemes"
+import { axisConfigForDot, axisConfigFromTheme, channelHasCustomization } from "./themeConfig"
 import type { FieldType } from "./types"
 
 /** The computed violin / box overlay draws exactly where the renderer
@@ -77,5 +79,63 @@ describe("resolveComputedOverlay", () => {
 			resolveComputedOverlay({ statOverlays: false }, enc("svc", "median"), cfg({ y: box }), getType, false)
 		).toBeNull()
 		expect(resolveComputedOverlay(SCATTER, enc("svc", "median"), cfg({ y: box }), undefined, false)).toBeNull()
+	})
+})
+
+describe("an interval Box replaces the computed box on its own measure axis", () => {
+	it("the overlay draws nothing there while the intervals draw as Box; the stored switch is kept", () => {
+		const configs = cfg({ y: box })
+		expect(
+			resolveComputedOverlay(SCATTER, enc("svc", "median"), configs, getType, { drawAs: "box", axis: "y" })
+		).toBeNull()
+		expect(configs.y?.distributionOverlay?.showBoxPlot).toBe(true)
+		expect(intervalBoxReplacesOverlay({ drawAs: "box", axis: "y" }, "y")).toBe(true)
+		// A violin is replaced too: the interval Box stands for the distribution.
+		expect(
+			resolveComputedOverlay(SCATTER, enc("svc", "median"), cfg({ y: violin }), getType, { drawAs: "box", axis: "y" })
+		).toBeNull()
+	})
+
+	it("any other Draw as, or a Box on the other axis: both draw, as before", () => {
+		expect(
+			resolveComputedOverlay(SCATTER, enc("svc", "median"), cfg({ y: box }), getType, { drawAs: "errorBars", axis: "y" })
+				?.box
+		).toBe(true)
+		expect(intervalBoxReplacesOverlay({ drawAs: "box", axis: "x" }, "y")).toBe(false)
+		expect(intervalBoxReplacesOverlay(true, "y")).toBe(false)
+		expect(intervalBoxReplacesOverlay(null, "y")).toBe(false)
+	})
+})
+
+describe("computedOverlayHost: where a violin / box could draw, whatever its switches say", () => {
+	it("a strip plot's value axis; a lone quantitative position with no intervals; else nowhere", () => {
+		expect(computedOverlayHost(SCATTER, enc("svc", "median"), getType, null)?.valueAxis).toBe("y")
+		expect(computedOverlayHost(SCATTER, enc("median", "tier"), getType, null)?.valueAxis).toBe("x")
+		expect(computedOverlayHost(SCATTER, enc(null, "median"), getType, false)?.valueAxis).toBe("y")
+		expect(computedOverlayHost(SCATTER, enc(null, "median"), getType, true)).toBeNull()
+		expect(computedOverlayHost(SCATTER, enc("q1", "median"), getType, null)).toBeNull()
+		expect(computedOverlayHost({ statOverlays: false }, enc("svc", "median"), getType, null)).toBeNull()
+	})
+
+	it("a switch left on the category axis lights no dot there (its stored value kept)", () => {
+		const configs = {
+			...EMPTY_CHANNEL_CONFIGS,
+			x: {
+				...axisConfigFromTheme(LIGHT_THEME_BASE, "x"),
+				distributionOverlay: {
+					...axisConfigFromTheme(LIGHT_THEME_BASE, "x").distributionOverlay,
+					showBoxPlot: true,
+				},
+			},
+		} as ChannelConfigs
+		const host = computedOverlayHost(SCATTER, enc("svc", "median"), getType, null)?.valueAxis ?? null
+		// Unknown chart: it counts, as before.
+		expect(channelHasCustomization("x", configs, LIGHT_THEME_BASE)).toBe(true)
+		expect(channelHasCustomization("x", configs, LIGHT_THEME_BASE, false, null, undefined, null, host)).toBe(false)
+		expect(axisConfigForDot("x", configs, LIGHT_THEME_BASE, null, host)?.distributionOverlay?.showBoxPlot).toBe(false)
+		expect(configs.x?.distributionOverlay?.showBoxPlot).toBe(true)
+		// On the value axis it is a real, visible switch: it dots.
+		const onValue = { ...configs, x: undefined, y: { ...configs.x } } as ChannelConfigs
+		expect(channelHasCustomization("y", onValue, LIGHT_THEME_BASE, false, null, undefined, null, host)).toBe(true)
 	})
 })

@@ -134,13 +134,20 @@ export const intervalHalfWidth = (step: number, widthScale = 1): number =>
  *    line). `roles` are the roles of the intervals whose ends the label
  *    shows; the widest counts.
  *  A band has no width and no stroke; a Segment's ends are points, whose
- *  radius the caller knows. */
+ *  radius the caller knows.
+ *
+ *  `drawn` — each interval's drawn stroke width, parallel to the plan's
+ *  specs (`intervalStrokeWidth`), and the specs the label shows: where the
+ *  intervals' strokes differ (the Interval line's thickness varies by
+ *  Intervals) each one clears its own, the role factor already in. */
 export const intervalMarkReach = (
 	plan: Pick<IntervalPlan, "drawAs" | "roles">,
 	roles: readonly IntervalRole[],
 	halfWidth: number,
-	lineWidth: number
+	lineWidth: number,
+	drawn?: { widths: readonly number[]; specs: readonly number[] }
 ): { across: number; along: number } => {
+	if (drawn) return intervalMarkReachDrawn(plan, halfWidth, drawn)
 	const half = lineWidth / 2
 	const thickHalf = (lineWidth * INTERVAL_THICK_STROKE_FACTOR) / 2
 	switch (plan.drawAs) {
@@ -155,6 +162,37 @@ export const intervalMarkReach = (
 					: thickHalf,
 				along: roles.includes("thick") ? thickHalf : half,
 			}
+		default:
+			return { across: 0, along: 0 }
+	}
+}
+
+/** `intervalMarkReach` over each interval's own drawn width. */
+const intervalMarkReachDrawn = (
+	plan: Pick<IntervalPlan, "drawAs" | "roles">,
+	halfWidth: number,
+	drawn: { widths: readonly number[]; specs: readonly number[] }
+): { across: number; along: number } => {
+	const widest = (ks: readonly number[]): number => {
+		let w = 0
+		for (const k of ks) w = Math.max(w, drawn.widths[k] ?? 0)
+		return w
+	}
+	const all = drawn.widths.map((_w, k) => k)
+	const along = widest(drawn.specs.length > 0 ? drawn.specs : all) / 2
+	switch (plan.drawAs) {
+		case "box":
+		case "bars":
+		case "ticks":
+			return { across: halfWidth + widest(all) / 2, along }
+		case "errorBars": {
+			const capped = all.filter((k) => plan.roles[k] === "single" || plan.roles[k] === "thin")
+			return {
+				across:
+					capped.length > 0 ? halfWidth * INTERVAL_CAP_FRACTION + widest(capped) / 2 : widest(all) / 2,
+				along,
+			}
+		}
 		default:
 			return { across: 0, along: 0 }
 	}

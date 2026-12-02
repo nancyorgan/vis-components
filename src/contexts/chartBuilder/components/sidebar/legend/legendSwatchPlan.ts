@@ -49,6 +49,7 @@ export const planLegendSwatches = (base: LegendPanelBase) => {
 		mappedLegendChannels,
 		rugLegendMapped,
 		densityCurveLegendMapped,
+		intervalLegendFields,
 		coalescedSlots,
 		quantChannelGroups,
 		opacityMeasureActive,
@@ -398,6 +399,11 @@ export const planLegendSwatches = (base: LegendPanelBase) => {
 		if (densityCurveLegendMapped && !effHidden.densityCurve) {
 			count(densityCurveGroupField(renderConfigs))
 		}
+		// An interval part on a variable another legend shows folds into it
+		// (or draws through its swatches) under the same toggle
+		// (lib/intervalLegend): it counts once, however many of its parts vary
+		// by the variable.
+		for (const f of intervalLegendFields) count(f)
 		for (const n of byField.values()) if (n >= 2) return true
 		return false
 	})()

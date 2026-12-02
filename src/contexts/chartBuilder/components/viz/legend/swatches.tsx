@@ -581,7 +581,7 @@ export type ComposedSwatchProps = {
 	 *  the given SVG stroke-dasharray. Used to show line-chart dash
 	 *  patterns alongside the shape pattern in a combined legend. `null`
 	 *  for the array means solid. */
-	dash?: { strokeDashArray: string | null; stroke: string } | null
+	dash?: { strokeDashArray: string | null; stroke: string; strokeOpacity?: number } | null
 	/** Scatter line segments (Length / Angle marks, no connection): the
 	 *  swatch is a stroke at the chart's segment thickness, painted with the
 	 *  pattern tile (`pattern` set) or dashed (`dashArray`), like the marks.
@@ -775,6 +775,7 @@ export const ComposedSwatch = (props: ComposedSwatchProps) => {
 					x2={lw}
 					y2={cy}
 					stroke={dash.stroke}
+					strokeOpacity={dash.strokeOpacity}
 					strokeWidth={1.5}
 					strokeLinecap="butt"
 					strokeDasharray={dash.strokeDashArray ?? undefined}

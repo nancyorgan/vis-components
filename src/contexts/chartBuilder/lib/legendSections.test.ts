@@ -120,7 +120,9 @@ const describeSection = (s: SectionInfo) =>
 		? { kind: s.kind, channel: s.channel, field: s.field, type: s.type }
 		: s.kind === "combined"
 			? { kind: s.kind, channels: [...s.channels], field: s.field, type: s.type }
-			: { kind: s.kind, legendKey: s.legendKey, slotKey: s.slotKey, field: s.field }
+			: s.kind === "slot"
+				? { kind: s.kind, legendKey: s.legendKey, slotKey: s.slotKey, field: s.field }
+				: { kind: s.kind, legendKey: s.legendKey, field: s.field }
 
 // ---------------------------------------------------------------------------
 // Pure helpers

@@ -102,6 +102,7 @@ export const TargetCategory = ({
 	v,
 	i,
 	display,
+	ariaName,
 	preview,
 }: {
 	p: PatternPanel
@@ -110,6 +111,9 @@ export const TargetCategory = ({
 	v: string
 	i: number
 	display?: string
+	/** The level's name in the accessible names where its key is not one
+	 *  ("Intervals"). Absent = the key. */
+	ariaName?: string
 	/** Preview the chips on this body's tile, with the ink the chart pairs
 	 *  on it while none is picked (`bodyPatternPreview`), instead of the
 	 *  point tile. */
@@ -141,6 +145,7 @@ export const TargetCategory = ({
 				setNone={() => t.setOverride(v, PATTERN_NONE)}
 				ariaKind={aria.kind}
 				label={display ?? v}
+				ariaName={ariaName}
 				canReset={override !== undefined || hasInk || hasScale || hasRotation}
 				onReset={() => {
 					if (override !== undefined) t.resetOverride(v)
@@ -152,6 +157,7 @@ export const TargetCategory = ({
 			{!isNone && (
 				<CategoryInkPicker
 					v={v}
+					name={ariaName}
 					ink={ink}
 					hasInk={hasInk}
 					target={{
@@ -163,7 +169,7 @@ export const TargetCategory = ({
 			)}
 			{!isNone && (
 				<ScaleRotateRows
-					context={`${aria.context} ${v}`}
+					context={`${aria.context} ${ariaName ?? v}`}
 					labelClassName={LABEL_COL}
 					value={scale}
 					onChange={(n) => t.setScale(v, n)}

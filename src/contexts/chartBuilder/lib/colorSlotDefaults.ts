@@ -398,6 +398,9 @@ export const isDefaultColorSlot = (
 	dflt: ColorSlotConfig | undefined
 ): boolean => {
 	if (!dflt || cfg.field !== dflt.field) return false
+	// A derived "Vary by" (Intervals) is a variable of its own, never the
+	// default's single color.
+	if (cfg.measureSource) return false
 	if ((cfg.colorRules?.length ?? 0) > 0) return false
 	if (cfg.field === null) return cfg.singleColor === dflt.singleColor
 	const overrides = cfg.hue?.kind === "categorical" ? cfg.hue.colors : {}

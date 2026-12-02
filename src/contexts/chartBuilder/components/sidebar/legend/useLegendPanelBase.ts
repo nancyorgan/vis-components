@@ -34,6 +34,7 @@ import { renderChannelConfigsAtom } from "../../../store/renderConfigs"
 import { useChartModeDef } from "../../../store/useChartModeDef"
 import { useCurrentDatasetView } from "../../../store/useCurrentDatasetView"
 import { useCurrentTheme } from "../../../store/useCurrentTheme"
+import { useIntervalLegend } from "../../../store/useIntervalLegend"
 
 /** What every Legend subsection reads: the legend config merged over its
  *  defaults, the theme baselines the reset links return to, and which legend
@@ -198,6 +199,11 @@ export const useLegendPanelBase = () => {
 				})?.coalescedSlots ?? [])
 			: []
 
+	// The intervals' parts draw a legend while one varies by a variable
+	// (lib/intervalLegend): one "Legends shown" toggle per part, as the rug's.
+	const intervalLegend = useIntervalLegend()
+	const intervalLegendMapped = intervalLegend.mapped
+
 	// When every mapped legend channel is hidden via the "Legends shown"
 	// toggles, the legend won't render at all — so the position / border /
 	// background controls below have nothing to act on. Collapse the
@@ -206,7 +212,8 @@ export const useLegendPanelBase = () => {
 	const anyLegendVisible =
 		mappedLegendChannels.some((ch) => !effHidden[ch]) ||
 		(rugLegendMapped && !effHidden.rug) ||
-		(densityCurveLegendMapped && !effHidden.densityCurve)
+		(densityCurveLegendMapped && !effHidden.densityCurve) ||
+		intervalLegend.sections.length > 0
 
 	// Quantitative-legend channels that are mapped to a quant/temporal/
 	// ordinal-numeric field AND not user-hidden via the "Legends shown"
@@ -294,6 +301,9 @@ export const useLegendPanelBase = () => {
 		mappedLegendChannels,
 		rugLegendMapped,
 		densityCurveLegendMapped,
+		intervalLegendMapped,
+		intervalLegendSections: intervalLegend.sections,
+		intervalLegendFields: intervalLegend.fields,
 		coalescedSlots,
 		anyLegendVisible,
 		quantChannelGroups,

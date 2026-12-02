@@ -7,6 +7,7 @@ import {
 } from "./channelConfig"
 import type { SpecProblem } from "./chartSpec"
 import { INTERVAL_DRAW_AS_LABELS, intervalDrawAsOptions, isIntervalVariable, type IntervalAxis } from "./intervals"
+import { intervalPairMoves, withIntervalsRekeyed } from "./intervalsVariable"
 import { axisConfigFromTheme } from "./themeConfig"
 import type { Encodings, FieldType, Theme, Visual } from "./types"
 
@@ -97,11 +98,20 @@ export const withIntervalPairAdded = (cfg: ChannelConfigs): ChannelConfigs => {
 }
 
 /** Remove pair `index`; the rest keep their order (and so move up a role).
- *  Removing the last one leaves "Two variables…". */
+ *  Removing the last one leaves "Two variables…". A part varying by
+ *  "Intervals" keeps each remaining interval's picks with it (they move up a
+ *  slot too) and drops the removed one's (`withIntervalsRekeyed`). */
 export const withIntervalPairRemoved = (cfg: ChannelConfigs, index: number): ChannelConfigs => {
 	const pairs = pairsOf(cfg)
 	if (index < 0 || index >= pairs.length) return cfg
-	return withIntervalConfig(cfg, { ...cfg.interval, pairs: pairs.filter((_, i) => i !== index) })
+	const moves = new Map<number, number>()
+	pairs.forEach((_p, i) => {
+		if (i !== index) moves.set(i, i < index ? i : i - 1)
+	})
+	return withIntervalsRekeyed(
+		withIntervalConfig(cfg, { ...cfg.interval, pairs: pairs.filter((_, i) => i !== index) }),
+		moves
+	)
 }
 
 /** The Draw-as pick. */
@@ -161,6 +171,15 @@ export const intervalSettingsEffects = (
 			if (p.from && p.from === p.to)
 				bad(`channelConfigs.interval.pairs[${i}]`, `"from" and "to" are both "${p.from}"; an interval runs between two variables`)
 		})
+		// A part varying by "Intervals" keeps each interval's picks with its
+		// pair wherever the sent list moved it (`intervalPairMoves`); a pair
+		// that is gone takes its picks with it.
+		const before = prev.channelConfigs?.interval?.pairs ?? []
+		if (before.length > 0)
+			visual = {
+				...visual,
+				channelConfigs: withIntervalsRekeyed(visual.channelConfigs, intervalPairMoves(before, pairs)),
+			}
 		// What the row's "Two variables…" pick does (the pairs are already
 		// there, so only the ± variable changes).
 		if (pairs.length > 0)

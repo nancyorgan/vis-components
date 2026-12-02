@@ -704,6 +704,8 @@ export const BoxShape = ({
 	strokeOpacity,
 	strokeWidth,
 	strokeDasharray,
+	whiskerStyle,
+	bodyOpacity,
 }: {
 	box: {
 		q1: number | null
@@ -726,10 +728,42 @@ export const BoxShape = ({
 	 *  median (an interval Box's Interval line dash); the whiskers' short caps
 	 *  stay solid. Absent = solid. */
 	strokeDasharray?: string
+	/** The whiskers' own stroke, where they are styled apart from the body
+	 *  (an interval Box whose Interval line varies by Intervals: the whiskers
+	 *  are their own interval). Absent = the body's stroke, as always. */
+	whiskerStyle?: {
+		color: string
+		strokeOpacity: number
+		strokeWidth: number
+		strokeDasharray?: string
+		/** A legend hover's fade, the whiskers alone. */
+		opacity?: number
+	}
+	/** A legend hover's fade of the body and its median alone (the whiskers
+	 *  keep theirs). Absent = none. */
+	bodyOpacity?: number
 }) => {
 	// The caps end the whiskers: a dash a few pixels long reads as a broken
 	// cap, so they draw solid under a dashed box.
-	const capDash = strokeDasharray ? "none" : undefined
+	const capDash = (whiskerStyle ? whiskerStyle.strokeDasharray : strokeDasharray) ? "none" : undefined
+	const whiskerColor = whiskerStyle?.color ?? color
+	/** The whiskers' strokes, in their own style when they have one. */
+	const whiskerGroup = (children: React.ReactNode) =>
+		whiskerStyle ? (
+			<g
+				strokeOpacity={whiskerStyle.strokeOpacity}
+				strokeWidth={whiskerStyle.strokeWidth}
+				strokeDasharray={whiskerStyle.strokeDasharray ?? "none"}
+				opacity={whiskerStyle.opacity}
+			>
+				{children}
+			</g>
+		) : (
+			<>{children}</>
+		)
+	/** The body and its median, faded apart from the whiskers when asked. */
+	const bodyGroup = (children: React.ReactNode) =>
+		bodyOpacity !== undefined ? <g opacity={bodyOpacity}>{children}</g> : <>{children}</>
 	const v = (n: number | null | undefined) =>
 		n === null || n === undefined ? null : applyPositionScale(valueScale, n, valueType)
 	const q1Px = v(box.q1)
@@ -770,62 +804,67 @@ export const BoxShape = ({
 				{/* The whisker stems stop at the box edges rather than running
 				    through the box: a translucent or empty fill would otherwise
 				    show the stem bisecting the body. */}
-				{whiskers && (
-					<>
-						{body && (
+				{whiskers &&
+					whiskerGroup(
+						<>
+							{body && (
+								<line
+									x1={center}
+									y1={Math.min(loPx, hiPx)}
+									x2={center}
+									y2={yTop}
+									stroke={whiskerColor}
+								/>
+							)}
 							<line
 								x1={center}
-								y1={Math.min(loPx, hiPx)}
+								y1={yBot}
 								x2={center}
-								y2={yTop}
+								y2={Math.max(loPx, hiPx)}
+								stroke={whiskerColor}
+							/>
+							<line
+								x1={lo + halfWidth * 0.4}
+								y1={loPx}
+								x2={hi - halfWidth * 0.4}
+								y2={loPx}
+								stroke={whiskerColor}
+								strokeDasharray={capDash}
+							/>
+							<line
+								x1={lo + halfWidth * 0.4}
+								y1={hiPx}
+								x2={hi - halfWidth * 0.4}
+								y2={hiPx}
+								stroke={whiskerColor}
+								strokeDasharray={capDash}
+							/>
+						</>
+					)}
+				{bodyGroup(
+					<>
+						{body && (
+							<rect
+								x={lo}
+								y={yTop}
+								width={hi - lo}
+								height={yBot - yTop}
+								fill={fillColor}
+								fillOpacity={fillOpacity}
 								stroke={color}
 							/>
 						)}
-						<line
-							x1={center}
-							y1={yBot}
-							x2={center}
-							y2={Math.max(loPx, hiPx)}
-							stroke={color}
-						/>
-						<line
-							x1={lo + halfWidth * 0.4}
-							y1={loPx}
-							x2={hi - halfWidth * 0.4}
-							y2={loPx}
-							stroke={color}
-							strokeDasharray={capDash}
-						/>
-						<line
-							x1={lo + halfWidth * 0.4}
-							y1={hiPx}
-							x2={hi - halfWidth * 0.4}
-							y2={hiPx}
-							stroke={color}
-							strokeDasharray={capDash}
-						/>
+						{medianPx !== null && (
+							<line
+								x1={lo}
+								y1={medianPx}
+								x2={hi}
+								y2={medianPx}
+								stroke={color}
+								strokeWidth={strokeWidth * BOX_MEDIAN_STROKE_FACTOR}
+							/>
+						)}
 					</>
-				)}
-				{body && (
-					<rect
-						x={lo}
-						y={yTop}
-						width={hi - lo}
-						height={yBot - yTop}
-						fill={fillColor}
-						fillOpacity={fillOpacity}
-						stroke={color}
-					/>
-				)}
-				{medianPx !== null && (
-					<line
-						x1={lo}
-						y1={medianPx}
-						x2={hi}
-						y2={medianPx}
-						stroke={color}
-						strokeWidth={strokeWidth * BOX_MEDIAN_STROKE_FACTOR}
-					/>
 				)}
 			</g>
 		)
@@ -838,62 +877,67 @@ export const BoxShape = ({
 		// child below; the median line overrides width for emphasis.
 		<g strokeOpacity={strokeOpacity} strokeWidth={strokeWidth} strokeDasharray={strokeDasharray}>
 			{/* Stems stop at the box edges — see the vertical branch. */}
-			{whiskers && (
+			{whiskers &&
+				whiskerGroup(
+					<>
+						{body && (
+							<line
+								x1={Math.min(loPx, hiPx)}
+								y1={center}
+								x2={xLeft}
+								y2={center}
+								stroke={whiskerColor}
+							/>
+						)}
+						<line
+							x1={xRight}
+							y1={center}
+							x2={Math.max(loPx, hiPx)}
+							y2={center}
+							stroke={whiskerColor}
+						/>
+						<line
+							x1={loPx}
+							y1={lo + halfWidth * 0.4}
+							x2={loPx}
+							y2={hi - halfWidth * 0.4}
+							stroke={whiskerColor}
+							strokeDasharray={capDash}
+						/>
+						<line
+							x1={hiPx}
+							y1={lo + halfWidth * 0.4}
+							x2={hiPx}
+							y2={hi - halfWidth * 0.4}
+							stroke={whiskerColor}
+							strokeDasharray={capDash}
+						/>
+					</>
+				)}
+			{bodyGroup(
 				<>
 					{body && (
-						<line
-							x1={Math.min(loPx, hiPx)}
-							y1={center}
-							x2={xLeft}
-							y2={center}
+						<rect
+							x={xLeft}
+							y={lo}
+							width={xRight - xLeft}
+							height={hi - lo}
+							fill={fillColor}
+							fillOpacity={fillOpacity}
 							stroke={color}
 						/>
 					)}
-					<line
-						x1={xRight}
-						y1={center}
-						x2={Math.max(loPx, hiPx)}
-						y2={center}
-						stroke={color}
-					/>
-					<line
-						x1={loPx}
-						y1={lo + halfWidth * 0.4}
-						x2={loPx}
-						y2={hi - halfWidth * 0.4}
-						stroke={color}
-						strokeDasharray={capDash}
-					/>
-					<line
-						x1={hiPx}
-						y1={lo + halfWidth * 0.4}
-						x2={hiPx}
-						y2={hi - halfWidth * 0.4}
-						stroke={color}
-						strokeDasharray={capDash}
-					/>
+					{medianPx !== null && (
+						<line
+							x1={medianPx}
+							y1={lo}
+							x2={medianPx}
+							y2={hi}
+							stroke={color}
+							strokeWidth={strokeWidth * BOX_MEDIAN_STROKE_FACTOR}
+						/>
+					)}
 				</>
-			)}
-			{body && (
-				<rect
-					x={xLeft}
-					y={lo}
-					width={xRight - xLeft}
-					height={hi - lo}
-					fill={fillColor}
-					fillOpacity={fillOpacity}
-					stroke={color}
-				/>
-			)}
-			{medianPx !== null && (
-				<line
-					x1={medianPx}
-					y1={lo}
-					x2={medianPx}
-					y2={hi}
-					stroke={color}
-					strokeWidth={strokeWidth * BOX_MEDIAN_STROKE_FACTOR}
-				/>
 			)}
 		</g>
 	)

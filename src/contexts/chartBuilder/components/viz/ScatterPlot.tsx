@@ -28,6 +28,8 @@ import {
 	resolveIntervalLineWidth,
 } from "../../lib/intervals"
 import { intervalLineWidthResolver } from "../../lib/intervalLineStyle"
+import { intervalsActiveParts } from "../../lib/intervalsVariable"
+import { intervalBoxReplacesOverlay } from "../../lib/computedOverlay"
 import { resolveTextFont, resolveTitleFont } from "../../lib/labelsConfig"
 import {
 	resolveSlotColor,
@@ -99,6 +101,7 @@ import {
 	buildIntervalPatternDefs,
 	insetIntervalCategoryScale,
 	intervalMarkHalfWidth,
+	intervalStrokeWidthsResolver,
 	renderIntervalMarks,
 } from "./scatter/intervals"
 import type { HoverState, Mark } from "./scatter/types"
@@ -912,7 +915,7 @@ export const ScatterPlot = (props: ScatterPlotProps = {}) => {
 		// Distribution overlays (violin / box) and jitter both need to
 		// know which axis is categorical (band/point scale) and which is
 		// quantitative. Compute once and share.
-		const stripAxes = resolveStripAxes({
+		const resolvedStrip = resolveStripAxes({
 			xScale,
 			yScale,
 			xType,
@@ -922,6 +925,26 @@ export const ScatterPlot = (props: ScatterPlotProps = {}) => {
 			rows: rowsForChart,
 			channelConfigs,
 		})
+		// An interval Box replaces the computed violin / box on its own
+		// measure axis (lib/computedOverlay, the gate the menus ask): the
+		// axis's overlay — and its "Show points" and "Mark mean" — stand down
+		// while it draws; the stored switch is kept for when it goes.
+		const stripAxes =
+			resolvedStrip &&
+			intervalBoxReplacesOverlay(
+				intervalPlan,
+				resolvedStrip.categoryAxis === "x" ? "y" : "x"
+			)
+				? {
+						...resolvedStrip,
+						overlay: {
+							...resolvedStrip.overlay,
+							showDensityViolin: false,
+							showBoxPlot: false,
+							markMean: false,
+						},
+					}
+				: resolvedStrip
 		const overlays = stripAxes
 			? renderDistributionOverlays({
 					rowsForChart,
@@ -1092,6 +1115,11 @@ export const ScatterPlot = (props: ScatterPlotProps = {}) => {
 					// The Interval line's thickness for a row's mark (one thickness
 					// for every row while it varies by nothing).
 					const lineWidthOf = intervalLineWidthResolver(channelConfigs.shape, plan.drawAs)
+					// While the thickness varies by Intervals each interval draws
+					// its own (`intervalStrokeWidth`), and a label clears that one.
+					const ownWidths = intervalsActiveParts(channelConfigs, plan).includes("lineWidth")
+						? intervalStrokeWidthsResolver(plan, channelConfigs)
+						: null
 					const pointOutline = outlineWidthResolver(channelConfigs)
 					/** A point glyph's drawn radius: its size plus half its outline. */
 					const glyphReach = (r: number, outline: number) => r + outline / 2
@@ -1100,7 +1128,11 @@ export const ScatterPlot = (props: ScatterPlotProps = {}) => {
 						boundNames: labelBoundNames,
 						markReach: (row, ends) => {
 							const { halfWidth, end } = resolve()
-							const lineWidth = lineWidthOf(row)
+							const widths = ownWidths ? ownWidths(row) : null
+							// The box's median is its body's line, 1.5 × it.
+							const bodyAt = plan.roles.indexOf("body")
+							const lineWidth =
+								widths && bodyAt >= 0 ? (widths[bodyAt] ?? lineWidthOf(row)) : lineWidthOf(row)
 							if (ends === null) {
 								// Under Box the point is the median line, inside the box.
 								if (plan.hidesPoints)
@@ -1119,7 +1151,8 @@ export const ScatterPlot = (props: ScatterPlotProps = {}) => {
 									plan,
 									ends.map((e) => plan.roles[e.specIndex] ?? "unused"),
 									halfWidth,
-									lineWidth
+									lineWidth,
+									widths ? { widths, specs: ends.map((e) => e.specIndex) } : undefined
 								)
 							const endOutline = outlineWidthResolver(end.configs)
 							let r = 0

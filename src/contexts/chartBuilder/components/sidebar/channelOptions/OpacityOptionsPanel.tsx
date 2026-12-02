@@ -58,6 +58,12 @@ import {
 	withoutIntervalEndsPart,
 } from "../../../lib/intervalEnds"
 import { useIntervalPlan } from "../../../store/useIntervalPlan"
+import { useBandVaryBy, useIntervalsVariable } from "../../../store/useIntervalsVariable"
+import {
+	INTERVALS_OPTION_VALUE,
+	withIntervalsPartPicked,
+	withoutIntervalsPart,
+} from "../../../lib/intervalsVariable"
 
 import { CollapsibleSubsection } from "../../../../../components/ui/CollapsibleSubsection"
 import { LABEL_COL } from "../../../../../components/ui/LabeledField"
@@ -474,6 +480,16 @@ const OpacitySlotSubsection = ({
 	const endsActive = endsSource && intervalEnds.levels.length > 0
 	const endsLapsed = isOutline && intervalEndsPartLapsed(configs, "outlineOpacity", intervalPlan)
 	const endsOptions = isOutline ? intervalEnds.options("outlineOpacity") : []
+	// The intervals' parts vary by "Intervals" too (lib/intervalsVariable),
+	// and a band's body only by what is constant along its series.
+	const intervalsPart =
+		def.key === "intervalFill" ? "fillOpacity" : def.key === "intervalLine" ? "lineOpacity" : null
+	const intervals = useIntervalsVariable()
+	const intervalsPicked = intervalsPart !== null && intervals.picked(intervalsPart)
+	const intervalsActive = intervalsPart !== null && intervals.active(intervalsPart)
+	const intervalsOption = intervalsPart ? intervals.option(intervalsPart) : null
+	const band = useBandVaryBy(def.key === "intervalFill")
+	const bandPart = def.key === "intervalFill" && band.band
 
 	const slotCfg = configs.opacitySlots?.[def.key]
 	const field = slotCfg?.field ?? null
@@ -508,12 +524,17 @@ const OpacitySlotSubsection = ({
 	const fieldOptions = [
 		{ value: "", label: "— none —" },
 		...(dataset?.fields ?? [])
-			.filter((f) => canVary(f.name, slotCfg?.field ?? null))
+			.filter(
+				(f) =>
+					canVary(f.name, slotCfg?.field ?? null) &&
+					(!bandPart || band.canVary(f.name, slotCfg?.field ?? null))
+			)
 			.map((f) => ({ value: f.name, label: f.name })),
 		...endsOptions,
 		...(endsSource && endsOptions.length === 0
 			? [{ value: INTERVAL_ENDS_OPTION_VALUE, label: INTERVAL_ENDS_LABEL }]
 			: []),
+		...(intervalsOption ? [intervalsOption] : []),
 	]
 
 	const setField = (fieldName: string) => {
@@ -523,6 +544,12 @@ const OpacitySlotSubsection = ({
 			)
 			return
 		}
+		if (intervalsPart && fieldName === INTERVALS_OPTION_VALUE) {
+			setConfigs((prev) => withIntervalsPartPicked(prev, intervalsPart, { plan: intervalPlan, theme }))
+			return
+		}
+		if (intervalsPart && intervalsPicked)
+			setConfigs((prev) => withoutIntervalsPart(prev, intervalsPart))
 		if (endsSource) setConfigs((prev) => withoutIntervalEndsPart(prev, "outlineOpacity"))
 		if (fieldName === "" || !dataset) {
 			updateSlot({ field: null })
@@ -554,7 +581,13 @@ const OpacitySlotSubsection = ({
 						<SelectInput
 							label="Vary by"
 							labelClassName={LABEL_COL}
-							value={endsSource ? INTERVAL_ENDS_OPTION_VALUE : (field ?? "")}
+							value={
+								endsSource
+									? INTERVAL_ENDS_OPTION_VALUE
+									: intervalsPicked
+										? INTERVALS_OPTION_VALUE
+										: (field ?? "")
+							}
 							options={fieldOptions}
 							onChange={setField}
 							disabled={!dataset}
@@ -564,8 +597,21 @@ const OpacitySlotSubsection = ({
 					{endsLapsed && !hideVaryBy && (
 						<p className="vc-help">{intervalEndsLapsedHelp("outlineOpacity")}</p>
 					)}
+					{intervalsPart && intervals.note(intervalsPart) && (
+						<p className="vc-help">{intervals.note(intervalsPart)}</p>
+					)}
+					{bandPart && field !== null && band.note(field) && (
+						<p className="vc-help">{band.note(field)}</p>
+					)}
 					{endsActive && !hideVaryBy ? (
 						<EndsOpacityList slotCfg={slotCfg} levels={intervalEnds.levels} updateSlot={updateSlot} />
+					) : intervalsActive && intervalsPart ? (
+						<EndsOpacityList
+							slotCfg={slotCfg}
+							levels={intervals.levels(intervalsPart).map((l) => l.key)}
+							labels={intervals.levels(intervalsPart).map((l) => l.label)}
+							updateSlot={updateSlot}
+						/>
 					) : hideVaryBy || field === null || !def.acceptsFieldMapping ? (
 						<OpacityLevelInput
 							value={level}
@@ -589,6 +635,10 @@ const OpacitySlotSubsection = ({
 							fieldType={fieldType ?? "categorical"}
 							dataset={dataset}
 							updateSlot={updateSlot}
+							shown={(() => {
+								const drawn = bandPart ? band.drawnLevels(field) : null
+								return drawn ? new Set(drawn) : undefined
+							})()}
 						/>
 					)}
 			</div>
@@ -596,15 +646,19 @@ const OpacitySlotSubsection = ({
 	)
 }
 
-/** Per-level opacity sliders for a slot varying by Interval ends: the
- *  variables at a Segment's ends, keyed by name as a category's are. */
+/** Per-level opacity sliders for a slot varying by a derived variable:
+ *  Interval ends (the variables at a Segment's ends, keyed by name as a
+ *  category's are) or Intervals (each interval, keyed by its slot and named
+ *  "from – to", `labels`). */
 const EndsOpacityList = ({
 	slotCfg,
 	levels,
+	labels,
 	updateSlot,
 }: {
 	slotCfg: OpacitySlotConfig | undefined
 	levels: string[]
+	labels?: string[]
 	updateSlot: (partial: Partial<OpacitySlotConfig>) => void
 }) => {
 	const cfg =
@@ -613,6 +667,7 @@ const EndsOpacityList = ({
 	return (
 		<CategoricalOpacityList
 			values={levels}
+			labels={labels}
 			overrides={cfg.overrides}
 			resolve={(v) => Math.round((scale(v) ?? 1) * 100) / 100}
 			onSet={(value, opacity) =>
@@ -633,6 +688,7 @@ const SlotCategoricalOpacity = ({
 	fieldType,
 	dataset,
 	updateSlot,
+	shown,
 }: {
 	def: OpacitySlotDef
 	slotCfg: OpacitySlotConfig | undefined
@@ -640,6 +696,9 @@ const SlotCategoricalOpacity = ({
 	fieldType: string
 	dataset: ReturnType<typeof useCurrentDatasetView>
 	updateSlot: (partial: Partial<OpacitySlotConfig>) => void
+	/** Only these levels get a row (a band draws only its series' first
+	 *  rows'). Absent = all. */
+	shown?: ReadonlySet<string>
 }) => {
 	const levelOrders = useAtomValue(currentFieldLevelOrdersAtom)
 	const cfg =
@@ -652,6 +711,7 @@ const SlotCategoricalOpacity = ({
 	return (
 		<CategoricalOpacityList
 			values={uniqueValues}
+			shown={shown}
 			overrides={cfg.overrides}
 			order={levelOrders[fieldName]}
 			orderType={fieldType as FieldType}
@@ -748,6 +808,7 @@ const OpacityLevelInput = ({
 const CategoricalOpacityList = ({
 	values,
 	labels,
+	shown,
 	overrides,
 	resolve,
 	onSet,
@@ -759,6 +820,8 @@ const CategoricalOpacityList = ({
 	/** Optional display labels, parallel to `values` — e.g. "Level 1" for
 	 * the depth key "1". Storage / override keys always use `values`. */
 	labels?: string[]
+	/** Only these levels get a row; absent = all. */
+	shown?: ReadonlySet<string>
 	overrides: Record<string, number>
 	/** Opacity actually applied to a category (override, else distributed). */
 	resolve: (value: string) => number
@@ -772,6 +835,7 @@ const CategoricalOpacityList = ({
 }) => (
 	<div className="flex flex-col gap-1.5">
 		{orderedLevels(values, orderType, order).map(({ value: v, index: i }) => {
+			if (shown && !shown.has(v)) return null
 			const current = resolve(v)
 			const isOverridden = overrides[v] !== undefined
 			return (
