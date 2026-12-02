@@ -5,6 +5,7 @@ import {
 	mappedStackChannels,
 	preserveStackMode,
 	resolveStackModes,
+	stackHiddenByGrouping,
 } from "./stackMode"
 
 const enc = (m: Partial<Record<string, string>>): Encodings =>
@@ -115,5 +116,49 @@ describe("preserveStackMode", () => {
 		const next: OpacityConfig = { kind: "categorical", overrides: {} }
 		expect(preserveStackMode(undefined, next)).toBe(next)
 		expect(preserveStackMode(prev, next)).toBe(next)
+	})
+})
+
+describe("stackHiddenByGrouping", () => {
+	const cfg = (m: Record<string, string>) =>
+		Object.fromEntries(
+			Object.entries(m).map(([k, stackMode]) => [k, { stackMode }])
+		) as unknown as ChannelConfigs
+
+	it("is true when the Stack channel shares its variable with a Group channel", () => {
+		// Color → Stack and Pattern → Group on one variable: bars sit side by
+		// side, one color each, so the legend must not flip to stack order.
+		expect(
+			stackHiddenByGrouping(
+				cfg({ hue: "stack", pattern: "group" }),
+				enc({ hue: "category", pattern: "category" })
+			)
+		).toBe(true)
+	})
+
+	it("is false when a Stack channel is on a variable no Group channel carries", () => {
+		expect(
+			stackHiddenByGrouping(
+				cfg({ hue: "stack", pattern: "group" }),
+				enc({ hue: "region", pattern: "year" })
+			)
+		).toBe(false)
+		expect(
+			stackHiddenByGrouping(cfg({ hue: "stack" }), enc({ hue: "region" }))
+		).toBe(false)
+	})
+
+	it("is false when the shared variable's other channel overlays rather than groups", () => {
+		expect(
+			stackHiddenByGrouping(
+				cfg({ hue: "stack", pattern: "overlay" }),
+				enc({ hue: "category", pattern: "category" })
+			)
+		).toBe(false)
+	})
+
+	it("is false when no channel is in Stack mode", () => {
+		expect(stackHiddenByGrouping(cfg({ hue: "group" }), enc({ hue: "region" }))).toBe(false)
+		expect(stackHiddenByGrouping({} as ChannelConfigs, enc({}))).toBe(false)
 	})
 })

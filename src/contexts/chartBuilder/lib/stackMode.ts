@@ -77,6 +77,27 @@ export const resolveStackModes = (
 	return out
 }
 
+/** True when every Stack-mode channel sits on a variable that a Group-mode
+ *  channel also carries (Color → Stack and Pattern → Group, both on
+ *  `category`). Grouping then splits the bars one per level, so the Stack
+ *  channel has a single slice per bar and nothing visibly stacks. The legend
+ *  reads this so it doesn't flip its entries to "stack order" on a chart
+ *  whose bars sit side by side. False when no channel is in Stack mode. */
+export const stackHiddenByGrouping = (
+	channelConfigs: ChannelConfigs,
+	encodings: Encodings,
+): boolean => {
+	const modes = resolveStackModes(channelConfigs, encodings)
+	const groupFields = new Set(
+		modes.filter((m) => m.mode === "group").map((m) => encodings[m.channel]?.field),
+	)
+	const stackers = modes.filter((m) => m.mode === "stack")
+	return (
+		stackers.length > 0 &&
+		stackers.every((m) => groupFields.has(encodings[m.channel]?.field))
+	)
+}
+
 /** Every mapped stack channel, in precedence order (one entry per mapped
  *  channel — no configs needed, unlike `resolveStackModes`). The UI uses this
  *  to decide whether to offer per-channel layout toggles and how to label them.

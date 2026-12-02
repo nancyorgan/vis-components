@@ -5902,6 +5902,16 @@ emits its own section, as if it were the only encoding on that field —
 so the "leading channel" rules below (the Swatches groups, say) apply
 only while the toggle is on.
 
+**Entry order on stacked vertical bars.** A categorical section lists
+its levels in the Fields panel's level order — the order grouped bars
+run left to right. On vertical bars whose leading layout channel (the
+first mapped of Color, Pattern, Brightness, Opacity, Saturation) is on
+Stack, the list is reversed, so the top entry is the top of the stack.
+The reversal is skipped when nothing visibly stacks: every Stack channel
+shares its variable with a Group channel (Color → Stack and Pattern →
+Group, both on `category`), so each bar holds one slice and the bars sit
+side by side (`stackHiddenByGrouping`, `lib/stackMode.ts`).
+
 **The intervals' legend.** Encodings get legends, the intervals' parts
 included (`lib/intervalLegend.ts`). Whenever the Interval fill or the
 Interval line varies by a variable — a real one, or "Intervals" (§3.3) —
