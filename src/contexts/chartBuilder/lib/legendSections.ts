@@ -971,7 +971,9 @@ export const planLegendSections = ({
 	const derivedParentField = encodings.connection?.field
 	const derivedBySource = new Map<PackedDerivedSource, GroupChannel[]>()
 	if (isHierarchyModeId(modeDef.id) && derivedParentField)
-		for (const ch of ["hue", "saturation", "brightness", "opacity", "pattern"] as const) {
+		// GROUP_CHANNELS order, so a combined section's lead (its swatch
+		// settings' key) is the one the Legend panel's subsection edits.
+		for (const ch of ["hue", "saturation", "brightness", "pattern", "opacity"] as const) {
 			const source = packedSourceOf(encodings[ch])
 			if (!source || legendCfg.hidden[ch]) continue
 			derivedBySource.set(source, [...(derivedBySource.get(source) ?? []), ch])

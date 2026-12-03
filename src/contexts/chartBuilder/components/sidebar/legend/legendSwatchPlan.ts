@@ -25,6 +25,7 @@ import {
 	naturalSwatchShape,
 	type SwatchMember,
 } from "../../../lib/legendSwatchControls"
+import { hierarchyHighlightField, isHierarchyModeId, packedSourceOf } from "../../../lib/packedMeasure"
 import { type LegendPanelBase } from "./useLegendPanelBase"
 
 /** Fallbacks when neither the legend config nor the theme provides a swatch
@@ -117,6 +118,22 @@ export const planLegendSwatches = (base: LegendPanelBase) => {
 		!coalescedSlots.includes("rug") &&
 		rendersSwatches(rugType)
 	const combineLegendSections = merged.combineSameVariable !== false
+	// The VARIABLE a channel's legend section is on: its field, or — in the
+	// tree modes — the derived source it varies by (Top-level group / Nesting
+	// depth), which has no field but draws a section like any (legendSections'
+	// derived sections). Channels on one variable fold into one section, so
+	// every "same section?" test below compares variables, not fields. The
+	// derived key is the hover sentinel: it can't collide with a column name.
+	const derivedVariables = isHierarchyModeId(modeDef.id) && !!encodings.connection?.field
+	const variableOf = (ch: SwatchMember): string | null => {
+		const enc = encodings[ch as keyof typeof encodings]
+		if (enc?.field) return enc.field
+		const source =
+			derivedVariables && (swatchGroupChannels as readonly string[]).includes(ch)
+				? packedSourceOf(enc)
+				: null
+		return source ? hierarchyHighlightField(source) : null
+	}
 	// Group channels that can lead a swatch-drawing section, in the
 	// renderer's GROUP_CHANNELS order.
 	// Mapped + visible (per the "Legends shown" toggles).
@@ -124,7 +141,7 @@ export const planLegendSwatches = (base: LegendPanelBase) => {
 		mappedLegendChannels.includes(ch) && !effHidden[ch]
 	const leadsSwatchSection = (ch: SwatchGroupChannel): boolean => {
 		if (!swatchChannelActive(ch)) return false
-		const field = encodings[ch]?.field
+		const field = variableOf(ch)
 		if (!field) return false
 		// With combining off every channel emits its own section.
 		if (!combineLegendSections) return true
@@ -136,23 +153,24 @@ export const planLegendSwatches = (base: LegendPanelBase) => {
 		// are covered by that channel's picker.
 		return !swatchGroupChannels
 			.slice(0, swatchGroupChannels.indexOf(ch))
-			.some((prev) => swatchChannelActive(prev) && encodings[prev]?.field === field)
+			.some((prev) => swatchChannelActive(prev) && variableOf(prev) === field)
 	}
 	// Every swatch-group channel folded into the section `ch` leads — the
 	// group's header names them all ("Brightness · Pattern") so a combined
 	// section's controls aren't mislabeled as the lead channel alone.
 	const swatchSectionMembers = (ch: SwatchGroupChannel): SwatchGroupChannel[] => {
-		const field = encodings[ch]?.field
+		const field = variableOf(ch)
 		if (!field || !combineLegendSections) return [ch]
 		return swatchGroupChannels.filter(
-			(c) => swatchChannelActive(c) && encodings[c]?.field === field
+			(c) => swatchChannelActive(c) && variableOf(c) === field
 		)
 	}
 	// The glyph the marks draw when no Shape field varies it — same mode
 	// rule Legend.tsx applies (the Default shape only draws in glyph modes).
 	const marksShape =
 		modeDef.canvas.shapeRole === "glyph" ? (renderConfigs.defaultShape ?? 0) : 0
-	// EVERY channel the renderer folds into the section on `field` that
+	// EVERY channel the renderer folds into the section on `field` (a
+	// variable, per `variableOf`) that
 	// `lead` leads — group channels plus Shape / Length / Angle / Size, in
 	// the renderer's GROUP_CHANNELS order. legendSwatchControls turns this
 	// into the subsection's rows, so the panel offers exactly the swatch
@@ -174,7 +192,7 @@ export const planLegendSwatches = (base: LegendPanelBase) => {
 				c === lead ||
 				(mappedLegendChannels.includes(c as EncodingLegendChannel) &&
 					!effHidden[c as LegendChannel] &&
-					encodings[c as keyof typeof encodings]?.field === field &&
+					variableOf(c) === field &&
 					(c !== "shape" || showShapeSwatch))
 		)
 	}
@@ -303,7 +321,7 @@ export const planLegendSwatches = (base: LegendPanelBase) => {
 		// "Swatches" section (its per-section group), so it drops out of this
 		// shared subsection. Only the measure-mapped (Count / Density) opacity
 		// ramp — which has no group there — still needs this picker.
-		if (ch === "opacity" && encodings.opacity?.field) return false
+		if (ch === "opacity" && variableOf("opacity")) return false
 		// Sharing a field with the visible hue channel means the swatch
 		// inherits color from the gradient — the picker would have no
 		// visible effect, so leave it out of the header.
@@ -508,6 +526,7 @@ export const planLegendSwatches = (base: LegendPanelBase) => {
 		showShapeSwatch,
 		combineLegendSections,
 		swatchSectionMembers,
+		variableOf,
 		marksShape,
 		sectionMembersOf,
 		swatchCtx,

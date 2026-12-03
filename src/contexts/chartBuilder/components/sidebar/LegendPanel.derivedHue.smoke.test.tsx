@@ -32,7 +32,13 @@ const buildDataset = (): Dataset =>
 		],
 	})
 
-const seed = (opts: { source: "rootGroup" | "depth" | null; connection: boolean }) => {
+const seed = (opts: {
+	source: "rootGroup" | "depth" | null
+	connection: boolean
+	layout?: "sunburst" | "treemap"
+	/** Other channels varied by a derived source. */
+	also?: Partial<Record<"saturation" | "pattern" | "opacity", "rootGroup" | "depth">>
+}) => {
 	const store = installInMemoryLocalStorage()
 	/* eslint-disable @vc/use-wrapped-json-functions */
 	store.set("vis-components:datasets", JSON.stringify({ [DATASET_ID]: buildDataset() }))
@@ -45,11 +51,14 @@ const seed = (opts: { source: "rootGroup" | "depth" | null; connection: boolean 
 			...(opts.connection ? { connection: { field: "Parent" } } : {}),
 			area: { field: "Value" },
 			...(opts.source ? { hue: { field: null, measureSource: opts.source } } : {}),
+			...Object.fromEntries(
+				Object.entries(opts.also ?? {}).map(([ch, src]) => [ch, { field: null, measureSource: src }])
+			),
 		})
 	)
 	store.set(
 		"vis-components:currentChannelConfigs",
-		JSON.stringify({ connection: { hierarchyLayout: "sunburst" } })
+		JSON.stringify({ connection: { hierarchyLayout: opts.layout ?? "sunburst" } })
 	)
 	/* eslint-enable @vc/use-wrapped-json-functions */
 }
@@ -105,5 +114,48 @@ describe("LegendPanel — hierarchy-derived Color (Top-level group / Nesting dep
 		const { container } = mount()
 		openShown(container)
 		expect(within(container).queryByLabelText("Color")).toBeNull()
+	})
+})
+
+/** A derived legend is a legend like any: its swatches take the same
+ *  subsection (shape, size, outline) a field's would, keyed by the channel
+ *  that leads the section. */
+describe("LegendPanel — hierarchy-derived swatch subsections", () => {
+	for (const layout of ["sunburst", "treemap"] as const)
+		it(`a ${layout} colored by Top-level group gets a Color swatch subsection that stores its size`, () => {
+			seed({ source: "rootGroup", connection: true, layout })
+			const { getByText, getByLabelText, cfg } = mount()
+			fireEvent.click(getByText("Color swatch"))
+			expect(getByText("Swatch shape")).toBeTruthy()
+			const size = getByLabelText("Swatch size") as HTMLInputElement
+			fireEvent.change(size, { target: { value: String(Number(size.value) + 4) } })
+			expect(cfg()?.swatchSizes?.hue).toBe(Number(size.value))
+			expect(getByLabelText("Outline thickness")).toBeTruthy()
+		})
+
+	it("channels on one derived source share one subsection; another source gets its own", () => {
+		seed({ source: "rootGroup", connection: true, also: { saturation: "rootGroup", opacity: "depth" } })
+		const { getByText, queryByText } = mount()
+		expect(getByText("Color · Saturation swatch")).toBeTruthy()
+		expect(getByText("Opacity swatch")).toBeTruthy()
+		expect(queryByText("Color swatch")).toBeNull()
+		expect(queryByText("Saturation swatch")).toBeNull()
+	})
+
+	it("a derived Pattern · Opacity section is keyed by Pattern, the legend's lead", () => {
+		seed({ source: null, connection: true, also: { pattern: "depth", opacity: "depth" } })
+		const { getByText, getByLabelText, cfg } = mount()
+		fireEvent.click(getByText("Pattern · Opacity swatch"))
+		const size = getByLabelText("Swatch size") as HTMLInputElement
+		fireEvent.change(size, { target: { value: String(Number(size.value) + 2) } })
+		expect(cfg()?.swatchSizes?.pattern).toBe(Number(size.value))
+	})
+
+	it("no swatch subsection once the Color legend is hidden", () => {
+		seed({ source: "rootGroup", connection: true })
+		const { container, getByLabelText, queryByText } = mount()
+		openShown(container)
+		fireEvent.click(getByLabelText("Color"))
+		expect(queryByText("Color swatch")).toBeNull()
 	})
 })

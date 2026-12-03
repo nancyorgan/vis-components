@@ -48,6 +48,7 @@ export const SwatchSection = ({
 		encodings,
 		configs,
 		swatchSectionMembers,
+		variableOf,
 		marksShape,
 		sectionMembersOf,
 		swatchCtx,
@@ -82,7 +83,8 @@ export const SwatchSection = ({
 	const patternInSection = members.includes("pattern")
 	// Every channel the section's swatches depict → the rows
 	// this subsection offers (see legendSwatchControls).
-	const sectionField = mark ? null : ch === "rug" ? rugField : group ? encodings[group]?.field : null
+	// The section's variable: a field, or a tree mode's derived source.
+	const sectionField = mark ? null : ch === "rug" ? rugField : group ? variableOf(group) : null
 	const swatchMembers: SwatchMember[] = mark
 		? mark.members
 		: ch === "rug"
