@@ -48,6 +48,7 @@ import {
 	type AccessibilityConfig,
 } from "./accessibilityConfig"
 import type { DisplayUnit } from "./displayUnits"
+import type { KeptPublishedPins } from "./embedInstances"
 
 import type { ChannelConfigs, DataLabelsConfig } from "./channelConfig"
 import {
@@ -177,6 +178,7 @@ const datasetVersionKey = (id: string, versionId: string): string =>
 const KEY_EMBED_INSTANCES = "vis-components:embedInstances"
 const KEY_CURRENT_VISUAL = "vis-components:currentVisualId"
 const KEY_REPUBLISH_ON_SAVE_VISUALS = "vis-components:republishOnSaveVisuals"
+const KEY_KEPT_PUBLISHED_PINS = "vis-components:keptPublishedPins"
 const KEY_CURRENT_DATASET = "vis-components:currentDatasetId"
 const KEY_CURRENT_VISUAL_NAME = "vis-components:currentVisualName"
 const KEY_CURRENT_ENCODINGS = "vis-components:currentEncodings"
@@ -1077,6 +1079,15 @@ export const loadRepublishOnSaveVisuals = (): Record<string, true> =>
 	safeGet<Record<string, true>>(KEY_REPUBLISH_ON_SAVE_VISUALS, {})
 export const saveRepublishOnSaveVisuals = (visuals: Record<string, true>): void =>
 	safeSet(KEY_REPUBLISH_ON_SAVE_VISUALS, visuals)
+
+/** Published links whose pin this user chose to keep when the visual drew
+ *  another version (the Publish tab's "Keep … published"), by instance id:
+ *  `{ pinned, drawn }` at the time (`KeptPublishedPins`). Device-local: it
+ *  only quiets the note on this browser. */
+export const loadKeptPublishedPins = (): KeptPublishedPins =>
+	safeGet<KeptPublishedPins>(KEY_KEPT_PUBLISHED_PINS, {})
+export const saveKeptPublishedPins = (kept: KeptPublishedPins): void =>
+	safeSet(KEY_KEPT_PUBLISHED_PINS, kept)
 
 /** The sidebar's content floor (px): what its widest canonical row needs,
  * mirrored by the wrapper's `sm:min-w-95` in Sidebar.tsx. A per-value color

@@ -1,10 +1,11 @@
 import { useMemo, useState } from "react"
-import { useAtom, useSetAtom } from "jotai"
+import { useAtom, useAtomValue, useSetAtom } from "jotai"
 import { SectionChevron } from "../../../components/ui/Chevron"
 import { IconButton } from "../../../components/ui/IconButton"
 import type { DatasetMeta, Folder } from "../../chartBuilder/lib/types"
 import {
 	dataFoldersAtom,
+	datasetIndexAtom,
 	libraryCollapsedFoldersAtom,
 } from "../../chartBuilder/store/atoms"
 import {
@@ -22,11 +23,19 @@ import {
 } from "../lib/dataLineage"
 import { UNFILED_FOLDER_ID } from "../lib/folderSubtree"
 import { isStockDataFolder, stockIdsIn } from "../lib/stockDataFolder"
-import { describeVersionOrigin } from "../../chartBuilder/lib/versionTransforms"
+import { versionLabel } from "../../chartBuilder/lib/versionLabel"
 import {
 	useDataFoldersView,
 	useListedDatasets,
 } from "../hooks/useDataFoldersView"
+import { useVersionUsageByDataset } from "../hooks/useVersionUsage"
+import { isVersionUnused } from "../lib/versionUsage"
+import {
+	UNFILED_BLOCK,
+	UNFILED_NAME,
+	UnfiledCaption,
+	isUnfiledBlockClick,
+} from "./UnfiledBlock"
 
 const newFolderId = () =>
 	`fl-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
@@ -64,17 +73,24 @@ const PLUS = "M6 2v8M2 6h8"
 const CROSS = "M3 3l6 6M9 3l-6 6"
 
 /** The Data tab's rail: the folders the user has named, each listing its
- *  data sets, and the unfiled data sets beneath. Within a folder the data
- *  sets read as LINEAGE — a data set made from another (an edit, a reshape,
- *  a derived variable) sits under the one it was made from.
+ *  data sets, and the unfiled data sets flat beneath. Within a folder the
+ *  data sets read as LINEAGE — a data set made from another (an edit, a
+ *  reshape, a derived variable) sits under the one it was made from.
  *
  *  Clicking a folder filters the list beside it; clicking a data set opens
- *  its preview. A data set dragged from here or from the list onto a
- *  folder is filed there; dropped on "All data sets" or the unfiled area it
- *  leaves its folder. Folders are separate from the visuals' folders
- *  (`dataFoldersAtom`). The stock shelf (`lib/stockDataFolder.ts`) comes
- *  last and is the app's: it lists and filters like a folder but takes no
- *  rename, delete, subfolder or drop. */
+ *  its preview. The unfiled data sets sit in one block, captioned "Not in
+ *  a folder", that is a click target of its own, as in the visuals' tree
+ *  (`UnfiledBlock`): a click anywhere in it but on
+ *  a data set's name, a version's label or a chevron filters the list to
+ *  the data sets in no folder (`UNFILED_FOLDER_ID`) — so there only a
+ *  name opens a data set, and only a label a version, not the whole row. A
+ *  data set dragged from here or from the list onto a folder is filed
+ *  there; dropped on "All data sets" or the unfiled block it leaves its
+ *  folder. Folders are separate
+ *  from the visuals' folders (`dataFoldersAtom`). The stock shelf
+ *  (`lib/stockDataFolder.ts`) comes last among the folders and is the
+ *  app's: it lists and filters like a folder but takes no rename, delete,
+ *  subfolder or drop. */
 export const DataFolderTree = ({
 	selectedFolderId,
 	onSelect,
@@ -95,6 +111,14 @@ export const DataFolderTree = ({
 	const setFolders = useSetAtom(dataFoldersAtom)
 	const folders = useDataFoldersView()
 	const datasets = useListedDatasets()
+	// Which versions anything holds, to mark the ones nothing does (null —
+	// mark none — until the visuals list is authoritative).
+	const usage = useVersionUsageByDataset(datasets)
+	// A version copied from another data set reads `from “<its name>”`, as
+	// in the editor's version badge — any data set the index knows, the
+	// trashed ones included.
+	const index = useAtomValue(datasetIndexAtom)
+	const datasetName = (id: string) => index[id]?.name
 	const [collapsed, setCollapsed] = useAtom(libraryCollapsedFoldersAtom)
 	const [renamingId, setRenamingId] = useState<string | null>(null)
 	const [dropTarget, setDropTarget] = useState<string | null>(null)
@@ -167,21 +191,31 @@ export const DataFolderTree = ({
 		},
 	})
 
-	const renderDataset = (node: LineageNode, depth: number, derived: boolean) => {
+	/** A data set row, then its version rows. `unfiled`: it sits in the
+	 *  unfiled block, which is one click target (see the block below) — there
+	 *  only the name opens the data set (a version's label, that version), a
+	 *  click on the rest of a row falls through to the block, and a row takes
+	 *  no hover highlight of its own (the block's is the one). Elsewhere the
+	 *  whole row opens it. */
+	const renderDataset = (
+		node: LineageNode,
+		depth: number,
+		derived: boolean,
+		unfiled = false
+	) => {
 		const { meta, children } = node
 		const open = !collapsed.has(meta.id)
 		// A data set with a history lists it: every version, oldest first,
 		// then the data sets made from it.
 		const versions = meta.versions.length > 1 ? meta.versions : []
 		const expandable = versions.length > 0 || children.length > 0
+		const active = openDatasetId === meta.id && openVersionId === null
 		return (
 			<div key={meta.id}>
 				{/* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- pointer convenience; the name button is the keyboard path */}
 				<div
 					className={`${TREE_ROW} ${
-						openDatasetId === meta.id && openVersionId === null
-							? "vc-nav-active"
-							: ROW_IDLE
+						active ? "vc-nav-active" : unfiled ? "vc-text" : ROW_IDLE
 					}`}
 					style={{ paddingLeft: 4 + depth * INDENT }}
 					data-dataset-row={meta.id}
@@ -193,7 +227,10 @@ export const DataFolderTree = ({
 						)
 						e.dataTransfer.effectAllowed = "move"
 					}}
-					onClick={() => onOpenDataset(meta.id)}
+					// In the unfiled block the click goes on to the block's handler.
+					onClick={() => {
+						if (!unfiled) onOpenDataset(meta.id)
+					}}
 				>
 					{expandable ? (
 						<button
@@ -216,45 +253,60 @@ export const DataFolderTree = ({
 					<button
 						type="button"
 						// A row that opens (versions, or data sets made from it) reads
-						// as a header: bold brand purple, like a folder.
-						className={`min-w-0 flex-1 truncate text-left ${
-							expandable ? `font-bold ${FOLDER_INK}` : ""
-						}`}
-						title={derived ? `${meta.name} — made from the data set above` : meta.name}
+						// as a header: bold brand purple, like a folder. In the
+						// unfiled block the name is sized to its text and is the only
+						// part that opens the data set, so it underlines on hover.
+						className={`${
+							unfiled ? UNFILED_NAME : "min-w-0 flex-1 truncate text-left"
+						} ${expandable ? `font-bold ${FOLDER_INK}` : ""}`}
+						// The indent (and "↳") says it on screen.
+						aria-label={derived ? `${meta.name} — made from the data set above` : undefined}
+						onClick={unfiled ? () => onOpenDataset(meta.id) : undefined}
 					>
 						{meta.name}
 					</button>
 				</div>
 				{open &&
 					versions.map((v, i) => {
-						const origin = describeVersionOrigin(v)
-						const label = `v${i + 1} · ${origin ?? v.filename}`
+						const label = versionLabel(v, { number: i + 1, datasetName })
 						const active = openDatasetId === meta.id && openVersionId === v.id
+						// A version no visualization holds reads fainter, and says
+						// so: what the preview's cleanup can delete.
+						const unused =
+							usage !== null && isVersionUnused(usage.get(meta.id)?.get(v.id))
 						return (
-							// eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- pointer convenience; the name button is the keyboard path
+							// eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- pointer convenience; the label button is the keyboard path
 							<div
 								key={v.id}
-								className={`${TREE_ROW} ${active ? "vc-nav-active" : ROW_IDLE}`}
+								// In the unfiled block, as a data set row there: no hover
+								// highlight of its own, and only the label opens it.
+								className={`${TREE_ROW} ${
+									active ? "vc-nav-active" : unfiled ? "vc-text" : ROW_IDLE
+								}`}
 								style={{ paddingLeft: 4 + (depth + 1) * INDENT }}
 								data-version-row={v.id}
-								onClick={() => onOpenDataset(meta.id, v.id)}
+								// In the unfiled block the click goes on to the block's handler.
+								onClick={() => {
+									if (!unfiled) onOpenDataset(meta.id, v.id)
+								}}
 							>
 								<span className={ROW_CHEVRON_BOX} />
 								<button
 									type="button"
-									className="min-w-0 flex-1 truncate text-left vc-muted"
-									title={`${label}${origin ? ` · ${v.filename}` : ""} · ${new Date(
-										v.createdAt
-									).toLocaleDateString()}${
-										v.id === meta.latestVersionId ? " · latest" : ""
-									}`}
+									className={`${
+										unfiled ? UNFILED_NAME : "min-w-0 flex-1 truncate text-left"
+									} ${unused ? "vc-faint" : "vc-muted"}`}
+									data-unused={unused || undefined}
+									onClick={unfiled ? () => onOpenDataset(meta.id, v.id) : undefined}
 								>
 									{label}
+									{unused ? " · unused" : ""}
 								</button>
 							</div>
 						)
 					})}
-				{open && children.map((child) => renderDataset(child, depth + 1, true))}
+				{open &&
+					children.map((child) => renderDataset(child, depth + 1, true, unfiled))}
 			</div>
 		)
 	}
@@ -352,10 +404,10 @@ export const DataFolderTree = ({
 										/>
 									</svg>
 								</IconButton>
-								<button
-									type="button"
-									className="rounded p-1 hover:text-red-600 dark:hover:text-red-400 vc-muted"
-									title="Delete folder (its data sets are kept)"
+								<IconButton
+									quiet
+									className="p-1"
+									title="Delete folder"
 									aria-label={`Delete folder ${folder.name}`}
 									onClick={(e) => {
 										e.stopPropagation()
@@ -363,7 +415,7 @@ export const DataFolderTree = ({
 									}}
 								>
 									<Glyph d={CROSS} />
-								</button>
+								</IconButton>
 							</span>
 							)}
 						</>
@@ -459,23 +511,28 @@ export const DataFolderTree = ({
 					</button>
 				</div>
 				{rootFolders.map((f) => renderFolder(f, 0))}
-				{/* Data sets in no folder, flat below the folders. The block
-				 *  stretches over the panel's leftover space and tints on hover
-				 *  (with a faint dotted outline), so the whole "not in a folder"
-				 *  area reads as one click target — and one drop target, which
-				 *  takes a data set out of its folder. */}
+				{/* Data sets in no folder, flat below the folders, under a quiet
+				 *  "Not in a folder" caption (a line of text, not a row). The
+				 *  block is one click target, shared with the visuals' tree
+				 *  (`UnfiledBlock`), and one drop target, which takes a data set
+				 *  out of its folder. A click anywhere in it filters to the data
+				 *  sets in no folder, the caption and the empty part of a data
+				 *  set's or a version's row included; only a control keeps its
+				 *  click: a name (which opens that data set), a version's label
+				 *  (that version), a chevron. */}
 				{/* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- background shortcut, see above */}
 				<div
-					className={`mt-3 min-h-8 shrink-0 grow rounded -outline-offset-1 hover:bg-stone-100 hover:outline-1 hover:outline-dotted hover:outline-stone-300 dark:hover:bg-stone-800 dark:hover:outline-stone-600 ${
+					className={`${UNFILED_BLOCK} ${
 						dropTarget === "unfiled" ? DROP_HOVER : ""
 					}`}
 					data-unfiled-area
 					{...dropInto("unfiled", null)}
 					onClick={(e) => {
-						if (e.target === e.currentTarget) onSelect(UNFILED_FOLDER_ID)
+						if (isUnfiledBlockClick(e)) onSelect(UNFILED_FOLDER_ID)
 					}}
 				>
-					{unfiled.map((node) => renderDataset(node, 0, false))}
+					{unfiled.length > 0 && <UnfiledCaption />}
+					{unfiled.map((node) => renderDataset(node, 0, false, true))}
 				</div>
 			</div>
 		</div>

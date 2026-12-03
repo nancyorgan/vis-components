@@ -22,25 +22,54 @@ import {
 	downloadDatasetCsv,
 } from "../../chartBuilder/lib/downloadDataset"
 import { CSV_BOM } from "../../chartBuilder/lib/csvBom"
+import { withoutDatasetVersions } from "../../chartBuilder/lib/deleteDatasetVersions"
 import { resolveDatasetView } from "../../chartBuilder/lib/resolveDatasetVersion"
 import { downloadBlob } from "../../chartBuilder/lib/saveFile"
 import type { Dataset, DatasetMeta } from "../../chartBuilder/lib/types"
 import {
 	dataFoldersAtom,
+	datasetIndexAtom,
+	embedInstancesAtom,
 	getDatasetBody,
 	loadedDatasetsAtom,
+	mutateDatasetBodyAtom,
+	visualsAtom,
+	visualsHydratedAtom,
 } from "../../chartBuilder/store/atoms"
 import {
 	newDatasetId,
 	newDatasetVersionId,
 } from "../../chartBuilder/store/useCreateNewDataset"
 import { moveDatasetsToFolder } from "../lib/dataLineage"
+import { datasetUseCounts, trashDatasets } from "../lib/dataTrash"
+import { datasetVersionUsage, deletableVersionIds } from "../lib/versionUsage"
+import { editorDraftRefAtom } from "./useVersionUsage"
+
+/** Move to trash: data sets into the Data tab's trash (`trashDatasets`),
+ *  where they wait to be restored or deleted for good. Only a data set
+ *  nothing uses goes, checked against the store as it is NOW
+ *  (`datasetUseCounts`: the visuals' Trash counts, and so does the editor's
+ *  draft when it is unsaved), and nothing goes while the visuals list isn't
+ *  authoritative — before then every data set would look unused. Shared by
+ *  the Data tab's bulk Move to trash and the Trash's purge confirmation
+ *  (`TrashButton`). Returns the ids moved. */
+export const useMoveDatasetsToTrash = () =>
+	useAtomCallback(
+		useCallback((get, set, datasetIds: readonly string[]): string[] => {
+			if (!get(visualsHydratedAtom)) return []
+			const used = datasetUseCounts(get(visualsAtom), get(editorDraftRefAtom))
+			const free = datasetIds.filter((id) => !used.has(id))
+			if (free.length > 0) void set(dataFoldersAtom, (prev) => trashDatasets(prev, free))
+			return free
+		}, [])
+	)
 
 /** A copy of a data set that is a data set of its own: a new id, new
  *  version ids (so nothing pinned to the original's versions resolves to
  *  the copy), the whole version history, and "(copy)" on the name. It is
  *  not marked as made from the original — it is the same data, not a change
- *  to it — though a copy of a working copy keeps that copy's own source.
+ *  to it — though a copy of a data set forked in the past keeps that one's
+ *  own source (`derivedFrom`).
  *
  *  Every version of the copy is one it is CREATED with, so none is
  *  `scoped`: no visual lists the copy's new ids, and a scoped version is
@@ -99,6 +128,48 @@ export const useDuplicateDatasets = () =>
 					)
 				}
 				return copies.length
+			},
+			[]
+		)
+	)
+
+/** Delete stored versions of a data set for good — the Data tab's cleanup
+ *  of versions no visualization holds. Every guard is checked again against
+ *  the store as it is NOW (a visual may have picked a version up since the
+ *  button was drawn): only versions nothing holds go
+ *  (`lib/versionUsage.ts`), the data set always keeps one, and nothing goes
+ *  while the visuals list isn't authoritative yet. The data set is rewritten
+ *  through `mutateDatasetBodyAtom` (`withoutDatasetVersions`), whose save
+ *  removes the versions' stored rows in both storage modes. Resolves the
+ *  ids actually deleted; rejects when the data set's rows can't be loaded. */
+export const useDeleteDatasetVersions = () =>
+	useAtomCallback(
+		useCallback(
+			async (
+				get,
+				set,
+				datasetId: string,
+				versionIds: readonly string[]
+			): Promise<string[]> => {
+				if (!get(visualsHydratedAtom)) return []
+				const meta = get(datasetIndexAtom)[datasetId]
+				if (!meta) return []
+				const usage = datasetVersionUsage(
+					meta,
+					get(visualsAtom),
+					get(embedInstancesAtom),
+					get(editorDraftRefAtom)
+				)
+				const { ids } = deletableVersionIds(meta, usage, versionIds)
+				if (ids.length === 0) return []
+				let deleted: string[] = []
+				const found = await set(mutateDatasetBodyAtom, datasetId, (d) => {
+					const next = withoutDatasetVersions(d, ids)
+					const kept = new Set(next.versions.map((v) => v.id))
+					deleted = d.versions.map((v) => v.id).filter((id) => !kept.has(id))
+					return next
+				})
+				return found ? deleted : []
 			},
 			[]
 		)

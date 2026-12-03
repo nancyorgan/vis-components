@@ -1,0 +1,287 @@
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+
+import { buildDataset } from "../../../testSupport/fixtures"
+import { installInMemoryLocalStorage } from "../../../testSupport/localStorageShim"
+import { TestProvider, type TestStore } from "../../../testSupport/TestProvider"
+import type { Dataset, Folder } from "../../chartBuilder/lib/types"
+import {
+	dataFoldersAtom,
+	loadedDatasetsAtom,
+	visualsAtom,
+} from "../../chartBuilder/store/atoms"
+import { DATASETS_DRAG_TYPE, encodeDatasetsDrag } from "../lib/dataDnd"
+import { UNFILED_FOLDER_ID } from "../lib/folderSubtree"
+import { DataFolderTree } from "./DataFolderTree"
+
+/** The Data tab's rail: the data sets in no folder list flat in one block,
+ *  under a quiet "Not in a folder" caption (text, not a row), that is a
+ *  click target of its own, as in the visuals' tree — a click
+ *  anywhere in it filters the list to them, and there only a data set's
+ *  name opens it — and that takes a data set out of its folder. A data set
+ *  in a folder opens on a click anywhere on its row. */
+
+const FIELDS = [
+	{ name: "city", inferredType: "categorical" as const },
+	{ name: "sales", inferredType: "quantitative" as const },
+]
+
+const ds = (id: string, name: string): Dataset =>
+	buildDataset({
+		id,
+		name,
+		fields: FIELDS,
+		versions: [{ id: `${id}-v1`, filename: `${name}.csv`, rows: [{ city: "A", sales: "1" }], createdAt: 1 }],
+	})
+
+const folder = (id: string, name: string, datasetIds: string[]): Folder => ({
+	id,
+	name,
+	parentId: null,
+	createdAt: 1,
+	kind: "data",
+	datasetIds,
+})
+
+let store: TestStore | null = null
+const onSelect = vi.fn()
+const onOpenDataset = vi.fn()
+
+const mount = ({
+	datasets = [ds("ds-a", "alpha"), ds("ds-b", "beta"), ds("ds-c", "gamma")],
+	folders = [folder("fl-mine", "Mine", ["ds-c"])],
+	selectedFolderId = null,
+}: {
+	datasets?: Dataset[]
+	folders?: Folder[]
+	selectedFolderId?: string | null
+} = {}) => {
+	render(
+		<TestProvider
+			initializeState={(s) => {
+				store = s
+				s.set(visualsAtom, [])
+				s.set(loadedDatasetsAtom, Object.fromEntries(datasets.map((d) => [d.id, d])))
+				s.set(dataFoldersAtom, folders)
+			}}
+		>
+			<DataFolderTree
+				selectedFolderId={selectedFolderId}
+				onSelect={onSelect}
+				onOpenDataset={onOpenDataset}
+				openDatasetId={null}
+			/>
+		</TestProvider>
+	)
+	return screen.getByTestId("data-folder-tree")
+}
+
+const unfiledArea = (tree: HTMLElement) =>
+	tree.querySelector("[data-unfiled-area]") as HTMLElement
+
+const datasetRow = (tree: HTMLElement, id: string) =>
+	tree.querySelector(`[data-dataset-row="${id}"]`) as HTMLElement
+
+const versionRow = (tree: HTMLElement, id: string) =>
+	tree.querySelector(`[data-version-row="${id}"]`) as HTMLElement
+
+/** A data set with two versions, which list under it (open by default). */
+const history = (): Dataset =>
+	buildDataset({
+		id: "ds-h",
+		name: "history",
+		fields: FIELDS,
+		versions: [
+			{ id: "h1", filename: "h1.csv", rows: [{ city: "A", sales: "1" }], createdAt: 1 },
+			{ id: "h2", filename: "h2.csv", rows: [{ city: "B", sales: "2" }], createdAt: 2 },
+		],
+	})
+
+const unfiledNames = (tree: HTMLElement) =>
+	[...tree.querySelectorAll("[data-unfiled-area] [data-dataset-row]")].map(
+		(row) => row.textContent
+	)
+
+beforeEach(() => {
+	installInMemoryLocalStorage()
+	store = null
+	onSelect.mockClear()
+	onOpenDataset.mockClear()
+})
+afterEach(cleanup)
+
+describe("the rail's unfiled block", () => {
+	it("lists the unfiled data sets flat, with no header row of its own", () => {
+		const tree = mount()
+		expect(tree.querySelector("[data-unfiled-row]")).toBeNull()
+		expect(unfiledNames(tree)).toEqual(["alpha", "beta"])
+		expect(datasetRow(tree, "ds-a").style.paddingLeft).toBe("4px")
+	})
+
+	it("is captioned by a quiet line of text, not a row", () => {
+		const tree = mount()
+		const caption = within(unfiledArea(tree)).getByText("Not in a folder")
+		// The block's first line.
+		expect(unfiledArea(tree).firstElementChild).toBe(caption)
+		expect(caption.tagName).toBe("P")
+		expect(caption.className).toContain("text-xs")
+		expect(caption.className).toContain("vc-muted")
+		// Not a folder row's look: no bold brand purple, no hover of its own.
+		expect(caption.className).not.toContain("font-bold")
+		expect(caption.className).not.toContain("text-vc-brand-text")
+		expect(caption.className).not.toContain("hover:")
+		// Not a control: no button, no chevron, no tab stop.
+		expect(caption.querySelector("button, svg")).toBeNull()
+		expect(caption.hasAttribute("tabindex")).toBe(false)
+		expect(caption.hasAttribute("role")).toBe(false)
+		expect(within(tree).queryByRole("button", { name: /Not in a folder/ })).toBeNull()
+	})
+
+	it("a click on the caption selects the unfiled view", () => {
+		const tree = mount()
+		fireEvent.click(within(unfiledArea(tree)).getByText("Not in a folder"))
+		expect(onSelect).toHaveBeenCalledWith(UNFILED_FOLDER_ID)
+		expect(onOpenDataset).not.toHaveBeenCalled()
+	})
+
+	it("has no caption while every data set is in a folder", () => {
+		const tree = mount({ folders: [folder("fl-mine", "Mine", ["ds-a", "ds-b", "ds-c"])] })
+		expect(unfiledArea(tree).childElementCount).toBe(0)
+		expect(within(tree).queryByText("Not in a folder")).toBeNull()
+	})
+
+	it("a click on a data set's name opens it, and selects nothing", () => {
+		const tree = mount()
+		fireEvent.click(within(datasetRow(tree, "ds-a")).getByRole("button", { name: "alpha" }))
+		expect(onOpenDataset).toHaveBeenCalledWith("ds-a")
+		expect(onSelect).not.toHaveBeenCalled()
+	})
+
+	it("a click on the rest of a data set's row selects the unfiled view and opens nothing", () => {
+		const tree = mount()
+		fireEvent.click(datasetRow(tree, "ds-a"))
+		expect(onSelect).toHaveBeenCalledWith(UNFILED_FOLDER_ID)
+		expect(onOpenDataset).not.toHaveBeenCalled()
+	})
+
+	it("its name is sized to its text, and the row takes no hover highlight of its own", () => {
+		const tree = mount()
+		const row = datasetRow(tree, "ds-a")
+		const name = within(row).getByRole("button", { name: "alpha" })
+		expect(name.className).not.toContain("flex-1")
+		expect(name.className).toContain("hover:underline")
+		expect(row.className).not.toContain("hover:bg-stone-100")
+		// The block is the one target that highlights.
+		expect(unfiledArea(tree).className).toContain("hover:bg-stone-100")
+	})
+
+	it("a click on the block's background selects the unfiled view", () => {
+		const tree = mount()
+		fireEvent.click(unfiledArea(tree))
+		expect(onSelect).toHaveBeenCalledWith(UNFILED_FOLDER_ID)
+		expect(onOpenDataset).not.toHaveBeenCalled()
+	})
+
+	it("a chevron there only expands, and only a version's label opens that version", () => {
+		const tree = mount({ datasets: [history()], folders: [] })
+		fireEvent.click(within(tree).getByRole("button", { name: "Collapse the versions of history" }))
+		expect(tree.querySelectorAll("[data-version-row]")).toHaveLength(0)
+		fireEvent.click(within(tree).getByRole("button", { name: "Expand the versions of history" }))
+		expect(onSelect).not.toHaveBeenCalled()
+		expect(onOpenDataset).not.toHaveBeenCalled()
+		const row = versionRow(tree, "h1")
+		const label = within(row).getByRole("button", { name: /^v1 · h1\.csv/ })
+		fireEvent.click(label)
+		expect(onOpenDataset).toHaveBeenCalledWith("ds-h", "h1")
+		expect(onSelect).not.toHaveBeenCalled()
+	})
+
+	it("a click on the rest of a version's row selects the unfiled view and opens nothing", () => {
+		const tree = mount({ datasets: [history()], folders: [] })
+		fireEvent.click(versionRow(tree, "h2"))
+		expect(onSelect).toHaveBeenCalledWith(UNFILED_FOLDER_ID)
+		expect(onOpenDataset).not.toHaveBeenCalled()
+	})
+
+	it("a version's label is sized to its text, and its row takes no hover highlight of its own", () => {
+		const tree = mount({ datasets: [history()], folders: [] })
+		const row = versionRow(tree, "h1")
+		const label = within(row).getByRole("button", { name: /^v1 · h1\.csv/ })
+		expect(label.className).not.toContain("flex-1")
+		expect(label.className).toContain("hover:underline")
+		expect(row.className).not.toContain("hover:bg-stone-100")
+	})
+
+	it("a data set in a folder opens on a click anywhere on its row", () => {
+		const tree = mount()
+		fireEvent.click(datasetRow(tree, "ds-c"))
+		expect(onOpenDataset).toHaveBeenCalledWith("ds-c")
+		expect(onSelect).not.toHaveBeenCalled()
+	})
+
+	it("a version in a folder opens on a click anywhere on its row, which highlights", () => {
+		const tree = mount({
+			datasets: [history()],
+			folders: [folder("fl-mine", "Mine", ["ds-h"])],
+		})
+		const row = versionRow(tree, "h2")
+		expect(row.className).toContain("hover:bg-stone-100")
+		expect(within(row).getByRole("button", { name: /^v2 · h2\.csv/ }).className).toContain(
+			"flex-1"
+		)
+		fireEvent.click(row)
+		expect(onOpenDataset).toHaveBeenCalledWith("ds-h", "h2")
+		expect(onSelect).not.toHaveBeenCalled()
+	})
+
+	it("a row there still drags", () => {
+		const tree = mount()
+		const row = datasetRow(tree, "ds-a")
+		expect(row.getAttribute("draggable")).toBe("true")
+		const setData = vi.fn()
+		fireEvent.dragStart(row, { dataTransfer: { setData, effectAllowed: "none" } })
+		expect(setData).toHaveBeenCalledWith(DATASETS_DRAG_TYPE, encodeDatasetsDrag(["ds-a"]))
+	})
+
+	it("the block takes a data set out of its folder", () => {
+		const tree = mount()
+		const area = unfiledArea(tree)
+		const dataTransfer = {
+			types: [DATASETS_DRAG_TYPE],
+			getData: () => encodeDatasetsDrag(["ds-c"]),
+			dropEffect: "none",
+		}
+		fireEvent.dragOver(area, { dataTransfer })
+		fireEvent.drop(area, { dataTransfer })
+		expect(store!.get(dataFoldersAtom)[0]!.datasetIds).toEqual([])
+		expect(unfiledNames(tree)).toEqual(["alpha", "beta", "gamma"])
+	})
+})
+
+describe("the rail's hover labels", () => {
+	it("names only icon controls: no title on a data set's name or a version row", () => {
+		const tree = mount({
+			datasets: [history(), ds("ds-a", "alpha")],
+			folders: [folder("fl-mine", "Mine", ["ds-h"])],
+		})
+		expect(within(datasetRow(tree, "ds-a")).getByRole("button", { name: "alpha" }).hasAttribute("title")).toBe(false)
+		expect(datasetRow(tree, "ds-h").querySelector("[title]")).toBeNull()
+		expect(versionRow(tree, "h1").querySelector("[title]")).toBeNull()
+		expect(versionRow(tree, "h1").hasAttribute("title")).toBe(false)
+		const remove = within(tree).getByRole("button", { name: "Delete folder Mine" })
+		expect(remove.getAttribute("title")).toBe("Delete folder")
+		expect(remove.className).toContain("vc-icon-button-quiet")
+	})
+
+	it("tells a screen reader that a data set was made from the one above", () => {
+		const source = ds("ds-s", "source")
+		const copy = { ...ds("ds-d", "copy"), derivedFrom: { datasetId: "ds-s", versionId: "ds-s-v1" } }
+		const tree = mount({ datasets: [source, copy], folders: [] })
+		expect(
+			within(datasetRow(tree, "ds-d")).getByRole("button", {
+				name: "copy — made from the data set above",
+			})
+		).toBeTruthy()
+		expect(datasetRow(tree, "ds-d").textContent).toBe("↳copy")
+	})
+})

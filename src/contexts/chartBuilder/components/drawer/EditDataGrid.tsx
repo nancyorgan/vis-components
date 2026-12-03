@@ -134,15 +134,38 @@ const REVEAL_NOTHING: Reveal = { rows: false, cols: false }
 /** What the right-click menu can delete. */
 type MenuItem = "values" | "rows" | "cols"
 
-type Props = {
-	grid: Grid
-	/** The grid as opened, for the changed-cell outlines. */
-	seed: Grid
-	commit: (next: Grid | ((grid: Grid) => Grid)) => void
+const TOOL_BUTTON =
+	"text-sm transition-colors hover:text-stone-900 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:text-inherit dark:hover:text-white vc-muted"
+
+type HistoryProps = {
 	undo: () => void
 	redo: () => void
 	canUndo: boolean
 	canRedo: boolean
+}
+
+/** The grid's Undo / Redo. Above the grid by default; a host that shows
+ *  them elsewhere (the Data tab preview's footer) passes
+ *  `showHistory={false}` to the grid and renders these itself. */
+export const GridHistoryButtons = ({ undo, redo, canUndo, canRedo }: HistoryProps) => (
+	<>
+		<button type="button" className={TOOL_BUTTON} onClick={undo} disabled={!canUndo}>
+			Undo
+		</button>
+		<button type="button" className={TOOL_BUTTON} onClick={redo} disabled={!canRedo}>
+			Redo
+		</button>
+	</>
+)
+
+type Props = HistoryProps & {
+	grid: Grid
+	/** The grid as opened, for the changed-cell outlines. */
+	seed: Grid
+	commit: (next: Grid | ((grid: Grid) => Grid)) => void
+	/** Undo / Redo above the grid (default). The keyboard shortcuts work
+	 *  either way. */
+	showHistory?: boolean
 }
 
 export const EditDataGrid = ({
@@ -153,6 +176,7 @@ export const EditDataGrid = ({
 	redo,
 	canUndo,
 	canRedo,
+	showHistory = true,
 }: Props) => {
 	const [rawSelection, setRawSelection] = useState<CellRange | null>(
 		grid.order.length > 0 && grid.columns.length > 0
@@ -690,19 +714,19 @@ export const EditDataGrid = ({
 
 	const menuItem =
 		"block w-full px-3 py-1.5 text-left text-sm hover:bg-stone-100 focus:bg-stone-100 focus:outline-none dark:hover:bg-stone-700 dark:focus:bg-stone-700 vc-text"
-	const toolButton =
-		"text-sm transition-colors hover:text-stone-900 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:text-inherit dark:hover:text-white vc-muted"
 
 	return (
 		<div className="flex flex-col gap-2">
-			<div className="flex flex-wrap items-center gap-3">
-				<button type="button" className={toolButton} onClick={undo} disabled={!canUndo}>
-					Undo
-				</button>
-				<button type="button" className={toolButton} onClick={redo} disabled={!canRedo}>
-					Redo
-				</button>
-			</div>
+			{showHistory && (
+				<div className="flex flex-wrap items-center gap-3">
+					<GridHistoryButtons
+						undo={undo}
+						redo={redo}
+						canUndo={canUndo}
+						canRedo={canRedo}
+					/>
+				</div>
+			)}
 			<div className="relative">
 				<textarea
 					ref={proxy}

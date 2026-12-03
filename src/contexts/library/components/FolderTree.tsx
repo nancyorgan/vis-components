@@ -38,6 +38,12 @@ import { UNFILED_FOLDER_ID, folderAncestors } from "../lib/folderSubtree"
 import { kindPredicate, type LibraryKind } from "../lib/libraryKind"
 import { isTemplate } from "../../chartBuilder/lib/visualTrash"
 import { OpenVisualLink, TemplateChip } from "./OpenVisualLink"
+import {
+	UNFILED_BLOCK,
+	UNFILED_NAME,
+	UnfiledCaption,
+	isUnfiledBlockClick,
+} from "./UnfiledBlock"
 import { IconButton } from "../../../components/ui/IconButton"
 
 const newFolderId = () =>
@@ -216,7 +222,16 @@ const setMultiDragImage = (dt: DataTransfer, count: number) => {
  *  are on the div. Clicking the pencil swaps the name for the same inline
  *  rename box a folder row uses — Enter / blur commit, Escape cancels, a
  *  blank name is ignored. A rename stamps nothing: like a move to another
- *  folder it's catalogue metadata, so the preview isn't marked stale. */
+ *  folder it's catalogue metadata, so the preview isn't marked stale.
+ *
+ *  `unfiled`: the row sits in the block of visuals in no folder, which is
+ *  one click target (`UnfiledBlock`, as in the Data tab's rail). There only
+ *  the name opens the visual — the link is sized to its text and underlines
+ *  on hover — the row takes no hover highlight of its own, and a plain
+ *  click on the rest of it falls through to the block, which shows the
+ *  unfiled visuals. A cmd/ctrl- or shift-click anywhere on it still
+ *  selects (the row's handler prevents its default, which the block reads
+ *  as handled), and it still drags from anywhere. */
 const VisualTreeItem = ({
 	visual,
 	depth,
@@ -225,6 +240,7 @@ const VisualTreeItem = ({
 	onRename,
 	onDragStart,
 	dropHandlers,
+	unfiled = false,
 }: {
 	visual: Visual
 	depth: number
@@ -238,6 +254,7 @@ const VisualTreeItem = ({
 		onDragLeave: () => void
 		onDrop: (e: React.DragEvent) => void
 	}
+	unfiled?: boolean
 }) => {
 	const [editing, setEditing] = useState(false)
 	const [editName, setEditName] = useState(visual.name)
@@ -260,7 +277,9 @@ const VisualTreeItem = ({
 			className={`group/visualrow ${TREE_ROW} ${
 				isSelected
 					? "vc-nav-active"
-					: "hover:bg-stone-100 dark:hover:bg-stone-800 vc-text"
+					: unfiled
+						? "vc-text"
+						: "hover:bg-stone-100 dark:hover:bg-stone-800 vc-text"
 			}`}
 			style={{ paddingLeft: `${depth * 16 + 4}px` }}
 			data-selected={isSelected || undefined}
@@ -303,16 +322,29 @@ const VisualTreeItem = ({
 				</>
 			) : (
 				<>
-					{/* The link spans the chevron gutter too, so the whole
-					 *  row short of the pencil still opens the editor. */}
-					<OpenVisualLink
-						visual={visual}
-						className="flex min-w-0 flex-1 items-center gap-1"
-					>
-						<span className={ROW_CHEVRON_BOX} />
-						<span className="min-w-0 flex-1 truncate">{visual.name}</span>
-						{isTemplate(visual) && <TemplateChip />}
-					</OpenVisualLink>
+					{unfiled ? (
+						// Only the name is the link; the gutter, the chip and the
+						// space before the pencil fall through to the block.
+						<>
+							<span className={ROW_CHEVRON_BOX} />
+							<OpenVisualLink visual={visual} className={UNFILED_NAME}>
+								{visual.name}
+							</OpenVisualLink>
+							{isTemplate(visual) && <TemplateChip />}
+							<span className="min-w-0 flex-1" />
+						</>
+					) : (
+						// The link spans the chevron gutter too, so the whole
+						// row short of the pencil still opens the editor.
+						<OpenVisualLink
+							visual={visual}
+							className="flex min-w-0 flex-1 items-center gap-1"
+						>
+							<span className={ROW_CHEVRON_BOX} />
+							<span className="min-w-0 flex-1 truncate">{visual.name}</span>
+							{isTemplate(visual) && <TemplateChip />}
+						</OpenVisualLink>
+					)}
 					{/* Same pencil and reveal rule as the folder row's buttons:
 					 *  on hover, always on touch, and for a keyboard user who
 					 *  tabs onto it. */}
@@ -1325,20 +1357,25 @@ export const FolderTree = ({
 						{/* Visuals not assigned to any folder. Render flat below the
 						 *  folder tree (no indent) so they're discoverable from the
 						 *  same panel — otherwise an "in the root" visual lives only
-						 *  behind the "All visualizations" filter. The top margin sets
-						 *  them apart from the folder list (which ends on the pinned
-						 *  stock shelf). The block stretches over the panel's leftover
-						 *  space and tints on hover, so the whole "not in a folder"
-						 *  area reads as one click target (same shortcut as above). The
-						 *  faint dotted outline on hover (inset, so nothing shifts)
-						 *  shows the extent of that target. */}
+						 *  behind the "All visualizations" filter — under a quiet
+						 *  "Not in a folder" caption (a line of text, not a row). The
+						 *  top margin sets them apart from the folder list (which
+						 *  ends on the pinned stock shelf). The block is one click
+						 *  target (same shortcut as above), shared with the Data
+						 *  tab's rail (`UnfiledBlock`): a click anywhere in it, the
+						 *  caption and the empty part of a visual's row included,
+						 *  shows the unfiled visuals; only a control keeps its click
+						 *  — a name (which opens that visual), a pencil, a rename box
+						 *  — and so does a selecting cmd/ctrl- or shift-click. */}
 						{/* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- background shortcut, see above */}
 						<div
-							className="mt-3 min-h-8 shrink-0 grow rounded -outline-offset-1 hover:bg-stone-100 hover:outline-1 hover:outline-dotted hover:outline-stone-300 dark:hover:bg-stone-800 dark:hover:outline-stone-600"
+							className={UNFILED_BLOCK}
+							data-unfiled-area
 							onClick={(e) => {
-								if (e.target === e.currentTarget) onSelect(UNFILED_FOLDER_ID)
+								if (isUnfiledBlockClick(e)) onSelect(UNFILED_FOLDER_ID)
 							}}
 						>
+							{unfiledVisuals.length > 0 && <UnfiledCaption />}
 							{unfiledVisuals.map((v) => (
 								<VisualTreeItem
 									key={v.id}
@@ -1349,6 +1386,7 @@ export const FolderTree = ({
 									onRename={renameVisual}
 									onDragStart={onVisualDragStart(v.id)}
 									dropHandlers={rootContents.dropHandlers}
+									unfiled
 								/>
 							))}
 						</div>

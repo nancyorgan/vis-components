@@ -23,6 +23,7 @@ import { datasetContentHash, datasetsEqual } from "./datasetDedupe"
 import type { SeedBundle } from "./exampleSeed"
 import { loadUserDefaultThemeId, loadVisuals, mergeThumbnails } from "./storage"
 import { foldFlowNodeTitles } from "./foldFlowNodeTitles"
+import { remapImportedFrom } from "./importedFrom"
 import { structureVisualKeys } from "./savedKeyStructure"
 import {
 	clearLegacyAutoTickLabelAngle,
@@ -625,6 +626,7 @@ export const mergeBundleIntoLibrary = (
 	const index = indexDatasets(existing.datasets)
 	const datasetIdMap = new Map<string, string>()
 	const versionIdMap = new Map<string, string>()
+	const storedIncomingIds: string[] = []
 	let datasetsAdded = 0
 	for (const incoming of Object.values(bundle.datasets)) {
 		const duplicateId = findDuplicateIndexed(index, incoming)
@@ -644,7 +646,24 @@ export const mergeBundleIntoLibrary = (
 		datasets[id] = stored
 		addToIndex(index, stored)
 		datasetIdMap.set(incoming.id, id)
+		storedIncomingIds.push(id)
 		datasetsAdded++
+	}
+	// A version copied from another library data set (`importedFrom`) keeps
+	// the link only when that data set came along (repointed with it, deduped
+	// or not) and carries the version; otherwise the link is dropped, so it
+	// can't name one of the recipient's own data sets by coincidence.
+	for (const id of storedIncomingIds) {
+		const stored = datasets[id]
+		if (!stored) continue
+		datasets[id] = remapImportedFrom(stored, (ref) => {
+			const datasetId = datasetIdMap.get(ref.datasetId)
+			if (datasetId === undefined) return null
+			const versionId = versionIdMap.get(ref.versionId) ?? ref.versionId
+			return datasets[datasetId]?.versions.some((v) => v.id === versionId)
+				? { datasetId, versionId }
+				: null
+		})
 	}
 
 	// --- themes: match by id then by name, never overwrite -------------

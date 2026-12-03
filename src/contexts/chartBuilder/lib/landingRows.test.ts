@@ -408,4 +408,64 @@ describe("deriveLandingRows — the visual's own list of versions", () => {
 		expect(row.pinState).toBe("dangling")
 		expect(row.versionLabel).toContain("deleted")
 	})
+
+	/** A pinned published copy stays on its pin; when its visual draws
+	 *  another version, the row states which ("Published · chart draws v2"). */
+	describe("a pinned embed whose visual draws another version", () => {
+		const pinnedTo = (versionId: string, visual = visualA) =>
+			instanceRowOf(
+				deriveLandingRows(
+					[visual],
+					{
+						a: mkInstance({
+							id: "a",
+							visualId: visual.id,
+							versionId,
+							...publishFields,
+							publishedVersionId: versionId,
+						}),
+					},
+					{ "ds-cats": shared }
+				),
+				visual.id
+			)
+
+		it("labels the version the visual draws, by its place in the visual's list", () => {
+			const row = pinnedTo("dv-1")
+			expect(row.versionLabel).toBe("v1")
+			expect(row.publish!.drawnVersionLabel).toBe("v2")
+			expect(row.publish!.behind).toBe(false)
+		})
+
+		it("says nothing while the visual draws the pinned version", () => {
+			expect(pinnedTo("dv-3").publish!.drawnVersionLabel).toBeNull()
+			expect(pinnedTo("dv-1", { ...visualA, dataVersionId: "dv-1" }).publish!.drawnVersionLabel).toBeNull()
+		})
+
+		it("an unlisted pin still names what the visual draws; a dangling one says pin deleted instead", () => {
+			const unlisted = pinnedTo("dv-2")
+			expect(unlisted.versionLabel).toBe("unlisted version")
+			expect(unlisted.publish!.drawnVersionLabel).toBe("v2")
+			expect(pinnedTo("dv-gone").publish!.drawnVersionLabel).toBeNull()
+		})
+
+		it("never applies to a 'latest' embed", () => {
+			const rows = deriveLandingRows(
+				[visualA],
+				{
+					a: mkInstance({
+						id: "a",
+						visualId: "vis-a",
+						versionId: null,
+						...publishFields,
+						publishedVersionId: "dv-1",
+					}),
+				},
+				{ "ds-cats": shared }
+			)
+			const row = instanceRowOf(rows, "vis-a")
+			expect(row.publish!.drawnVersionLabel).toBeNull()
+			expect(row.publish!.behind).toBe(true)
+		})
+	})
 })

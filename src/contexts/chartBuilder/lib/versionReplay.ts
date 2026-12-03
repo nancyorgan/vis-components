@@ -1,10 +1,10 @@
-/** Replaying a working copy's functional changes onto a fresh import.
+/** Replaying a visual's functional changes onto a fresh import.
  *
  *  A reshape and a derived variable are functions of the data; a hand edit
  *  is a patch on particular cells. So when a fresher file of the same shape
- *  is uploaded as a new version of a working copy (2024 data → 2025 data),
- *  the upload is checked against the columns of the IMPORT the copy's
- *  changes descend from — not the latest version's — and, once appended,
+ *  is uploaded as a new version of a data set those changes were made in
+ *  (2024 data → 2025 data), the upload is checked against the columns of
+ *  the IMPORT the changes descend from — not the latest version's — and, once appended,
  *  every version a reshape or a derived variable made is re-done over it,
  *  in chain order, one new version per step; the hand-edited versions are
  *  skipped. A step whose inputs the fresh data lacks (a variable reading a
@@ -21,7 +21,9 @@
  *  - {@link previewImport}: the upload's compatibility verdict and the
  *    replay plan the Add-data dialog shows.
  *  The store side — appending the versions — is
- *  `store/appendImportVersion.ts`. */
+ *  `store/appendImportVersion.ts`. The same steps are re-done over new
+ *  data another visualization on the data set accepts (`lib/dataOffer.ts`,
+ *  `store/dataOffer.ts`). */
 
 import { filterRows, isFilterActive, type FieldFilter } from "./columnFilter"
 import { diffFields, isCompatible, type ColumnDiff } from "./datasetCompat"
@@ -436,7 +438,7 @@ export type ImportPreview = {
 
 /** Check an upload against a data set and plan what appending it does:
  *  compatibility is judged against the columns of the import the HEAD
- *  version's chain descends from (so a working copy's reshape or derived
+ *  version's chain descends from (so the chain's reshape or derived
  *  columns never make the original file "incompatible"), and the chain's
  *  functional steps are dry-run over the upload's columns. The additive rule
  *  is unchanged: net-new columns are allowed, dropped or retyped ones are

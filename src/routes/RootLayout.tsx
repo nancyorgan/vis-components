@@ -14,12 +14,13 @@ import { registerUserFonts } from "../contexts/chartBuilder/lib/fontRegistration
 import { userFontsAtom } from "../contexts/chartBuilder/store/atoms"
 import { TipHost } from "../tips/TipHost"
 
-/** Swallow file drops that miss the data drawer's drop zone. Without this, the
- * browser default (navigate to the file:// URL) replaces the app with what
- * looks like a generic "this file was downloaded" / error page. The data
- * drawer's own handler still runs (events bubble); we just ensure that drops
- * outside the drawer are not navigated to. We don't touch `dropEffect` so the
- * drawer can still show a "copy" cursor when drag passes over it. */
+/** Swallow file drops that miss the editor's drop zone (`useCsvFileDrop`, on
+ * the editor's root). Without this, the browser default (navigate to the
+ * file:// URL) replaces the app with what looks like a generic "this file was
+ * downloaded" / error page. The editor's own handler still runs (events
+ * bubble); we just ensure that drops elsewhere (the header, the library, a
+ * dialog) are not navigated to. We don't touch `dropEffect` so the editor can
+ * still show a "copy" cursor when a drag passes over it. */
 const useGlobalFileDropGuard = () => {
 	useEffect(() => {
 		const isFile = (e: DragEvent) =>

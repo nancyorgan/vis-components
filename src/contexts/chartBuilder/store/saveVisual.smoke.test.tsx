@@ -282,10 +282,11 @@ describe("useSaveVisual → useLoadVisual round-trip", () => {
 	})
 
 	it("re-stamps the version pin when the visual moves to another data set", async () => {
-		// A fork (first hand edit / reshape of a shared data set) rebinds the
-		// editor to a NEW data set with fresh version ids. The pin followed the
-		// visual, not the data set, so it named a version the new data set
-		// never had — and the export was refused on import.
+		// A visual rebound to a NEW data set (as a fork of a shared data set
+		// once did, back when the first hand edit or reshape forked a copy) has
+		// fresh version ids. The pin followed the visual, not the data set, so
+		// it named a version the new data set never had — and the export was
+		// refused on import.
 		const fields = [{ name: "a", inferredType: "quantitative" as const }]
 		const dsA = buildDatasetFixture({
 			id: "ds-a",

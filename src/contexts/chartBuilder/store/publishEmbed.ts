@@ -3,9 +3,11 @@
  *  `usePublishEmbed` assembles the whole payload from the store — the SAVED
  *  visual, the one dataset version the embed will draw, the theme it renders
  *  under, and the user-font faces the on-screen chart uses — PUTs it, and
- *  records the returned public URLs on the (visualId, versionId) embed
- *  instance. Republishing the same instance reuses its publishId, so the
- *  public URLs never change once copied. */
+ *  records the returned public URLs on the embed instance it published.
+ *  Republishing an instance reuses its publishId, so the public URLs never
+ *  change once copied — including when the publish changes the instance's
+ *  pin ("latest" ↔ a pinned version, or a pin moved): one link per chart,
+ *  its data setting changed in place. */
 
 import { useCallback } from "react"
 import { atom } from "jotai"
@@ -13,7 +15,13 @@ import { useAtomCallback } from "jotai/utils"
 
 import {
 	clearEmbedPublish,
+	instanceForPin,
+	isPinMismatchKept,
+	pinMismatchOf,
+	publishedLinksOf,
 	recordEmbedPublish,
+	recordEmbedPublishOn,
+	type PinMismatch,
 } from "../lib/embedInstances"
 import {
 	buildEmbedDataset,
@@ -42,18 +50,63 @@ import { announceUsage } from "../../../lib/usageEvents"
 import type { ExportSize } from "../lib/storage"
 import type { Visual } from "../lib/types"
 import { getStorageAdapter } from "../lib/storage/registry"
-import type { Dataset, SavedTheme } from "../lib/types"
+import type { Dataset, EmbedInstance, SavedTheme } from "../lib/types"
 import { visualVersionId } from "../lib/visualDataVersions"
 import { isTemplate } from "../lib/visualTrash"
 import { buildPublicEmbedPayload, type EmbedPart } from "../../../embedRuntime/payload"
 import {
+	currentDataVersionIdsAtom,
+	currentDatasetIdAtom,
+	currentVisualIdAtom,
 	datasetIndexAtom,
 	embedInstancesAtom,
 	exportSizesAtom,
+	keptPublishedPinsAtom,
+	loadedDatasetsAtom,
+	previewVersionIdAtom,
 	themeAtom,
 	themesAtom,
 	visualsAtom,
 } from "./atoms"
+
+/** One published link of the open visual, with how its pin stands against
+ *  the version the editor draws. */
+export type CurrentPublishedLink = {
+	link: EmbedInstance
+	/** Pinned to a version other than the one drawn (`pinMismatchOf` over
+	 *  the editor's draft list and pick); null otherwise. */
+	mismatch: PinMismatch | null
+	/** This user answered that mismatch "Keep it published" on this
+	 *  browser (`keptPublishedPinsAtom`), so its note stays away. */
+	kept: boolean
+}
+
+/** The open visual's published links, oldest first, each against the
+ *  version the editor draws — what the Publish tab and the header's
+ *  republish status slot say about pins. Empty for an unsaved visual. */
+export const currentPublishedLinksAtom = atom((get): CurrentPublishedLink[] => {
+	const visualId = get(currentVisualIdAtom)
+	if (visualId === null) return []
+	const links = publishedLinksOf(get(embedInstancesAtom), visualId)
+	if (links.length === 0) return []
+	const datasetId = get(currentDatasetIdAtom)
+	const dataset = datasetId
+		? (get(datasetIndexAtom)[datasetId] ?? get(loadedDatasetsAtom)[datasetId])
+		: undefined
+	const draft = {
+		dataVersionIds: get(currentDataVersionIdsAtom),
+		dataVersionId: get(previewVersionIdAtom),
+	}
+	const kept = get(keptPublishedPinsAtom)
+	return links.map((link) => {
+		const mismatch = pinMismatchOf(link, draft, dataset)
+		return {
+			link,
+			mismatch,
+			kept: mismatch !== null && isPinMismatchKept(kept, link.id, mismatch),
+		}
+	})
+})
 
 /** Where the publish pictures are captured from: a mounted embed (the
  *  Export dialog's preview iframe) laid out at `width` × `height` CSS px.
@@ -88,6 +141,12 @@ export type PublishEmbedArgs = {
 	 *  version the saved visual draws when it publishes (`visualVersionId`
 	 *  over its own list), not the data set's latest. */
 	versionId: string | null
+	/** The published link (embed instance) to publish. Its publishId — so
+	 *  its public URLs — is kept, and its pin is SET to `versionId`: this is
+	 *  how a link switches between "latest" and pinned, or moves its pin, in
+	 *  place. Absent: the visual's instance on `versionId` (a first publish,
+	 *  which creates it when there is none). */
+	instanceId?: string
 	/** Publish the chart/legend split files instead of the combined page. */
 	split: boolean
 	/** Inline the ZCTA boundary topology (ZIP-level maps). The caller decides
@@ -121,6 +180,21 @@ export const usePublishEmbed = () =>
 					throw new Error(
 						"Templates can't be published. Start a visualization from it first."
 					)
+				}
+
+				// The instance this publish lands on: the named link, or the
+				// visual's instance on this pin. Its publishId is reused, so a
+				// republish — even one that changes the pin — keeps the URLs.
+				const instances = get(embedInstancesAtom)
+				const target: EmbedInstance | undefined =
+					args.instanceId !== undefined
+						? instances[args.instanceId]
+						: instanceForPin(instances, args.visualId, args.versionId)
+				if (
+					args.instanceId !== undefined &&
+					(target === undefined || target.visualId !== args.visualId)
+				) {
+					throw new Error("This published link no longer exists.")
 				}
 
 				// The one dataset version the embed draws — the payload carries it
@@ -177,11 +251,7 @@ export const usePublishEmbed = () =>
 					? await loadZctaTopology().catch(() => undefined)
 					: undefined
 
-				const instances = get(embedInstancesAtom)
-				const existing = Object.values(instances).find(
-					(i) => i.visualId === args.visualId && i.versionId === args.versionId
-				)
-				const publishId = existing?.publishId ?? newPublishId()
+				const publishId = target?.publishId ?? newPublishId()
 				const parts: EmbedPart[] = args.split ? ["chart", "legend"] : ["full"]
 
 				// Only the columns the chart shows are published
@@ -254,16 +324,19 @@ export const usePublishEmbed = () =>
 
 				// Only a first publish is announced: republishing on every save
 				// would count one chart many times.
-				if (!existing?.publishId) announceUsage({ name: "publish" })
+				if (!target?.publishId) announceUsage({ name: "publish" })
 
+				const record = {
+					publishId,
+					publishedAt: Date.now(),
+					publishedParts: parts,
+					publishedUrls: urls,
+					publishedVersionId,
+				}
 				set(embedInstancesAtom, (prev) =>
-					recordEmbedPublish(prev, args.visualId, args.versionId, {
-						publishId,
-						publishedAt: Date.now(),
-						publishedParts: parts,
-						publishedUrls: urls,
-						publishedVersionId,
-					})
+					target
+						? recordEmbedPublishOn(prev, target, args.versionId, record)
+						: recordEmbedPublish(prev, args.visualId, args.versionId, record)
 				)
 				return urls
 			},

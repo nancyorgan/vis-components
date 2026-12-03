@@ -35,6 +35,7 @@ type VersionLike = {
 	id: string
 	editedFrom?: string
 	transform?: VersionTransform
+	importedFrom?: { datasetId: string; versionId: string }
 }
 
 const quoted = (name: string) => `“${name}”`
@@ -43,11 +44,19 @@ const quotedNames = (vars: readonly DerivedVariable[]) =>
 
 /** What the version list says after a version's file name: how the
  *  version came to be. Null for an imported version (an upload or a
- *  paste) — nothing to add. */
+ *  paste) — nothing to add — except one copied from another data set in
+ *  the data library (`importedFrom`), which reads `from “<its name>”`
+ *  while that data set is still there: pass `datasetName` (id → name,
+ *  undefined when gone) to say so; without it such a version reads as
+ *  any import. */
 export const describeVersionOrigin = (
-	v: Pick<VersionLike, "editedFrom" | "transform">
+	v: Pick<VersionLike, "editedFrom" | "transform" | "importedFrom">,
+	datasetName?: (datasetId: string) => string | undefined
 ): string | null => {
-	if (v.editedFrom === undefined) return null
+	if (v.editedFrom === undefined) {
+		const sourceName = v.importedFrom && datasetName?.(v.importedFrom.datasetId)
+		return sourceName ? `from ${quoted(sourceName)}` : null
+	}
 	const t = v.transform
 	if (!t) return "edited by hand"
 	const parts: string[] = []

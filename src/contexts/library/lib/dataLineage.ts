@@ -11,7 +11,9 @@ const latestVersionOf = (meta: DatasetMeta) =>
 
 /** Data set id → the id of the data set it was made from.
  *
- *  A copy forked since lineage was recorded names its source
+ *  Copies were forked off imported data by its first change before every
+ *  change appended a version instead; no new ones are made. A copy forked
+ *  after lineage was recorded names its source
  *  (`Dataset.derivedFrom`). An older copy doesn't, but its first version is
  *  a copy of the source's version — same file name, upload time and row
  *  count — so it is matched on that, to an OLDER data set (which also rules

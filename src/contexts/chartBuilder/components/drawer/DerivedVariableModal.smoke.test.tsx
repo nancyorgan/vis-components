@@ -12,6 +12,7 @@ import {
 } from "../../lib/derivedVariables"
 import type { Dataset, Field } from "../../lib/types"
 import {
+	currentDataVersionIdsAtom,
 	currentDatasetIdAtom,
 	currentDerivedVariablesAtom,
 	derivedVariableEditorAtom,
@@ -471,11 +472,12 @@ describe("DerivedVariableModal", () => {
 		expect(utils.queryByLabelText("Rule 2 left side")).toBeNull()
 	})
 
-	it("saves a new variable as a new data set, the column stored and marked derived", async () => {
+	it("saves a new variable as a new version for this visualization, the column stored and marked derived", async () => {
 		const utils = mount({ mode: "new" })
-		expect(utils.baseElement.textContent).toContain("creates a new data set altogether")
-		const name = utils.getByLabelText("Data set name") as HTMLInputElement
-		expect(name.value).toBe("derived (edited)")
+		expect(utils.baseElement.textContent).toContain(
+			"Saving adds a new version to this visualization with the new column"
+		)
+		expect(utils.queryByLabelText("Data set name")).toBeNull()
 		fireEvent.change(utils.getByLabelText("Name"), { target: { value: "doubled" } })
 		fireEvent.change(utils.getByPlaceholderText("{Sales} / {Count}"), {
 			target: { value: "{sales} * 2" },
@@ -483,12 +485,18 @@ describe("DerivedVariableModal", () => {
 		fireEvent.click(utils.getByRole("button", { name: "Save" }))
 
 		const store = utils.store()
-		await waitFor(() => expect(store.get(currentDatasetIdAtom)).not.toBe(ID))
-		const forked = store.get(loadedDatasetsAtom)[store.get(currentDatasetIdAtom)!]!
-		expect(forked.name).toBe("derived (edited)")
-		expect(forked.fields.map((f) => f.name)).toEqual(["region", "sales", "doubled"])
-		const v2 = forked.versions[1]!
+		await waitFor(() =>
+			expect(store.get(loadedDatasetsAtom)[ID]!.versions).toHaveLength(2)
+		)
+		// Appended to the data set the visual is on; no data set is forked.
+		expect(store.get(currentDatasetIdAtom)).toBe(ID)
+		const ds = store.get(loadedDatasetsAtom)[ID]!
+		expect(ds.name).toBe("derived")
+		expect(ds.fields.map((f) => f.name)).toEqual(["region", "sales", "doubled"])
+		const v2 = ds.versions[1]!
 		expect(v2.filename).toBe("Derived data")
+		expect(v2.scoped).toBe(true)
+		expect(store.get(currentDataVersionIdsAtom)).toEqual([ds.versions[0]!.id, v2.id])
 		expect(v2.transform?.added?.[0]).toMatchObject({ name: "doubled", math: { formula: "{sales} * 2" } })
 		expect(v2.rows).toEqual([
 			{ region: "West", sales: "10", doubled: "20" },
@@ -497,7 +505,6 @@ describe("DerivedVariableModal", () => {
 		// Nothing lands in the live config; the popup closed.
 		expect(store.get(currentDerivedVariablesAtom)).toEqual(DEFAULT_DERIVED_VARIABLES_CONFIG)
 		expect(store.get(derivedVariableEditorAtom)).toBeNull()
-		expect(store.get(loadedDatasetsAtom)[ID]).toEqual(buildDataset())
 	})
 
 	it("edits a stored column: pre-fills from the version that made it and recomputes it as a new version", async () => {
@@ -514,7 +521,9 @@ describe("DerivedVariableModal", () => {
 		expect(utils.getByRole("group", { name: "Insert variable" }).textContent).toBe(
 			"regionsales"
 		)
-		expect(utils.baseElement.textContent).toContain("adds a new version of this data set")
+		expect(utils.baseElement.textContent).toContain(
+			"Saving adds a new version to this visualization with the recomputed column"
+		)
 		fireEvent.change(utils.getByPlaceholderText("{Sales} / {Count}"), {
 			target: { value: "{sales} * 3" },
 		})

@@ -1,8 +1,8 @@
-import { useEffect, useId, useMemo, useRef, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { useNavigate } from "@tanstack/react-router"
 import { useAtom, useAtomValue, useSetAtom } from "jotai"
 import { describeAddedColumns, describeDiff } from "../../lib/datasetCompat"
-import { findDuplicateByHash, withFreshContentHash } from "../../lib/datasetDedupe"
+import { findDuplicateByHash } from "../../lib/datasetDedupe"
 import { downloadDatasetCsv } from "../../lib/downloadDataset"
 import { nameCollides } from "../../lib/nameUniqueness"
 import {
@@ -15,7 +15,6 @@ import {
 	currentDrawnVersionIdAtom,
 	currentVisualNameAtom,
 	datasetIndexAtom,
-	mutateDatasetBodyAtom,
 	pasteDataDialogAtom,
 	pendingUploadAtom,
 	uploadNoticeAtom,
@@ -24,6 +23,7 @@ import {
 	useAppendImportVersion,
 	type AppendImportResult,
 } from "../../store/appendImportVersion"
+import { useOfferNewDataToOtherVisuals } from "../../store/dataOffer"
 import { useResetVisual, useSaveVisual } from "../../store/saveVisual"
 import {
 	useCreateNewDataset,
@@ -48,6 +48,7 @@ import { Modal } from "../../../../components/ui/Modal"
 import { Radio } from "../../../../components/ui/RadioGroup"
 import { useSplitMenu } from "../../../../components/ui/useSplitMenu"
 import { AddFromDataLibraryModal } from "../AddFromDataLibraryModal"
+import { DatasetNameEditor } from "../DatasetNameEditor"
 
 type Mode = "addVersion" | "newVisualization"
 
@@ -56,8 +57,8 @@ export const DataUpload = () => {
 	const currentDataset = useCurrentDatasetView()
 	// The upload button is a split button like the editor's Save: the main
 	// segment opens the file picker, the arrow the other ways to add data —
-	// the Paste data dialog (mounted once, by the data tray) and, with a data
-	// set bound, the data library picker.
+	// the Paste data dialog (mounted once, by the data tray) and the data
+	// library picker.
 	const {
 		open: menuOpen,
 		setOpen: setMenuOpen,
@@ -128,23 +129,22 @@ export const DataUpload = () => {
 								Cells copied from a spreadsheet, or comma- or tab-separated text.
 							</div>
 						</button>
-						{currentDataset && (
-							<button
-								type="button"
-								role="menuitem"
-								onClick={() => {
-									setMenuOpen(false)
-									setLibraryPickerOpen(true)
-								}}
-								className={MENU_ITEM_DIVIDED}
-							>
-								<div className={MENU_TITLE}>Pick from the data library…</div>
-								<div className={MENU_HINT}>
-									Data stored for {currentDataset.name} that this visualization
-									doesn&rsquo;t hold.
-								</div>
-							</button>
-						)}
+						{/* With or without a data set bound: with none, a pick binds
+						 *  the visualization to the data set picked. */}
+						<button
+							type="button"
+							role="menuitem"
+							onClick={() => {
+								setMenuOpen(false)
+								setLibraryPickerOpen(true)
+							}}
+							className={MENU_ITEM_DIVIDED}
+						>
+							<div className={MENU_TITLE}>Pick from the data library…</div>
+							<div className={MENU_HINT}>
+								Data you&rsquo;ve stored in the data library.
+							</div>
+						</button>
 					</div>
 				)}
 			</div>
@@ -228,125 +228,15 @@ export const DataUpload = () => {
 	)
 }
 
-/** Click-to-edit rename control for the bound data set — the same hover-
- *  pencil affordance the Fields panel gives a column. Enter/blur commits,
- *  Escape cancels, and an emptied box cancels too (a data set always has a
- *  name). Same-named data sets are allowed — the id is the identity — so a
- *  name another data set already carries only warns while typing. The rename
- *  goes through `mutateDatasetBodyAtom` (which loads the body first when this
- *  session only holds the lazy per-version rows) and refreshes the content
- *  hash, which covers the name: a stale hash would make the next upload of
- *  this file under its new name miss the reuse hint. The index derives from
- *  the loaded body, so the library table/grid and the version badge pick the
- *  new name up without any further write. */
-const DatasetNameEditor = ({ id, name }: { id: string; name: string }) => {
-	const mutateDatasetBody = useSetAtom(mutateDatasetBodyAtom)
-	const datasetIndex = useAtomValue(datasetIndexAtom)
-	const [editing, setEditing] = useState(false)
-	const [draft, setDraft] = useState(name)
-	const [error, setError] = useState<string | null>(null)
-	const noteId = useId()
-	const collides =
-		editing && nameCollides(draft, Object.values(datasetIndex), id)
-
-	const startEditing = () => {
-		setDraft(name)
-		setError(null)
-		setEditing(true)
-	}
-
-	const cancel = () => {
-		setDraft(name)
-		setError(null)
-		setEditing(false)
-	}
-
-	const commit = async () => {
-		const trimmed = draft.trim()
-		if (trimmed === "" || trimmed === name) {
-			cancel()
-			return
-		}
-		try {
-			const found = await mutateDatasetBody(id, (d) =>
-				withFreshContentHash({ ...d, name: trimmed })
-			)
-			if (!found) throw new Error("dataset not found")
-			setError(null)
-			setEditing(false)
-		} catch {
-			setError(
-				"Couldn't load this data set to rename it. Check your connection and try again."
-			)
-		}
-	}
-
-	if (!editing) {
-		return (
-			<button
-				type="button"
-				onClick={startEditing}
-				title="Rename"
-				aria-label={`${name} — rename data set`}
-				className="group -mt-0.5 flex w-full min-w-0 items-center gap-1 py-0.5 text-left font-medium vc-text"
-			>
-				<span className="min-w-0 truncate">{name}</span>
-				<svg
-					viewBox="0 0 16 16"
-					width={11}
-					height={11}
-					aria-hidden
-					className="flex-shrink-0 opacity-0 group-hover:opacity-100 vc-muted"
-				>
-					<path
-						d="M11.7 1.6l2.7 2.7-9.2 9.2-3.4.7.7-3.4 9.2-9.2z"
-						fill="currentColor"
-					/>
-				</svg>
-			</button>
-		)
-	}
-
-	return (
-		<div className="flex min-w-0 flex-col gap-0.5">
-			<input
-				type="text"
-				value={draft}
-				onChange={(e) => setDraft(e.target.value)}
-				onBlur={() => void commit()}
-				onKeyDown={(e) => {
-					if (e.key === "Enter") void commit()
-					if (e.key === "Escape") cancel()
-				}}
-				aria-label="New data set name"
-				aria-invalid={error ? true : undefined}
-				aria-describedby={collides || error ? noteId : undefined}
-				// eslint-disable-next-line jsx-a11y/no-autofocus -- initial focus for the inline rename editor the user just opened
-				autoFocus
-				onFocus={(e) => e.target.select()}
-				className="vc-focus-ring min-w-0 rounded border border-blue-400 bg-white px-1 py-0 text-sm font-medium dark:bg-stone-900 vc-text"
-			/>
-			<div id={noteId} className="contents">
-				{collides && (
-					<p className="text-xs text-amber-800 dark:text-amber-300">
-						A data set named &ldquo;{draft.trim()}&rdquo; already exists.
-					</p>
-				)}
-				{error && (
-					<p className="text-xs text-red-700 dark:text-red-300">{error}</p>
-				)}
-			</div>
-		</div>
-	)
-}
-
 /** Two-option prompt that appears when a CSV is uploaded into an open Visual.
  * The user picks between adding the upload as a new data version for THIS
  * visualization (it joins this visual's own list; no other visual on the
  * data set changes) and starting a fresh visualization that saves the
  * current one to the library. `onAdded` hears every successful add — its
  * `reused` says the upload was an exact copy of stored data and was put on
- * the list without being stored again. */
+ * the list without being stored again. After an add, the other
+ * visualizations on the data set that could take the file are offered it
+ * ("Update other visualizations?", `store/dataOffer.ts`). */
 const UploadPromptModal = ({
 	onAdded,
 }: {
@@ -360,6 +250,7 @@ const UploadPromptModal = ({
 	const drawnVersionId = useAtomValue(currentDrawnVersionIdAtom)
 	const currentVisualName = useAtomValue(currentVisualNameAtom)
 	const appendImport = useAppendImportVersion()
+	const offerToOtherVisuals = useOfferNewDataToOtherVisuals()
 	const createNewDataset = useCreateNewDataset()
 	const saveVisual = useSaveVisual()
 	const resetVisual = useResetVisual()
@@ -444,18 +335,20 @@ const UploadPromptModal = ({
 	// copy's reshape and derived variables over it (`appendImportVersion`);
 	// the versions made join this visual's list and it draws the last of
 	// them. An exact copy of a stored import appends nothing — that version
-	// joins the list instead (`reused`).
+	// joins the list instead (`reused`). Resolves to the raw import's version
+	// id — what the other visualizations are offered, not the replayed tip —
+	// or null when nothing was added.
 	const appendVersion = async (
 		parsed: NonNullable<typeof pending>
-	): Promise<boolean> => {
-		if (!currentDatasetMeta) return false
+	): Promise<string | null> => {
+		if (!currentDatasetMeta) return null
 		const result = await appendImport(currentDatasetMeta.id, parsed)
 		if (!result.ok) {
 			setConfirmError(result.error)
-			return false
+			return null
 		}
 		onAdded(result)
-		return true
+		return result.importedVersionId
 	}
 
 	const startNewVisualization = async (parsed: NonNullable<typeof pending>) => {
@@ -475,10 +368,13 @@ const UploadPromptModal = ({
 	const onConfirm = async () => {
 		if (!pending) return
 		setConfirmError(null)
+		let added: { datasetId: string; versionId: string } | null = null
 		try {
 			if (mode === "addVersion") {
 				if (!currentDatasetMeta || !compatible) return
-				if (!(await appendVersion(pending))) return
+				const versionId = await appendVersion(pending)
+				if (!versionId) return
+				added = { datasetId: currentDatasetMeta.id, versionId }
 			} else {
 				if (!newName.trim()) return
 				await startNewVisualization(pending)
@@ -496,6 +392,15 @@ const UploadPromptModal = ({
 			return
 		}
 		setPending(null)
+		// A new file in this visualization: the other visualizations on the
+		// data set that could take it are offered it (`store/dataOffer.ts`),
+		// once this dialog has closed.
+		if (added)
+			offerToOtherVisuals({
+				...added,
+				kind: "import",
+				fromVersionId: drawnVersionId,
+			})
 	}
 
 	return (

@@ -278,14 +278,18 @@ describe("LibraryPage data tab", () => {
 		)
 		const dialog = screen.getByRole("dialog")
 		expect(dialog.textContent).toContain("1 rows × 2 columns")
-		expect(dialog.textContent).toContain("Used by 1 visualization")
+		const usedBy = within(dialog).getByRole("list", { name: "Used by" })
+		expect(within(usedBy).getByRole("link", { name: "Chart" }).getAttribute("href")).toBe(
+			"/editor/Chart"
+		)
 		expect(
 			within(dialog).getByText("New visualization").closest("a")!.getAttribute("href")
 		).toBe("/editor/new?datasetId=ds-copy")
-		// In use, so it can't go to the trash.
-		expect(
-			within(dialog).queryByRole("button", { name: "Move to trash" })
-		).toBeNull()
+		// In use, so it can't go to the trash — and the menu says why.
+		fireEvent.click(within(dialog).getByRole("button", { name: "More" }))
+		const trash = within(dialog).getByRole("menuitem", { name: "Move data set to trash" })
+		expect(trash.getAttribute("aria-disabled")).toBe("true")
+		expect(trash.textContent).toContain("A visualization uses this data set.")
 		expect(within(dialog).getByRole("grid")).toBeTruthy()
 	})
 
@@ -360,15 +364,16 @@ describe("LibraryPage data tab", () => {
 			</TestProvider>
 		)
 		const tree = screen.getByTestId("data-folder-tree")
+		// No visualization holds either version.
 		expect(
 			[...tree.querySelectorAll("[data-version-row]")].map((el) => el.textContent)
-		).toEqual(["v1 · trend.csv", "v2 · edited by hand"])
+		).toEqual(["v1 · trend.csv · unused", "v2 · edited by hand · unused"])
 		// The single-version data set lists none.
-		fireEvent.click(within(tree).getByText("v1 · trend.csv"))
+		fireEvent.click(within(tree).getByText("v1 · trend.csv · unused"))
 		const dialog = screen.getByRole("dialog")
 		expect(dialog.textContent).toContain("1 rows × 2 columns")
 		expect(
-			(within(dialog).getByLabelText("Version shown") as HTMLSelectElement).value
+			(within(dialog).getByLabelText("Version") as HTMLSelectElement).value
 		).toBe("h1")
 	})
 
@@ -405,7 +410,11 @@ describe("LibraryPage data tab", () => {
 			</TestProvider>
 		)
 		fireEvent.click(screen.getByLabelText("Select all listed data sets"))
-		// The button counts what it will move; nothing else is said.
+		// The button counts what it will move, and says beside it, on
+		// screen, which one stays.
+		expect(
+			screen.getByText("1 stock data set stays on its shelf.").className
+		).toContain("vc-muted")
 		fireEvent.click(screen.getByRole("button", { name: "Move 1…" }))
 		const dialog = screen.getByRole("dialog")
 		expect(dialog.textContent).toContain("Move 1 data set")
@@ -425,11 +434,19 @@ describe("LibraryPage data tab", () => {
 		mountData({ kind: "data" }, [])
 		const table = screen.getByTestId("data-table")
 		fireEvent.click(within(table).getByLabelText("Select sales (edited)"))
-		expect(
-			(screen.getByRole("button", { name: "Move to trash" }) as HTMLButtonElement)
-				.disabled
-		).toBe(true)
+		const trashButton = screen.getByRole("button", { name: "Move to trash" })
+		expect((trashButton as HTMLButtonElement).disabled).toBe(true)
+		// Off, so it says why beside it — on screen, not on hover.
+		const reason = "Used by a visualization, so it can't go to the trash."
+		expect(screen.getByText(reason).className).toContain("vc-muted")
+		expect(trashButton.closest("[title]")).toBeNull()
 		fireEvent.click(within(table).getByLabelText("Select sales"))
+		// Part of the selection can go: the label counts it, and muted text
+		// beside it says which stays.
+		expect(screen.queryByText(reason)).toBeNull()
+		const stays = screen.getByText("1 of these is used by a visualization and will stay.")
+		expect(stays.className).toContain("vc-muted")
+		expect(stays.hasAttribute("title")).toBe(false)
 		fireEvent.click(screen.getByRole("button", { name: "Move 1 to trash" }))
 		expect(within(table).queryByText("sales")).toBeNull()
 		expect(within(table).getByText("sales (edited)")).toBeTruthy()
@@ -440,6 +457,85 @@ describe("LibraryPage data tab", () => {
 		fireEvent.click(within(trash).getByRole("button", { name: "Restore" }))
 		expect(trash.textContent).toContain("Restored “sales” to Not in a folder.")
 		expect(within(screen.getByTestId("data-table")).getByText("sales")).toBeTruthy()
+	})
+
+	it("counts beside each action the checked data sets it leaves where they are", () => {
+		setStockFolders([
+			{ id: "fl-stock", name: "Stock Examples", parentId: null, createdAt: 1 },
+		])
+		const ds = (id: string) =>
+			buildDataset({
+				id,
+				name: id,
+				fields: imported.fields,
+				versions: [
+					{ id: `${id}-v1`, filename: `${id}.csv`, rows: [{ city: "A", sales: "1" }], createdAt: 1 },
+				],
+			})
+		router.search = { kind: "data" }
+		render(
+			<TestProvider
+				initializeState={(s) => {
+					s.set(foldersAtom, [
+						{ id: "fl-stock", name: "Stock Examples", parentId: null, createdAt: 1 },
+					])
+					s.set(visualsAtom, [
+						mkVisual("Example 1", { datasetId: "ds-a", folderId: "fl-stock" }),
+						mkVisual("Example 2", { datasetId: "ds-b", folderId: "fl-stock" }),
+						mkVisual("Mine", { datasetId: "ds-c" }),
+					])
+					s.set(
+						loadedDatasetsAtom,
+						Object.fromEntries(["ds-a", "ds-b", "ds-c", "ds-d"].map((id) => [id, ds(id)]))
+					)
+					s.set(dataFoldersAtom, [
+						{
+							id: "fl-data",
+							name: "Mine",
+							parentId: null,
+							createdAt: 1,
+							kind: "data",
+							datasetIds: [],
+						},
+					])
+				}}
+			>
+				<LibraryPage />
+			</TestProvider>
+		)
+		fireEvent.click(screen.getByLabelText("Select all listed data sets"))
+		expect(screen.getByRole("button", { name: "Move 2…" })).toBeTruthy()
+		expect(
+			screen.getByText("2 stock data sets stay on their shelf.").className
+		).toContain("vc-muted")
+		expect(screen.getByRole("button", { name: "Move 1 to trash" })).toBeTruthy()
+		expect(
+			screen.getByText("3 of these are used by a visualization and will stay.").className
+		).toContain("vc-muted")
+		clearStockFolders()
+	})
+
+	it("with no data folder, Move… is off and says why beside it", () => {
+		router.search = { kind: "data" }
+		render(
+			<TestProvider
+				initializeState={(s) => {
+					s.set(visualsAtom, [])
+					s.set(loadedDatasetsAtom, { [imported.id]: imported })
+				}}
+			>
+				<LibraryPage />
+			</TestProvider>
+		)
+		fireEvent.click(within(screen.getByTestId("data-table")).getByLabelText("Select sales"))
+		const move = screen.getByRole("button", { name: "Move…" }) as HTMLButtonElement
+		expect(move.disabled).toBe(true)
+		expect(move.closest("[title]")).toBeNull()
+		expect(
+			screen.getByText("Make a folder with the + in the left menu first.").className
+		).toContain("vc-muted")
+		// Nothing uses it, so it can go to the trash: no reason there.
+		expect(screen.queryByText(/can't go to the trash/)).toBeNull()
 	})
 
 	it("a duplicate is a data set of the user's own, filed where they pick", async () => {

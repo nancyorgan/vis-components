@@ -192,7 +192,7 @@ describe("describeDiff", () => {
 	it("omits added columns from the blocking explanation", () => {
 		const diff = diffFields([q("x"), q("y")], [q("x"), q("z")])
 		// `y` dropped (blocking), `z` added (not blocking)
-		expect(describeDiff(diff)).toBe("missing column: `y`")
+		expect(describeDiff(diff)).toBe("missing column: “y”")
 	})
 })
 
@@ -294,12 +294,12 @@ describe("describeAddedColumns", () => {
 	it("lists a single added column", () => {
 		expect(
 			describeAddedColumns(diffFields([q("x")], [q("x"), q("y")]))
-		).toBe("Adds 1 new column: `y`.")
+		).toBe("Adds 1 new column: “y”.")
 	})
 
 	it("lists multiple added columns", () => {
 		expect(
 			describeAddedColumns(diffFields([q("x")], [q("x"), q("y"), q("z")]))
-		).toBe("Adds 2 new columns: `y`, `z`.")
+		).toBe("Adds 2 new columns: “y”, “z”.")
 	})
 })

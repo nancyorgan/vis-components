@@ -14,6 +14,7 @@ import {
 } from "../store/atoms"
 import type { TestStore } from "../../../testSupport/TestProvider"
 
+import { formatVersionTime } from "./AddFromDataLibraryModal"
 import { VersionBadge } from "./VersionBadge"
 
 /** The version badge after a hand edit: it reads the edited copy's version
@@ -127,35 +128,49 @@ const buttonIn = (li: Element | undefined, label: string): HTMLButtonElement => 
 	return btn
 }
 
+/** A row's label, as its pick button (the row's first button) shows it:
+ *  the bold name line, then the muted detail line. */
+const rowLabel = (li: Element | undefined): [string, string] => {
+	const lines = li?.querySelector("button")?.children
+	return [lines?.[0]?.textContent ?? "", lines?.[1]?.textContent ?? ""]
+}
+
+/** The popover header's line for the entry in use. */
+const inUseLine = () =>
+	screen.getByTestId("version-badge").parentElement?.querySelector(".text-xs")
+		?.textContent
+
 describe("VersionBadge with a hand-edited version", () => {
-	it("counts the copy's versions and tags the edited one in the popover", () => {
+	it("counts the copy's versions and leads the edited one's row with what made it", () => {
 		mount()
 		const badge = screen.getByTestId("version-badge")
 		expect(badge.textContent).toContain("sales (edited)")
 		expect(badge.textContent).toContain("v2 of 2 · latest")
 
 		fireEvent.click(badge)
-		const items = [...document.querySelectorAll("li")].map(
-			(li) => li.textContent
-		)
-		expect(items).toHaveLength(2)
-		expect(items[0]).toContain("Edited data · edited by hand")
-		expect(items[1]).toContain("sales.csv")
-		expect(items[1]).not.toContain("edited by hand")
+		expect(rows()).toHaveLength(2)
+		expect(rowLabel(rows()[0])).toEqual([
+			"edited by hand",
+			`2 of 2 · latest · ${formatVersionTime(1)}`,
+		])
+		expect(rowLabel(rows()[1])).toEqual(["sales.csv", `1 of 2 · ${formatVersionTime(0)}`])
+		expect(rows()[1]?.textContent).not.toContain("edited by hand")
 	})
 
-	it("tags reshaped and derived versions with what made them", () => {
+	it("leads reshaped and derived versions' rows with what made them", () => {
 		mount(computed)
 		const badge = screen.getByTestId("version-badge")
 		expect(badge.textContent).toContain("v3 of 3 · latest")
 		fireEvent.click(badge)
-		const items = [...document.querySelectorAll("li")].map((li) => li.textContent)
-		expect(items[0]).toContain("Derived data · added “double”")
-		expect(items[1]).toContain("Reshaped data · reshaped (wide → long)")
-		expect(items[2]).toContain("sales.csv")
-		expect(items[2]).not.toContain("·  ")
+		expect(rows().map((li) => rowLabel(li)[0])).toEqual([
+			"added “double”",
+			"reshaped (wide → long)",
+			"sales.csv",
+		])
+		expect(rowLabel(rows()[2])[1]).toBe(`1 of 3 · ${formatVersionTime(0)}`)
+		// The header names the entry in use the same way, in the same order.
+		expect(inUseLine()).toBe(`added “double” · 3 of 3 · latest · ${formatVersionTime(2)}`)
 	})
-
 })
 
 /** A data set three visuals share: v1 it was created with (unscoped), v2
@@ -195,14 +210,24 @@ describe("VersionBadge lists the visual's own entries", () => {
 		const badge = screen.getByTestId("version-badge")
 		expect(badge.textContent).toContain("v2 of 2 · latest")
 		fireEvent.click(badge)
-		const items = rows().map((li) => li.textContent)
-		expect(items).toHaveLength(2)
-		// v3 of the data set is this visual's second entry.
-		expect(items[0]).toMatch(/^v2latest/)
-		expect(items[0]).toContain("2025.csv")
-		expect(items[1]).toMatch(/^v1/)
-		expect(items[1]).toContain("2024.csv")
+		expect(rows()).toHaveLength(2)
+		// v3 of the data set is this visual's second entry: the row leads
+		// with its file name, its place in the list after it.
+		expect(rowLabel(rows()[0])).toEqual([
+			"2025.csv",
+			`2 of 2 · latest · ${formatVersionTime(2)}`,
+		])
+		expect(rowLabel(rows()[1])).toEqual(["2024.csv", `1 of 2 · ${formatVersionTime(0)}`])
+		expect(inUseLine()).toBe(`2025.csv · 2 of 2 · latest · ${formatVersionTime(2)}`)
 		expect(document.body.textContent).not.toContain("theirs.csv")
+	})
+
+	it("the header's line ends with the note of the entry in use", () => {
+		mount(shared, "v2", (s) => s.set(currentDataVersionIdsAtom, ["v1", "v2", "v3"]))
+		fireEvent.click(screen.getByTestId("version-badge"))
+		expect(inUseLine()).toBe(
+			`theirs.csv · 2 of 3 · ${formatVersionTime(1)} · Added by the other chart`
+		)
 	})
 
 	it("a visual with no list holds only the unscoped versions", () => {
@@ -228,16 +253,27 @@ describe("VersionBadge lists the visual's own entries", () => {
 })
 
 describe("VersionBadge Remove", () => {
+	it("is on every row, the drawn one included, and on none with one entry", () => {
+		mountShared()
+		fireEvent.click(screen.getByTestId("version-badge"))
+		// Always shown, not revealed on hover.
+		for (const li of rows()) expect(buttonIn(li, "Remove").className).not.toMatch(/opacity-0/)
+		cleanup()
+
+		mount(shared)
+		fireEvent.click(screen.getByTestId("version-badge"))
+		expect(rows()).toHaveLength(1)
+		expect(() => buttonIn(rows()[0], "Remove")).toThrow()
+	})
+
 	it("takes the entry off this visual's list and leaves the data set's versions", () => {
 		const confirm = vi.fn(() => true)
 		vi.stubGlobal("confirm", confirm)
 		const { store } = mountShared()
 		fireEvent.click(screen.getByTestId("version-badge"))
-		// The drawn entry (v3, shown as v2) offers no Remove.
-		expect(() => buttonIn(rows()[0], "Remove")).toThrow()
 		fireEvent.click(buttonIn(rows()[1], "Remove"))
 		expect(confirm).toHaveBeenLastCalledWith(
-			"Remove v1 from this visualization? Other visualizations are not affected, and the data stays in the data library."
+			"Remove “2024.csv” (1 of 2) from this visualization? Other visualizations are not affected, and the data stays in the data library."
 		)
 		expect(store.get(currentDataVersionIdsAtom)).toEqual(["v3"])
 		expect(store.get(loadedDatasetsAtom)[ID]!.versions.map((v) => v.id)).toEqual([
@@ -248,6 +284,40 @@ describe("VersionBadge Remove", () => {
 		// One entry left: nothing to remove.
 		expect(rows()).toHaveLength(1)
 		expect(() => buttonIn(rows()[0], "Remove")).toThrow()
+	})
+
+	it("removing the entry shown draws the last one remaining, and the confirm names it", () => {
+		const confirm = vi.fn(() => true)
+		vi.stubGlobal("confirm", confirm)
+		const { store } = mountShared()
+		fireEvent.click(screen.getByTestId("version-badge"))
+		// The drawn entry is the last (v3 of the data set, 2 of 2 here).
+		fireEvent.click(buttonIn(rows()[0], "Remove"))
+		expect(confirm).toHaveBeenLastCalledWith(
+			"Remove “2025.csv” (2 of 2) from this visualization? It is the version shown; the visualization will show “2024.csv” (1 of 2) instead. Other visualizations are not affected, and the data stays in the data library."
+		)
+		expect(store.get(currentDataVersionIdsAtom)).toEqual(["v1"])
+		expect(store.get(previewVersionIdAtom)).toBeNull()
+		expect(screen.getByTestId("version-badge").textContent).toContain("v1 of 1 · latest")
+		expect(rows()).toHaveLength(1)
+		expect(rowLabel(rows()[0])[0]).toBe("2024.csv")
+	})
+
+	it("removing a picked entry that is shown lands on the last entry", () => {
+		const confirm = vi.fn(() => true)
+		vi.stubGlobal("confirm", confirm)
+		const { store } = mount(shared, "v1", (s) =>
+			s.set(currentDataVersionIdsAtom, ["v1", "v2", "v3"])
+		)
+		expect(screen.getByTestId("version-badge").textContent).toContain("v1 of 3")
+		fireEvent.click(screen.getByTestId("version-badge"))
+		fireEvent.click(buttonIn(rows()[2], "Remove"))
+		expect(confirm).toHaveBeenLastCalledWith(
+			"Remove “2024.csv” (1 of 3) from this visualization? It is the version shown; the visualization will show “2025.csv” (3 of 3) instead. Other visualizations are not affected, and the data stays in the data library."
+		)
+		expect(store.get(currentDataVersionIdsAtom)).toEqual(["v2", "v3"])
+		expect(store.get(previewVersionIdAtom)).toBeNull()
+		expect(screen.getByTestId("version-badge").textContent).toContain("v2 of 2 · latest")
 	})
 
 	it("does nothing when the confirm is declined", () => {
@@ -282,7 +352,7 @@ describe("VersionBadge Remove", () => {
 		fireEvent.click(screen.getByTestId("version-badge"))
 		fireEvent.click(buttonIn(rows()[1], "Remove"))
 		expect(confirm).toHaveBeenLastCalledWith(
-			"Remove v1 from this visualization? Other visualizations are not affected, and the data stays in the data library. A published copy of this visualization is pinned to this version and can no longer be republished."
+			"Remove “2024.csv” (1 of 2) from this visualization? Other visualizations are not affected, and the data stays in the data library. A published copy of this visualization is pinned to this version and stays published as it is."
 		)
 	})
 })

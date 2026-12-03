@@ -13,22 +13,33 @@ import {
 	TestProvider,
 	type TestStore,
 } from "../../../../testSupport/TestProvider"
-import { emptyEncodings, type Dataset, type Field } from "../../lib/types"
+import { EMPTY_CHANNEL_CONFIGS } from "../../lib/channelConfig"
+import { SYSTEM_LIGHT_THEME } from "../../lib/systemThemes"
+import { labelsFromTheme } from "../../lib/themeConfig"
 import {
+	emptyEncodings,
+	type Dataset,
+	type Field,
+	type Visual,
+} from "../../lib/types"
+import { dataOfferAtom } from "../../store/dataOffer"
+import {
+	currentDataVersionIdsAtom,
 	currentDatasetIdAtom,
 	currentEncodingsAtom,
 	drawerOpenAtom,
 	loadedDatasetsAtom,
 	previewVersionIdAtom,
+	visualsAtom,
 } from "../../store/atoms"
 
 import { DataDrawer } from "./DataDrawer"
 
-/** The tray's Edit dialog: the first edit of imported data forks a new data
- *  set (a copy of the shown version as v1, the edit as v2) that the editor
- *  moves onto, the table outlines the changed cells, and editing the copy
- *  again appends a version instead of forking once more. A column name
- *  is renamed by a double-click on it. The data is edited in a grid of
+/** The tray's Edit dialog: every edit — of imported data too — appends a
+ *  version to the bound data set that this visualization holds and draws
+ *  (no data set is forked), the table outlines the changed cells, and the
+ *  other visualizations on the data set are offered the edit. A column
+ *  name is renamed by a double-click on it. The data is edited in a grid of
  *  cells: see the "grid" block below for its selection, clipboard, sort and
  *  row / column manners. */
 
@@ -73,7 +84,7 @@ const handEdited = (): Dataset =>
 		],
 	})
 
-const mount = (dataset: Dataset) => {
+const mount = (dataset: Dataset, visuals: Visual[] = []) => {
 	const storage = installInMemoryLocalStorage()
 	/* eslint-disable @vc/use-wrapped-json-functions */
 	storage.set("vis-components:datasets", JSON.stringify({ [ID]: dataset }))
@@ -93,6 +104,7 @@ const mount = (dataset: Dataset) => {
 					x: { field: "city" },
 					y: { field: "sales" },
 				})
+				if (visuals.length > 0) s.set(visualsAtom, visuals)
 			}}
 		>
 			<DataDrawer />
@@ -100,6 +112,28 @@ const mount = (dataset: Dataset) => {
 	)
 	return store!
 }
+
+/** The bound data set once the save appended a version to it. */
+const saved = (store: TestStore): Dataset | undefined => {
+	const ds = store.get(loadedDatasetsAtom)[ID]
+	return ds && ds.versions.length > imported().versions.length ? ds : undefined
+}
+
+const visual = (id: string, over: Partial<Visual> = {}): Visual => ({
+	id,
+	name: id,
+	folderId: null,
+	datasetId: ID,
+	createdAtVersionId: null,
+	fieldTypeOverrides: {},
+	encodings: emptyEncodings(),
+	channelConfigs: EMPTY_CHANNEL_CONFIGS,
+	labelsConfig: labelsFromTheme(SYSTEM_LIGHT_THEME),
+	thumbnail: null,
+	createdAt: 1,
+	updatedAt: 1,
+	...over,
+})
 
 const openDialog = () => {
 	fireEvent.click(screen.getByText("Edit"))
@@ -168,21 +202,21 @@ const editedCells = () =>
 	)
 
 describe("Edit data in the tray", () => {
-	it("forks a new data set from a cell edit and outlines the changed cell", async () => {
+	it("adds a cell edit to this visualization as a new version and outlines the changed cell", async () => {
 		const store = mount(imported())
 		const dialog = openDialog()
-		expect(dialog.textContent).toContain("creates a new data set version")
+		expect(dialog.textContent).toContain(
+			"Saving adds a new version to this visualization."
+		)
 		expect(gridRows()).toEqual([
 			["Lima", "10"],
 			["Quito", "20"],
 			["Bogotá", "30"],
 		])
-		const save = screen.getByText("Save as new data set").closest("button")!
+		const save = screen.getByText("Save new version").closest("button")!
 		expect(save.disabled).toBe(true)
 		expect(dialog.textContent).toContain("No changes yet.")
-		expect(
-			(screen.getByLabelText("Data set name") as HTMLInputElement).value
-		).toBe("sales (edited)")
+		expect(screen.queryByLabelText("Data set name")).toBeNull()
 
 		typeInto(1, 1, "25")
 		// The dialog outlines the changed cell too.
@@ -196,20 +230,25 @@ describe("Edit data in the tray", () => {
 		await waitFor(() => expect(save.disabled).toBe(false))
 		fireEvent.click(save)
 
-		await waitFor(() => expect(store.get(currentDatasetIdAtom)).not.toBe(ID))
-		const newId = store.get(currentDatasetIdAtom)!
-		const forked = store.get(loadedDatasetsAtom)[newId]!
-		expect(forked.name).toBe("sales (edited)")
-		expect(forked.versions.map((v) => v.filename)).toEqual([
+		await waitFor(() => expect(saved(store)).toBeDefined())
+		// No data set is forked: the editor stays on the one it had.
+		expect(store.get(currentDatasetIdAtom)).toBe(ID)
+		expect(Object.keys(store.get(loadedDatasetsAtom))).toEqual([ID])
+		const ds = saved(store)!
+		expect(ds.name).toBe("sales")
+		expect(ds.versions.map((v) => v.filename)).toEqual([
 			"sales.csv",
 			"Edited data",
 		])
-		expect(forked.versions[1]!.editedFrom).toBe(forked.versions[0]!.id)
-		expect(forked.latestVersionId).toBe(forked.versions[1]!.id)
-		expect(forked.versions[1]!.rows[1]).toEqual({ city: "Quito", sales: "25" })
-		// The imported data set is untouched.
-		expect(store.get(loadedDatasetsAtom)[ID]).toEqual(imported())
+		expect(ds.versions[0]).toEqual(imported().versions[0])
+		expect(ds.versions[1]!.editedFrom).toBe(ds.versions[0]!.id)
+		expect(ds.versions[1]!.scoped).toBe(true)
+		expect(ds.latestVersionId).toBe(ds.versions[1]!.id)
+		expect(ds.versions[1]!.rows[1]).toEqual({ city: "Quito", sales: "25" })
+		expect(store.get(currentDataVersionIdsAtom)).toEqual(ds.versions.map((v) => v.id))
 		expect(screen.queryByRole("dialog")).toBeNull()
+		// No other visualization uses the data set: nothing is offered.
+		expect(store.get(dataOfferAtom)).toBeNull()
 
 		await waitFor(() => expect(editedCells()).toEqual(["25"]))
 		expect(document.querySelector("td[data-edited]")!.className).toContain(
@@ -217,10 +256,10 @@ describe("Edit data in the tray", () => {
 		)
 	})
 
-	it("refuses unparseable text and an empty name, warns on a colliding name, and cancels cleanly", async () => {
+	it("refuses unparseable text and cancels cleanly", async () => {
 		const store = mount(imported())
 		const dialog = openDialog()
-		const save = screen.getByText("Save as new data set").closest("button")!
+		const save = screen.getByText("Save new version").closest("button")!
 
 		// Every cell blanked: no data row to save.
 		fireEvent.keyDown(proxy(), { key: "a", metaKey: true })
@@ -235,32 +274,24 @@ describe("Edit data in the tray", () => {
 		fireEvent.keyDown(proxy(), { key: "z", metaKey: true })
 		expect(gridRows()[1]).toEqual(["Quito", "20"])
 
-		// A real change, but no name.
+		// A real change, then cancelled.
 		typeInto(1, 1, "25")
 		await waitFor(() => expect(save.disabled).toBe(false))
-		const nameBox = screen.getByLabelText("Data set name")
-		fireEvent.change(nameBox, { target: { value: "  " } })
-		expect(save.disabled).toBe(true)
-
-		// The imported data set's own name: allowed, with the warning.
-		fireEvent.change(nameBox, { target: { value: "sales" } })
-		expect(dialog.textContent).toContain(
-			"A data set named “sales” already exists"
-		)
-		expect(save.disabled).toBe(false)
 
 		fireEvent.click(screen.getByText("Cancel"))
 		expect(screen.queryByRole("dialog")).toBeNull()
 		expect(store.get(currentDatasetIdAtom)).toBe(ID)
-		expect(Object.keys(store.get(loadedDatasetsAtom))).toEqual([ID])
+		expect(store.get(loadedDatasetsAtom)[ID]).toEqual(imported())
 		expect(editedCells()).toEqual([])
 	})
 
-	it("appends a version when the data set is already a hand-edited copy", async () => {
+	it("appends a version to a data set that already holds a hand edit", async () => {
 		const store = mount(handEdited())
 		await waitFor(() => expect(editedCells()).toEqual(["25"]))
 		const dialog = openDialog()
-		expect(dialog.textContent).toContain("creates a new data set version")
+		expect(dialog.textContent).toContain(
+			"Saving adds a new version to this visualization."
+		)
 		typeInto(0, 1, "11")
 		fireEvent.click(screen.getByLabelText("Add row"))
 		expect(gridRows()).toHaveLength(4)
@@ -287,6 +318,35 @@ describe("Edit data in the tray", () => {
 		)
 	})
 
+	it("offers a saved edit to the other visualizations on the data set, and changes none of them", async () => {
+		const store = mount(imported(), [
+			visual("vs-sibling", { name: "Sibling chart" }),
+			visual("vs-elsewhere", { name: "Elsewhere", datasetId: "ds-other" }),
+		])
+		openDialog()
+		typeInto(1, 1, "25")
+		const save = screen.getByText("Save new version").closest("button")!
+		await waitFor(() => expect(save.disabled).toBe(false))
+		fireEvent.click(save)
+		await waitFor(() => expect(store.get(dataOfferAtom)).not.toBeNull())
+		const ds = saved(store)!
+		const offer = store.get(dataOfferAtom)!
+		expect(offer).toMatchObject({
+			datasetId: ID,
+			datasetName: "sales",
+			versionId: ds.versions[1]!.id,
+			kind: "edit",
+		})
+		expect(offer.rows.map((r) => [r.name, r.relation])).toEqual([
+			["Sibling chart", "edited"],
+		])
+		// Nothing changes until the user accepts.
+		expect(store.get(visualsAtom).map((v) => v.dataVersionIds)).toEqual([
+			undefined,
+			undefined,
+		])
+	})
+
 	describe("grid", () => {
 		it("sorts the shown rows by a column without reordering the saved rows", async () => {
 			const store = mount(imported())
@@ -304,11 +364,10 @@ describe("Edit data in the tray", () => {
 			await waitFor(() =>
 				expect(dialog.textContent).toContain("1 cell changed")
 			)
-			fireEvent.click(screen.getByText("Save as new data set"))
-			await waitFor(() => expect(store.get(currentDatasetIdAtom)).not.toBe(ID))
-			const forked =
-				store.get(loadedDatasetsAtom)[store.get(currentDatasetIdAtom)!]!
-			expect(forked.versions[1]!.rows).toEqual([
+			fireEvent.click(screen.getByText("Save new version"))
+			await waitFor(() => expect(saved(store)).toBeDefined())
+			const stored = saved(store)!
+			expect(stored.versions[1]!.rows).toEqual([
 				{ city: "Lima", sales: "10" },
 				{ city: "Quito", sales: "20" },
 				{ city: "Bogotá", sales: "31" },
@@ -479,11 +538,10 @@ describe("Edit data in the tray", () => {
 				["Lima", "1,234,567", "n/a", "14%"],
 				["Quito", "2,222", "$7.00", "5%"],
 			])
-			fireEvent.click(screen.getByText("Save as new data set"))
-			await waitFor(() => expect(store.get(currentDatasetIdAtom)).not.toBe(ID))
-			const forked =
-				store.get(loadedDatasetsAtom)[store.get(currentDatasetIdAtom)!]!
-			expect(forked.versions[1]!.rows[1]).toEqual({
+			fireEvent.click(screen.getByText("Save new version"))
+			await waitFor(() => expect(saved(store)).toBeDefined())
+			const stored = saved(store)!
+			expect(stored.versions[1]!.rows[1]).toEqual({
 				city: "Quito",
 				revenue: "2,222",
 				cost: "$7.00",
@@ -501,11 +559,10 @@ describe("Edit data in the tray", () => {
 			await waitFor(() =>
 				expect(dialog.textContent).toContain("renamed: sales → revenue")
 			)
-			fireEvent.click(screen.getByText("Save as new data set"))
-			await waitFor(() => expect(store.get(currentDatasetIdAtom)).not.toBe(ID))
-			const forked =
-				store.get(loadedDatasetsAtom)[store.get(currentDatasetIdAtom)!]!
-			expect(forked.fields.map((f) => f.name)).toEqual(["city", "revenue"])
+			fireEvent.click(screen.getByText("Save new version"))
+			await waitFor(() => expect(saved(store)).toBeDefined())
+			const stored = saved(store)!
+			expect(stored.fields.map((f) => f.name)).toEqual(["city", "revenue"])
 		})
 
 		it("renames that reuse a name follow the columns, not the names", async () => {
@@ -525,11 +582,10 @@ describe("Edit data in the tray", () => {
 					"renamed: sales → revenue, city → sales"
 				)
 			)
-			fireEvent.click(screen.getByText("Save as new data set"))
-			await waitFor(() => expect(store.get(currentDatasetIdAtom)).not.toBe(ID))
-			const forked =
-				store.get(loadedDatasetsAtom)[store.get(currentDatasetIdAtom)!]!
-			expect(forked.fields.map((f) => [f.name, f.sourceNames])).toEqual([
+			fireEvent.click(screen.getByText("Save new version"))
+			await waitFor(() => expect(saved(store)).toBeDefined())
+			const stored = saved(store)!
+			expect(stored.fields.map((f) => [f.name, f.sourceNames])).toEqual([
 				["sales", ["city"]],
 				["revenue", ["sales"]],
 			])
@@ -723,21 +779,23 @@ describe("Edit data in the tray", () => {
 			expect(screen.queryByRole("dialog", { name: "Filter city" })).toBeNull()
 			expect(gridRows()).toHaveLength(2)
 
-			const save = screen.getByText("Save as new data set").closest("button")!
+			const save = screen.getByText("Save new version").closest("button")!
 			await waitFor(() => expect(save.disabled).toBe(false))
 			fireEvent.click(save)
-			await waitFor(() => expect(store.get(currentDatasetIdAtom)).not.toBe(ID))
-			const forked = store.get(loadedDatasetsAtom)[store.get(currentDatasetIdAtom)!]!
-			expect(forked.versions.map((v) => v.filename)).toEqual([
+			await waitFor(() => expect(saved(store)).toBeDefined())
+			const stored = saved(store)!
+			expect(stored.versions.map((v) => v.filename)).toEqual([
 				"sales.csv",
 				"Filtered data",
 			])
-			expect(forked.versions[1]!.rows).toEqual([ROWS[0], ROWS[2]])
-			expect(forked.versions[1]!.transform).toEqual({
+			expect(stored.versions[1]!.rows).toEqual([ROWS[0], ROWS[2]])
+			expect(stored.versions[1]!.transform).toEqual({
 				filter: [{ field: "city", filter: { kind: "values", excluded: ["Quito"] } }],
 			})
-			// The imported data set is untouched.
-			expect(store.get(loadedDatasetsAtom)[ID]).toEqual(imported())
+			// The import is untouched, and a filter is never offered to
+			// another visualization.
+			expect(stored.versions[0]).toEqual(imported().versions[0])
+			expect(store.get(dataOfferAtom)).toBeNull()
 		})
 
 		it("sets conditions on a number column, joined by AND or OR, and clears them", async () => {
@@ -867,6 +925,8 @@ describe("Edit data in the tray", () => {
 				rows: ROWS,
 			})
 			expect(store.get(loadedDatasetsAtom)[ID]!.latestVersionId).toBe(restored.id)
+			// Made for this visualization: its list gains it and draws it.
+			expect(store.get(currentDataVersionIdsAtom)).toEqual(["v1", "v2", restored.id])
 		})
 
 		it("saves a changed filter, and edits beside it, from the unfiltered rows", async () => {
@@ -899,6 +959,12 @@ describe("Edit data in the tray", () => {
 					filter: [{ field: "city", filter: { kind: "values", excluded: ["Lima"] } }],
 				},
 			})
+			expect(store.get(currentDataVersionIdsAtom)).toEqual([
+				"v1",
+				"v2",
+				edited!.id,
+				refiltered!.id,
+			])
 		})
 	})
 })

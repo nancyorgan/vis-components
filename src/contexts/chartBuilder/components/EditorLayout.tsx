@@ -19,7 +19,9 @@ import { resolveCanvasZoom } from "../lib/canvasZoom"
 import { migrateDataTableConfig } from "../lib/dataTableConfig"
 
 import { DataDrawer } from "./drawer/DataDrawer"
+import { useCsvFileDrop } from "./useCsvFileDrop"
 import { DerivedVariableModal } from "./drawer/DerivedVariableModal"
+import { DataOfferModal } from "./DataOfferModal"
 import { TemplateRebindBanner } from "./TemplateRebindBanner"
 import { ErrorBoundary } from "./ErrorBoundary"
 import { CanvasZoomControls } from "./CanvasZoomControls"
@@ -235,9 +237,22 @@ export const EditorLayout = () => {
 	)
 
 	const showSidebarColumn = !narrow && !sidebarHidden
+	// A CSV file dropped anywhere on the editor uploads, as the upload
+	// button does.
+	const csvDrop = useCsvFileDrop()
 
 	return (
-		<div className="flex vc-page-fill flex-col">
+		// The root takes a dropped CSV file (the upload button is the
+		// keyboard path); the overlay covers the whole editor meanwhile.
+		<div className="relative flex vc-page-fill flex-col" {...csvDrop.handlers}>
+			{csvDrop.dragOver && (
+				<div
+					aria-hidden="true"
+					className="pointer-events-none absolute inset-0 z-40 flex items-center justify-center border-2 border-dashed border-blue-500 bg-blue-50/80 text-sm font-medium text-blue-800 dark:border-blue-400 dark:bg-blue-900/40 dark:text-blue-200"
+				>
+					Drop the CSV to upload
+				</div>
+			)}
 			<SaveBar />
 			<div
 				className="relative grid min-h-0 flex-1"
@@ -459,6 +474,11 @@ export const EditorLayout = () => {
 			 *  sidebar re-layout while open. */}
 			<ErrorBoundary>
 				<DerivedVariableModal />
+			</ErrorBoundary>
+			{/* "Update other visualizations?" after this one got new data
+			 *  (`store/dataOffer.ts`) — once, for every way data arrives. */}
+			<ErrorBoundary>
+				<DataOfferModal />
 			</ErrorBoundary>
 		</div>
 	)

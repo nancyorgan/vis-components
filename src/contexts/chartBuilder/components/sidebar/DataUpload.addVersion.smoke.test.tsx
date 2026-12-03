@@ -3,15 +3,21 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 
 import { TestProvider, type TestStore } from "../../../../testSupport/TestProvider"
 import { installInMemoryLocalStorage } from "../../../../testSupport/localStorageShim"
-import type { ParsedUpload } from "../../lib/types"
+import { EMPTY_CHANNEL_CONFIGS } from "../../lib/channelConfig"
+import { SYSTEM_LIGHT_THEME } from "../../lib/systemThemes"
+import { labelsFromTheme } from "../../lib/themeConfig"
+import { emptyEncodings, type ParsedUpload, type Visual } from "../../lib/types"
 import { WIDE, WIDE_ROWS, chainDataset } from "../../lib/versionReplay.fixtures"
 import {
 	currentDataVersionIdsAtom,
 	currentDatasetIdAtom,
+	currentVisualIdAtom,
 	loadedDatasetsAtom,
 	pendingUploadAtom,
 	previewVersionIdAtom,
+	visualsAtom,
 } from "../../store/atoms"
+import { dataOfferAtom } from "../../store/dataOffer"
 import { DataUpload } from "./DataUpload"
 
 // The upload-prompt modal calls `useNavigate`; stubbing it beats standing up
@@ -37,7 +43,11 @@ const FRESH: ParsedUpload = {
 	rows: [{ Year: "2025", Jan: "10", Feb: "20" }],
 }
 
-const mount = (pending: ParsedUpload, pick: string | null = null) => {
+const mount = (
+	pending: ParsedUpload,
+	pick: string | null = null,
+	visuals: Visual[] = []
+) => {
 	installInMemoryLocalStorage()
 	let store: TestStore | null = null
 	render(
@@ -50,6 +60,10 @@ const mount = (pending: ParsedUpload, pick: string | null = null) => {
 				s.set(currentDataVersionIdsAtom, null)
 				s.set(previewVersionIdAtom, pick)
 				s.set(pendingUploadAtom, pending)
+				if (visuals.length > 0) {
+					s.set(visualsAtom, visuals)
+					s.set(currentVisualIdAtom, visuals[0]!.id)
+				}
 			}}
 		>
 			<DataUpload />
@@ -127,10 +141,45 @@ describe("DataUpload add-version prompt on a working copy", () => {
 		).toBeTruthy()
 	})
 
+	it("then offers the raw upload to the other visualizations that can take it", async () => {
+		const visual = (id: string, over: Partial<Visual> = {}): Visual => ({
+			id,
+			name: id,
+			folderId: null,
+			datasetId: "ds-chain",
+			createdAtVersionId: null,
+			fieldTypeOverrides: {},
+			encodings: emptyEncodings(),
+			channelConfigs: EMPTY_CHANNEL_CONFIGS,
+			labelsConfig: labelsFromTheme(SYSTEM_LIGHT_THEME),
+			thumbnail: null,
+			createdAt: 1,
+			updatedAt: 1,
+			...over,
+		})
+		const store = mount(FRESH, "v1", [
+			// The open visual, drawing the import.
+			visual("vs-open"),
+			// On the reshape: it takes the file, reshaped again.
+			visual("vs-long", { name: "Long", dataVersionIds: ["v1", "v2"] }),
+		])
+		fireEvent.click(screen.getByRole("button", { name: "Add version" }))
+		await waitFor(() => expect(store.get(dataOfferAtom)).not.toBeNull())
+		expect(store.get(pendingUploadAtom)).toBeNull()
+		const raw = store.get(loadedDatasetsAtom)["ds-chain"]!.versions[5]!
+		expect(raw.filename).toBe("2025.csv")
+		expect(store.get(dataOfferAtom)).toMatchObject({
+			versionId: raw.id,
+			kind: "import",
+			fromVersionId: "v1",
+			rows: [{ visualId: "vs-long", reapplies: ["reshape (wide → long)"] }],
+		})
+	})
+
 	it("still refuses a file that drops a column of the import", () => {
 		mount({ ...FRESH, fields: FRESH.fields.slice(0, 2) })
 		expect(
-			screen.getByText(/Cannot add as a new version: missing column: `Feb`\./)
+			screen.getByText(/Cannot add as a new version: missing column: “Feb”\./)
 		).toBeTruthy()
 		expect(screen.queryByText(/Will re-apply/)).toBeNull()
 		expect(

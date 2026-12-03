@@ -132,7 +132,7 @@ describe("appendImportVersion", () => {
 		})
 		expect(result).toEqual({
 			ok: false,
-			error: "Cannot add as a new version: missing column: `Feb`.",
+			error: "Cannot add as a new version: missing column: “Feb”.",
 		})
 		expect(store.get(loadedDatasetsAtom)["ds-chain"]!.versions).toHaveLength(5)
 	})

@@ -22,8 +22,8 @@ afterEach(cleanup)
 
 /** The sidebar upload button is a split button, like the editor's Save: the
  *  main segment picks a file, the arrow lists the other ways to add data —
- *  Paste data… (the tray's one dialog) and, with a data set bound, Pick
- *  from the data library…. */
+ *  Paste data… (the tray's one dialog) and Pick from the data library…,
+ *  with or without a data set bound. */
 
 const ID = "ds-menu"
 
@@ -81,13 +81,36 @@ describe("DataUpload split button", () => {
 		const items = [...menu.querySelectorAll('[role="menuitem"]')].map(
 			(el) => el.querySelector("div")?.textContent
 		)
-		expect(items).toEqual(["Paste data…"])
+		expect(items).toEqual(["Paste data…", "Pick from the data library…"])
 		fireEvent.click(screen.getByRole("menuitem", { name: /Paste data…/ }))
 		expect(store.get(pasteDataDialogAtom)).toBe("")
 		expect(screen.queryByRole("menu")).toBeNull()
 	})
 
-	it("adds Pick from the data library… once a data set is bound", () => {
+	it("offers Pick from the data library… with no data set, listing the library to bind", () => {
+		installInMemoryLocalStorage()
+		render(
+			<TestProvider
+				initializeState={(s) => {
+					s.set(loadedDatasetsAtom, { [ID]: dataset() })
+					s.set(currentDatasetIdAtom, null)
+				}}
+			>
+				<DataUpload />
+			</TestProvider>
+		)
+		openMenu()
+		const item = screen.getByRole("menuitem", { name: /Pick from the data library…/ })
+		expect(item.textContent).toContain("Data you’ve stored in the data library.")
+		fireEvent.click(item)
+		const dialog = screen.getByRole("dialog")
+		// No chart data to list: the whole library, to pick one to use.
+		expect(dialog.querySelectorAll('input[type="checkbox"]')).toHaveLength(0)
+		expect(dialog.querySelectorAll('input[type="radio"]')).toHaveLength(0)
+		expect(screen.getByRole("button", { name: "sales" })).toBeTruthy()
+	})
+
+	it("opens the picker on the chart's own versions once a data set is bound", () => {
 		mount(true)
 		const menu = openMenu()
 		const items = [...menu.querySelectorAll('[role="menuitem"]')].map(

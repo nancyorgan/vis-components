@@ -5,10 +5,11 @@ import type { ReactNode } from "react"
 import { EMPTY_CHANNEL_CONFIGS } from "../lib/channelConfig"
 import { SYSTEM_LIGHT_THEME } from "../lib/systemThemes"
 import { labelsFromTheme } from "../lib/themeConfig"
-import { type EmbedInstance, emptyEncodings, type Visual } from "../lib/types"
+import { getStorageAdapter } from "../lib/storage/registry"
+import { type Dataset, type EmbedInstance, emptyEncodings, type Visual } from "../lib/types"
 import { installInMemoryLocalStorage } from "../../../testSupport/localStorageShim"
 import { TestProvider, type TestStore } from "../../../testSupport/TestProvider"
-import { embedInstancesAtom, visualsAtom } from "./atoms"
+import { embedInstancesAtom, loadedDatasetsAtom, visualsAtom } from "./atoms"
 import { republishStateAtom, useRepublishVisual } from "./republishVisual"
 
 /** One-click Republish: every PUBLISHED pin of the visual goes out again
@@ -158,6 +159,52 @@ describe("useRepublishVisual", () => {
 		expect(after["ei-copied"].publishId).toBeUndefined()
 		expect(state()).toMatchObject({ busy: false, pending: false, error: null })
 		expect(state().lastAt).not.toBeNull()
+	})
+
+	it("leaves a pinned link on its pin while the visual draws another version", async () => {
+		// v1 came with the data set; the visual added v2 and draws it.
+		const dataset: Dataset = {
+			id: "ds-1",
+			name: "sales",
+			fields: [{ name: "x", inferredType: "quantitative" }],
+			versions: [
+				{ id: "v1", filename: "a.csv", rows: [{ x: "1" }], createdAt: 1 },
+				{ id: "v2", filename: "b.csv", rows: [{ x: "2" }], createdAt: 2, scoped: true },
+			],
+			latestVersionId: "v2",
+			createdAt: 1,
+		}
+		const load = vi
+			.spyOn(getStorageAdapter(), "loadDatasetVersion")
+			.mockImplementation(async (_id, versionId) =>
+				dataset.versions.find((v) => v.id === versionId)?.rows ?? null
+			)
+		let store!: TestStore
+		const { result } = renderHook(() => useRepublishVisual(), {
+			wrapper: ({ children }: { children: ReactNode }) => (
+				<TestProvider
+					initializeState={(s) => {
+						store = s
+						s.set(loadedDatasetsAtom, { "ds-1": dataset })
+						s.set(visualsAtom, [{ ...VISUAL, datasetId: "ds-1", dataVersionIds: ["v1", "v2"] }])
+						s.set(
+							embedInstancesAtom,
+							Object.fromEntries([LATEST, PINNED].map((i) => [i.id, i]))
+						)
+					}}
+				>
+					{children}
+				</TestProvider>
+			),
+		})
+		await act(async () => {
+			await result.current("dv-1", { includeZctaTopology: false })
+		})
+		const after = store.get(embedInstancesAtom)
+		expect(after["ei-pinned"]).toMatchObject({ versionId: "v1", publishedVersionId: "v1", publishId: "pub-pinned" })
+		expect(after["ei-latest"]).toMatchObject({ versionId: null, publishedVersionId: "v2", publishId: "pub-latest" })
+		expect(load).toHaveBeenCalledWith("ds-1", "v1")
+		load.mockRestore()
 	})
 
 	it("is a no-op for a visual with no published pin, or an unknown one", async () => {

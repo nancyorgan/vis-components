@@ -4,9 +4,11 @@ import { sanitizeVisualFilename } from "../lib/downloadVisuals"
 import { embedAggregationFor, type EmbedAggregation } from "../lib/embedAggregate"
 import { embedColumns, type EmbedColumns } from "../lib/embedColumns"
 import {
-	publishedInstancesOf,
+	managedPublishedLink,
+	markEmbedExported,
 	trustedPublishedUrls,
-	upsertEmbedInstance,
+	withKeptPin,
+	type PinMismatch,
 } from "../lib/embedInstances"
 import {
 	DEFAULT_HEIGHT,
@@ -32,9 +34,14 @@ import { getStorageAdapter } from "../lib/storage/registry"
 import {
 	currentChannelConfigsAtom,
 	currentDataTableConfigAtom,
+	currentDatasetIdAtom,
+	currentVisualVersionIdsAtom,
+	datasetIndexAtom,
 	embedInstancesAtom,
 	exportSizesAtom,
 	exportUnitAtom,
+	keptPublishedPinsAtom,
+	loadedDatasetsAtom,
 	republishOnSaveFor,
 	republishOnSaveVisualsAtom,
 	visualsAtom,
@@ -42,6 +49,7 @@ import {
 } from "../store/atoms"
 import { migrateDataTableConfig } from "../lib/dataTableConfig"
 import {
+	currentPublishedLinksAtom,
 	embedPictureFailuresAtom,
 	usePublishEmbed,
 	useUnpublishEmbed,
@@ -63,7 +71,7 @@ import { NumberInput } from "../../../components/ui/NumberInput"
 import { Segmented } from "../../../components/ui/Segmented"
 import { Select } from "../../../components/ui/Select"
 import { Textarea } from "../../../components/ui/Input"
-import { Radio } from "../../../components/ui/RadioGroup"
+import { Radio, RadioGroup } from "../../../components/ui/RadioGroup"
 
 type Props = {
 	open: boolean
@@ -71,9 +79,16 @@ type Props = {
 	visualId: string | null
 	/** The tab this open lands on — the opener's choice. */
 	initialTab: ExportTab
+	/** The published link the Publish tab manages on open (the header's
+	 *  pinned-copy note names one); absent or null = the tab's own choice. */
+	initialLinkId?: string | null
 }
 
-type PinMode = "live" | "pinned"
+/** The data setting a publish uses, as the Publish tab offers it: "live"
+ *  = latest at publish; "keep" = the managed link's own pin (offered while
+ *  that is not the version drawn); "drawn" = pin to the version the
+ *  visualization draws now. */
+type PinChoice = "live" | "keep" | "drawn"
 /** The two tabs, named by what the user wants: an image file, or a
  *  published copy to link from slides, documents and web pages. */
 export type ExportTab = "download" | "publish"
@@ -191,7 +206,13 @@ const useViewportSize = () => {
 	return size
 }
 
-export const ExportModal = ({ open, onClose, visualId, initialTab }: Props) => {
+export const ExportModal = ({
+	open,
+	onClose,
+	visualId,
+	initialTab,
+	initialLinkId = null,
+}: Props) => {
 	const [tab, setTab] = useState<Tab>(initialTab)
 	// Each open lands on the tab its opener asked for: the Save menu's "Save
 	// image…" on Save image, the header's Publish button on Publish. Tab
@@ -409,7 +430,7 @@ export const ExportModal = ({ open, onClose, visualId, initialTab }: Props) => {
 					</TabButton>
 				</div>
 				{tab === "publish" ? (
-					<PublishTab visualId={visualId} figure={figure} />
+					<PublishTab visualId={visualId} figure={figure} initialLinkId={initialLinkId} />
 				) : (
 					<DownloadTab visualId={visualId} onClose={onClose} figure={figure} />
 				)}
@@ -667,7 +688,64 @@ const LINK_FOR_SEGMENTS: ReadonlyArray<{ key: LinkFor; label: string }> = [
 	{ key: "web", label: "Web page" },
 ]
 
-const PublishTab = ({ visualId, figure }: { visualId: string; figure: FigureProps }) => {
+/** What the tab reads of a stored data version to name it. */
+type VersionInfo = { id: string; createdAt: number; note?: string }
+
+/** A data version as the Publish tab names it, counted within the
+ *  visualization's OWN list (`list`, oldest first):
+ *  - `short`: "v2, Nov 9" (the state line, the link chooser);
+ *  - `long`: "v2 of 3, Nov 9, 2026 · note" (the Data options).
+ *  A version the visualization no longer lists, but the data set keeps,
+ *  reads "a version this visualization no longer holds"; one the data set
+ *  no longer has, "a deleted version". */
+const nameVersion = (
+	versionId: string,
+	list: readonly string[],
+	versions: readonly VersionInfo[]
+): { short: string; long: string } => {
+	const info = versions.find((v) => v.id === versionId)
+	if (!info) return { short: "a deleted version", long: "a deleted version" }
+	const position = list.indexOf(versionId)
+	if (position === -1) {
+		const unlisted = "a version this visualization no longer holds"
+		return { short: unlisted, long: unlisted }
+	}
+	const shortDate = new Date(info.createdAt).toLocaleDateString(undefined, {
+		month: "short",
+		day: "numeric",
+	})
+	const longDate = new Date(info.createdAt).toLocaleDateString(undefined, {
+		year: "numeric",
+		month: "short",
+		day: "numeric",
+	})
+	const index = list.length === 1 ? "v1" : `v${position + 1} of ${list.length}`
+	return {
+		short: `v${position + 1}, ${shortDate}`,
+		long: `${index}, ${longDate}${info.note ? ` · ${info.note}` : ""}`,
+	}
+}
+
+const capitalize = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1)
+
+/** "Nov 10, 2:45 PM" — when a link was last published. */
+const formatPublishedAt = (ts: number): string =>
+	new Date(ts).toLocaleString(undefined, {
+		month: "short",
+		day: "numeric",
+		hour: "numeric",
+		minute: "2-digit",
+	})
+
+const PublishTab = ({
+	visualId,
+	figure,
+	initialLinkId,
+}: {
+	visualId: string
+	figure: FigureProps
+	initialLinkId: string | null
+}) => {
 	const view = useCurrentDatasetView()
 	// The SAVED visual is what a publish sends, read against the data as
 	// uploaded (before reshape and derived variables).
@@ -682,8 +760,22 @@ const PublishTab = ({ visualId, figure }: { visualId: string; figure: FigureProp
 		() => (savedVisual && rawView ? publicRowsLine(embedAggregationFor(savedVisual, rawView)) : null),
 		[savedVisual, rawView]
 	)
-	const instances = useAtomValue(embedInstancesAtom)
 	const setEmbedInstances = useSetAtom(embedInstancesAtom)
+	// The visual's published links, each against the version the editor
+	// draws (oldest first). One per chart since publishing stopped making a
+	// second link; a visual published before may have several.
+	const links = useAtomValue(currentPublishedLinksAtom)
+	const setKeptPins = useSetAtom(keptPublishedPinsAtom)
+	// The versions this visualization holds and the stored versions' dates
+	// and notes, to name a pin within the visual's own list.
+	const versionList = useAtomValue(currentVisualVersionIdsAtom)
+	const datasetId = useAtomValue(currentDatasetIdAtom)
+	const datasetIndex = useAtomValue(datasetIndexAtom)
+	const loadedDatasets = useAtomValue(loadedDatasetsAtom)
+	// Null while the data set isn't known (no data, or not loaded yet).
+	const storedVersions: readonly VersionInfo[] | null = datasetId
+		? ((datasetIndex[datasetId] ?? loadedDatasets[datasetId])?.versions ?? null)
+		: null
 	// "Republish on every save": this user's, this browser's, per visual —
 	// not on the shared instances (see `republishOnSaveVisualsAtom`).
 	const [republishOnSaveVisuals, setRepublishOnSaveVisuals] = useAtom(
@@ -709,7 +801,12 @@ const PublishTab = ({ visualId, figure }: { visualId: string; figure: FigureProp
 		.replaceAll('"', "&quot;")
 		.replaceAll("<", "&lt;")
 		.replaceAll(">", "&gt;")
-	const [mode, setMode] = useState<PinMode>("live")
+	// Which published link the tab manages, when there are several (the
+	// chooser); null = the one published most recently.
+	const [selectedLinkId, setSelectedLinkId] = useState<string | null>(initialLinkId)
+	// A change to the data setting, staged by the Data radio and applied by
+	// the next (re)publish; undefined = none staged.
+	const [stagedChoice, setStagedChoice] = useState<PinChoice | undefined>(undefined)
 	const [splitLegend, setSplitLegend] = useState(false)
 	const [settingsOpen, setSettingsOpen] = useState(false)
 	const [linkFor, setLinkFor] = useState<LinkFor>("slides")
@@ -728,15 +825,43 @@ const PublishTab = ({ visualId, figure }: { visualId: string; figure: FigureProp
 	// when the boot probe found the server and installed the HTTP adapter.
 	const canPublish = getStorageAdapter().capabilities.remoteLoad
 
-	// The instance this tab is looking at: one embed per (visual, pin) pair.
-	const versionId = mode === "pinned" && view ? view.versionId : null
-	const instance = Object.values(instances).find(
-		(i) => i.visualId === visualId && i.versionId === versionId
-	)
-	const published =
-		instance?.publishId !== undefined && instance.publishedUrls !== undefined
-			? instance
-			: null
+	// The link this tab manages: the chart's published link. Its pin is a
+	// SETTING of the link: changing it republishes the same link, same URLs.
+	const managed = useMemo(() => {
+		const link = managedPublishedLink(
+			links.map((l) => l.link),
+			selectedLinkId
+		)
+		return links.find((l) => l.link === link) ?? null
+	}, [links, selectedLinkId])
+	const published = managed?.link ?? null
+	// What is live: the link's pin (null = latest), and the version drawn.
+	const livePin = published ? published.versionId : null
+	const drawnId = view?.versionId ?? null
+	// The setting the Data radio shows: a staged change, else the link's own
+	// (a first publish starts on Latest).
+	const liveChoice: PinChoice =
+		livePin === null ? "live" : livePin === drawnId ? "drawn" : "keep"
+	const choice: PinChoice = stagedChoice ?? liveChoice
+	const versionIdFor = (c: PinChoice): string | null =>
+		c === "live" ? null : c === "keep" ? livePin : drawnId
+	const versionId = versionIdFor(choice)
+	// A staged change that differs from what is live: the state line says
+	// what Republish will do.
+	const pendingChange = published !== null && versionId !== livePin
+
+	// A different link, or this one republished: the staged change is
+	// applied (or moot) and the legend choice is the link's own. Adjusted
+	// during render, like the snippet drafts.
+	const linkSignature = `${published?.id ?? ""}|${published?.versionId ?? ""}|${
+		published?.publishedAt ?? ""
+	}`
+	const [seenLinkSignature, setSeenLinkSignature] = useState<string | null>(null)
+	if (linkSignature !== seenLinkSignature) {
+		setSeenLinkSignature(linkSignature)
+		setStagedChoice(undefined)
+		if (published) setSplitLegend(published.publishedParts?.includes("chart") ?? false)
+	}
 	// The links this tab shows, opens and hands out as a snippet: only the
 	// ones that are what a publish makes (`trustedPublishedUrls`), never the
 	// stored record as it stands.
@@ -818,7 +943,7 @@ const PublishTab = ({ visualId, figure }: { visualId: string; figure: FigureProp
 	// unrelated store update can't clobber the user's edits. Done during
 	// render (React's "adjust state on change" pattern) so the reset lands
 	// before paint, no effect.
-	const snippetSignature = `${visualId}|${mode}|${published?.publishId ?? ""}|${
+	const snippetSignature = `${visualId}|${published?.id ?? ""}|${published?.publishId ?? ""}|${
 		published?.publishedAt ?? ""
 	}`
 	if (snippetSignature !== draftsSignature) {
@@ -827,14 +952,17 @@ const PublishTab = ({ visualId, figure }: { visualId: string; figure: FigureProp
 		setConfirmUnpublish(false)
 	}
 
-	const onPublish = async () => {
+	// Publish, or republish the managed link — with the setting the Data
+	// radio shows (`pin`), onto the SAME link, so its URLs stay.
+	const onPublish = async (pin: string | null = versionId) => {
 		if (busy) return
 		setBusy("publish")
 		setPublishError(null)
 		try {
 			await publishEmbed({
 				visualId,
-				versionId,
+				...(published ? { instanceId: published.id } : {}),
+				versionId: pin,
 				split: splitLegend,
 				includeZctaTopology: geographyLevel === "zcta",
 				// The pictures are captured from the preview: the figure the user
@@ -853,7 +981,7 @@ const PublishTab = ({ visualId, figure }: { visualId: string; figure: FigureProp
 	}
 
 	const onUnpublish = async () => {
-		if (busy || !instance) return
+		if (busy || !published) return
 		if (!confirmUnpublish) {
 			setConfirmUnpublish(true)
 			return
@@ -861,7 +989,7 @@ const PublishTab = ({ visualId, figure }: { visualId: string; figure: FigureProp
 		setBusy("unpublish")
 		setPublishError(null)
 		try {
-			await unpublishEmbed(instance.id)
+			await unpublishEmbed(published.id)
 			setConfirmUnpublish(false)
 		} catch (e) {
 			setPublishError(e instanceof Error ? e.message : String(e))
@@ -870,26 +998,31 @@ const PublishTab = ({ visualId, figure }: { visualId: string; figure: FigureProp
 		}
 	}
 
-	// Taking a snippet records the instance (the landing table lists where a
-	// visual is embedded).
-	const onCopied = () =>
-		setEmbedInstances((prev) => upsertEmbedInstance(prev, visualId, versionId))
-
-	const formatVersionLabel = (): string => {
-		if (!view) return ""
-		const index =
-			view.totalVersions === 1 ? "v1" : `v${view.versionIndex} of ${view.totalVersions}`
-		const date = new Date(view.versionCreatedAt).toLocaleDateString(undefined, {
-			year: "numeric",
-			month: "short",
-			day: "numeric",
-		})
-		return `${index}, ${date}${view.versionNote ? ` · ${view.versionNote}` : ""}`
+	// Taking a snippet marks the link exported (the landing table shows
+	// when). Snippets exist only for a published link.
+	const onCopied = () => {
+		if (!published) return
+		const id = published.id
+		setEmbedInstances((prev) => markEmbedExported(prev, id))
 	}
-	const versionLabel = formatVersionLabel()
 
-	// The publish button republishes when the pin already has public URLs —
-	// same URLs, fresh snapshot.
+	// Versions named within the visualization's own list; null while the
+	// data set isn't known.
+	const nameOf = (id: string) =>
+		storedVersions === null ? null : nameVersion(id, versionList, storedVersions)
+	const drawnName = drawnId !== null ? nameOf(drawnId) : null
+	// "pinned to v1, Nov 9" (short) / "pinned to v1 of 2, Nov 9, 2026 · note"
+	// (long); just "pinned" while the data set isn't known.
+	const pinnedTo = (pin: string, form: "short" | "long" = "short"): string => {
+		const name = nameOf(pin)
+		return name ? `pinned to ${name[form]}` : "pinned"
+	}
+	// "latest data" / "pinned to v1, Nov 9": a link's data setting.
+	const settingPhrase = (pin: string | null): string =>
+		pin === null ? "latest data" : pinnedTo(pin)
+
+	// The publish button republishes when the link already has public URLs —
+	// same URLs, fresh snapshot (and the staged setting, if any).
 	const publishLabel =
 		busy === "publish"
 			? "Publishing…"
@@ -897,21 +1030,40 @@ const PublishTab = ({ visualId, figure }: { visualId: string; figure: FigureProp
 				? "Republish"
 				: "Publish"
 
-	// The state line: what is live for the pin this tab is on.
-	const publishedAt =
-		published?.publishedAt === undefined
-			? null
-			: new Date(published.publishedAt).toLocaleString(undefined, {
-					month: "short",
-					day: "numeric",
-					hour: "numeric",
-					minute: "2-digit",
-				})
+	// The state line: what is live for the managed link, and — when the
+	// Data radio has a change staged — what Republish will do.
+	const pendingPhrase =
+		versionId === null
+			? "Republish to switch to the data this visualization is drawing"
+			: `Republish to pin it to ${nameOf(versionId)?.short ?? "the version this visualization draws"}`
 	const stateLine = published
-		? `Published · ${mode === "pinned" ? `pinned to ${versionLabel}` : "latest data"} · ${publishedAt}`
+		? [
+				"Published",
+				settingPhrase(livePin),
+				pendingChange
+					? pendingPhrase
+					: published.publishedAt === undefined
+						? null
+						: formatPublishedAt(published.publishedAt),
+			]
+				.filter((part) => part !== null)
+				.join(" · ")
 		: "Not published yet"
 	const republishOnSave = republishOnSaveFor(republishOnSaveVisuals, visualId)
-	const hasPublishedPin = publishedInstancesOf(instances, visualId).length > 0
+	const hasPublishedPin = links.length > 0
+
+	// The managed link is pinned to a version other than the one drawn, and
+	// this user hasn't answered "Keep … published" for that pair: say so,
+	// and offer both ways. Hidden while a change is staged (the state line
+	// already says what Republish will do).
+	const mismatch =
+		managed?.mismatch && !managed.kept && !pendingChange ? managed.mismatch : null
+	const onKeepPin = () => {
+		if (!managed?.mismatch) return
+		const id = managed.link.id
+		const pair = managed.mismatch
+		setKeptPins((prev) => withKeptPin(prev, id, pair))
+	}
 
 	if (!canPublish) {
 		return (
@@ -964,6 +1116,28 @@ const PublishTab = ({ visualId, figure }: { visualId: string; figure: FigureProp
 	// is a quiet link — it kills the public URL, so it asks twice.
 	const stateRows = (
 		<>
+			{/* A visual published before one link per chart may have several
+			    links, each with live URLs: pick the one this tab manages.
+			    Nothing here in the common one-link case. */}
+			{links.length > 1 && published && (
+				<RadioGroup
+					legend={
+						<span className="vc-heading font-medium">
+							This visualization has {links.length} published links
+						</span>
+					}
+					value={published.id}
+					options={links.map(({ link }) => ({
+						value: link.id,
+						label: `${capitalize(settingPhrase(link.versionId))}${
+							link.publishedAt === undefined
+								? ""
+								: ` · published ${formatPublishedAt(link.publishedAt)}`
+						}`,
+					}))}
+					onChange={setSelectedLinkId}
+				/>
+			)}
 			<div className="flex items-center justify-between gap-3">
 				<span
 					role="status"
@@ -991,6 +1165,14 @@ const PublishTab = ({ visualId, figure }: { visualId: string; figure: FigureProp
 					)}
 				</div>
 			</div>
+			{mismatch !== null && (
+				<PinMismatchNote
+					mismatch={mismatch}
+					busy={busy !== null}
+					onKeep={onKeepPin}
+					onMove={() => void onPublish(mismatch.drawnVersionId)}
+				/>
+			)}
 			{!published && (
 				<p className="text-sm vc-muted">
 					Publishing puts a copy of this chart online, at this size, and
@@ -1035,11 +1217,14 @@ const PublishTab = ({ visualId, figure }: { visualId: string; figure: FigureProp
 					{settingsOpen && (
 	<div className="vc-subsection-card grid grid-cols-[7rem_minmax(0,1fr)] items-start gap-x-3 gap-y-2 rounded-md p-2 text-sm">
 							<span className="vc-muted pt-0.5">Data</span>
+							{/* The setting of THIS link: on a published link, a pick
+							    is staged for the next Republish (same URLs); before
+							    the first publish it is the first publish's. */}
 							<fieldset className="flex flex-col gap-2">
 								<legend className="sr-only">Data</legend>
 								<Radio
-									checked={mode === "live"}
-									onChange={() => setMode("live")}
+									checked={choice === "live"}
+									onChange={() => setStagedChoice("live")}
 									label={
 										<>
 										<span className="vc-heading font-medium">Latest at publish</span>
@@ -1047,14 +1232,32 @@ const PublishTab = ({ visualId, figure }: { visualId: string; figure: FigureProp
 										</>
 									}
 								/>
+								{/* The link's own pin, while it is not the version
+								    drawn: keeping it is a choice too. */}
+								{livePin !== null && livePin !== drawnId && (
+									<Radio
+										checked={choice === "keep"}
+										onChange={() => setStagedChoice("keep")}
+										label={
+											<>
+											<span className="vc-heading font-medium">
+												{capitalize(pinnedTo(livePin, "long"))}
+											</span>
+											<span className="vc-muted"> — republishing keeps this data</span>
+											</>
+										}
+									/>
+								)}
 								<Radio
-									checked={mode === "pinned"}
-									onChange={() => setMode("pinned")}
+									checked={choice === "drawn"}
+									onChange={() => setStagedChoice("drawn")}
 									disabled={!view}
 									label={
 										<>
 										<span className="vc-heading font-medium">
-											Pin to current version{view ? ` (${versionLabel})` : ""}
+											{livePin !== null && livePin === drawnId
+												? capitalize(pinnedTo(livePin, "long"))
+												: `Pin to current version${drawnName ? ` (${drawnName.long})` : ""}`}
 										</span>
 										<span className="vc-muted"> — republishing keeps this data</span>
 										</>
@@ -1084,9 +1287,7 @@ const PublishTab = ({ visualId, figure }: { visualId: string; figure: FigureProp
 				</div>
 
 				{publishError !== null && (
-					<div className="rounded-sm border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-900 dark:border-red-700 dark:bg-red-900/20 dark:text-red-200">
-						{publishError}
-					</div>
+					<div className="vc-notice-error px-3 py-2">{publishError}</div>
 				)}
 
 				{/* The two ways to use the published copy, one at a time, pictures
@@ -1144,6 +1345,50 @@ const PublishTab = ({ visualId, figure }: { visualId: string; figure: FigureProp
 						)}
 					</>
 				)}
+			</div>
+		</div>
+	)
+}
+
+/** The managed link is pinned to a version other than the one the
+ *  visualization draws. The published copy keeps its pin — nothing but the
+ *  user moving it changes that — so the tab states the difference and lets
+ *  the user choose: keep the pin (quiets this note on this browser until the
+ *  drawn version or the pin changes), or move it to the version drawn
+ *  (republishes the same link, same URLs). A purple panel, not an error. */
+const PinMismatchNote = ({
+	mismatch,
+	busy,
+	onKeep,
+	onMove,
+}: {
+	mismatch: PinMismatch
+	busy: boolean
+	onKeep: () => void
+	onMove: () => void
+}) => {
+	const drawn = `v${mismatch.drawnPosition}`
+	const pinned = mismatch.pinnedPosition === null ? null : `v${mismatch.pinnedPosition}`
+	const text = mismatch.pinDeleted
+		? `This visualization now draws ${drawn}. The published copy is pinned to a version that is no longer in the data set: it keeps showing that data, but can't be republished on that pin.`
+		: `This visualization now draws ${drawn}. The published copy still shows ${
+				pinned ?? "a version this visualization no longer holds"
+			} because it is pinned.`
+	const keepLabel = mismatch.pinDeleted
+		? "Keep the published copy as it is"
+		: pinned === null
+			? "Keep that version published"
+			: `Keep ${pinned} published`
+	return (
+		<div className="vc-option-panel" data-pin-mismatch>
+			<p className="vc-help text-sm">{text}</p>
+			<div className="flex flex-wrap gap-2">
+				<Button compact disabled={busy} onClick={onKeep}>
+					{keepLabel}
+				</Button>
+				<Button compact disabled={busy} onClick={onMove}>
+					Move the pin to {drawn}
+				</Button>
 			</div>
 		</div>
 	)

@@ -1,23 +1,23 @@
 /** Hand edits to a data set (the data tray's Edit dialog).
  *
- *  Changing the data never mutates imported data: the first change to an
- *  imported data set — a hand edit, a reshape, a derived variable — FORKS
- *  it (a new data set whose v1 is a copy of the version shown and whose v2
- *  is the change), and later changes to that WORKING COPY append versions to
- *  it (`store/commitDatasetVersion.ts`). Every such version names the
- *  version it was made from (`DatasetVersion.editedFrom`); a hand-edited
- *  one records nothing else, a computed one records its `transform`. The
- *  data table outlines every cell a hand edit changed against the nearest
- *  version that wasn't one — the BASE: follow `editedFrom` through
- *  hand-edited versions and stop at an import, a reshape or a derived
- *  variable. The pieces here are pure:
+ *  Changing the data never mutates stored rows: every change — a hand edit,
+ *  a reshape, a derived variable — APPENDS a version to the data set, for
+ *  the visual it was made in (`store/commitDatasetVersion.ts`). Every such
+ *  version names the version it was made from (`DatasetVersion.editedFrom`);
+ *  a hand-edited one records nothing else, a computed one records its
+ *  `transform`. (Data sets forked by the first change before every change
+ *  appended keep working: their versions carry the same `editedFrom`
+ *  chains, and their `derivedFrom` still names the data set they came
+ *  from.) The data table outlines every cell a hand edit changed against
+ *  the nearest version that wasn't one — the BASE: follow `editedFrom`
+ *  through hand-edited versions and stop at an import, a reshape or a
+ *  derived variable. The pieces here are pure:
  *
  *  - {@link planEditedFields}: which columns of the edited text are the
  *    old columns (same or former name), which are renamed, added, dropped.
  *  - {@link alignEditedRows}: which cells of the edited rows differ from
  *    the base rows, tolerant of rows added, removed and re-ordered.
- *  - {@link editBaseVersionId}: the base of a version's hand-edit chain.
- *  - {@link isWorkingCopy}: whether a change forks or appends. */
+ *  - {@link editBaseVersionId}: the base of a version's hand-edit chain. */
 
 import { typeCompatible } from "./datasetCompat"
 import { renameDatasetField } from "./renameField"
@@ -48,15 +48,16 @@ export type FieldPlan = {
 }
 
 export type PlanOptions = {
-	/** Keep the fields of dropped columns (appending a version to a data set:
-	 *  its field list is shared by every version, so a column can't leave
-	 *  it). A fork drops them. */
+	/** Keep the fields of dropped columns (they then read empty in the new
+	 *  table). Off, a dropped column leaves the field list — the Edit
+	 *  dialog's choice (`store/useEditDataset.ts`): the versions before the
+	 *  edit keep it in their own column list (`lib/versionFields.ts`). */
 	keepDropped: boolean
 	/** Keep every matched field's stored type regardless of what the edited
-	 *  column infers to (a version append: the type is invariant across
-	 *  versions). A fork keeps the stored type only when the new inference
-	 *  is compatible with it — the same leniency version uploads get — and
-	 *  takes the new inference otherwise. */
+	 *  column infers to — the Edit dialog's choice: a stray text cell doesn't
+	 *  retype a column the other versions share. Off, the stored type is kept
+	 *  only when the new inference is compatible with it — the same leniency
+	 *  version uploads get — and the new inference is taken otherwise. */
 	keepTypes: boolean
 }
 
@@ -430,11 +431,3 @@ export const editBaseVersionId = (
 	}
 	return current.id === versionId ? null : current.id
 }
-
-/** True when the data set is a WORKING COPY — it already holds a version
- *  made from another (a hand edit, a reshape, a derived variable). A change
- *  then appends a version to it; a change to a data set that holds only
- *  imported versions forks a copy and leaves it untouched. */
-export const isWorkingCopy = (
-	dataset: Pick<DatasetLike, "versions">
-): boolean => dataset.versions.some((v) => v.editedFrom !== undefined)

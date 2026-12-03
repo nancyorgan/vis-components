@@ -53,7 +53,9 @@ const INSTANCE: EmbedInstance = {
 	publishedVersionId: null,
 }
 
-const row = (published: boolean): DecoratedRow => ({
+type InstanceRow = Extract<DecoratedRow, { kind: "instance" }>
+
+const row = (published: boolean): InstanceRow => ({
 	kind: "instance",
 	visual: VISUAL,
 	instance: INSTANCE,
@@ -61,7 +63,7 @@ const row = (published: boolean): DecoratedRow => ({
 	versionLabel: "latest",
 	pinState: "live",
 	publish: published
-		? { publishedAt: 2, resolvedVersionLabel: null, behind: false }
+		? { publishedAt: 2, resolvedVersionLabel: null, behind: false, drawnVersionLabel: null }
 		: null,
 	folderName: "",
 	folderPath: "",
@@ -100,6 +102,21 @@ describe("VisualsTable Pin State · auto", () => {
 	it("appends · auto to a published pin of a visual flagged on this device", () => {
 		renderTable(row(true), ["dv-1"])
 		expect(screen.getByText("Published · latest · auto")).not.toBeNull()
+	})
+
+	it("says when a pinned embed's visual now draws another version", () => {
+		const publish = { publishedAt: 2, resolvedVersionLabel: "v1", behind: false }
+		const pinned: InstanceRow = {
+			...row(true),
+			versionLabel: "v1",
+			pinState: "pinned",
+			publish: { ...publish, drawnVersionLabel: "v3" },
+		}
+		renderTable(pinned, ["dv-1"])
+		expect(screen.getByText("Published · chart draws v3 · auto")).toBeTruthy()
+		cleanup()
+		renderTable({ ...pinned, publish: { ...publish, drawnVersionLabel: null } }, [])
+		expect(screen.getByText("Published")).toBeTruthy()
 	})
 
 	it("leaves an unflagged visual, and an unpublished pin, alone", () => {

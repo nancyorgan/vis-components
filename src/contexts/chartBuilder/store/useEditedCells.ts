@@ -35,7 +35,8 @@ const editBaseAtom = atom(
 
 /** The cells of the current RAW view that differ from its edit base, or
  *  null while there is no base or its rows haven't arrived. The base rows
- *  come from the whole body when this session holds it (a fresh fork does)
+ *  come from the whole body when this session holds it (it does right after
+ *  a change was saved)
  *  and from the per-version cache otherwise — `useEditedCells` requests
  *  them. Base rows go through `resolveDatasetView` so a renamed field's
  *  values compare under the current name, like the view's own rows. */

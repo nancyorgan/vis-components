@@ -1,7 +1,7 @@
 import { announceUsage } from "../../../lib/usageEvents"
 import { useEffect, useRef, useState } from "react"
 import { useNavigate } from "@tanstack/react-router"
-import { useAtomValue } from "jotai"
+import { useAtom, useAtomValue } from "jotai"
 import { downloadVisualsBundle } from "../lib/downloadVisuals"
 import { nameCollides } from "../lib/nameUniqueness"
 import { getStorageAdapter } from "../lib/storage/registry"
@@ -18,7 +18,11 @@ import {
 	useRedo,
 	useUndo,
 } from "../store/editorHistory"
-import { republishStateAtom, useRepublishVisual } from "../store/republishVisual"
+import {
+	exportModalAtom,
+	republishStateAtom,
+	useRepublishVisual,
+} from "../store/republishVisual"
 import { useSaveVisual } from "../store/saveVisual"
 import { useEffectiveGeographyLevel } from "../store/useEffectiveGeographyLevel"
 
@@ -121,13 +125,15 @@ export const EditorActions = ({ compact = false }: { compact?: boolean }) => {
 	const templatePending = useAtomValue(templatePendingAtom)
 	const navigate = useNavigate()
 	const [saving, setSaving] = useState(false)
-	// The export modal, and the tab its next open lands on.
-	const [exportOpen, setExportOpen] = useState(false)
-	const [exportTab, setExportTab] = useState<ExportTab>("publish")
-	const openExport = (tab: ExportTab) => {
-		setExportTab(tab)
-		setExportOpen(true)
-	}
+	// The export modal, and the tab its open lands on. An atom, not local
+	// state: the header's pinned-copy note (SaveBar) opens it too, on the
+	// Publish tab for the link it names. (The modal reads the tab only as
+	// it opens.)
+	const [exportModal, setExportModal] = useAtom(exportModalAtom)
+	const openExport = (tab: ExportTab) => setExportModal({ tab, linkId: null })
+	// Leaving the editor closes it, as local state did: it must not pop
+	// open again on the next visual.
+	useEffect(() => () => setExportModal(null), [setExportModal])
 	// The Save button's arrow segment opens a menu of other ways to save:
 	// as a template (the dialog is SaveTemplateButton's), as a Zafiro file,
 	// as an image.
@@ -406,10 +412,11 @@ export const EditorActions = ({ compact = false }: { compact?: boolean }) => {
 				)}
 			</div>
 			<ExportModal
-				open={exportOpen}
-				onClose={() => setExportOpen(false)}
+				open={exportModal !== null}
+				onClose={() => setExportModal(null)}
 				visualId={visualId}
-				initialTab={exportTab}
+				initialTab={exportModal?.tab ?? "publish"}
+				initialLinkId={exportModal?.linkId ?? null}
 			/>
 		</div>
 	)

@@ -1,8 +1,9 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react"
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { installInMemoryLocalStorage } from "../../../testSupport/localStorageShim"
-import { TestProvider } from "../../../testSupport/TestProvider"
+import { TestProvider, type TestStore } from "../../../testSupport/TestProvider"
+import { exportModalAtom } from "../store/republishVisual"
 import { EMPTY_CHANNEL_CONFIGS } from "../lib/channelConfig"
 import { SYSTEM_LIGHT_THEME } from "../lib/systemThemes"
 import { labelsFromTheme } from "../lib/themeConfig"
@@ -22,8 +23,20 @@ vi.mock("@tanstack/react-router", () => ({ useNavigate: () => vi.fn() }))
 // The export modal has its own test; here it only reports the tab it was
 // opened on.
 vi.mock("./ExportModal", () => ({
-	ExportModal: ({ open, initialTab }: { open: boolean; initialTab: string }) =>
-		open ? <div data-testid="export-modal">{initialTab}</div> : null,
+	ExportModal: ({
+		open,
+		initialTab,
+		initialLinkId,
+	}: {
+		open: boolean
+		initialTab: string
+		initialLinkId?: string | null
+	}) =>
+		open ? (
+			<div data-testid="export-modal">
+				{initialLinkId ? `${initialTab} ${initialLinkId}` : initialTab}
+			</div>
+		) : null,
 }))
 const republish = vi.fn(async () => 1)
 vi.mock("../store/republishVisual", async (importOriginal) => ({
@@ -156,6 +169,28 @@ describe("EditorActions Save menu", () => {
 		expect(screen.queryByRole("button", { name: "Export" })).toBeNull()
 		fireEvent.click(screen.getByRole("button", { name: "Publish" }))
 		expect(screen.getByTestId("export-modal").textContent).toBe("publish")
+	})
+
+	it("opens the export modal on Publish when the header's pinned-copy note asks, and closes it", () => {
+		let store!: TestStore
+		render(
+			<TestProvider
+				initializeState={(s) => {
+					store = s
+					s.set(visualsAtom, [SAVED])
+					s.set(currentVisualIdAtom, "dv-1")
+					s.set(currentTemplateIdAtom, null)
+					s.set(currentDatasetIdAtom, "ds-1")
+				}}
+			>
+				<EditorActions />
+			</TestProvider>
+		)
+		expect(screen.queryByTestId("export-modal")).toBeNull()
+		act(() => store.set(exportModalAtom, { tab: "publish", linkId: "ei-1" }))
+		expect(screen.getByTestId("export-modal").textContent).toBe("publish ei-1")
+		act(() => store.set(exportModalAtom, null))
+		expect(screen.queryByTestId("export-modal")).toBeNull()
 	})
 
 	it("keeps Republish in the Publish button's menu for a published visual in server mode", () => {

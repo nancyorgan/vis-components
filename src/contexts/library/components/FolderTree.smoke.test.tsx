@@ -430,6 +430,160 @@ describe("FolderTree selection", () => {
 	})
 })
 
+/** The visuals in no folder, flat under the folders: one block that is a
+ *  click target of its own, as in the Data tab's rail — there only a
+ *  visual's name opens it, and a plain click anywhere else in the block
+ *  shows the unfiled visuals. */
+describe("FolderTree unfiled block", () => {
+	const unfiledArea = (container: HTMLElement) =>
+		container.querySelector("[data-unfiled-area]") as HTMLElement
+	const seed = () =>
+		seedStorage(
+			[mkFolder("fl-a", null, "Alpha")],
+			[mkVisual("vis-in", "fl-a", "Inside"), mkVisual("vis-1", null, "Loose")]
+		)
+
+	it("is captioned by a quiet line of text, not a row", () => {
+		seed()
+		const { container, queryByRole } = renderTree()
+		const area = unfiledArea(container)
+		const caption = area.firstElementChild as HTMLElement
+		expect(caption.textContent).toBe("Not in a folder")
+		expect(caption.tagName).toBe("P")
+		expect(caption.className).toContain("text-xs")
+		expect(caption.className).toContain("vc-muted")
+		expect(caption.className).not.toContain("font-bold")
+		expect(caption.className).not.toContain("text-vc-brand-text")
+		expect(caption.className).not.toContain("hover:")
+		expect(caption.hasAttribute("data-folder-row")).toBe(false)
+		expect(caption.querySelector("button, a, svg")).toBeNull()
+		expect(caption.hasAttribute("tabindex")).toBe(false)
+		expect(queryByRole("button", { name: /Not in a folder/ })).toBeNull()
+	})
+
+	it("a click on the caption shows the unfiled visuals", () => {
+		seed()
+		const onSelect = vi.fn()
+		const { getByText } = renderTree(onSelect)
+		fireEvent.click(getByText("Not in a folder"))
+		expect(onSelect).toHaveBeenCalledTimes(1)
+		expect(onSelect).toHaveBeenCalledWith(UNFILED_FOLDER_ID)
+	})
+
+	it("has no caption while every visual is in a folder", () => {
+		seedStorage([mkFolder("fl-a", null, "Alpha")], [mkVisual("vis-in", "fl-a", "Inside")])
+		const { container, queryByText } = renderTree()
+		expect(unfiledArea(container).childElementCount).toBe(0)
+		expect(queryByText("Not in a folder")).toBeNull()
+	})
+
+	it("only the name is the link, and the row takes no hover highlight of its own", () => {
+		seed()
+		const { container } = renderTree()
+		const row = visualRow("Loose")
+		const link = row.querySelector("a") as HTMLElement
+		expect(link.textContent).toBe("Loose")
+		expect(link.className).toContain("hover:underline")
+		expect(link.className).not.toContain("flex-1")
+		expect(row.className).not.toContain("hover:bg-stone-100")
+		// The block is the one target that highlights.
+		expect(unfiledArea(container).className).toContain("hover:bg-stone-100")
+	})
+
+	it("a plain click on the rest of a row shows the unfiled visuals and selects no row", () => {
+		seed()
+		const onSelect = vi.fn()
+		renderTree(onSelect)
+		fireEvent.click(visualRow("Loose"))
+		expect(onSelect).toHaveBeenCalledWith(UNFILED_FOLDER_ID)
+		expect(visualRow("Loose").getAttribute("data-selected")).toBeNull()
+	})
+
+	it("a click on the name opens the visual and selects nothing", () => {
+		seed()
+		const onSelect = vi.fn()
+		renderTree(onSelect)
+		const link = visualRow("Loose").querySelector("a") as HTMLElement
+		const click = createEvent.click(link)
+		fireEvent(link, click)
+		expect(click.defaultPrevented).toBe(false)
+		expect(onSelect).not.toHaveBeenCalled()
+		expect(visualRow("Loose").getAttribute("data-selected")).toBeNull()
+	})
+
+	it("a cmd/ctrl-click anywhere on a row toggles it, without showing the unfiled visuals", () => {
+		seed()
+		const onSelect = vi.fn()
+		renderTree(onSelect)
+		const row = visualRow("Loose")
+		fireEvent.click(row, { metaKey: true })
+		expect(row.getAttribute("data-selected")).toBe("true")
+		// The selected look.
+		expect(row.className).toContain("vc-nav-active")
+		const link = row.querySelector("a") as HTMLElement
+		const onName = createEvent.click(link, { ctrlKey: true })
+		fireEvent(link, onName)
+		// Selection wins over opening it in a new tab.
+		expect(onName.defaultPrevented).toBe(true)
+		expect(row.getAttribute("data-selected")).toBeNull()
+		expect(onSelect).not.toHaveBeenCalled()
+	})
+
+	it("a shift-click on a row's empty part extends the selection, without showing the unfiled visuals", () => {
+		seedStorage(
+			[],
+			[mkVisual("vis-1", null, "aa"), mkVisual("vis-2", null, "bb"), mkVisual("vis-3", null, "cc")]
+		)
+		const onSelect = vi.fn()
+		renderTree(onSelect)
+		fireEvent.click(visualRow("aa"), { metaKey: true })
+		fireEvent.click(visualRow("cc"), { shiftKey: true })
+		expect(visualRow("bb").getAttribute("data-selected")).toBe("true")
+		expect(onSelect).not.toHaveBeenCalled()
+	})
+
+	it("the pencil renames without showing the unfiled visuals", () => {
+		seed()
+		const onSelect = vi.fn()
+		const { getByLabelText, container } = renderTree(onSelect)
+		fireEvent.click(getByLabelText("Rename Loose"))
+		const input = container.querySelector('input[type="text"]') as HTMLInputElement
+		fireEvent.click(input)
+		expect(onSelect).not.toHaveBeenCalled()
+		fireEvent.change(input, { target: { value: "Looser" } })
+		fireEvent.keyDown(input, { key: "Enter" })
+		expect(readStoredVisuals().find((v) => v.id === "vis-1")?.name).toBe("Looser")
+	})
+
+	it("a template's chip sits beside the name, outside the link", () => {
+		seedStorage(
+			[],
+			[{ ...mkVisual("tpl-1", null, "Starter"), template: { sourceFields: [], formatMemory: {} } }]
+		)
+		render(
+			<TestProvider>
+				<FolderTree selectedFolderId={null} onSelect={() => {}} kind="templates" />
+			</TestProvider>
+		)
+		const row = visualRow("Starter")
+		expect(row.textContent).toContain("Template")
+		const link = row.querySelector("a") as HTMLElement
+		expect(link.textContent).toBe("Starter")
+		expect(link.getAttribute("href")).toBe("/editor/new?templateId=tpl-1")
+	})
+
+	it("a visual in a folder still opens from anywhere on its row, which highlights", () => {
+		seed()
+		renderTree()
+		const row = visualRow("Inside")
+		expect(row.className).toContain("hover:bg-stone-100")
+		const link = row.querySelector("a") as HTMLElement
+		expect(link.className).toContain("flex-1")
+		// The link spans the chevron gutter as well as the name.
+		expect(link.querySelector(".h-5.w-4")).not.toBeNull()
+	})
+})
+
 describe("entering a folder (the selected folder re-roots the tree)", () => {
 	// Two top-level folders; Alpha holds a subfolder and a visual.
 	const seed = () =>

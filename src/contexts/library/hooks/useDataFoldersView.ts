@@ -7,8 +7,13 @@ import {
 	foldersAtom,
 	visualsAtom,
 } from "../../chartBuilder/store/atoms"
-import { isDataTrashFolder, trashedDatasetIds } from "../lib/dataTrash"
+import {
+	datasetUseCounts,
+	isDataTrashFolder,
+	trashedDatasetIds,
+} from "../lib/dataTrash"
 import { stockDatasetIds, withStockDataFolder } from "../lib/stockDataFolder"
+import { editorDraftRefAtom } from "./useVersionUsage"
 
 /** The Data tab's folders as it SHOWS them: the user's data folders plus
  *  the stock shelf (`lib/stockDataFolder.ts`), minus the trash
@@ -42,21 +47,12 @@ export const useListedDatasets = (): Record<string, DatasetMeta> => {
 	}, [datasets, dataFolders])
 }
 
-/** How many visualizations draw from each data set — the Trash's visuals
- *  included (a trashed visual still owns its data), and the data set bound
- *  in the editor counted once more (an upload not yet saved as a visual is
- *  live work). A data set with no entry is free to trash. */
-export const useDatasetUseCounts = (
-	editorDatasetId: string | null
-): ReadonlyMap<string, number> => {
+/** How many visualizations draw from each data set (`datasetUseCounts`:
+ *  the Trash's visuals included, and the editor's draft counted once more
+ *  only when it is a user on its own — an unsaved draft, `editorDraftUse`).
+ *  A data set with no entry is free to trash. */
+export const useDatasetUseCounts = (): ReadonlyMap<string, number> => {
 	const visuals = useAtomValue(visualsAtom)
-	return useMemo(() => {
-		const counts = new Map<string, number>()
-		const bump = (id: string | null) => {
-			if (id) counts.set(id, (counts.get(id) ?? 0) + 1)
-		}
-		for (const v of visuals) bump(v.datasetId)
-		bump(editorDatasetId)
-		return counts
-	}, [visuals, editorDatasetId])
+	const draft = useAtomValue(editorDraftRefAtom)
+	return useMemo(() => datasetUseCounts(visuals, draft), [visuals, draft])
 }

@@ -1003,7 +1003,7 @@ export const createHttpStorageAdapter = (): StorageContentAdapter => {
 			const own = stripSeedDatasets(datasets)
 			// One data set's saves run ONE AT A TIME, in the order they were
 			// asked for. A triplet is several requests, and two of them
-			// interleaved (a fork's first save still in flight when the next
+			// interleaved (a new data set's first save still in flight when the next
 			// version is appended) could land the OLDER metadata last — which
 			// the server reads as "these are all the versions" and deletes the
 			// newer version's rows. The diff is taken when a save's turn comes,

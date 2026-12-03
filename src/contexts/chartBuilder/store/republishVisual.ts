@@ -8,7 +8,9 @@
  *  at once would race the DOM), reusing each pin's own versionId and split
  *  choice so the public urls never change. A "latest" pin (null versionId)
  *  republishes the version the visual draws NOW — the entry it draws from
- *  its own list (`publishEmbed` resolves it), not the data set's latest.
+ *  its own list (`publishEmbed` resolves it), not the data set's latest. A
+ *  pinned one republishes its pin: nothing here moves a pin (only the user
+ *  does, from the Publish tab).
  *
  *  Coalescing: autosave calls this too ("Republish on every save"), and a
  *  burst of saves must end with exactly ONE up-to-date publish, not a
@@ -44,6 +46,18 @@ export const republishStateAtom = atom<RepublishState>({
 	lastAt: null,
 })
 
+/** The editor's export modal: closed (null), or open on a tab. It is
+ *  rendered by the action group (EditorActions, beside the Publish button),
+ *  and opened from there and from the header's republish status slot
+ *  (SaveBar's pinned-copy note). `linkId` names the published link the
+ *  Publish tab should manage (a visual published before one link per chart
+ *  may have several); null = the tab's own choice. Session-only. */
+export type ExportModalState = {
+	tab: "download" | "publish"
+	linkId: string | null
+} | null
+export const exportModalAtom = atom<ExportModalState>(null)
+
 export type RepublishOptions = {
 	/** Inline the ZCTA topology (ZIP-level maps) — the caller sits in the
 	 *  editor, where the effective geography level is a hook. */
@@ -76,8 +90,11 @@ export const useRepublishVisual = () => {
 				const republishPass = async (request: RepublishRequest): Promise<number> => {
 					const targets = publishedInstancesOf(get(embedInstancesAtom), request.visualId)
 					for (const instance of targets) {
+						// Each link by its own id, with its own pin: a pinned
+						// link stays on its pin whatever the visual draws now.
 						await publishEmbed({
 							visualId: request.visualId,
+							instanceId: instance.id,
 							versionId: instance.versionId,
 							split: instance.publishedParts?.includes("chart") ?? false,
 							includeZctaTopology: request.opts.includeZctaTopology,

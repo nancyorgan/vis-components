@@ -33,16 +33,12 @@ import {
 } from "../../lib/derivedVariables"
 import type { DatasetView } from "../../lib/types"
 import { effectiveType } from "../../lib/fieldType"
-import { nameCollides } from "../../lib/nameUniqueness"
 import {
-	currentDatasetIdAtom,
 	currentDerivedVariablesAtom,
 	currentFieldOverridesAtom,
 	currentReshapeConfigAtom,
-	datasetIndexAtom,
 	derivedVariableEditorAtom,
 } from "../../store/atoms"
-import { saveModeFor, suggestedCopyName } from "../../store/commitDatasetVersion"
 import {
 	convertedWideDatasetViewAtom,
 	derivedReshapeStagesAtom,
@@ -156,9 +152,9 @@ const TokenInput = ({
  * if-else). Opened by the data tray's "+" column and the Fields panel's ƒ
  * pill on a derived field; which variable it shows lives in the transient
  * `derivedVariableEditorAtom`. Saving computes the column and stores it as
- * a NEW DATA VERSION (`store/useMaterializeVersion.ts`) — the first change
- * to imported data forks a working copy (the popup takes the copy's name),
- * a change to a working copy appends a version. Editing a variable a
+ * a NEW DATA VERSION (`store/useMaterializeVersion.ts`) that this
+ * visualization holds and draws; no other visualization changes, and the
+ * change is never offered to them. Editing a variable a
  * version made recomputes its column in place; editing one that still
  * lives in an older visual's config folds that config into the version.
  * Save is disabled while the draft can't apply (name collision, parse
@@ -605,23 +601,6 @@ const DerivedVariableEditor = ({
 		})
 	}
 
-	// Where the save lands: the first change to imported data forks a working
-	// copy and needs a name for it; a working copy takes a new version.
-	const datasetId = useAtomValue(currentDatasetIdAtom)
-	const datasetIndex = useAtomValue(datasetIndexAtom)
-	const meta = datasetId ? datasetIndex[datasetId] : undefined
-	const mode = meta ? saveModeFor(meta) : "fork"
-	const [datasetName, setDatasetName] = useState(() =>
-		mode === "fork" ? suggestedCopyName(preView.name, "edited") : preView.name
-	)
-	const datasetNameId = useId()
-	// Same-named data sets are allowed (the id is the identity); a collision
-	// only warns. Appending keeps the data set, so its own name doesn't count.
-	const collides = nameCollides(
-		datasetName,
-		Object.values(datasetIndex),
-		mode === "append" ? (datasetId ?? undefined) : undefined
-	)
 	const [busy, setBusy] = useState(false)
 	const [submitError, setSubmitError] = useState<string | null>(null)
 	const saveDerived = useSaveDerivedVariable()
@@ -632,8 +611,7 @@ const DerivedVariableEditor = ({
 		setSubmitError(null)
 		const result = await saveDerived(
 			{ ...draft, id: existing?.id ?? newDerivedVariableId() },
-			target,
-			datasetName
+			target
 		)
 		setBusy(false)
 		if (!result.ok) {
@@ -648,7 +626,7 @@ const DerivedVariableEditor = ({
 		setConfirmingDelete(false)
 		setBusy(true)
 		setSubmitError(null)
-		const result = await removeDerived(target, datasetName)
+		const result = await removeDerived(target)
 		setBusy(false)
 		if (!result.ok) {
 			setSubmitError(result.error)
@@ -657,8 +635,7 @@ const DerivedVariableEditor = ({
 		onClose()
 	}
 
-	const saveDisabled =
-		issues.length > 0 || anyRuleError || busy || datasetName.trim() === ""
+	const saveDisabled = issues.length > 0 || anyRuleError || busy
 
 	return (
 		<Modal
@@ -1018,39 +995,11 @@ const DerivedVariableEditor = ({
 					</div>
 				)}
 
-				{mode === "fork" ? (
-					<div className="flex flex-col gap-1">
-						<p className="text-sm vc-muted">
-							Saving creates a new data set altogether.{" "}
-							<span className="font-medium vc-text">
-								&ldquo;{preView.name}&rdquo;
-							</span>{" "}
-							stays as it is, and this visualization moves to the copy with the
-							new column.
-						</p>
-						<label htmlFor={datasetNameId} className="text-sm vc-muted">
-							Data set name
-						</label>
-						<Input
-							id={datasetNameId}
-							value={datasetName}
-							onChange={(e) => setDatasetName(e.target.value)}
-						/>
-						{collides && (
-							<div className="vc-notice-warning">
-								A data set named &ldquo;{datasetName.trim()}&rdquo; already
-								exists. This will be saved as a separate data set with the same
-								name.
-							</div>
-						)}
-					</div>
-				) : (
-					<p className="text-sm vc-muted">
-						Saving adds a new version of this data set with the{" "}
-						{existing ? "recomputed" : "new"} column; the version list takes
-						you back.
-					</p>
-				)}
+				<p className="text-sm vc-muted">
+					Saving adds a new version to this visualization with the{" "}
+					{existing ? "recomputed" : "new"} column; the version list takes you
+					back.
+				</p>
 				{submitError && (
 					<p
 						role="alert"

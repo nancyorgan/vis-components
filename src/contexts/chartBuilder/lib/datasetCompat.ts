@@ -102,6 +102,9 @@ export const versionKeyAliases = (
 export const isCompatible = (diff: ColumnDiff): boolean =>
 	diff.missing.length === 0 && diff.typeChanged.length === 0
 
+/** A column name as the app's messages quote one: in curly quotes. */
+const quoted = (name: string) => `“${name}”`
+
 /** Format the blocking part of a ColumnDiff (missing columns + type changes)
  * as a one-paragraph human-readable explanation. Added columns are additive,
  * not blocking, so they are intentionally excluded here — see
@@ -110,13 +113,13 @@ export const describeDiff = (diff: ColumnDiff): string => {
 	const parts: string[] = []
 	if (diff.missing.length > 0) {
 		parts.push(
-			`missing column${diff.missing.length === 1 ? "" : "s"}: ${diff.missing.map((n) => `\`${n}\``).join(", ")}`
+			`missing column${diff.missing.length === 1 ? "" : "s"}: ${diff.missing.map(quoted).join(", ")}`
 		)
 	}
 	if (diff.typeChanged.length > 0) {
 		parts.push(
 			`type change${diff.typeChanged.length === 1 ? "" : "s"}: ${diff.typeChanged
-				.map((t) => `\`${t.name}\` was ${t.expected}, now ${t.got}`)
+				.map((t) => `${quoted(t.name)} was ${t.expected}, now ${t.got}`)
 				.join(", ")}`
 		)
 	}
@@ -164,5 +167,5 @@ export const describeAddedColumns = (diff: ColumnDiff): string => {
 	if (diff.added.length === 0) return ""
 	return `Adds ${diff.added.length} new column${
 		diff.added.length === 1 ? "" : "s"
-	}: ${diff.added.map((n) => `\`${n}\``).join(", ")}.`
+	}: ${diff.added.map(quoted).join(", ")}.`
 }

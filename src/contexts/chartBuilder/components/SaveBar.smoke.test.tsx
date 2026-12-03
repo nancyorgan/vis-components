@@ -1,22 +1,27 @@
-import { cleanup, render, screen } from "@testing-library/react"
+import { cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { installInMemoryLocalStorage } from "../../../testSupport/localStorageShim"
-import { TestProvider } from "../../../testSupport/TestProvider"
+import { TestProvider, type TestStore } from "../../../testSupport/TestProvider"
+import type { KeptPublishedPins } from "../lib/embedInstances"
 import { localStorageAdapter } from "../lib/storage/adapter"
 import { setStorageAdapter } from "../lib/storage/registry"
 import { EMPTY_CHANNEL_CONFIGS } from "../lib/channelConfig"
 import { SYSTEM_LIGHT_THEME } from "../lib/systemThemes"
 import { labelsFromTheme } from "../lib/themeConfig"
-import { type EmbedInstance, emptyEncodings, type Visual } from "../lib/types"
+import { type Dataset, type EmbedInstance, emptyEncodings, type Visual } from "../lib/types"
 import {
+	currentDataVersionIdsAtom,
+	currentDatasetIdAtom,
 	currentVisualIdAtom,
 	embedInstancesAtom,
+	keptPublishedPinsAtom,
+	loadedDatasetsAtom,
 	republishOnSaveVisualsAtom,
 	visualsAtom,
 } from "../store/atoms"
-import { republishStateAtom } from "../store/republishVisual"
-import { SaveBar } from "./SaveBar"
+import { exportModalAtom, republishStateAtom } from "../store/republishVisual"
+import { pinnedCopyNoteText, SaveBar } from "./SaveBar"
 
 /** The header's republish STATUS (the Republish action itself is in the
  *  Publish button's menu — EditorActions' test): the "Republishes on save"
@@ -126,5 +131,93 @@ describe("SaveBar republish status", () => {
 		serverMode()
 		renderBar([{ ...PUBLISHED, publishId: undefined, publishedUrls: undefined }], ["dv-1"])
 		expect(screen.queryByText("Republishes on save")).toBeNull()
+	})
+})
+
+/** A published link pinned to a version other than the one the visual
+ *  draws: the status slot says so, quietly, and opens the Publish tab on
+ *  that link. A pin this user chose to keep (Publish tab) stays quiet. */
+describe("SaveBar pinned-copy note", () => {
+	// v1 came with the data set; the visual added v2 and draws it.
+	const DATASET: Dataset = {
+		id: "ds-1",
+		name: "sales",
+		fields: [{ name: "a", inferredType: "quantitative" }],
+		versions: [
+			{ id: "v1", filename: "a.csv", rows: [], createdAt: 1 },
+			{ id: "v2", filename: "b.csv", rows: [], createdAt: 2, scoped: true },
+		],
+		latestVersionId: "v2",
+		createdAt: 1,
+	}
+	const PINNED: EmbedInstance = { ...PUBLISHED, versionId: "v1", publishedVersionId: "v1" }
+
+	const renderPinned = (instances: EmbedInstance[], kept: KeptPublishedPins = {}) => {
+		serverMode()
+		let store!: TestStore
+		render(
+			<TestProvider
+				initializeState={(s) => {
+					store = s
+					s.set(visualsAtom, [{ ...VISUAL, datasetId: "ds-1", dataVersionIds: ["v1", "v2"] }])
+					s.set(currentVisualIdAtom, "dv-1")
+					s.set(loadedDatasetsAtom, { "ds-1": DATASET })
+					s.set(currentDatasetIdAtom, "ds-1")
+					s.set(currentDataVersionIdsAtom, ["v1", "v2"])
+					s.set(embedInstancesAtom, Object.fromEntries(instances.map((i) => [i.id, i])))
+					s.set(keptPublishedPinsAtom, kept)
+				}}
+			>
+				<SaveBar />
+			</TestProvider>
+		)
+		return store
+	}
+
+	it("says the published copy is pinned, and opens the Publish tab on that link", () => {
+		const store = renderPinned([PINNED])
+		fireEvent.click(screen.getByRole("button", { name: "Published copy is pinned to v1" }))
+		expect(store.get(exportModalAtom)).toEqual({ tab: "publish", linkId: "ei-1" })
+	})
+
+	it("says nothing for a pin the visual draws, a latest link, or a kept pin", () => {
+		renderPinned([{ ...PINNED, versionId: "v2" }])
+		expect(screen.queryByText(/^Published cop/)).toBeNull()
+		cleanup()
+		renderPinned([PUBLISHED])
+		expect(screen.queryByText(/^Published cop/)).toBeNull()
+		cleanup()
+		renderPinned([PINNED], { "ei-1": { pinned: "v1", drawn: "v2" } })
+		expect(screen.queryByText(/^Published cop/)).toBeNull()
+	})
+})
+
+describe("pinnedCopyNoteText", () => {
+	const mismatch = (pinnedPosition: number | null, pinDeleted = false) => ({
+		pinnedVersionId: "p",
+		drawnVersionId: "d",
+		pinnedPosition,
+		drawnPosition: 3,
+		pinDeleted,
+	})
+	const link = (id: string) => ({ ...PUBLISHED, id })
+
+	it("names each open pin once; several links read as copies", () => {
+		expect(pinnedCopyNoteText([])).toBeNull()
+		expect(
+			pinnedCopyNoteText([{ link: link("a"), mismatch: mismatch(null), kept: false }])
+		).toBe("Published copy is pinned to an unlisted version")
+		expect(
+			pinnedCopyNoteText([{ link: link("a"), mismatch: mismatch(null, true), kept: false }])
+		).toBe("Published copy is pinned to a deleted version")
+		expect(
+			pinnedCopyNoteText([
+				{ link: link("a"), mismatch: mismatch(1), kept: false },
+				{ link: link("b"), mismatch: mismatch(2), kept: false },
+				{ link: link("c"), mismatch: mismatch(2), kept: false },
+				{ link: link("d"), mismatch: mismatch(1), kept: true },
+				{ link: link("e"), mismatch: null, kept: false },
+			])
+		).toBe("Published copies are pinned to v1, v2")
 	})
 })

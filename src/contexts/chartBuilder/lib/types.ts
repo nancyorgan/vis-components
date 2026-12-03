@@ -146,6 +146,14 @@ export type DatasetVersion = {
 	 * (`lib/visualDataVersions.ts`). Optional and additive: no storage
 	 * version bump. */
 	scoped?: true
+	/** The version of ANOTHER data set this imported version's rows were
+	 * copied from, when a visual took it from the data library ("Add from
+	 * the data library", `store/addLibraryData.ts`): its rows are that
+	 * version's view, joined to this data set the way an uploaded file is.
+	 * Lets a second pick of the same version reuse this copy, and the
+	 * version lists say where it came from. Absent on every other version.
+	 * Optional and additive: no storage version bump; never published. */
+	importedFrom?: { datasetId: string; versionId: string }
 }
 
 /** A data set is a named, versioned collection of CSV uploads sharing the same
@@ -169,12 +177,15 @@ export type Dataset = {
 	 *  Optional/derivable: absent on legacy data, backfilled by the dedup
 	 *  coordinator and set on every new/append write. */
 	contentHash?: string
-	/** The data set (and the version of it) this one was copied from when a
-	 * change — a hand edit, a reshape, a derived variable — forked it off
-	 * imported data (`store/commitDatasetVersion.ts`). The library's Data tab
-	 * draws its lineage from this (`library/lib/dataLineage.ts`). Optional
-	 * and additive: no storage version bump; a copy made before it was
-	 * recorded is matched to its source by its first version instead. */
+	/** The data set (and the version of it) this one was copied from, on data
+	 * sets forked off imported data by the first change — a hand edit, a
+	 * reshape, a derived variable — back when a change forked a copy. Every
+	 * change now appends a version to the data set it was made in
+	 * (`store/commitDatasetVersion.ts`), so nothing new carries it; the
+	 * library's Data tab still draws those older copies' lineage from it
+	 * (`library/lib/dataLineage.ts`). Optional and additive: no storage
+	 * version bump; a copy made before it was recorded is matched to its
+	 * source by its first version instead. */
 	derivedFrom?: { datasetId: string; versionId: string }
 }
 

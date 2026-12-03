@@ -6,7 +6,7 @@ import { EMPTY_CHANNEL_CONFIGS } from "../lib/channelConfig"
 import { DEFAULT_HEIGHT, DEFAULT_WIDTH } from "../lib/exportImage"
 import { SYSTEM_LIGHT_THEME } from "../lib/systemThemes"
 import { labelsFromTheme } from "../lib/themeConfig"
-import { emptyEncodings, type Visual } from "../lib/types"
+import { type EmbedInstance, emptyEncodings, type Visual } from "../lib/types"
 import { installInMemoryLocalStorage } from "../../../testSupport/localStorageShim"
 import { TestProvider, type TestStore } from "../../../testSupport/TestProvider"
 import { getStorageAdapter } from "../lib/storage/registry"
@@ -217,6 +217,74 @@ describe("usePublishEmbed picture failure reason", () => {
 			image: "Couldn't capture the chart",
 			vector: "Couldn't capture the chart",
 		})
+	})
+})
+
+/** One publish link per chart: publishing a named link reuses its publish
+ *  id (so its URLs) and SETS its pin, in place. */
+describe("usePublishEmbed onto a named link", () => {
+	const LINK: EmbedInstance = {
+		id: "ei-link",
+		visualId: "dv-1",
+		versionId: null,
+		createdAt: 1,
+		lastExportedAt: 1,
+		publishId: "pub-link",
+		publishedAt: 5,
+		publishedParts: ["full"],
+		publishedUrls: { full: "https://x/embeds/pub-link/index.html" },
+		publishedVersionId: null,
+	}
+	const setupWith = (instances: EmbedInstance[]) => {
+		let store!: TestStore
+		const { result } = renderHook(() => usePublishEmbed(), {
+			wrapper: ({ children }: { children: ReactNode }) => (
+				<TestProvider
+					initializeState={(s) => {
+						store = s
+						s.set(visualsAtom, [VISUAL])
+						s.set(embedInstancesAtom, Object.fromEntries(instances.map((i) => [i.id, i])))
+					}}
+				>
+					{children}
+				</TestProvider>
+			),
+		})
+		return { publish: result.current, store }
+	}
+
+	it("switches a latest link to a pin keeping its publish id: same URLs, no second instance", async () => {
+		render.mockResolvedValue(PNG_BLOB)
+		const { publish, store } = setupWith([LINK])
+		await act(() =>
+			publish({ visualId: "dv-1", instanceId: "ei-link", versionId: "v1", split: false })
+		)
+		expect(publishHtml.mock.calls[0][0]).toBe("pub-link")
+		const after = store.get(embedInstancesAtom)
+		expect(Object.keys(after)).toEqual(["ei-link"])
+		expect(after["ei-link"]).toMatchObject({ versionId: "v1", publishId: "pub-link" })
+		expect(after["ei-link"].publishedAt).toBeGreaterThan(5)
+	})
+
+	it("publishes the named link even when another row sits on the same pin", async () => {
+		render.mockResolvedValue(PNG_BLOB)
+		const copied: EmbedInstance = { ...LINK, id: "ei-copied", versionId: "v1", publishId: undefined, publishedUrls: undefined, publishedAt: undefined, publishedParts: undefined }
+		const { publish, store } = setupWith([LINK, copied])
+		await act(() =>
+			publish({ visualId: "dv-1", instanceId: "ei-link", versionId: "v1", split: false })
+		)
+		expect(publishHtml.mock.calls[0][0]).toBe("pub-link")
+		const after = store.get(embedInstancesAtom)
+		expect(after["ei-link"].versionId).toBe("v1")
+		expect(after["ei-copied"].publishId).toBeUndefined()
+	})
+
+	it("refuses a link that no longer exists, publishing nothing", async () => {
+		const { publish } = setupWith([LINK])
+		await expect(
+			act(() => publish({ visualId: "dv-1", instanceId: "ei-gone", versionId: null, split: false }))
+		).rejects.toThrow("This published link no longer exists.")
+		expect(publishHtml).not.toHaveBeenCalled()
 	})
 })
 

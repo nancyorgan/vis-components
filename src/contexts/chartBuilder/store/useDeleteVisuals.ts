@@ -5,12 +5,14 @@ import { unpublishEmbedRequest } from "../lib/embedPublish"
 import { restoreVisuals, trashVisuals } from "../lib/visualTrash"
 
 import {
+	currentVisualIdAtom,
 	embedInstancesAtom,
 	foldersAtom,
 	republishOnSaveVisualsAtom,
 	visualsAtom,
 	withRepublishOnSave,
 } from "./atoms"
+import { resetEditorDraft } from "./saveVisual"
 
 /** Move visuals to the Trash. Nothing cascades: the visual keeps its row,
  * thumbnail, embed instances, published files and data set, so Restore can
@@ -39,13 +41,21 @@ export const useRestoreVisuals = () =>
  * go first (public URLs must not outlive the visual they render), their
  * embed instances go (the landing page must not refer to missing ids). The
  * data set STAYS: it lives in the library's Data tab, where another
- * visualization can be started from it and where it is deleted by hand.
- * Reached only from the Trash panel (Delete forever / Empty trash). */
+ * visualization can be started from it and where it is deleted by hand —
+ * Empty trash's confirmation may offer to move one nothing else uses to the
+ * Data trash, which it does itself once this resolves (`TrashButton`).
+ * The editor's draft, which outlives the visit to the editor, starts over
+ * as a fresh one (`resetEditorDraft`) when it is a draft of a purged visual,
+ * so nothing ever sees a draft of a visual that no longer exists.
+ * Reached only from the Trash panel (Delete forever / Empty trash).
+ * Resolves when the visuals' save has landed; rejects when it fails. */
 export const usePurgeVisuals = () =>
 	useAtomCallback(
-		useCallback((get, set, visualIds: Iterable<string>) => {
+		useCallback((get, set, visualIds: Iterable<string>): Promise<void> => {
 			const ids = new Set(visualIds)
 			const remaining = get(visualsAtom).filter((v) => !ids.has(v.id))
+			const draftOf = get(currentVisualIdAtom)
+			if (draftOf !== null && ids.has(draftOf)) resetEditorDraft(get, set)
 			// Unpublish before the instances are dropped (afterwards the
 			// publishIds are unknowable). Fire-and-forget: a failed DELETE
 			// leaves an orphaned public file, which is regrettable but must
@@ -55,7 +65,7 @@ export const usePurgeVisuals = () =>
 					void unpublishEmbedRequest(instance.publishId).catch(() => undefined)
 				}
 			}
-			set(visualsAtom, remaining)
+			const saved = set(visualsAtom, remaining)
 			set(embedInstancesAtom, (prev) => {
 				let next = prev
 				for (const id of ids) next = removeInstancesForVisual(next, id)
@@ -66,5 +76,6 @@ export const usePurgeVisuals = () =>
 			set(republishOnSaveVisualsAtom, (prev) =>
 				[...ids].reduce((acc, id) => withRepublishOnSave(acc, id, false), prev)
 			)
+			return saved
 		}, [])
 	)

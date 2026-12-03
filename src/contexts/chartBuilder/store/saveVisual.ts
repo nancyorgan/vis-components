@@ -97,12 +97,13 @@ export const assembleDraftVisual = (get: Getter): DraftVisual => {
 	// belong to another visual). Preserved across subsequent
 	// saves so it always reflects the data shape the visual was authored
 	// against, even after the dataset advances to newer versions — but
-	// only while the visual stays on that data set. A fork (the first
-	// hand edit or reshape of a shared data set, `commitDatasetVersion`)
-	// rebinds the editor to a NEW data set with fresh version ids;
-	// carrying the old pin across left it naming a version the new data
-	// set never had, and an export of such a visual was refused on
-	// import. On a rebind, stamp afresh against the new data set.
+	// only while the visual stays on that data set. A visual rebound to
+	// another data set has fresh version ids to draw from (changes to the
+	// data no longer fork a copy and rebind, but data sets forked that
+	// way — and visuals saved across the rebind — remain); carrying the
+	// old pin across left it naming a version the new data set never had,
+	// and an export of such a visual was refused on import. On a rebind,
+	// stamp afresh against the new data set.
 	const boundDatasetId = datasetId ?? null
 	const createdAtVersionId =
 		(existing && existing.datasetId === boundDatasetId
@@ -209,6 +210,25 @@ export const draftDiffersFromSaved = (get: Getter, visualId: string): boolean =>
 	return !deepEqual(comparableDraft(assembleDraftVisual(get)), saved)
 }
 
+/** Per visual id, the save of it that started last. A save overtaken by a
+ * later save of the same visual while it captured its picture does not
+ * write: the later one read the newer draft (autosave's flush on leaving
+ * writes at once, mid-capture of the save before it), and writing the older
+ * row after it would put the change back out. In-memory; compared by
+ * identity. */
+const latestSaveAtom = atom<ReadonlyMap<string, symbol>>(new Map())
+
+export type SaveVisualOptions = {
+	/** The editor is being left (autosave's flush on a route change, an
+	 *  unmount or `pagehide`): write the row at once, with no thumbnail
+	 *  capture — the chart is leaving the screen, and the capture's await
+	 *  would let the next page reset or re-hydrate the draft atoms first —
+	 *  and leave the save status to the caller. The stored picture keeps its
+	 *  old stamp, so the library sees it as stale and re-renders it
+	 *  off-screen. */
+	leaving?: boolean
+}
+
 /**
  * Save the editor's current state as a Visual. Creates a new visual if there
  * is no current visualId; otherwise updates the matching entry in place.
@@ -219,12 +239,19 @@ export const draftDiffersFromSaved = (get: Getter, visualId: string): boolean =>
  */
 export const useSaveVisual = () => {
 	return useAtomCallback(
-		useCallback(async (get, set): Promise<string> => {
+		useCallback(async (get, set, opts: SaveVisualOptions = {}): Promise<string> => {
 			const visuals = get(visualsAtom)
 			const currentId = get(currentVisualIdAtom)
 			// Read the whole draft BEFORE the thumbnail await, so the row
 			// is the state the save was asked for.
 			const draft = assembleDraftVisual(get)
+			// Which draft that was: loading another visual, or starting a
+			// new one, bumps the epoch.
+			const epoch = get(editorHistoryEpochAtom)
+			const token = Symbol("save")
+			if (currentId !== null) {
+				set(latestSaveAtom, (prev) => new Map(prev).set(currentId, token))
+			}
 
 			const now = Date.now()
 			const user = getCurrentUser()
@@ -237,7 +264,12 @@ export const useSaveVisual = () => {
 			// autosave can fire while the chart SVG isn't in the DOM (mid-render,
 			// transient state) and we don't want a failed capture to wipe a good
 			// thumbnail.
-			const captured = await captureThumbnail()
+			const captured = opts.leaving ? null : await captureThumbnail()
+			// Overtaken by a later save of this visual (`latestSaveAtom`).
+			if (currentId !== null && get(latestSaveAtom).get(currentId) !== token) {
+				set(saveStatusAtom, "idle")
+				return currentId
+			}
 			const thumbnail = captured ?? existing?.thumbnail ?? null
 			// The stamp moves only with a real capture: a preserved-old thumbnail
 			// keeps its old stamp, which is what lets the library spot it as
@@ -284,7 +316,14 @@ export const useSaveVisual = () => {
 				: [saved, ...visuals]
 
 			const written = set(visualsAtom, nextVisuals)
-			set(currentVisualIdAtom, id)
+			// Name the row in the editor only while the editor still holds
+			// the draft this save read. A visual opened, or a new one started,
+			// while the picture was captured keeps its own identity:
+			// relabelled with this id, its next autosave would overwrite
+			// this visual with that other draft.
+			if (get(editorHistoryEpochAtom) === epoch && get(currentVisualIdAtom) === currentId) {
+				set(currentVisualIdAtom, id)
+			}
 			try {
 				await written
 				recordSavedDraft(set, id, draft)
@@ -292,7 +331,7 @@ export const useSaveVisual = () => {
 				// eslint-disable-next-line no-console
 				console.error("[vis-components] saving the visualization failed:", error)
 			}
-			set(saveStatusAtom, "idle")
+			if (!opts.leaving) set(saveStatusAtom, "idle")
 			return id
 		}, [])
 	)
@@ -423,40 +462,51 @@ export const hydrateDraftFromVisual = (
 }
 
 /**
- * Reset editor state for a new, unsaved visual. Called when navigating to
- * /editor/new, so prior visual state doesn't leak in.
+ * Start the editor's draft over as a new, unsaved visual with no data set,
+ * so prior visual state doesn't leak in. THE reset: `useResetVisual` runs it
+ * on the way to /editor/new, and `usePurgeVisuals` runs it when the visual
+ * the draft belongs to is deleted for good.
+ */
+export const resetEditorDraft = (get: Getter, set: Setter): void => {
+	const userDefaultThemeId = get(userDefaultThemeIdAtom)
+	// Seed editor state from the theme the user has flagged as default in
+	// the multi-theme `themesAtom`, not the legacy single-theme `themeAtom`
+	// (which still holds the old system defaults and never moves when the
+	// user imports / stars a custom theme). Fall back to `themeAtom` only
+	// when the default theme can't be resolved — e.g., the saved id points
+	// at a theme that was deleted.
+	const themes = get(themesAtom)
+	const legacyTheme = get(themeAtom)
+	const defaultTheme =
+	themes.find((t) => t.id === userDefaultThemeId) ?? legacyTheme
+	// A fresh visual starts with a fresh undo stack.
+	set(editorHistoryEpochAtom, (n) => n + 1)
+	set(currentVisualIdAtom, null)
+	set(currentVisualNameAtom, UNTITLED_VISUAL_NAME)
+	setDraftSlices(set, newVisualDraft(defaultTheme))
+	set(currentThemeIdAtom, userDefaultThemeId)
+	set(currentDataVersionIdsAtom, null)
+	set(previewVersionIdAtom, null)
+	// A fresh draft holds no data set: the library's "New visualization"
+	// link must land on a truly fresh editor (any post-upload flow sets
+	// `currentDatasetIdAtom` again via `useCreateNewDataset`), and a purged
+	// visual's draft must not keep its data set looking used.
+	set(currentDatasetIdAtom, null)
+	// Root unless VisualLoaderForNew re-applies a `?folderId=…` pick.
+	set(newVisualFolderIdAtom, null)
+	// A fresh visual has no template link and nothing to report.
+	set(currentTemplateIdAtom, null)
+	set(templateRebindNoticeAtom, null)
+}
+
+/**
+ * Reset editor state for a new, unsaved visual ({@link resetEditorDraft}).
+ * Called when navigating to /editor/new.
  */
 export const useResetVisual = () => {
 	return useAtomCallback(
 		useCallback(async (get, set) => {
-			const userDefaultThemeId = get(userDefaultThemeIdAtom)
-			// Seed editor state from the theme the user has flagged as default in
-			// the multi-theme `themesAtom`, not the legacy single-theme `themeAtom`
-			// (which still holds the old system defaults and never moves when the
-			// user imports / stars a custom theme). Fall back to `themeAtom` only
-			// when the default theme can't be resolved — e.g., the saved id points
-			// at a theme that was deleted.
-			const themes = get(themesAtom)
-			const legacyTheme = get(themeAtom)
-			const defaultTheme =
-			themes.find((t) => t.id === userDefaultThemeId) ?? legacyTheme
-			// A fresh visual starts with a fresh undo stack.
-			set(editorHistoryEpochAtom, (n) => n + 1)
-			set(currentVisualIdAtom, null)
-			set(currentVisualNameAtom, UNTITLED_VISUAL_NAME)
-			setDraftSlices(set, newVisualDraft(defaultTheme))
-			set(currentThemeIdAtom, userDefaultThemeId)
-			set(currentDataVersionIdsAtom, null)
-			set(previewVersionIdAtom, null)
-			// "New visualization" must land on a truly fresh editor — the only path
-			// here is the library's "New visualization" link, and any post-upload
-			// flow sets `currentDatasetIdAtom` again via `useCreateNewDataset`.
-			set(currentDatasetIdAtom, null)
-			// Root unless VisualLoaderForNew re-applies a `?folderId=…` pick.
-			set(newVisualFolderIdAtom, null)
-			// A fresh visual has no template link and nothing to report.
-			set(currentTemplateIdAtom, null)
-			set(templateRebindNoticeAtom, null)
+			resetEditorDraft(get, set)
 		}, [])
 	)
 }

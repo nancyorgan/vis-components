@@ -2,11 +2,19 @@ import { describe, expect, it } from "vitest"
 
 import {
 	clearEmbedPublish,
+	instanceForPin,
+	isPinMismatchKept,
+	managedPublishedLink,
+	markEmbedExported,
+	pinMismatchOf,
 	publishedInstancesOf,
+	publishedLinksOf,
 	recordEmbedPublish,
+	recordEmbedPublishOn,
 	removeInstancesForVisual,
 	trustedPublishedUrls,
 	upsertEmbedInstance,
+	withKeptPin,
 } from "./embedInstances"
 import type { EmbedInstance } from "./types"
 
@@ -208,6 +216,181 @@ describe("publishedInstancesOf", () => {
 		const copied = mkInstance({ id: "ei-c", versionId: "ver-2" })
 		const all = { "ei-p": published, "ei-o": other, "ei-c": copied }
 		expect(publishedInstancesOf(all, "v1").map((i) => i.id)).toEqual(["ei-p"])
+	})
+})
+
+/** One publish link per chart: a link's pin ("latest" or a version) is a
+ *  setting changed IN PLACE, by id, keeping its publish id and URLs. */
+describe("recordEmbedPublishOn", () => {
+	const URLS = { full: "https://x/embeds/pub-1/index.html", image: "https://x/embeds/pub-1/image.png" }
+	const LINK = mkInstance({
+		id: "ei-link",
+		versionId: null,
+		createdAt: 100,
+		lastExportedAt: 100,
+		publishId: "pub-1",
+		publishedAt: 200,
+		publishedParts: ["full"],
+		publishedUrls: URLS,
+		publishedVersionId: "dv-2",
+	})
+	const republish = (versionId: string | null) => ({
+		publishId: "pub-1",
+		publishedAt: 900,
+		publishedParts: ["full" as const],
+		publishedUrls: URLS,
+		publishedVersionId: versionId ?? "dv-3",
+	})
+
+	it("pins a 'latest' link in place: same id, publish id and URLs, no second instance", () => {
+		const after = recordEmbedPublishOn({ "ei-link": LINK }, LINK, "dv-1", republish("dv-1"), 900)
+		expect(Object.keys(after)).toEqual(["ei-link"])
+		expect(after["ei-link"]).toMatchObject({
+			id: "ei-link",
+			versionId: "dv-1",
+			publishId: "pub-1",
+			publishedUrls: URLS,
+			publishedVersionId: "dv-1",
+			publishedAt: 900,
+			createdAt: 100,
+			lastExportedAt: 900,
+		})
+	})
+
+	it("switches a pinned link back to latest, and moves a pin, the same way", () => {
+		const pinned = { ...LINK, versionId: "dv-1" }
+		const latest = recordEmbedPublishOn({ "ei-link": pinned }, pinned, null, republish(null))
+		expect(latest["ei-link"].versionId).toBeNull()
+		expect(latest["ei-link"].publishId).toBe("pub-1")
+		const moved = recordEmbedPublishOn({ "ei-link": pinned }, pinned, "dv-3", republish("dv-3"))
+		expect(moved["ei-link"].versionId).toBe("dv-3")
+		expect(Object.keys(moved)).toEqual(["ei-link"])
+	})
+
+	it("leaves another link of the same visual alone (legacy: several links)", () => {
+		const other = { ...LINK, id: "ei-other", versionId: "dv-1", publishId: "pub-2" }
+		const after = recordEmbedPublishOn(
+			{ "ei-link": LINK, "ei-other": other },
+			LINK,
+			"dv-1",
+			republish("dv-1")
+		)
+		expect(after["ei-other"]).toBe(other)
+		expect(after["ei-link"].versionId).toBe("dv-1")
+		// Two links may share a pin; both stay published.
+		expect(publishedInstancesOf(after, "v1").map((i) => i.id).sort()).toEqual(["ei-link", "ei-other"])
+	})
+
+	it("writes the row back when it went missing mid-publish", () => {
+		const after = recordEmbedPublishOn({}, LINK, null, republish(null))
+		expect(after["ei-link"]).toMatchObject({ id: "ei-link", publishId: "pub-1", versionId: null })
+	})
+})
+
+describe("instanceForPin", () => {
+	it("prefers the published instance when a pin change left an old row on the same pin", () => {
+		const copied = mkInstance({ id: "ei-copied", versionId: "dv-1" })
+		const link = mkInstance({
+			id: "ei-link",
+			versionId: "dv-1",
+			publishId: "pub",
+			publishedUrls: { full: "https://x/embeds/pub/index.html" },
+		})
+		expect(instanceForPin({ "ei-copied": copied, "ei-link": link }, "v1", "dv-1")?.id).toBe("ei-link")
+		expect(instanceForPin({ "ei-copied": copied }, "v1", "dv-1")?.id).toBe("ei-copied")
+		expect(instanceForPin({ "ei-copied": copied }, "v1", null)).toBeUndefined()
+	})
+})
+
+describe("markEmbedExported", () => {
+	it("bumps one instance's lastExportedAt by id", () => {
+		const a = mkInstance({ id: "a", lastExportedAt: 1 })
+		expect(markEmbedExported({ a }, "a", 50).a.lastExportedAt).toBe(50)
+		const same = { a }
+		expect(markEmbedExported(same, "nope", 50)).toBe(same)
+	})
+})
+
+describe("publishedLinksOf / managedPublishedLink", () => {
+	const link = (id: string, createdAt: number, publishedAt: number, versionId: string | null) =>
+		mkInstance({
+			id,
+			versionId,
+			createdAt,
+			publishId: `pub-${id}`,
+			publishedAt,
+			publishedUrls: { full: `https://x/embeds/pub-${id}/index.html` },
+		})
+	// A visual published before one link per chart: a latest link and a pin.
+	const latest = link("latest", 1, 50, null)
+	const pinned = link("pinned", 2, 90, "dv-1")
+	const copied = mkInstance({ id: "copied", createdAt: 0, versionId: "dv-2" })
+	const all = { pinned, latest, copied }
+
+	it("lists a visual's published links oldest first, never a copied-only row", () => {
+		expect(publishedLinksOf(all, "v1").map((l) => l.id)).toEqual(["latest", "pinned"])
+	})
+
+	it("manages the preferred link, else the one published most recently", () => {
+		const links = publishedLinksOf(all, "v1")
+		expect(managedPublishedLink(links)?.id).toBe("pinned")
+		expect(managedPublishedLink(links, "latest")?.id).toBe("latest")
+		expect(managedPublishedLink(links, "copied")?.id).toBe("pinned")
+		expect(managedPublishedLink([])).toBeUndefined()
+	})
+})
+
+describe("pinMismatchOf", () => {
+	// v1 the data set came with; v2 this visual added; v3 another visual's.
+	const dataset = {
+		versions: [{ id: "dv-1" }, { id: "dv-2", scoped: true }, { id: "dv-3", scoped: true }],
+		latestVersionId: "dv-3",
+	}
+	const visual = { dataVersionIds: ["dv-1", "dv-2"] }
+
+	it("is null for a latest link, a pin the visual draws, and an unknown data set", () => {
+		expect(pinMismatchOf({ versionId: null }, visual, dataset)).toBeNull()
+		expect(pinMismatchOf({ versionId: "dv-2" }, visual, dataset)).toBeNull()
+		expect(pinMismatchOf({ versionId: "dv-1" }, visual, null)).toBeNull()
+	})
+
+	it("states a pin to another version of the visual's list, by place in that list", () => {
+		expect(pinMismatchOf({ versionId: "dv-1" }, visual, dataset)).toEqual({
+			pinnedVersionId: "dv-1",
+			drawnVersionId: "dv-2",
+			pinnedPosition: 1,
+			drawnPosition: 2,
+			pinDeleted: false,
+		})
+		// Drawing the older entry: the pin to the newer one is the mismatch.
+		expect(
+			pinMismatchOf({ versionId: "dv-2" }, { ...visual, dataVersionId: "dv-1" }, dataset)
+		).toMatchObject({ pinnedPosition: 2, drawnPosition: 1 })
+	})
+
+	it("an unlisted pin has no place; a pin the data set lost is deleted", () => {
+		expect(pinMismatchOf({ versionId: "dv-3" }, visual, dataset)).toMatchObject({
+			pinnedPosition: null,
+			pinDeleted: false,
+		})
+		expect(pinMismatchOf({ versionId: "dv-gone" }, visual, dataset)).toMatchObject({
+			pinnedPosition: null,
+			pinDeleted: true,
+		})
+	})
+})
+
+describe("kept pins", () => {
+	const pair = { pinnedVersionId: "dv-1", drawnVersionId: "dv-2" }
+
+	it("remembers a kept mismatch until the drawn version or the pin changes", () => {
+		const kept = withKeptPin({}, "ei-1", pair)
+		expect(kept).toEqual({ "ei-1": { pinned: "dv-1", drawn: "dv-2" } })
+		expect(isPinMismatchKept(kept, "ei-1", pair)).toBe(true)
+		expect(isPinMismatchKept(kept, "ei-1", { ...pair, drawnVersionId: "dv-3" })).toBe(false)
+		expect(isPinMismatchKept(kept, "ei-1", { ...pair, pinnedVersionId: "dv-0" })).toBe(false)
+		expect(isPinMismatchKept(kept, "ei-2", pair)).toBe(false)
+		expect(withKeptPin(kept, "ei-1", pair)).toBe(kept)
 	})
 })
 

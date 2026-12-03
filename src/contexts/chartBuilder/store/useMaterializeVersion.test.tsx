@@ -18,6 +18,7 @@ import { installInMemoryLocalStorage } from "../../../testSupport/localStorageSh
 import { TestProvider, type TestStore } from "../../../testSupport/TestProvider"
 
 import {
+	currentDataVersionIdsAtom,
 	currentDatasetIdAtom,
 	currentDerivedVariablesAtom,
 	currentEncodingsAtom,
@@ -37,10 +38,11 @@ import {
 } from "./useMaterializeVersion"
 
 /** Reshapes and derived variables as data versions, at the store level:
- *  what a fork copies, what an append keeps, how a recomputed column stays
- *  in place and a renamed one carries the encodings, and how an older
- *  visual's live config is folded in. The panel and popup smoke tests cover
- *  the UI paths. */
+ *  every change appends a version for the open visual — imported data
+ *  included, no data set is forked — how a recomputed column stays in place
+ *  and a renamed one carries the encodings, and how an older visual's live
+ *  config is folded in. The panel and popup smoke tests cover the UI
+ *  paths. */
 
 beforeEach(() => {
 	installInMemoryLocalStorage()
@@ -130,56 +132,62 @@ const setup = (dataset: Dataset, init?: (s: TestStore) => void) => {
 	return { ...result.current, store: store! }
 }
 
-const forkedId = (store: TestStore) => {
-	const id = store.get(currentDatasetIdAtom)
-	if (!id || id === ID) throw new Error("expected the editor to move to a forked data set")
-	return id
+/** The data set the editor is bound to — always the one it started on:
+ *  no change forks a new data set any more. */
+const boundDataset = (store: TestStore) => {
+	expect(store.get(currentDatasetIdAtom)).toBe(ID)
+	return store.get(loadedDatasetsAtom)[ID]!
 }
 
 describe("useApplyReshape", () => {
-	it("forks imported data: the wide copy keeps its columns, the long table is v2 with the reshape recorded", async () => {
+	it("appends the long table to imported data, scoped to this visual, with the reshape recorded", async () => {
 		const { reshape, store } = setup(imported())
-		const result = await reshape(
-			{
-				kind: "melt",
-				config: {
-					idFields: ["city"],
-					meltFields: ["sales", "units"],
-					variableName: "m",
-					valueName: "v",
-				},
+		const result = await reshape({
+			kind: "melt",
+			config: {
+				idFields: ["city"],
+				meltFields: ["sales", "units"],
+				variableName: "m",
+				valueName: "v",
 			},
-			"sales (reshaped)"
-		)
-		expect(result).toMatchObject({ ok: true, mode: "fork" })
-		const forked = store.get(loadedDatasetsAtom)[forkedId(store)]!
-		expect(forked.fields.map((f) => f.name)).toEqual(["city", "m", "v"])
-		const [wide, long] = forked.versions
+		})
+		const ds = boundDataset(store)
+		expect(Object.keys(store.get(loadedDatasetsAtom))).toEqual([ID])
+		expect(result).toEqual({ ok: true, datasetId: ID, versionId: ds.versions[1]!.id })
+		expect(ds.name).toBe("sales")
+		expect(ds.fields.map((f) => f.name)).toEqual(["city", "m", "v"])
+		const [wide, long] = ds.versions
+		// The import keeps its rows and, now, its own wide column list.
 		expect(wide!.fields).toEqual(FIELDS)
 		expect(wide!.rows).toBe(ROWS)
-		expect(long).toMatchObject({ filename: "Reshaped data", editedFrom: wide!.id })
+		expect(wide!.scoped).toBeUndefined()
+		expect(long).toMatchObject({
+			filename: "Reshaped data",
+			editedFrom: wide!.id,
+			scoped: true,
+		})
 		expect(long!.transform?.reshape?.meltFields).toEqual(["sales", "units"])
 		expect(long!.rows).toHaveLength(4)
-		// The view draws the long table.
+		// This visual's list gains it and draws it.
+		expect(store.get(currentDataVersionIdsAtom)).toEqual([wide!.id, long!.id])
 		expect(store.get(currentDatasetViewAtom)?.fields.map((f) => f.name)).toEqual([
 			"city",
 			"m",
 			"v",
 		])
-		expect(store.get(loadedDatasetsAtom)[ID]).toEqual(imported())
 	})
 
 	it("refuses a draft that doesn't reshape", async () => {
 		const { reshape, store } = setup(imported())
-		expect(await reshape({ kind: "melt", config: DEFAULT_RESHAPE_CONFIG }, "x")).toEqual({
+		expect(await reshape({ kind: "melt", config: DEFAULT_RESHAPE_CONFIG })).toEqual({
 			ok: false,
 			error: "Check at least one Combine column.",
 		})
 		expect(
-			await reshape(
-				{ kind: "pivot", config: { idFields: [], keyFields: [], valueFields: [] } },
-				"x"
-			)
+			await reshape({
+				kind: "pivot",
+				config: { idFields: [], keyFields: [], valueFields: [] },
+			})
 		).toEqual({
 			ok: false,
 			error: "Check a column to split out and a column to fill with.",
@@ -197,11 +205,10 @@ describe("useSaveDerivedVariable", () => {
 			kind: "math",
 			math: { formula: "{sales} * 2" },
 		}
-		const result = await save(double, null, "sales (edited)")
+		const result = await save(double, null)
 		const ds = store.get(loadedDatasetsAtom)[ID]!
 		expect(result).toEqual({
 			ok: true,
-			mode: "append",
 			datasetId: ID,
 			versionId: ds.versions[2]!.id,
 		})
@@ -241,12 +248,8 @@ describe("useSaveDerivedVariable", () => {
 			name: "rate",
 			math: { formula: "{sales} / {units} * 10" },
 		}
-		const result = await save(
-			edited,
-			{ kind: "materialized", variable: perUnit },
-			"sales (edited)"
-		)
-		expect(result).toMatchObject({ ok: true, mode: "append" })
+		const result = await save(edited, { kind: "materialized", variable: perUnit })
+		expect(result).toMatchObject({ ok: true, datasetId: ID })
 		const ds = store.get(loadedDatasetsAtom)[ID]!
 		const v3 = ds.versions[2]!
 		expect(v3.transform).toEqual({ recomputed: [edited] })
@@ -294,12 +297,12 @@ describe("useSaveDerivedVariable", () => {
 			kind: "rules",
 			rules: { rules: [{ condition: "{value} > 5", output: "yes" }], fallback: "no" },
 		}
-		expect((await save(big, null, "sales (edited)")).ok).toBe(true)
-		const forked = store.get(loadedDatasetsAtom)[forkedId(store)]!
-		const v2 = forked.versions[1]!
+		expect((await save(big, null)).ok).toBe(true)
+		const ds = boundDataset(store)
+		const v2 = ds.versions[1]!
 		expect(v2.transform?.reshape?.variableName).toBe("measure")
 		expect(v2.transform?.added?.map((v) => v.name)).toEqual(["total", "big"])
-		expect(forked.fields.map((f) => f.name)).toEqual(["city", "total", "measure", "value", "big"])
+		expect(ds.fields.map((f) => f.name)).toEqual(["city", "total", "measure", "value", "big"])
 		expect(v2.rows[0]).toEqual({ city: "Lima", total: "12", measure: "sales", value: "10", big: "yes" })
 		// Everything live now lives in the data.
 		expect(store.get(currentReshapeConfigAtom)).toEqual(DEFAULT_RESHAPE_CONFIG)
@@ -314,7 +317,7 @@ describe("useSaveDerivedVariable", () => {
 			kind: "math",
 			math: { formula: "{nope} + 1" },
 		}
-		expect(await save(broken, null, "sales (edited)")).toEqual({
+		expect(await save(broken, null)).toEqual({
 			ok: false,
 			error: "This variable can't be computed from the data.",
 		})
@@ -325,8 +328,8 @@ describe("useSaveDerivedVariable", () => {
 describe("useRemoveDerivedVariable", () => {
 	it("drops a stored column in a new version", async () => {
 		const { remove, store } = setup(withDerived())
-		const result = await remove({ kind: "materialized", variable: perUnit }, "sales (edited)")
-		expect(result).toMatchObject({ ok: true, mode: "append" })
+		const result = await remove({ kind: "materialized", variable: perUnit })
+		expect(result).toMatchObject({ ok: true, datasetId: ID })
 		const ds = store.get(loadedDatasetsAtom)[ID]!
 		const v3 = ds.versions[2]!
 		expect(v3.transform).toEqual({ removed: ["per unit"] })
@@ -341,7 +344,7 @@ describe("useRemoveDerivedVariable", () => {
 		const { remove, store } = setup(imported(), (s) =>
 			s.set(currentDerivedVariablesAtom, { variables: [live] })
 		)
-		expect(await remove({ kind: "legacy", variable: live }, "sales")).toEqual({
+		expect(await remove({ kind: "legacy", variable: live })).toEqual({
 			ok: true,
 			mode: "config",
 		})

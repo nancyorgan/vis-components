@@ -35,8 +35,8 @@ import { currentRawDatasetViewAtom } from "./useCurrentDatasetView"
  *  Neither is applied live any more: the Reshape panel's "Apply" and the
  *  derived-variable popup's "Save" bake the result into stored rows
  *  (`lib/materializeTransforms.ts`) and commit it through the one path
- *  every change to the data takes (`commitDatasetVersion`: a fork of
- *  imported data, an append to a working copy). Visuals saved before this
+ *  every change to the data takes (`commitDatasetVersion`: a new version
+ *  appended for the open visual). Visuals saved before this
  *  — whose reshape and derived variables still live in per-visual config
  *  and apply at view time — are folded in on the way: the first version
  *  saved from such a visual carries their results, and the live config is
@@ -93,7 +93,7 @@ export type ReshapeDraft =
 export const useApplyReshape = () =>
 	useAtomCallback(
 		useCallback(
-			async (get, set, draft: ReshapeDraft, name: string): Promise<CommitResult> => {
+			async (get, set, draft: ReshapeDraft): Promise<CommitResult> => {
 				const raw = get(currentRawDatasetViewAtom)
 				if (!raw) return { ok: false, error: "No data set is loaded." }
 				const legacy = get(currentDerivedVariablesAtom)
@@ -126,8 +126,7 @@ export const useApplyReshape = () =>
 							new Set(legacy.variables.map((v) => v.id)),
 							pivot
 						),
-					},
-					name
+					}
 				)
 				if (result.ok) clearFolded(set, baked, legacy.variables)
 				return result
@@ -148,8 +147,7 @@ export const useSaveDerivedVariable = () =>
 				get,
 				set,
 				draft: DerivedVariable,
-				existing: DerivedTarget | null,
-				name: string
+				existing: DerivedTarget | null
 			): Promise<CommitResult> => {
 				const raw = get(currentRawDatasetViewAtom)
 				if (!raw) return { ok: false, error: "No data set is loaded." }
@@ -179,8 +177,7 @@ export const useSaveDerivedVariable = () =>
 							...(previous !== draft.name
 								? { renames: [{ from: previous, to: draft.name }] }
 								: {}),
-						},
-						name
+						}
 					)
 					if (result.ok) clearFolded(set, baked, variables)
 					return result
@@ -232,8 +229,7 @@ export const useSaveDerivedVariable = () =>
 								recomputed: [computed],
 							},
 							...(renamed ? { renames: [{ from: column, to: computed.name }] } : {}),
-						},
-						name
+						}
 					)
 					if (result.ok) clearFolded(set, baked, legacy.variables)
 					return result
@@ -254,8 +250,7 @@ export const useSaveDerivedVariable = () =>
 						rows: baked.rows,
 						filename: DERIVED_DATA_FILENAME,
 						transform: { ...folded, added: [...(folded.added ?? []), computed] },
-					},
-					name
+					}
 				)
 				if (result.ok) clearFolded(set, baked, legacy.variables)
 				return result
@@ -273,7 +268,7 @@ export type RemoveResult = CommitResult | { ok: true; mode: "config" }
 export const useRemoveDerivedVariable = () =>
 	useAtomCallback(
 		useCallback(
-			async (get, set, existing: DerivedTarget, name: string): Promise<RemoveResult> => {
+			async (get, set, existing: DerivedTarget): Promise<RemoveResult> => {
 				if (existing.kind === "legacy") {
 					const legacy = get(currentDerivedVariablesAtom)
 					const variables = legacy.variables.filter(
@@ -301,8 +296,7 @@ export const useRemoveDerivedVariable = () =>
 						...table,
 						filename: DERIVED_DATA_FILENAME,
 						transform: { removed: [column] },
-					},
-					name
+					}
 				)
 			},
 			[]

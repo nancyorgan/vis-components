@@ -28,27 +28,20 @@ import {
 	type Grid,
 } from "../../lib/editGrid"
 import { resolveDatasetView } from "../../lib/resolveDatasetVersion"
-import { nameCollides } from "../../lib/nameUniqueness"
 import type { DatasetView } from "../../lib/types"
 import {
-	currentDatasetIdAtom,
 	currentFieldOrderAtom,
 	datasetIndexAtom,
 	getDatasetBody,
 } from "../../store/atoms"
+import { useOfferNewDataToOtherVisuals } from "../../store/dataOffer"
 import { parsePastedData } from "../../store/useCreateNewDataset"
 import { currentRawDatasetViewAtom } from "../../store/useCurrentDatasetView"
-import { suggestedCopyName } from "../../store/commitDatasetVersion"
-import {
-	editSaveMode,
-	planOptionsFor,
-	useSaveEditedData,
-} from "../../store/useEditDataset"
+import { EDIT_PLAN_OPTIONS, useSaveEditedData } from "../../store/useEditDataset"
 
 import { Button } from "../../../../components/ui/Button"
-import { Input } from "../../../../components/ui/Input"
 import { Modal } from "../../../../components/ui/Modal"
-import { EditDataGrid, useGridHistory } from "./EditDataGrid"
+import { EditDataGrid, GridHistoryButtons, useGridHistory } from "./EditDataGrid"
 
 type Props = {
 	open: boolean
@@ -56,14 +49,14 @@ type Props = {
 }
 
 /** The data tray's Edit dialog: the version shown as a grid of cells the
- *  user changes in place (`EditDataGrid`), saved as hand-edited data. The
- *  first change to imported data creates a NEW data set (the imported one is
- *  never touched — other visuals may share it); an edit of a data set that
- *  is already a working copy — edited, reshaped, or given a derived
- *  variable — adds a version to it. Column filters are saved as one more
- *  version on top, holding the rows they keep. The grid serializes to the same CSV
- *  text the dialog's text box used to hold, so the save path
- *  (`store/useEditDataset.ts`) is unchanged. */
+ *  user changes in place (`EditDataGrid`), saved as hand-edited data — a
+ *  new version of the data set that THIS visualization holds and draws
+ *  (stored rows are never touched, and no other visualization changes).
+ *  Column filters are saved as one more version on top, holding the rows
+ *  they keep. After a hand edit is saved, the other visualizations on the
+ *  data set that could take it are offered it (`store/dataOffer.ts`). The
+ *  grid serializes to the same CSV text the dialog's text box used to hold,
+ *  so the save path (`store/useEditDataset.ts`) is unchanged. */
 export const EditDataModal = ({ open, onClose }: Props) => (
 	<Modal
 		open={open}
@@ -73,7 +66,7 @@ export const EditDataModal = ({ open, onClose }: Props) => (
 		tipDialog="edit-data"
 	>
 		{/* The Modal renders nothing while closed, so the form (and its draft
-		 *  grid, undo history, name and errors) remounts fresh on every open. */}
+		 *  grid, undo history and errors) remounts fresh on every open. */}
 		<EditDataForm onClose={onClose} />
 	</Modal>
 )
@@ -102,11 +95,14 @@ const EditDataForm = ({ onClose }: { onClose: () => void }) => {
 	)
 }
 
-/** The grid, its change summary, the name box and the save. The editor's
- *  dialog edits the version the visualization shows; the library's Data tab
- *  passes `detached` and edits `view` without the editor (the save then
- *  leaves the open visualization alone). `intro` replaces the explanatory
- *  line above the grid.
+/** The grid, its change summary and the save. The editor's dialog edits
+ *  the version the visualization shows; the library's Data tab passes
+ *  `detached` and edits `view` without the editor (the save then adds a
+ *  version no visualization holds and leaves the open one alone). `intro`
+ *  replaces the explanatory line above the grid. `quietUntilEdited` (the
+ *  Data tab) drops that line and keeps the editing chrome — Undo / Redo,
+ *  the change summary, Save — out of sight until the first change: before
+ *  it the footer is a one-line hint and Close.
  *
  *  A version that column filters made opens over the rows it was filtered
  *  FROM, with those filters set — so a filter can be loosened or taken off
@@ -138,6 +134,7 @@ type BodyProps = {
 	detached?: boolean
 	intro?: ReactNode
 	closeLabel?: string
+	quietUntilEdited?: boolean
 }
 
 const NO_FILTERS: FieldFilter[] = []
@@ -212,6 +209,7 @@ const EditDataInner = ({
 	detached = false,
 	intro,
 	closeLabel = "Cancel",
+	quietUntilEdited = false,
 	initialFilters,
 	reopened,
 }: BodyProps & {
@@ -221,11 +219,6 @@ const EditDataInner = ({
 	 *  shown: the save is made from it. */
 	reopened: boolean
 }) => {
-	const editorDatasetId = useAtomValue(currentDatasetIdAtom)
-	const datasetId = detached ? view.id : editorDatasetId
-	const datasetIndex = useAtomValue(datasetIndexAtom)
-	const meta = datasetId ? datasetIndex[datasetId] : undefined
-	const mode = meta ? editSaveMode(meta) : "fork"
 	const history = useGridHistory(seedGrid)
 	const seed = useMemo(() => gridToCsv(seedGrid), [seedGrid])
 	// What the grid would save: the same CSV text the dialog's text box once
@@ -245,12 +238,10 @@ const EditDataInner = ({
 	const filters = useMemo(() => gridFieldFilters(history.grid), [history.grid])
 	const filteredOut = useMemo(() => filteredOutCount(history.grid), [history.grid])
 	const filtersChanged = !sameFieldFilters(filters, initialFilters)
-	const [name, setName] = useState(() =>
-		mode === "fork" ? suggestedCopyName(view.name, "edited") : view.name
-	)
 	const [submitError, setSubmitError] = useState<string | null>(null)
 	const [busy, setBusy] = useState(false)
 	const saveEditedData = useSaveEditedData()
+	const offerToOtherVisuals = useOfferNewDataToOtherVisuals()
 
 	// The summary re-parses and re-aligns the whole table; deferring it keeps
 	// editing a large one responsive.
@@ -262,23 +253,15 @@ const EditDataInner = ({
 				? { kind: "error", error: issue }
 				: deferredText === null
 					? { kind: "unchanged" }
-					: previewEdits(view, seed, deferredText, mode, deferredOrigins),
-		[view, seed, deferredText, deferredOrigins, mode, issue]
+					: previewEdits(view, seed, deferredText, deferredOrigins),
+		[view, seed, deferredText, deferredOrigins, issue]
 	)
 
-	// Same-named data sets are allowed (the id is the identity); a collision
-	// only warns. Appending keeps the data set, so its own name doesn't count.
-	const collides = nameCollides(
-		name,
-		Object.values(datasetIndex),
-		mode === "append" ? (datasetId ?? undefined) : undefined
-	)
 	const canSave =
 		!busy &&
 		text !== null &&
 		(preview.kind === "changed" ||
 			(preview.kind === "unchanged" && filtersChanged)) &&
-		name.trim() !== "" &&
 		// The deferred summary lags the text; don't save a stale read.
 		deferredText === text &&
 		deferredOrigins === origins
@@ -288,33 +271,116 @@ const EditDataInner = ({
 		setBusy(true)
 		setSubmitError(null)
 		const edited = preview.kind === "changed"
-		const result = await saveEditedData(
-			text,
-			name,
-			detached || reopened ? view : undefined,
-			{
-				filters,
-				edited,
-				unfilter: !edited && filters.length === 0 && filtersChanged,
-				origins,
-			}
-		)
+		const result = await saveEditedData(text, {
+			...(detached || reopened ? { source: view } : {}),
+			detached,
+			filters,
+			edited,
+			unfilter: !edited && filters.length === 0 && filtersChanged,
+			origins,
+		})
 		setBusy(false)
 		if (!result.ok) {
 			setSubmitError(result.error)
 			return
 		}
 		onClose()
+		// New data for this visualization: the other visualizations on the
+		// data set that could take it are offered it. A filter (or taking
+		// one off) is a function of the data, like a reshape: never offered.
+		if (!detached && result.editedVersionId)
+			offerToOtherVisuals({
+				datasetId: result.datasetId,
+				versionId: result.editedVersionId,
+				kind: "edit",
+			})
+	}
+
+	// The status line: the parse complaint, the change summary, or "No
+	// changes yet."
+	const summary =
+		preview.kind === "error"
+			? preview.error
+			: preview.kind === "unchanged"
+				? !filtersChanged
+					? "No changes yet."
+					: filters.length > 0
+						? describeFilters(filters.length, filteredOut)
+						: `Filters removed · all ${plural(seedGrid.rows.length, "row")} restored`
+				: describeEdits(preview) +
+					(filters.length > 0
+						? ` · ${describeFilters(filters.length, filteredOut)}`
+						: "")
+
+	if (quietUntilEdited) {
+		// Anything to undo or redo (a sort too), a filter moved, or a grid
+		// the summary reads as changed or broken.
+		const edited =
+			history.canUndo ||
+			history.canRedo ||
+			filtersChanged ||
+			preview.kind !== "unchanged"
+		return (
+			<div className="flex flex-col gap-3">
+				<EditDataGrid
+					grid={history.grid}
+					seed={seedGrid}
+					commit={history.commit}
+					undo={history.undo}
+					redo={history.redo}
+					canUndo={history.canUndo}
+					canRedo={history.canRedo}
+					showHistory={false}
+				/>
+				{preview.kind === "error" && (
+					<div role="status" className="vc-notice-error">
+						{summary}
+					</div>
+				)}
+				{submitError && <div className="vc-notice-error">{submitError}</div>}
+				<div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+					{edited ? (
+						<>
+							<GridHistoryButtons
+								undo={history.undo}
+								redo={history.redo}
+								canUndo={history.canUndo}
+								canRedo={history.canRedo}
+							/>
+							{preview.kind !== "error" && (
+								<div role="status" className="min-w-0 text-sm vc-muted">
+									{summary}
+								</div>
+							)}
+						</>
+					) : (
+						<p className="min-w-0 text-sm vc-muted">
+							Click a cell to edit. Edits are saved as a new version of this{" "}
+							{detached ? "data set" : "visualization"}.
+						</p>
+					)}
+					<div className="ml-auto flex gap-2">
+						<Button compact onClick={onClose}>
+							{closeLabel}
+						</Button>
+						{edited && (
+							<Button compact onClick={() => void onSave()} disabled={!canSave}>
+								Save new version
+							</Button>
+						)}
+					</div>
+				</div>
+			</div>
+		)
 	}
 
 	return (
 		<div className="flex flex-col gap-3">
 			{intro ?? (
 				<div className="text-sm vc-muted">
-					Editing data here creates a new data set version. Edited cells will
-					be highlighted in the table so that you can track what changed. Use
-					a column&rsquo;s filter icon to remove rows. Double-click a column
-					name to rename it.
+					Edited cells will be highlighted in the table so that you can track
+					what changed. Use a column&rsquo;s filter icon to remove rows.
+					Double-click a column name to rename it.
 				</div>
 			)}
 			<EditDataGrid
@@ -334,38 +400,15 @@ const EditDataInner = ({
 						: "text-sm vc-muted"
 				}
 			>
-				{preview.kind === "error" && preview.error}
-				{preview.kind === "unchanged" &&
-					(!filtersChanged
-						? "No changes yet."
-						: filters.length > 0
-							? describeFilters(filters.length, filteredOut)
-							: `Filters removed · all ${plural(seedGrid.rows.length, "row")} restored`)}
-				{preview.kind === "changed" &&
-					describeEdits(preview) +
-						(filters.length > 0
-							? ` · ${describeFilters(filters.length, filteredOut)}`
-							: "")}
+				{summary}
 			</div>
-			<div className="flex flex-col gap-1">
-				<label htmlFor="edit-data-name" className="text-sm vc-muted">
-					Data set name
-				</label>
-				<Input
-					id="edit-data-name"
-					data-tip="edit-data-name"
-					value={name}
-					onChange={(e) => setName(e.target.value)}
-					onKeyDown={(e) => {
-						if (e.key === "Enter") void onSave()
-					}}
-				/>
-				{collides && (
-					<div className="vc-notice-warning">
-						A data set named &ldquo;{name.trim()}&rdquo; already exists. This will
-						be saved as a separate data set with the same name.
-					</div>
-				)}
+			{/* Where the save lands. The anchor keeps the dialog's helper tip
+			 *  ("edit-data-name", once on the name box) where it explains the
+			 *  same thing. */}
+			<div className="text-sm vc-muted" data-tip="edit-data-name">
+				{detached
+					? "Saving adds a new version to this data set."
+					: "Saving adds a new version to this visualization."}
 			</div>
 			{submitError && (
 				<div className="vc-notice-error">
@@ -377,7 +420,7 @@ const EditDataInner = ({
 					{closeLabel}
 				</Button>
 				<Button compact onClick={() => void onSave()} disabled={!canSave}>
-					{mode === "fork" ? "Save as new data set" : "Save new version"}
+					Save new version
 				</Button>
 			</div>
 		</div>
@@ -401,18 +444,12 @@ const previewEdits = (
 	view: DatasetView,
 	seed: string,
 	text: string,
-	mode: "fork" | "append",
 	origins: ReadonlyArray<string | null>
 ): EditPreview => {
 	if (text.trim() === seed.trim()) return { kind: "unchanged" }
 	try {
 		const parsed = parsePastedData(text)
-		const plan = planEditedFields(
-			view.fields,
-			parsed.fields,
-			planOptionsFor(mode),
-			origins
-		)
+		const plan = planEditedFields(view.fields, parsed.fields, EDIT_PLAN_OPTIONS, origins)
 		const names = plan.fields
 			.filter((f) => plan.headerOf[f.name] !== undefined)
 			.map((f) => f.name)

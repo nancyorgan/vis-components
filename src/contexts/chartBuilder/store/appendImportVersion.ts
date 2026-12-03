@@ -35,7 +35,7 @@ import { newDatasetVersionId } from "./useCreateNewDataset"
  *  appended as an imported version, and then every reshape and derived
  *  variable of that chain is re-done over it, one new version per step in
  *  chain order, hand-edited versions skipped — so a fresher file of the
- *  same shape snaps into the working copy's functional changes, and the
+ *  same shape snaps into the chain's functional changes, and the
  *  latest version is the fully re-applied table. The raw upload sits
  *  below it in the version list, ready to download as imported. A step the
  *  fresh data can't feed is left out, named on the last version made
@@ -60,6 +60,9 @@ export type ParsedImport = {
 	fields: Field[]
 	rows: Array<Record<string, string>>
 	note?: string
+	/** Set when the rows are another data set's version taken from the data
+	 *  library (`store/addLibraryData.ts`); kept on the imported version. */
+	importedFrom?: DatasetVersion["importedFrom"]
 }
 
 export type AppendImportResult =
@@ -165,6 +168,7 @@ export const appendImportVersion = async (
 		createdAt: now,
 		...(parsed.note !== undefined ? { note: parsed.note } : {}),
 		...(Object.keys(keyAliases).length > 0 ? { keyAliases } : {}),
+		...(parsed.importedFrom ? { importedFrom: { ...parsed.importedFrom } } : {}),
 		// This visual's alone (see the module note).
 		scoped: true,
 	}

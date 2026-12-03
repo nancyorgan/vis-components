@@ -5,7 +5,6 @@ import { Button } from "../../../components/ui/Button"
 import { SearchInput } from "../../../components/ui/SearchInput"
 import { ResetLink } from "../../../components/ui/ResetLink"
 import {
-	currentDatasetIdAtom,
 	dataFoldersAtom,
 	datasetIndexReadyAtom,
 } from "../../chartBuilder/store/atoms"
@@ -17,8 +16,8 @@ import {
 import {
 	useDownloadDatasets,
 	useDuplicateDatasets,
+	useMoveDatasetsToTrash,
 } from "../hooks/useDatasetActions"
-import { trashDatasets } from "../lib/dataTrash"
 import { DataTrashButton } from "./DataTrashButton"
 import {
 	UploadDatasetButton,
@@ -70,7 +69,7 @@ export const DataLibrary = () => {
 	const datasets = useListedDatasets()
 	const indexReady = useAtomValue(datasetIndexReadyAtom)
 	const folders = useDataFoldersView()
-	const useCounts = useDatasetUseCounts(useAtomValue(currentDatasetIdAtom))
+	const useCounts = useDatasetUseCounts()
 	const search = useSearch({ from: "/" })
 	const navigate = useNavigate({ from: "/" })
 	// The data set open in the preview, and the version asked for (null =
@@ -233,18 +232,25 @@ export const DataLibrary = () => {
 	// Only a data set no visualization draws from can go to the trash.
 	const trashableIds = [...selectedIds].filter((id) => !useCounts.has(id))
 	const inUseSelected = selectedCount - trashableIds.length
-	const trashHint =
-		inUseSelected === 0
-			? undefined
-			: trashableIds.length === 0
-				? "Used by a visualization, so it can't go to the trash."
-				: `${inUseSelected} of these ${inUseSelected === 1 ? "is" : "are"} used by a visualization and will stay.`
-	const moveHint =
+	// Why an action of the bulk bar is off, or which checked data sets it
+	// skips, said beside it (null = nothing to say).
+	const trashNote =
+		trashableIds.length === 0
+			? "Used by a visualization, so it can't go to the trash."
+			: inUseSelected > 0
+				? `${inUseSelected} of these ${inUseSelected === 1 ? "is" : "are"} used by a visualization and will stay.`
+				: null
+	const moveNote =
 		ownFolders.length === 0
 			? "Make a folder with the + in the left menu first."
-			: undefined
+			: stockSelected > 0
+				? stockSelected === 1
+					? "1 stock data set stays on its shelf."
+					: `${stockSelected} stock data sets stay on their shelf.`
+				: null
+	const moveDatasetsToTrash = useMoveDatasetsToTrash()
 	const onTrash = () => {
-		void setDataFolders((prev) => trashDatasets(prev, trashableIds))
+		moveDatasetsToTrash(trashableIds)
 		setSelectedIds(new Set())
 	}
 
@@ -361,22 +367,23 @@ export const DataLibrary = () => {
 										{actionError}
 									</span>
 								)}
-								{/* A reason an action is off, or covers only part of the
-								 *  selection, rides on its button — the hover text, and
-								 *  a count in the label — so the bar stays one row of
-								 *  buttons. The span carries the hover text because a
-								 *  disabled button shows none in some browsers. */}
-								<span title={moveHint}>
-									<Button
-										compact
-										disabled={ownFolders.length === 0 || movableIds.length === 0}
-										onClick={() => setMoveOpen(true)}
-									>
-										{movableIds.length > 0 && stockSelected > 0
-											? `Move ${movableIds.length}…`
-											: "Move…"}
-									</Button>
-								</span>
+								{/* An action that is off says why in a muted line beside
+								 *  it, as the preview's menu does; one that covers only
+								 *  part of the selection counts it in its label
+								 *  ("Move 2 to trash") and says beside it which of the
+								 *  checked data sets stay. */}
+								<Button
+									compact
+									disabled={ownFolders.length === 0 || movableIds.length === 0}
+									onClick={() => setMoveOpen(true)}
+								>
+									{movableIds.length > 0 && stockSelected > 0
+										? `Move ${movableIds.length}…`
+										: "Move…"}
+								</Button>
+								{moveNote !== null && (
+									<span className="text-sm vc-muted">{moveNote}</span>
+								)}
 								<Button
 									compact
 									onClick={() =>
@@ -394,18 +401,19 @@ export const DataLibrary = () => {
 								>
 									{downloading ? "Downloading…" : "Download"}
 								</Button>
-								<span title={trashHint}>
-									<Button
-										compact
-										danger
-										disabled={trashableIds.length === 0}
-										onClick={onTrash}
-									>
-										{trashableIds.length > 0 && inUseSelected > 0
-											? `Move ${trashableIds.length} to trash`
-											: "Move to trash"}
-									</Button>
-								</span>
+								<Button
+									compact
+									danger
+									disabled={trashableIds.length === 0}
+									onClick={onTrash}
+								>
+									{trashableIds.length > 0 && inUseSelected > 0
+										? `Move ${trashableIds.length} to trash`
+										: "Move to trash"}
+								</Button>
+								{trashNote !== null && (
+									<span className="text-sm vc-muted">{trashNote}</span>
+								)}
 								<ResetLink label="Clear" onClick={() => setSelectedIds(new Set())} />
 							</div>
 						</div>

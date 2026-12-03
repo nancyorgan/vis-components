@@ -96,9 +96,11 @@ const BADGE_AMBER =
  *  is NOT broken (the public file is a snapshot and keeps working); it only
  *  means the same pin can't be re-snapshotted — a pin is dangling only once
  *  the DATA SET no longer has its version; one the visual merely took off
- *  its own list stays "Published". A published pin of a visual
- *  THIS user set to "Republish on every save" on this browser gets
- *  " · auto" (not "live" — that word is the latest-version pin here). */
+ *  its own list stays "Published". A pinned embed whose visual now draws
+ *  another version says so — "Published · chart draws v3" — because the
+ *  published copy stays on its pin until the user moves it. A published pin
+ *  of a visual THIS user set to "Republish on every save" on this browser
+ *  gets " · auto" (not "live" — that word is the latest-version pin here). */
 const PinStateBadge = ({ row }: { row: DecoratedRow }) => {
 	const publish = row.kind === "instance" ? row.publish : null
 	const auto = republishOnSaveFor(useAtomValue(republishOnSaveVisualsAtom), row.visual.id)
@@ -113,7 +115,10 @@ const PinStateBadge = ({ row }: { row: DecoratedRow }) => {
 		if (row.pinState === "pinned") {
 			return {
 				style: BADGE_BLUE,
-				label: "Published",
+				label:
+					publish.drawnVersionLabel === null
+						? "Published"
+						: `Published · chart draws ${publish.drawnVersionLabel}`,
 			}
 		}
 		// "latest" embeds: flag when the visual now draws another version than

@@ -41,7 +41,7 @@ overlay; we default to stacking and let the user toggle.
 ## 2. Data layer
 
 ### 2.1 Data upload
-Users drop a CSV file via the Data section or with the CSV upload
+Users drop a CSV file anywhere on the editor, use the CSV upload
 button under Data in the left menu bar, or **paste** delimited text
 into the data tray. The tray header's "Paste or type data" button opens a
 dialog with a text box; so does pressing Cmd/Ctrl+V anywhere on the
@@ -52,18 +52,36 @@ mounted by the tray and opened through `pasteDataDialogAtom`.
 The header's "Paste or type data" invitation shows
 only while NO data set is loaded: once there is data in the tray the
 user has plainly found their way in, and the strip keeps just Reshape,
-Edit and Collapse/Expand. Dropping a file onto the tray and the Cmd/Ctrl+V
+Edit and Collapse/Expand. Dropping a file and the Cmd/Ctrl+V
 paste keep working regardless.
+
+**Dropping a file.** A CSV file dropped anywhere on the editor — the
+chart, the sidebar, the data tray, the top bar — uploads exactly as the
+upload button does (`components/useCsvFileDrop.ts`, spread on
+`EditorLayout`'s root; `useHandleCsvUpload`): the Add-data prompt
+(below) with a visual open, a new data set otherwise. While a file is
+dragged over, a dashed overlay reading "Drop the CSV to upload" covers
+the whole editor. Only drags carrying files count, so the editor's own
+drags (field reorder, folders, palettes) pass through untouched; a drop
+inside a dialog, any drop while a modal dialog is open, and a drop a
+nested target already took are left alone. Only the first file is
+read; anything but a `.csv` is refused with "Only CSV files can be
+dropped." in the data tray's header, where any other refusal (too big,
+unparseable) shows too, and a cost note goes to the notice modal
+(below). A file dropped anywhere else in the app (the library, a
+dialog) is swallowed by `RootLayout`'s guard, so the browser never
+navigates away to it.
 
 **The upload button** is a split button like the editor's Save
 (`useSplitMenu`, the `menuStyles` classes): the main segment ("Upload
 CSV…" with no data, "Upload data…" with data) opens the file picker;
 the arrow ("More ways to add data") lists **Paste data…** ("Cells
 copied from a spreadsheet, or comma- or tab-separated text.") and,
-while a data set is bound, **Pick from the data library…** ("Data
-stored for <name> that this visualization doesn't hold."), which opens
-the same picker as the version badge's "Add from the data library…"
-(§2.4). Escape or a click outside closes the menu.
+with or without a data set bound, **Pick from the data library…**
+("Data you've stored in the data library."), which opens the same
+picker as the version badge's "Add from the data library…" (§2.4) —
+with no data set bound, a pick binds the visualization to the data set
+picked. Escape or a click outside closes the menu.
 The delimiter is auto-detected — a spreadsheet selection arrives
 tab-separated, a CSV's contents comma-separated, a single column has
 no delimiter at all — and the first row is the header, as with a
@@ -97,7 +115,10 @@ chain to re-apply; `findIdenticalImport`) is **stored once**: nothing
 is appended, that version joins this visual's list (when it isn't there
 already) and is drawn, and the summary under the upload button says
 "This file is already stored; it was added to this visualization
-without storing it again." while that version is the one shown. New datasets get their type-inferred fields and
+without storing it again." while that version is the one shown. Once
+the prompt has closed, the other visualizations on the data set that
+could take the file — stored or not — are offered it (§2.4, "New data
+is offered to the other visualizations"). New datasets get their type-inferred fields and
 become available across the workspace; field types can be adjusted by
 the user as appropriate, and those adjustments are reflected in the
 visual. New dataset versions are **additive** (`lib/datasetCompat.ts`):
@@ -109,9 +130,9 @@ is still rejected, and the upload dialog names the offending columns;
 the net-new columns are reported separately as an informational note,
 not as a blocker.
 
-**A fresh file into a working copy.** A reshape and a derived variable
+**A fresh file into changed data.** A reshape and a derived variable
 are functions of the data; a hand edit is a patch on cells (§2.1,
-§2.1b, §2.1c). A working copy's versions are judged and replayed
+§2.1b, §2.1c). The versions those changes made are judged and replayed
 accordingly (`lib/versionReplay.ts`, `store/appendImportVersion.ts`).
 The chain is the one of the version the visual DRAWS
 (`currentDrawnVersionIdAtom`, which the dialog passes to
@@ -193,8 +214,8 @@ edit, a reshape or a derived variable made, under the dataset name
 **Edit** between Reshape and Collapse while a data set is loaded. It
 opens a dialog with the version shown as a **grid of cells** — the
 same RAW content "download data" produces (current field names,
-cells as imported, no reshape / conversion / derived columns) — plus
-a data set name box. The grid has plain spreadsheet manners
+cells as imported, no reshape / conversion / derived columns). The
+grid has plain spreadsheet manners
 (`drawer/EditDataGrid.tsx`, model in `lib/editGrid.ts`): click a cell
 to select it, drag or Shift+click / Shift+arrows for a range, click a
 row number or a column name for the whole row or column (its FIRST
@@ -211,10 +232,17 @@ needed; a single value pastes into every selected cell); ⌘Z / ⇧⌘Z
 undo and redo every change made in the dialog. A "+" past the last
 column name adds a column (named "Column N" and selected, its name
 box open to be typed over). A double-click on a column name opens it
-for renaming in a bordered box like the Fields panel's: Enter, Tab or a
-click elsewhere commits, Escape cancels, a blank name keeps the old
-one; the save carries the rename to the variable, as a rename in the
-Fields panel (§2.2) would. The blank line under the data adds a row:
+for renaming in a bordered box like the Fields panel's (the dialog's
+intro line says so: "Double-click a column name to rename it."):
+Enter, Tab or a click elsewhere commits the name, trimmed; Escape
+cancels; a blank or unchanged name keeps the old one. A name another
+column already has is let into the grid but blocks the save ("Two
+columns are named “Region”. Column names must be unique."). Undo takes
+a rename back like any change, and the change summary lists it
+("renamed: Sales → Revenue"). The save carries the rename to the
+variable, as a rename in the Fields panel (§2.2) would — the column is
+matched by which column it is, not by its name (see "Columns are
+matched to fields" below). The blank line under the data adds a row:
 its "+" in the row-number gutter lands on the first cell, a click in
 one of its cells lands on that column. The right-click menu deletes
 what is highlighted, and what it offers follows where the click
@@ -230,7 +258,8 @@ keyboard, Shift+Space takes the selection's rows whole and Ctrl+Space
 its columns; Shift+F10 or the Menu key opens the menu under the focus
 cell with the values, plus the rows / columns when the selection
 takes them whole. The toolbar keeps Undo / Redo only.
-Each column header has a sort control (⇅, then ▲ and ▼ in turn —
+Each column header has a filter icon ("Column filters", below) and a
+sort control (⇅, then ▲ and ▼ in turn —
 ascending first, never back to unsorted; Undo steps back to the order
 as opened) that
 reorders what is SHOWN only — the saved rows keep their import order,
@@ -245,65 +274,139 @@ is rewritten to match (`lib/cellFormat.ts`: "2222" → "2,222", "7" →
 more were typed (never fewer), while text and blanks are stored as
 typed and a plain-number or text column enforces nothing. The
 dialog refuses to save with a blank or duplicate column name, no
-columns, or no non-blank row. Cells that differ from the data as the
+columns, no non-blank row, or filters that leave no row ("The filters
+remove every row. Loosen a filter to keep some data."; `gridIssue`,
+`lib/editGrid.ts`). Cells that differ from the data as the
 dialog opened are outlined in the grid as in the table. Rows render
 through a window, so a large data set opens instantly. Changing the
-data never touches imported data, and a hand edit is one of three
+data never rewrites stored rows, and a hand edit is one of three
 changes that land the same way — a reshape (§2.1b) and a derived
 variable (§2.1c) are the others; all three go through
-`store/commitDatasetVersion.ts`: the first change to an imported data
-set **creates a new data set** (the dialog says so; the name box is
-prefilled `<name> (edited)`, and a colliding name warns as everywhere
-else) whose v1 is a copy of the version shown (same file name, note
-and upload time — and its own column list, `DatasetVersion.fields`,
-when the change dropped or added columns, see §2.4) and whose v2 is
-the edited rows, filename "Edited data", marked `editedFrom` v1
+`store/commitDatasetVersion.ts`, which always **appends** a version to
+the data set the visual is on, imported data included: the edited
+rows, filename "Edited data", marked `editedFrom` the version shown
 (`DatasetVersion.editedFrom`, optional and additive like
 `keyAliases`; a hand-edited version records nothing else, where a
-reshaped or derived one records its `transform`). The editor rebinds
-to the new data set and every draft atom is left alone, so the
+reshaped or derived one records its `transform`). The version is
+`scoped` to the visual it was made in (§2.4): it joins the open
+visual's list and is drawn, and every draft atom is left alone, so the
 visualization simply continues on the edited data — encodings and
-field overrides included — and the version badge reads `v2 of 2 ·
-latest`. The imported data set is untouched; other visuals keep it,
-and it stays in the Data tab (§2.4a) as the copy's source. A change to a
-data set that is ALREADY a **working copy** — one holding any version
-made from another, hand-edited, reshaped or derived (`isWorkingCopy`,
-`lib/datasetEdits.ts`) — **appends** a version to it (`editedFrom` the
-version shown) rather than forking again — the dialog says so and its
-button reads "Save new version"; the name box renames the data set
-when changed. An appended version is scoped to the visual it was made
-in (§2.4): it joins the open visual's list and is drawn, and every
-other visual on the working copy, a duplicate included, keeps drawing
-what it drew. A change made in the library's Data tab (§2.4a) appends
-a version that joins NO visual's list; a visual takes it up through
-"Add from the data library" (§2.4). A fork's two versions are the
-ones its new data set is created with, so they are not scoped, and
-the editor rebinds with no list of its own.
+field overrides included — while every other visual on the data set, a
+duplicate included, keeps drawing what it drew. No data set is created
+and the editor stays bound to the one it was on, so the dialog has no
+name box (a data set is renamed from its name in the summary under the
+upload button, or from its name heading the Data tab's preview, "Data
+set names" below): the line above the buttons reads "Saving adds a new version to
+this visualization." and the button "Save new version". When the edit
+dropped or added columns, the versions before it keep the columns they
+had as their own list (`DatasetVersion.fields`, §2.4). Once the dialog
+has closed after a save that made a hand-edited version, the other
+visualizations on the data set that could take it are offered it
+(§2.4, "New data is offered to the other visualizations"). A change
+made in the library's Data tab (§2.4a) appends a version that joins NO
+visual's list and is offered to nobody; a visual takes it up through
+"Add from the data library" (§2.4). Data sets that a first change
+forked off imported data in the past (a copy, named `<name> (edited)`
+or `<name> (reshaped)` by default, whose v1 copied the version shown
+and whose v2 was the change) keep working as ordinary data sets, and their
+`Dataset.derivedFrom` still names their source (§2.4a); no change makes
+such a copy now.
+
+**Column filters.** A column's filter icon (hover label "Filter")
+opens its filter (`drawer/ColumnFilterPopover.tsx`, "Filter <column>";
+model in `lib/columnFilter.ts`) — the dialog's intro line reads "Use a
+column’s filter icon to remove rows." A categorical or ordinal column
+lists its categories over every row, each with its row count, all
+checked — uncheck the ones to take out ("Select all" / "Deselect all";
+a "Search" box past 8 categories; at most 300 listed, then "Showing the
+first 300 of 1,204. Search to narrow the list."; an empty cell is
+"(blank)") — stored as the categories taken OUT, so one that only turns
+up in a later import stays. A quantitative or date column takes
+comparisons under "Keep rows where the value is": >, ≥, <, ≤, =, ≠
+against a number (written the column's way, as a typed cell is) or a
+date (a calendar day), more through "+ Add condition", joined by one
+AND / OR for the column; a condition with no value is ignored, and a
+cell that isn't a number (or a date) fails every condition. Everything
+applies as it is chosen (a typed number on Enter or when the box is
+left), and whatever is still in the boxes applies when the popover
+closes — its "apply" link, a click outside, Escape, or another column's
+icon. A filtered column's icon is filled and colored. Filters only
+decide which rows are SHOWN: a filtered-out row leaves the table but
+not the data being edited, a row edited out of a filter leaves the
+table there and then, and a row whose every cell is blank always shows
+(a row just added can be typed into). The summary line counts what they
+take out ("1 filter removes 12 rows", "2 filters remove 30 rows"). A
+save with filters set stores them as a version of their own
+(`useSaveEditedData`, `store/useEditDataset.ts`): the hand edits, if
+any, are saved first over ALL the rows as the "Edited data" version
+(so its changed cells stay outlined against the import), and on top of
+it — or on the version shown, when only the filters changed — a version
+named "Filtered data" (`FILTERED_DATA_FILENAME`) holding the rows the
+filters keep, marked `editedFrom` the version it filtered and recording
+the filters (`transform.filter`, by the columns' current names). Both
+are `scoped` to the visual and join its list, and the visual draws the
+filtered one. The editor's version list reads "… · Filtered data ·
+filtered: “Region” without South, West" ("“Sales” ≥ $3,000 AND <
+$5,000"; several columns joined by "; "; up to 8
+categories named, then "and 3 more"; `describeVersionOrigin`). If the
+edits save and the filters don't: "Your edits were saved, but the
+filters were not. …". A filter is a function of the data, like a
+reshape: a new file added as a version re-runs it in the replay above
+(a filter on a column the file lacks is left out and named, "couldn't
+re-apply", like any step the fresh data can't feed), and a version a
+filter made is never offered to the other visualizations — after an
+edit-plus-filter save only the hand-edited version is (§2.4, "New data
+is offered to the other visualizations"). Opening the dialog on a
+filtered version ("Loading the data…" while its rows load) shows the
+rows it was filtered FROM with its filters set, so a filter can be
+loosened or taken off and the rows it removed come back; the save is
+then made from that source version. Taking every filter off with no
+other change saves the full rows as "Unfiltered data" (the version list
+adds "filters removed"; the summary reads "Filters removed · all 240
+rows restored"); with a hand edit, the edited version simply holds
+every row. When the source version no longer exists, the filtered rows
+are edited as they are. The Data tab's preview (§2.4a) filters the same
+way, its versions joining no visual's list.
 
 Columns are matched to fields by `planEditedFields`
-(`lib/datasetEdits.ts`): a header equal to a field's current name is
-that field, a header equal to a field's FORMER name is that field
-(the rows carry the former key and remap at view time, as for an
-upload), the remaining headers and remaining fields pair up in order
-as **renames** — such a pair renames the variable exactly like the
-Fields-panel rename (old name appended to `sourceNames`, the open
-editor's atoms rewritten through `renameFieldAcrossEditorAtoms`) —
-and what is left is an added column (edited side) or a dropped one
-(field side). A fork drops dropped columns and keeps a matched field's
-stored type only when the new inference is compatible with it (the
-version-upload leniency), taking the new inference otherwise; an
-append keeps dropped fields (the field list is shared across
-versions; they read empty for the new version) and pins every type.
-A dropped-and-added pair reads as a rename by design (the grid does
-not edit headers, so the pair arises from a deleted column plus an
-added one): a rename carries the encodings along where a drop would
-strand them.
+(`lib/datasetEdits.ts`). The grid knows which column is which: the save
+passes each column's origin — the column it was when the dialog opened,
+or none for one added there (`gridColumnOrigins`, `lib/editGrid.ts`) —
+so a column keeps its field whatever it is called now, a column whose
+name changed is a **rename**, and a deleted column plus an added one
+are a drop and an add, never a rename. A rename renames the variable
+exactly like the Fields-panel rename: the old name is appended to the
+field's `sourceNames`, every version's own column list and stored
+transform follow it (filters included), the open editor's atoms are
+rewritten through `renameFieldAcrossEditorAtoms` when it holds the data
+set, and every saved visual on the data set follows it, whichever
+versions it holds. Renames apply one at a time in an order that keeps
+names unique ("2024" → "2025", then "2023" → "2024"); a rename onto a
+name that stays taken — a deleted column's, or two columns trading
+names — isn't made, and that column is the field of the name it now
+carries, with changed values. A header equal to the field's FORMER name
+is that field (the rows carry the former key and remap at view time, as
+for an upload). Without origins the match falls back to names: a header
+equal to a field's current or former name is that field, the remaining
+headers and fields pair up in order as renames, and what is left is an
+added column (edited side) or a dropped one (field side). The Edit
+dialog plans with `EDIT_PLAN_OPTIONS`
+(`store/useEditDataset.ts`): a column deleted in the dialog leaves the
+data set's field list — the new version simply doesn't have it, while
+the versions before it keep it in their own column list (§2.4,
+"Per-version columns") — and every matched field keeps its stored type
+whatever the edited cells infer to, so a stray text cell doesn't retype
+a column the other versions share (the type is changed under Fields).
+A rename carries the encodings along; a dropped column strands the
+encodings that used it.
 
-Under the box a live summary reads the parse complaint, "No changes
+Under the grid a live summary reads the parse complaint, "No changes
 yet." (Save disabled), or `N rows · M columns · X cells changed · Y
-rows added · Z rows removed · added/dropped/renamed: …`. Save is
-disabled until the text parses, differs from the seed, and a name is
-present; the size gate applies as for a paste.
+rows added · Z rows removed · added/dropped/renamed: …`, followed by
+the filters' count while filters are set (alone when only the filters
+changed; see "Column filters"). Save is disabled until the text parses
+and differs from the seed or the filters differ from those the dialog
+opened with; the size gate applies as for a paste.
 
 In the data table, every cell that differs from the chain's **base**
 — follow `editedFrom` through hand-edited versions until one that
@@ -311,7 +414,7 @@ isn't: the most recent import, or the nearest version a reshape or a
 derived variable made (it has a `transform`) — is outlined with a
 dotted purple line (`.vc-edited-cell`, inset so it clears the cell
 borders; `title` "Changed by hand"). Highlights therefore accumulate
-across repeated edits of the copy and reset when a new version is
+across repeated hand edits and reset when a new version is
 uploaded, reshaped or given a derived variable.
 `alignEditedRows` (`lib/datasetEdits.ts`) pairs edited rows with base
 rows: rows exactly equal to a base row (over the columns the base
@@ -342,8 +445,11 @@ matches an existing same-named data set (a probable byte-identical
 re-upload) that the store couldn't load to confirm — storing it would
 be the very copy dedupe exists to prevent. The bound data set's name
 in the summary line is a click-to-edit rename control (a pencil
-appears on hover): Enter
-or blur commits, Escape or an emptied box cancels, and a colliding
+appears on hover; `components/DatasetNameEditor.tsx`), and so is the
+name heading the Data tab's preview (§2.4a), whose More → Rename… opens
+the same box (neither for a stock data set): Enter
+or blur commits, Escape or an emptied box cancels (in the preview the
+Escape stops at the box, so the dialog stays open), and a colliding
 draft shows the same warning inline without blocking. The rename
 writes the body through `mutateDatasetBodyAtom` with a refreshed
 `contentHash`; the index derives from the loaded body, so the library
@@ -470,16 +576,16 @@ wide → long form — applying a pivot from such a visual clears that
 live melt, whose columns the pivoted version no longer has.
 
 Where the version lands follows the one rule every change to the
-data obeys (`store/commitDatasetVersion.ts`): the first change to an
-imported data set **forks a working copy** — the panel says so, with
-a name box prefilled `<name> (reshaped)` (a colliding name warns as
-everywhere else) — whose v1 is the wide table and v2 the long one,
-filename "Reshaped data", marked `editedFrom` v1 with the reshape
-recorded in `DatasetVersion.transform.reshape`; the editor rebinds
-and every draft atom is left alone. A change to a data set that is
-already a working copy **appends** the long version to it (no name
-box; the panel says "adds a new version"), for the visual it was made
-in only (§2.1, "Edit data"; §2.4). Either way the stored
+data obeys (`store/commitDatasetVersion.ts`; §2.1, "Edit data"): Apply
+**appends** the long table to the data set the visual is on, imported
+data included, as a new version, filename "Reshaped data", marked
+`editedFrom` the version shown with the reshape recorded in
+`DatasetVersion.transform.reshape` — for the visual it was made in
+only (§2.4): it joins that visual's list and is drawn, every draft atom
+is left alone, and no other visual changes. There is no name box; the
+panel says "Reshaping adds a new version to this visualization." A
+reshape or pivot is never offered to the other visualizations (§2.4,
+"New data is offered to the other visualizations"). The stored
 wide rows are never rewritten: the versions before the reshape keep
 the wide columns as their own list (`DatasetVersion.fields`, §2.4),
 so they still preview as the wide table, and the version list is how
@@ -489,9 +595,9 @@ through `lib/materializeTransforms.ts` (`bakeTransforms`), which
 keeps every original cell exactly as imported ("$1,234" stays
 "$1,234") and writes only the new columns. A reshaped version is
 plain rows, but the reshape is recorded: a fresh wide file uploaded as
-a new version of the working copy is checked against the wide import
+a new version into the visual is checked against the wide import
 and reshaped again onto a version of its own (§2.1, "A fresh file
-into a working copy").
+into changed data").
 
 **Older visuals.** Visuals saved before reshapes became data versions
 carry the reshape as per-visual config (`Visual.reshapeConfig`),
@@ -598,12 +704,14 @@ and height regardless of function.
 Saving computes the column and stores it as a **new data version**
 (§2.4) — the one rule every change to the data obeys
 (`store/commitDatasetVersion.ts`, driven here by
-`store/useMaterializeVersion.ts`): the first change to imported data
-forks a working copy — the popup says so and takes the copy's name,
-prefilled `<name> (edited)` (a colliding name warns) — and a change
-to a working copy appends a version (the popup says "adds a new
-version") that only the visual it was made in holds (§2.1, "Edit
-data"; §2.4). The version's filename is "Derived data" and
+`store/useMaterializeVersion.ts`): a version appended to the data set
+the visual is on, imported data included, that only the visual it was
+made in holds and draws (§2.1, "Edit data"; §2.4). The popup has no
+name box; it says "Saving adds a new version to this visualization
+with the new column; the version list takes you back." ("recomputed
+column" when editing one). A derived variable is never offered to the
+other visualizations (§2.4, "New data is offered to the other
+visualizations"). The version's filename is "Derived data" and
 `DatasetVersion.transform` records the definition (`added`,
 `recomputed` or `removed`), so the version list can say what
 happened (§2.4) and the column keeps its ƒ: `lib/versionTransforms.ts`
@@ -632,9 +740,9 @@ position); a changed name is a variable rename the encodings and
 sibling visuals follow, the old name kept in `sourceNames`. Columns
 are frozen values — the trade for every version being plain,
 inspectable rows: recomputing one does NOT recompute a later variable
-that read it (it is just a column now). A new version uploaded to the
-working copy gets the columns made again from their recorded
-definitions (§2.1, "A fresh file into a working copy"). Deleting the variable (in the edit popup, confirmed) drops the
+that read it (it is just a column now). A new file uploaded as a
+version into the visual gets the columns made again from their recorded
+definitions (§2.1, "A fresh file into changed data"). Deleting the variable (in the edit popup, confirmed) drops the
 column in a new version (`transform.removed`); anything mapped to it
 falls back to the normal missing-field behavior.
 
@@ -764,14 +872,16 @@ the visual's list of data versions and the entry it draws — but NOT
 the dataset binding (changing the data set resets the stack), or field
 renames and the data set's own rows and columns (those live in the
 data set, shared with sibling visuals, not in this draft). Adding data
-— an upload, a pick from the data library, or an edit, reshape or
-derived variable appended to a working copy (a fork rebinds, which
-resets the stack) — taking an entry off the list, or drawing another
-entry each undoes as one step that puts back the list and pick the
-visual had. Undoing an add leaves what it stored behind: the versions
-an upload or a change appended stay in the data set, on no visual's
-list (the Data tab still shows them, and the data library picker
-offers them back). Changes landing
+— an upload, a pick from the data library into a visual that has data,
+or a hand edit, reshape or derived variable — taking an entry off the
+list, or drawing another entry each undoes as one step that puts back
+the list and pick the visual had. Undoing an add leaves what it stored
+behind: the versions an upload or a change appended stay in the data
+set, on no visual's list (the Data tab still shows them, and the data
+library picker offers them back). Accepting new data for OTHER
+visualizations (§2.4, "New data is offered to the other
+visualizations") changes those visuals, not this draft, and is not in
+the stack. Changes landing
 within 500 ms of each other merge into one step, so a slider drag or a
 typed title undoes as a unit; the stack holds 100 steps, restarts when
 a visual is opened or New is pressed, and does not survive a reload.
@@ -793,7 +903,15 @@ when a save lands: a save that fails leaves the draft reading as
 unsaved, so the next change (even one that returns to that same draft)
 saves it, and an edit undone while its save is still in flight is saved
 once that save lands. A new, never-saved visual still saves on its
-first change after a data set is bound.
+first change after a data set is bound. Leaving the editor
+(another page, another visual, closing or reloading the tab) saves a
+pending change at once instead of dropping it with the debounce
+(`useAutoSave`: on the route change, on unmount and on `pagehide`); that
+save keeps the old preview, which the library re-renders, and doesn't
+republish — the next save made with the editor open does. In server mode
+a save started as the tab closes may be cut off, and a new visual is
+still created only by its debounce, so leaving within 800 ms of binding
+its data creates nothing.
 
 **Save status.** Beside the name, the top bar says when the open visual
 was last saved: "Saving…" mid-save, otherwise "Saved by Nancy at
@@ -865,12 +983,22 @@ The editor header carries a **version badge** — the dataset name plus
 `v2 of 3 · latest` — counting within THIS visual's own list of data
 versions (below), not the data set's, and styled amber while the
 visual draws an entry other than its last. Clicking it opens a popover
-whose header names the dataset and the version in use right now
-(`v2 · <upload time> · <note>`), then lists the visual's entries
-(`currentVisualVersionIdsAtom`), last-added first, with upload
-timestamp and filename, each numbered by its position in the list —
-v1 is the visual's first entry, whatever its place in the data set, so
-two visuals on one data set can number the same version differently:
+whose header names the dataset and the version in use right now, then
+lists the visual's entries (`currentVisualVersionIdsAtom`), last-added
+first. Each row LEADS with what the entry is, in bold — what made it
+when anything did (`describeVersionOrigin`: "edited by hand",
+"reshaped (wide → long)", "added “Trend”", a library copy's
+"from “Budget”"), else its file name ("harvest-c.csv") — then, muted,
+its position in THIS visual's list ("2 of 3"), "latest" on the last
+entry, and its upload time: "2 of 3 · latest · Dec 2, 2026, 9:25 AM";
+its note sits on its own line below. The header's line for the entry in
+use reads the same way, the note last ("harvest-c.csv · 2 of 3 · latest
+· Dec 2, 2026, 9:25 AM · <note>"). The number is secondary because it
+counts within the visual's list, not the data set — 1 is the visual's
+first entry, whatever its place in the data set, so two visuals on one
+data set can number the same stored file differently (the chip keeps
+its `v2 of 3` form). The labels come from `visualEntryLabelParts` /
+`visualEntryName` (`lib/versionLabel.ts`):
 
 - **Switching versions** — picking a row is the visual's pick
   (`previewVersionIdAtom`, saved as `Visual.dataVersionId`; null = its
@@ -883,39 +1011,154 @@ two visuals on one data set can number the same version differently:
 - **Notes** — each version takes a free-text note, added / edited
   inline in the popover; an emptied note is dropped. A note belongs to
   the data set's version, so it shows wherever that version is listed.
-- **Removing a version** — "Remove" (shown on hover) is offered for
-  every entry except the one drawn, while more than one remains (a
-  visual always holds at least one version). It takes the entry off
-  THIS visual's list (`useRemoveDataVersionFromVisual`) and touches
-  nothing else: the data set keeps the version, other visuals and
-  duplicates holding it are unaffected, and it can be put back with
-  "Add from the data library…". The confirm (`globalThis.confirm`)
-  reads "Remove v2 from this visualization? Other visualizations are
-  not affected, and the data stays in the data library.", and adds "A
-  published copy of this visualization is pinned to this version and
-  can no longer be republished." when a published embed instance of
-  this visual (`embedInstancesAtom`, `publishedInstancesOf`) is pinned
-  to that version. Remove autosaves and undoes like any edit. There is
+- **Removing a version** — a quiet "Remove" text link sits at the right
+  of EVERY row, always visible (not revealed on hover), the drawn entry
+  included, whenever the list holds more than one entry; the only entry
+  has none (a visual always holds at least one version). It takes the
+  entry off THIS visual's list (`useRemoveDataVersionFromVisual`) and
+  touches nothing else: the data set keeps the version, other visuals
+  and duplicates holding it are unaffected, and it can be put back with
+  "Add from the data library…". Removing the entry drawn is allowed:
+  the visual then draws the last entry remaining in its list
+  (`removeVisualVersionId`; the pick clears to "the last entry"). The
+  confirm (`globalThis.confirm`) names entries as
+  `“<bold row name>” (<position> of <count>)`, numbered as the list
+  shows them before the removal (quotes inside the name nest as single
+  quotes: `“from ‘Budget’” (2 of 3)`). It reads "Remove “harvest-c.csv”
+  (2 of 3) from this visualization? Other visualizations are not
+  affected, and the data stays in the data library."; for the drawn
+  entry, "Remove “harvest-d.csv” (3 of 3) from this visualization? It
+  is the version shown; the visualization will show “harvest-c.csv” (2
+  of 3) instead. Other visualizations are not affected, and the data
+  stays in the data library." Either adds "A published copy of this
+  visualization is pinned to this version and stays published as it
+  is." when a published embed instance of this visual
+  (`embedInstancesAtom`, `publishedInstancesOf`) is pinned to that
+  version — the pin stays valid, since the data is still stored (and a
+  version a published copy is pinned to can't be deleted from the Data
+  tab, §2.4a). A refused removal says "Couldn't remove “harvest-c.csv”
+  (2 of 3) from this visualization." in the popover. Remove autosaves
+  and undoes like any edit. There is
   no version rename (variables CAN be renamed — in the Fields panel,
   see §2.2).
 - **Add from the data library…** — a footer link under the list (also
-  on the upload button's menu as "Pick from the data library…", §2.1)
-  opens a picker (`AddFromDataLibraryModal`) listing the versions of
-  the bound data set this visual doesn't hold, newest first: entries it
-  removed, edits made in the Data tab, data other visualizations
-  added. Under the title: "Data stored for “<name>” that this
-  visualization doesn't hold: versions it removed, edits made in the
-  data library, and data other visualizations added." Each is labelled
-  as the Data tab's rail labels it — what made it
-  (`describeVersionOrigin`), else its file name — with its date and
-  note, and no version number (numbers count within a visual's list).
-  Checked versions join the end of the list in data set order and the
-  visual draws the last of them (`useAddDataVersionsToVisual`); nothing
-  is copied or stored. Columns aren't re-checked: it is the same data
-  set, and a version with other columns draws like switching to a
-  reshaped version does. When nothing is left to add the picker says
-  "This visualization already holds all the data stored for “<name>”."
-  It offers the chart's own data set only.
+  on the upload button's menu as "Pick from the data library…", §2.1,
+  with or without a data set bound) opens the picker
+  (`AddFromDataLibraryModal`, titled "Add from the data library") in
+  two parts. A pick in one part clears the other, so **Add** ("Use this
+  data" while no data set is bound) acts on one; it stays disabled until
+  something is picked, and isn't shown when neither part offers
+  anything. Beside it, **Cancel** (**Close** while there is nothing to
+  check and nothing is picked).
+  - **This visualization's data** (only while a data set is bound): the
+    versions of the bound data set this visual doesn't hold, newest
+    first — entries it removed, edits made in the Data tab, data other
+    visualizations added. Under the heading: "Data stored for “<name>”
+    that this visualization doesn't hold: versions it removed, edits
+    made in the data library, and data other visualizations added."
+    Each is labelled as the version list labels it — what made it
+    (`describeVersionOrigin`, a library copy's "from “<name>”"
+    included), else its file name — with its date and note, and no
+    version number (numbers count within a visual's list). Checked
+    versions join the end of the list in data set order and the visual
+    draws the last of them (`useAddDataVersionsToVisual`); nothing is
+    copied or stored, and nothing is offered to other visualizations.
+    Columns aren't re-checked: it is the same data set, and a version
+    with other columns draws like switching to a reshaped version does.
+    When nothing is left to add the part says "This visualization
+    already holds all the data stored for “<name>”."
+  - **The whole library**, under "Or take data from another data set.
+    It is checked against this visualization's columns, like an
+    uploaded file." (with no data set bound this part is the whole
+    dialog: no heading, only "Pick a data set to make this visualization
+    with."): a search box ("Search data sets", by name, ignoring case)
+    over every data set the Data tab lists — its trash and the bound
+    data set left out — drawn as the Data tab's rail draws them, a
+    collapsible tree in a box that scrolls on its own so the outcome and
+    the buttons stay in view (`LibraryDataTree`, `libraryPickerTree`,
+    `components/LibraryDataPicker.tsx`). The user's data folders come
+    first, nested and by name as in the rail (a folder whose parent is
+    gone lists at the top), each with its subfolders and then its data
+    sets, a data set made from another under its source; then the stock
+    shelf, the last folder; then the data sets in no folder, under a
+    "Not in a folder" row. Unlike the rail (§2.4a), which has the list
+    beside it to filter, the picker gives them that collapsible row of
+    their own. Folders with nothing to offer are left out. A folder row
+    (the stock shelf and "Not in a folder" too) is one button that only
+    opens and closes it: neither its chevron nor its name ever picks.
+    The user's folders start open; "Not in a folder" and the stock shelf
+    start open only when they offer eight data sets or fewer (data sets
+    made from another counted), or when one is the only row at the
+    tree's top level (no folders, no other group), whatever its size;
+    data sets start closed. A search lists
+    the matches flat in their folders (no data set nested under its
+    source), every folder holding one open; its open / closed state is
+    its own, started over at each keystroke, and clearing the search
+    brings the tree back as it was left. The open / closed state is the
+    dialog's own, never the Data tab's. One thing is picked at a time,
+    and every pick is a row of the tree — no radio buttons, no version
+    dropdown: clicking a data set's row picks its latest version; one
+    with several versions (or data sets made from it) opens with its
+    chevron, which picks nothing, to list its versions as rows, oldest
+    first, as the rail labels them ("v2 · <what made it, else the file
+    name> · <date> · latest"), and clicking a version picks that one.
+    Only the row clicked is highlighted (a data set's row and its latest
+    version's row pick the same version). "No data set matches “…”."
+    answers an empty search, and "There are no other data sets in the
+    data library." ("There are no data sets in the data library yet."
+    with no data set bound) an empty library. Under the tree come the
+    picked version's size, "120 rows × 4 columns · 3 versions"
+    (`libraryPickFacts`), and what Add will do, stated before the user
+    confirms (`planLibraryPick`, `lib/libraryImport.ts`;
+    `store/addLibraryData.ts` carries it out):
+    - **No data set bound** — "This visualization will use “<name>”."
+      (", with the template's settings matched to its columns." while a
+      template is pending). Add binds the editor to that data set itself
+      — nothing is copied — as an upload into a fresh editor binds
+      (`bindDatasetToDraft`, which snaps a pending template), drawing
+      the version picked.
+    - **A data set bound** — the version is taken in the way an uploaded
+      file is (`appendImportVersion`): its view (current column names,
+      its own columns, every row cut to them) is checked against the
+      visual's columns by the upload rule, appended to the visual's OWN
+      data set as an imported version under the source version's file
+      name, `scoped`, recording where it came from
+      (`DatasetVersion.importedFrom`: the source data set and version),
+      and the visual's reshape and derived variables are re-applied over
+      it (§2.1, "A fresh file into changed data"), the visual drawing
+      the last version made. The outcome reads "Adds it to this
+      visualization as a new data version: a copy of its rows, stored
+      with “<bound>”. Other visualizations that use “<bound>” don't
+      change.", with the upload dialog's notes for net-new columns,
+      "Will re-apply: …" and "Can't re-apply: …". So taking another data
+      set's version **stores a second copy of its rows inside the
+      chart's own data set**, and that copy is independent of its
+      source: editing, deleting or trashing the source changes nothing
+      in it (its "from" label just goes once the source data set is no
+      longer stored). `importedFrom` is bookkeeping — never published,
+      repointed when the store cleanup collapses duplicate data sets, and
+      kept by a bundle import only when the source data set came along.
+    - **The same version again** — a second pick of a version the bound
+      data set already holds a copy of stores nothing
+      (`findLibraryCopy`): the copy joins the list and is drawn, or,
+      when the visual already holds it or a version made from it, the
+      newest of those is drawn. The outcome reads "Adds it to this
+      visualization. A copy is already stored with “<bound>”, so nothing
+      is stored again." ("This visualization already holds this data.
+      Add shows it." when the visual holds it).
+    - **Columns that don't fit** — "Can't add it to this visualization:
+      <what differs>. Data added to a visualization must keep its columns
+      and their types (new columns may be added). Start a new
+      visualization with it instead.", and the main button becomes
+      **Start a new visualization with it**: it saves the open visual and
+      opens `/editor/new?datasetId=…` on the picked data (plus
+      `&versionId=` unless it is the version a new visual draws anyway).
+      For data that fits, the same action sits as a quiet link at the
+      footer's left.
+
+  Library data added to a visual that has data is offered to the other
+  visualizations on its data set afterwards (below); a pick that bound
+  an empty editor is not.
 - **Export list of changes** — the popover's last link saves the
   visual's entries as a CSV (`lib/versionLog.ts`), in list order and
   numbered as listed, "Latest" on its last entry; a "Made from" source
@@ -930,15 +1173,22 @@ two visuals on one data set can number the same version differently:
   “Trend”" / "· removed “Trend”" — a reshape that folded an older
   visual's live variables in says both, and a version a replay made
   (§2.1) adds what it couldn't re-apply: "· couldn't re-apply
-  “Margin”".
+  “Margin”". An imported version copied from another data set (the
+  picker's whole-library part, above) reads "· from “<its name>”"
+  while that data set is still stored (trashed included) — here, in the
+  picker, and in the Data tab's rail and preview version picker; only
+  the exported list of changes reads it as any import.
 
-Nothing in the editor deletes a stored version any more: Remove only
-edits the visual's list. Stored versions are currently removed only
-when the whole data set is deleted for good from the Data tab's trash
-(§2.4a). Data stored while the editor could still delete a version may
-carry an `editedFrom` that dangles (the base of a hand-edit chain was
-deleted): the table then outlines against the nearest surviving
-ancestor, or nothing when none is left.
+Nothing in the editor deletes a stored version: Remove only edits the
+visual's list. A stored version is deleted for good only from the Data
+tab's preview (§2.4a, "Deleting stored versions"), and only when
+nothing holds it — no live or trashed visual's list, not the editor's
+open draft, no published embed instance pinned to it — and a data set
+always keeps one; otherwise versions go only with their whole data
+set, deleted for good from the Data tab's trash. A version made from a
+deleted one keeps an `editedFrom` that dangles (the base of a
+hand-edit chain may be gone): the table then outlines against the
+nearest surviving ancestor, or nothing when none is left.
 
 **Each visual holds its own versions.** Data is stored once, in the
 data set (`Dataset.versions`), but each visual keeps its OWN list of
@@ -953,14 +1203,16 @@ no longer stores. A visual with no list — every visual saved before
 lists existed, and one that never changed its data — holds every
 version of its data set that is not `scoped`; failing even one, the
 data set's latest. `DatasetVersion.scoped` is set on every version
-APPENDED from the app — an upload, a hand edit, a reshape, a derived
-variable, a Data-tab edit — and absent on the versions a data set is
+APPENDED from the app — an upload or a library copy, a hand edit, a
+reshape, a derived variable, a Data-tab edit, a step re-done for an
+accepted offer (below) — and absent on the versions a data set is
 created with and on every version stored before this model, so older
 visuals draw exactly what they drew and nothing another visual adds
 ever reaches them. Adding data to a visual appends scoped versions and
 puts their ids on that visual's list only (its no-list set made into a
 real list first); removing takes an id off that visual's list only. So
-no visual ever changes another: a duplicate copies the list and the
+no visual ever changes another on its own — only the user accepting
+new data for it does (below): a duplicate copies the list and the
 pick (`duplicateVisual`) and from then on goes its own way, which is
 exactly the case this exists for — uploading a file into a copy with
 "Add as a new data version" no longer changes the original, and
@@ -979,6 +1231,87 @@ version a client writes itself through the dataset routes
 (`storage/datasetTriplet.ts`) carries no `scoped` and joins no list,
 so every visual with no list of its own picks it up, as before, and no
 visual with a list does.
+
+**New data is offered to the other visualizations.** New data in one
+visual is that visual's alone, but the app then OFFERS it to the
+others on the same data set, and nothing changes unless the user
+checks one (`lib/dataOffer.ts`, `store/dataOffer.ts`,
+`components/DataOfferModal.tsx`, mounted once by `EditorLayout`). Three
+things trigger the offer, each once its own dialog has closed: a hand
+edit saved in the editor's Edit dialog (§2.1; the hand-edited version
+is offered, not a filtered version saved on top of it), a file added as
+a new data version by upload or paste — stored, or an exact copy put
+on the list without storing it again (the raw import is offered, not
+the version a replay of this visual's reshape or derived variables made
+over it) — and library data added by the picker to a visual that has
+data (above). A reshape or pivot, a derived variable and a column
+filter are functions of the data, made for one chart, and are never
+offered; neither is a change made in the Data tab, an upload that
+starts a new visualization or creates a data set, a pick that binds an
+empty editor, or versions checked under "This visualization's data".
+The family is every OTHER live, non-template visual bound to the same
+data set, whichever version it draws (`dataOfferRows`); visuals on any
+other data set — a data set forked from this one in the past included
+— are never offered it, and neither is the visual the data was added
+in. A visual is listed only when it can take the data
+(`planDataOffer`). With `steps(v)` the functional transforms (reshape,
+pivot, derived variable, filter) on the `editedFrom` chain from its
+import to version v, hand edits skipped: the new data's own steps (none
+for a file, those under the edited version for a hand edit) must be
+where the steps of the version the visual draws start, compared by
+content, not id (two visuals that made the same variable match); a new
+file must be compatible with the import that chain descends from (the
+additive upload rule); and a dry run of the visual's REMAINING steps
+over the new data's columns must skip nothing (`planReplay`). A visual
+already holding the new data, or drawing data made from it, is left
+out. When no visual qualifies, nothing is shown.
+
+The dialog, "Update other visualizations?", leads "2 other
+visualizations use data from “<name>”. They stay as they are unless
+you check them." ("1 other visualization uses data from “<name>”. It
+stays as it is unless you check it."), then one unchecked checkbox row
+per visual, by name: its name; its folder path ("Marketing / Q1", or
+"Not in a folder") and which version it draws relative to the change —
+"on the version you edited", "on the version this one showed before"
+(after a file, when it draws what the open visual drew before the
+add), else "on an earlier version" — or, for a visual that
+DELIBERATELY picked an older entry (its saved `dataVersionId` names an
+entry that is not the last of its list: the version badge's amber "v1
+of 3"; `picksOlderEntry`), in place of that, "has picked an older
+version · the new data is added, and it keeps showing
+“harvest-a.csv” (1 of 3)", the entry named as its version list names
+it (what made it, else its file name, then its place in THAT visual's
+list as it will be once the new data — and any re-done steps — join
+it, so the numbers match what its badge reads afterwards:
+`visualEntryName`); "Will re-apply: reshape (wide → long), “Growth”." when
+accepting re-does steps over the new data; and a line for each kind of
+published link it has — "published · its next republish will show the
+new data" for a link set to latest ("published · it keeps publishing
+the version it shows" when the visual keeps an older pick, since a
+latest link publishes what the visual draws), "published, pinned: the
+published copy will not change" for a pinned one. A visual with no
+pick, or a pick of its last entry, follows its newest data.
+**Leave them as they are** (or Escape, or a click outside) closes
+it with nothing changed; **Update checked**, disabled until a box is checked,
+accepts for the checked visuals (`acceptDataOffer`). Each is planned
+again against the data and the visuals as they are now (one that can
+no longer take the data is skipped, untouched); its remaining steps are
+re-done over the new data as scoped versions, `editedFrom` the
+previous, with its type overrides feeding the cell conversions as when
+it first saved them (visuals re-doing the same steps with the same
+type overrides, duplicates say, share one set); and
+the new data plus those versions join its list, the visual drawing the
+last — with nothing to re-do, it simply gets the new version. A visual
+that deliberately picked an older entry gets the same entries on its
+list but KEEPS DRAWING the entry it picked: its `dataVersionId` stays
+as it was (still an entry of its list), and nothing else about it
+changes.
+Accepting changes ONLY the visual's `dataVersionIds` / `dataVersionId`:
+not `updatedAt` or `updatedBy` (like a folder move, it is not a save),
+and never its embed instances — a link set to latest shows what the
+visual draws at its next republish (the new data, unless it kept an
+older pick), and a pinned published copy stays on its version. It is not in the editor's undo stack (§2.3), which holds the
+open visual's draft only.
 
 **Per-version columns.** `Dataset.fields` describes the LATEST
 version, and every version without a list of its own shares it — the
@@ -1003,9 +1336,10 @@ column wins the match and the other lands as an ordinary added column.
 Rows are stored as uploaded — old-name keys included — and resolve to
 the current name at view time.
 
-**`pruneOrphanFields`** (`datasetCompat.ts`) now runs only inside the
-one-shot store cleanup below: deleting a version was what called it,
-and nothing deletes a single version any more. It exists because
+**`pruneOrphanFields`** (`datasetCompat.ts`) runs when the Data tab
+deletes stored versions (`withoutDatasetVersions`,
+`lib/deleteDatasetVersions.ts`; §2.4a) and inside the one-shot store
+cleanup below. It exists because
 additive uploads merge net-new columns into the dataset's shared field
 list, so removing the version that introduced a column would otherwise
 leave that field orphaned in the Fields panel and the encoding
@@ -1020,7 +1354,10 @@ zero rows rather than risk dropping a live field.
 Data sets are managed in the library's **Data tab** (§2.4a), so a data
 set no visual uses is KEPT: emptying the Trash removes the visuals and
 their embeds and leaves their data sets (`usePurgeVisuals`), and a data
-set goes only when it is deleted from the Data tab. `sweepOrphanDatasets`
+set goes only when it is deleted from the Data tab. Empty trash's
+confirmation names any data set only the purged visuals used and
+offers, unchecked, to move it to the Data trash, never one another
+visual uses (§14, "Trash"). `sweepOrphanDatasets`
 (`lib/datasetSweep.ts`) survives only inside the one-shot below. `runDatasetStoreCleanup` is a
 **marker-guarded one-shot** run from `main.tsx` — after a persisted
 seed, before the ephemeral overlay, which it must never see: it
@@ -1049,58 +1386,223 @@ finding a visual that happens to use it.
   that measured once from the latest version's rows and remembered on the
   device (`useDatasetSizes`).
 - **The preview.** Clicking a data set opens it as a spreadsheet
-  (`DataPreviewModal`): the Edit-data grid (§2.1) on that data set, so it
-  scrolls, sorts and filters, and a changed cell saves exactly as it does
-  in the editor — the first change to imported data makes a new data set,
-  a change to a working copy adds a version (`commitDatasetVersion` with a
-  `target`; the editor's open visualization is left alone). Above the
-  grid: the version shown (a picker when there are several), what the data
-  set was made from, how many visualizations use it, its folder, Download
-  CSV, **New visualization** and Move to trash (see the Data trash, below).
+  (`DataPreviewModal`) on its latest version; a version row in the rail
+  opens it on that version. The window has no title bar. Its own header,
+  over a hairline that runs edge to edge, names the data set: the name
+  renames it on a click (`DatasetNameEditor`, as in the editor's Data
+  section, §2.1 "Data set names") — except a stock data set's, which is
+  the app's and stays plain text — and the dialog's accessible name is
+  the name alone. Beside it, muted, the version shown's facts: "1,204
+  rows × 6 columns · 88 KB". Then the actions: **Download CSV** (the
+  version shown, once its rows have loaded, named as "download data"
+  names it, §2.1) and **More** as quiet text buttons — brand-purple
+  text, no fill (`TEXT_ACTION`, `VersionUsage.tsx`) — with **New
+  visualization** the one filled button, and the close ×. Narrow, the
+  header wraps: the name, facts and × on the first line, the actions on
+  the next.
+  **More** drops a menu in the split-button menus' look (`menuStyles`,
+  `useSplitMenu`; Escape closes the menu, not the dialog): **Rename…**,
+  which opens the same rename box as the name, then, after a hairline,
+  the destructive items in the danger color — **Delete this version…**,
+  **Delete unused versions (3)…** or **Delete all but the latest…**
+  ("Deleting stored versions", below) and **Move data set to trash**
+  (the Data trash, below). An item that can't run now stays listed,
+  disabled (`aria-disabled`, still focusable so its reason can be read),
+  its title dimmed and the reason as a second line under it. An item
+  that never applies isn't listed: no Rename… for a stock data set, no
+  version deletes for a data set with one version.
+  Under the header, in one row when any of them applies: **Version**, a
+  picker of the data set's versions, newest first ("v2 · from “budget”
+  · latest": number, what made it, `describeVersionOrigin`, else the
+  file name, and "latest" last — `lib/versionLabel.ts`, as the rail and
+  the library picker write a version), when it has more than one;
+  **Folder**, a
+  picker of "Not in a folder" and the user's data folders in tree order,
+  indented by depth, which files the data set at once — shown when the
+  user has a data folder and the data set isn't on the stock shelf; and
+  "Made from <name>" for a data set forked from another in the past, the
+  name opening that one's preview. Then who uses the version shown
+  (below), then the grid.
+  The body is the Edit-data grid (§2.1) on the version shown, so it
+  scrolls, sorts and filters, and a changed cell saves a new version of
+  the data set as the editor's does, made `detached`
+  (`commitDatasetVersion`): it joins no visualization's list, the
+  editor's open visualization is left alone, and it is offered to
+  nobody — a visual takes it up through "Add from the data library"
+  (§2.4). The editing chrome waits for the first change
+  (`quietUntilEdited`; the grid's own Undo / Redo row is off,
+  `showHistory={false}`): there is no intro line above the grid, and the
+  footer reads "Click a cell to edit. Edits are saved as a new version
+  of this data set." beside **Close**. Once there is anything to undo or
+  redo (a sort too), a filter has moved, or the summary reads the grid
+  as changed or broken, the footer holds Undo / Redo, the change summary
+  (§2.1; a parse complaint shows in a red box above it instead),
+  **Close** and **Save new version** — and keeps them after everything
+  is undone, while Redo has something to bring back.
   New visualization starts on the version shown: `/editor/new?datasetId=`,
   plus `&versionId=` when that version isn't the one a visual with no list
   of its own would draw (the data set's last version that isn't `scoped`).
   The editor's new-visual loader puts it on the draft's list and draws it;
   a version a list-less visual already holds is simply picked. The header's
   New visualization → with this data set passes the version the open visual
-  draws the same way. The use count and the trash guard count every
-  visualization bound to the data set, whatever versions its own list holds.
-- **Lineage.** A copy forked off imported data records its source
-  (`Dataset.derivedFrom`); a copy made before that was recorded is matched
-  by its first version, which is a copy of the source's (same file name,
-  upload time and row count). `library/lib/dataLineage.ts` owns this.
+  draws the same way.
+- **Who uses a version.** Above the grid the preview shows who holds
+  the version shown (`lib/versionUsage.ts`, read through
+  `hooks/useVersionUsage.ts`; which versions a visual holds is
+  `visualVersionIds`, never re-derived): "Used by" and a card per
+  visualization holding it — the ones drawing it first, then by name —
+  each the link that opens that visualization. A card is the visual's
+  library thumbnail (`VisualThumbnail`: its captured preview scaled to
+  fit on the visual's own background, else "No preview"; nothing is
+  captured here) with its name beside it on one line, truncated. An
+  unsaved draft in the editor that holds the version (the draft rule,
+  below) is a card too, "An unsaved visualization in the editor", with
+  the placeholder and no link; a saved visual's draft shows as that
+  visual's card. Four cards show, kept to one line; past that
+  "+3 more" opens the rest in place (they wrap) and then reads "Show
+  fewer". Holders in the Trash add "(and 1 in the Trash)" after the
+  cards. With no live holder it reads "Only a visualization in the Trash
+  holds this version." ("Only 2 visualizations in the Trash hold this
+  version.") or "Not used by any visualization." A quieter line names
+  the visualizations that hold only the data set's OTHER versions:
+  "Other versions are used by Q2 recap." — up to three names in full,
+  past that the first two and "N more", each a link that opens it, with
+  "an unsaved visualization in the editor" among them when an unsaved
+  draft holds another version. Neither shows until the visuals list is
+  authoritative (server mode fetches it): before then "no visualization
+  holds it" would be a guess.
+- **The editor's draft as a user.** The editor's draft atoms persist
+  after the editor is left, so whether the draft uses a data set or holds
+  a version depends on what it is a draft OF — one rule,
+  `editorDraftUse` (`library/lib/editorDraftUse.ts`), read by version
+  usage, the Data trash's use counts and Empty trash's offer (§14,
+  "Trash"). An UNSAVED draft (no saved visual yet) with a data set bound
+  uses that data set on its own and holds the versions on its list: an
+  upload not yet saved is live work. The draft of a saved visual that
+  still exists, live or in the Trash, adds nothing of its own — that
+  visual already counts — except that its list may name versions the
+  saved row doesn't yet, until the autosave lands, and the visual holds
+  those too. A draft of a visual that no longer exists, or that is being
+  purged, counts for nothing; purging it also starts the draft over, as
+  New visualization does.
+- **Deleting stored versions.** A version is HELD while it is on a live
+  or a trashed visual's list (a visual with no list of its own holds what
+  `visualVersionIds` gives it), on the editor's draft as the rule above
+  counts it, or pinned by a published embed instance (matched by version
+  id alone, so a link whose visual has since moved to other data still
+  guards the version it was published with; a link set to latest is
+  covered by its visual).
+  Templates hold nothing. For a data set with more than one version, the
+  preview's More menu offers **Delete this version…**, available only
+  while nothing holds the version shown; unavailable, its reason is the
+  item's second line — "Held by 2 visualizations.", "Held by 1
+  visualization and 1 in the Trash.", "Held by 1 visualization in the
+  Trash.", "Held by the unsaved visualization in the editor.", "A
+  published copy is pinned to it." ("2 published copies are pinned to
+  it."), or "Checking which visualizations hold it…" while the visuals
+  list loads. Under it, the versions nothing holds at once: **Delete
+  unused versions (3)…**, or **Delete all but the latest…** when nothing
+  holds any version — a data set always keeps one (a whole data set goes
+  through the Data trash, below). That item is left out when it would
+  only repeat Delete this version (the one unheld version is the one
+  shown), and listed disabled as "Delete unused versions…" with "Every
+  version is in use." ("Checking which visualizations hold them…" while
+  the visuals list loads). While a delete runs, both read "Deleting…".
+  Each asks first, in a box under the header (amber, with Cancel and
+  **Delete version** / **Delete 3 versions**; focus moves to its
+  Cancel): "Delete this version for good? No visualization holds it.
+  This can't be undone." ("Delete 3 versions for good? No visualization
+  holds them. This can't be undone. The latest version stays."), plus "A
+  version made from it (v4) loses its source." when a version that stays
+  was made from one that goes (numbered in data set order, as the
+  preview's version picker counts). A "this version" question lapses
+  when the picker shows another version or something takes the version
+  up. The guards are checked again when the delete runs, against the
+  store as it is then (`useDeleteDatasetVersions`,
+  `hooks/useDatasetActions.ts`): only versions nothing holds go, the data
+  set keeps one, and nothing goes while the visuals list isn't
+  authoritative. The box then gives way to the outcome, "Deleted 3
+  versions." or "Nothing was deleted: it's in use now." ("Couldn't load
+  this data set to delete from it. Check your connection and try
+  again." in a red box when its rows can't be loaded), and focus moves
+  to that line — not to the grid, which redraws for the version shown
+  next and would take the first Escape — so one Escape closes the
+  window. The data set is rewritten through
+  `mutateDatasetBodyAtom` with `withoutDatasetVersions`
+  (`lib/deleteDatasetVersions.ts`): the latest moves to the newest
+  remaining version, the field list becomes that version's
+  (`normalizeVersionFields`), columns only a deleted version carried are
+  pruned (`pruneOrphanFields`, §2.4), and the save removes the versions'
+  stored rows in both storage modes. A version made from a deleted one
+  keeps an `editedFrom` that dangles (§2.4).
+- **Lineage.** A data set forked off imported data by a first change in
+  the past records its source (`Dataset.derivedFrom`); one forked before
+  that was recorded is matched by its first version, which is a copy of
+  the source's (same file name, upload time and row count). No change
+  makes such a copy now (§2.1, "Edit data"), and a Duplicate (below) is
+  not marked as made from its original. `library/lib/dataLineage.ts`
+  owns this.
 - **Data folders.** The rail (`DataFolderTree`) replaces the visuals'
   folder tree while Data is selected. It holds folders the user names,
   nests and deletes (a deleted folder's contents move up a level), and
   under each the data sets filed there, drawn as lineage: a data set made
-  from another sits under it when both are in the same folder. Unfiled
-  data sets list beneath. Clicking a folder filters the list; clicking a
-  data set opens its preview; dragging a data set (from the list or the
-  rail) onto a folder files it. A new copy is filed beside its source.
+  from another sits under it when both are in the same folder. A data
+  set row that opens (versions, or data sets made from it) reads bold
+  brand purple, like a folder. Clicking a folder filters the list;
+  clicking a data set in a folder, anywhere on its row, opens its
+  preview; dragging a data set (from the list or the rail) onto a folder
+  files it.
+  The data sets in no folder list flat below the folders, with no header
+  row of their own, in one block that stretches over the rail's leftover
+  space. While the block lists any, its first line is a quiet caption,
+  "Not in a folder" (small muted text, indented to the names): a line of
+  text, not a row — no chevron, no hover of its own, not a control or a
+  Tab stop, never the folders' bold brand purple. As in the visuals' tree
+  (§14; the two share `library/components/UnfiledBlock.tsx`) the block
+  tints on hover, with a faint dotted outline, and is ONE click target: a
+  click anywhere in it, the caption and the empty part of a data set's
+  row included, filters the list to the
+  data sets in no folder (the page heading reads "Not in a folder";
+  `?folder=unfiled`), and so does a click on the rail's own whitespace.
+  There only a data set's name opens it — the name is sized to its text
+  and underlines on hover, and the row takes no highlight of its own; a
+  chevron only opens or closes its row, and a version row there follows
+  the same rule: only its label opens that version. A row there still
+  drags from anywhere on it, and the block is
+  a drop target that takes a data set out of its folder, as a drop on
+  "All data sets" does.
   Data folders live in the folders store with `kind: "data"` and keep
   their members in `datasetIds` — on the folder, so filing a data set
   never rewrites its rows — and are read through `dataFoldersAtom`;
   `foldersAtom` sees only the visuals' folders.
 - **Stock Data Sets.** The data sets the stock examples are drawn from
-  get a shelf of their own, last in the rail, so they don't sit among the
-  user's unfiled data. A data set is on it when a visual in the Stock
+  get a shelf of their own, the last folder in the rail, so they don't
+  sit among the user's unfiled data. A data set is on it when a visual in the Stock
   Examples folder uses it (Trash included) or when the shipped examples
   brought it. The shelf is worked out on every read and never stored
   (`library/lib/stockDataFolder.ts`, `useDataFoldersView`), and like the
   visuals' stock shelf it is the app's: no rename, delete, subfolder or
   drop. A stock data set STAYS on the shelf — a bulk move or a drag skips
-  it (Move then counts the rest: "Move 2…"), and the preview offers no folder
-  picker for it — so sorting one's own data never empties the shelf. A
-  copy made from a stock data set is the user's and starts out unfiled.
+  it (Move then counts the rest: "Move 2…", and says beside it in muted
+  text "1 stock data set stays on its shelf." / "2 stock data sets stay on
+  their shelf."; when every checked data set is a stock one, Move is off
+  with the same line), and the preview offers no folder
+  picker for it — so sorting one's own data never empties the shelf.
 - **Versions in the rail.** A data set with more than one version lists
-  them under it, oldest first ("v1 · sales.csv", "v2 · edited by hand" —
-  the origin from `describeVersionOrigin`, else the file name), ahead of
-  the data sets made from it. Clicking a version opens the preview on
-  that version.
+  them under it, oldest first ("v1 · sales.csv", "v2 · edited by hand",
+  "v3 · from “Survey 2025”" — the origin from `describeVersionOrigin`,
+  else the file name), ahead of
+  the data sets made from it. A version nothing holds (see "Deleting
+  stored versions") reads fainter and ends " · unused" — once the visuals
+  list is authoritative; before then none is marked. Clicking a version
+  (in the unfiled block, its label) opens the preview on that version.
 - **Checked rows.** The list has checkboxes (select-all, shift-click
   range) and the visuals' bulk bar: **Move…**, **Duplicate…**,
   **Download** and **Move to trash**; a checked row dragged onto a folder
-  carries the selection. Duplicate copies the whole data set, history and
+  carries the selection. An action that skips some of the checked data
+  sets counts the rest in its label and says beside it, in muted text on
+  screen (never as hover text), how many stay (above, "Stock Data Sets";
+  below, "The Data trash"). Duplicate copies the whole data set, history and
   all, under a new id and new version ids, named "… (copy)", into the
   folder picked (`duplicateDataset`, `hooks/useDatasetActions.ts`); the copy is
   created with every one of those versions, so none of them is `scoped`,
@@ -1118,16 +1620,42 @@ finding a visual that happens to use it.
   file saying where it went, any size or performance warning, or why it
   wasn't stored.
 - **The Data trash.** Move to trash is offered only for a data set no
-  visualization uses (the visuals' Trash counts, and so does the data set
-  bound in the editor); in a mixed selection the rest go and the button
-  counts them ("Move 2 to trash", the reason on hover — the bar itself
-  carries no notes). A trashed data set leaves the list and the rail and
+  visualization uses (the visuals' Trash counts, and so does the editor's
+  draft when it is a user on its own — an unsaved draft with the data set
+  bound; a saved visual's draft counts only as that visual, and a draft
+  of a deleted visual not at all: "The editor's draft as a user", above);
+  in a mixed selection the rest go, the button
+  counts them ("Move 2 to trash"), and muted text beside it says how many
+  stay: "1 of these is used by a visualization and will stay." ("3 of
+  these are used by a visualization and will stay."). When none can go the button is
+  disabled and says why beside it, in muted text: "Used by a
+  visualization, so it can't go to the trash." (as Move… does with no
+  data folder: "Make a folder with the + in the left menu first.").
+  A trashed data set leaves the list and the rail and
   waits in the Data tab's own trash can (`DataTrashButton`), which
   restores it to the folder it was in (`Folder.trashedFrom`; no folder
   when that one is gone) and says where it went, or deletes it for good — the only place a
-  data set's rows are removed. The trash is a reserved data folder
+  whole data set's rows are removed (single versions go only through the
+  preview's "Deleting stored versions", above). The trash is a reserved data folder
   (`library/lib/dataTrash.ts`) that nothing shows, so trashing rewrites
-  no rows either. The preview's button is the same Move to trash.
+  no rows either. The preview's More → **Move data set to trash** is the
+  same move (`useMoveDatasetsToTrash`, the one test of "used",
+  `datasetUseCounts`: every visualization bound to the data set counts,
+  whatever versions its own list holds), and closes the preview once the
+  data set has gone. While something uses it the item is disabled with
+  its reason as the second line: "A visualization uses this data set."
+  ("2 visualizations use this data set."), "A visualization in the Trash
+  uses this data set." ("2 visualizations in the Trash use this data
+  set."), or "The editor is using this data set." (an unsaved draft has
+  it bound) — and "Checking which
+  visualizations use it…" while the visuals list loads. The
+  visuals' Trash can fill it too: Empty trash offers, unchecked, the data
+  sets only the purged visualizations used, and moves a checked one
+  through the bulk bar's Move to trash (`useMoveDatasetsToTrash`, which
+  checks again that nothing uses it; §14, "Trash"); a single row's Delete
+  forever names such a data set afterwards, with a **Move it to the Data
+  trash** button that moves it the same way. Purging a visual
+  never deletes a data set.
 
 ---
 
@@ -8441,7 +8969,23 @@ visuals that aren't in any folder (the page heading reads "Not in a
 folder"; no folder row is highlighted), so what still needs cataloguing
 is one click away. That
 selection is a URL state (`?folder=unfiled`) like any folder and is
-remembered across visits the same way. Checking one or more visuals (the card checkbox in grid view,
+remembered across visits the same way. In the full tree the visuals in
+no folder list flat below the folders, in one block that stretches over
+the sidebar's leftover space, as in the Data tab's rail (§2.4a; the two
+share `library/components/UnfiledBlock.tsx`). While the block lists any,
+its first line is a quiet caption, "Not in a folder" (small muted text,
+indented to the names): a line of text, not a row — no chevron, no
+hover of its own, not a control or a Tab stop. The block tints on hover,
+with a faint dotted outline, and is ONE click target: a plain click
+anywhere in it, the caption and the empty part of a visual's row
+included, shows the visuals in no folder. There only a visual's name
+opens it — the link is sized to its text and underlines on hover, and
+the row takes no highlight of its own (a selected row still reads
+selected). A cmd/ctrl- or shift-click anywhere on such a row still
+selects instead, the pencil still renames, the row still drags from
+anywhere and takes drops, and a template keeps its chip beside the name.
+A visual's row inside a folder is one link across the row short of the
+pencil, chevron gutter included, and highlights on hover. Checking one or more visuals (the card checkbox in grid view,
 the row checkbox in table view) raises a bulk-action bar above the
 listing with **Move…**, **Duplicate**, **Download**, **Delete** and
 **Clear**. The first three are ordinary (brand-colored) buttons,
@@ -8499,9 +9043,61 @@ with **Restore** and **Delete forever** per row and **Empty trash**
 puts a visual back at the root if its folder has since been deleted
 and as "Name (restored)" if a live visual has since taken its name.
 Purge — Delete forever / Empty trash — is where the old delete cascade
-runs: unpublish embeds, drop embed instances, hard-delete the row,
-sweep data sets no remaining visual (trashed ones included)
-references. Nothing expires on its own; the user empties the Trash.
+runs: unpublish embeds, drop embed instances, hard-delete the row, and
+start the editor's draft over (`resetEditorDraft`, what New
+visualization runs) when it is a draft of a purged visual, so nothing
+sees a draft of a visual that no longer exists. Trashing leaves that
+draft as it is: the visual still exists and counts on its own, and
+`/editor/<id>` won't open it until it is restored.
+Purging never deletes a data set by itself: data sets live in the Data
+tab (§2.4a) and stay there. Empty trash's inline confirmation
+("Permanently delete 3 visualizations? This can't be undone. … Their
+data sets stay in the library's Data tab.") does, though, name the data
+sets the purge would leave with NO visualization at all
+(`datasetsFreedByPurge`, `library/lib/dataTrash.ts`): every visual
+bound to the data set, live or trashed, is among those being purged,
+the editor's draft is no user of it (only an unsaved draft with it bound
+is: a draft of one of the visuals being purged counts for nothing,
+`editorDraftUse`, so a visualization trashed straight after editing it
+still has its data set offered), it is not already in the Data trash,
+and not a stock data set (§2.4a, the app's). Who uses a data set
+is the one count the Data tab's Move to trash reads
+(`datasetUseCounts`), so a data set any other visualization uses is
+never listed. When one qualifies, a section under the warning reads "1
+data set is used only by the visualizations being deleted:" ("… by the
+visualization being deleted:" when the Trash holds one), the data set's
+name with its latest version's "1,204 rows × 6 columns · 88 KB" (no
+size when none is stored), and an UNCHECKED checkbox "Also move this
+data set to the Data trash". With several, it reads "3 data sets are
+used only by the visualizations being deleted. Also move to the Data
+trash:" over one unchecked checkbox per data set (its name and the same
+facts). A muted line ends the section: "Data sets in the Data trash can
+be restored from the Data tab." Cancel forgets the choices. Confirming
+with nothing checked leaves every data set as it was; a checked one is
+moved to the Data trash once the visuals' save has landed (none when
+it fails), through the Data tab's own Move to trash
+(`useMoveDatasetsToTrash`, `library/hooks/useDatasetActions.ts`), which
+checks again at that moment that nothing uses it — restorable there,
+never deleted here. When no data set qualifies the confirmation is
+exactly the one above. Delete forever on a single row asks nothing: it
+deletes at once, and its data set stays. Afterwards a status line
+(`role="status"`) at the top of the panel says what it did: "Deleted
+“Q3 revenue”." When that purge left data sets nothing else uses (the
+same `datasetsFreedByPurge` rule, worked out before the purge, as the
+confirmation does) it goes on: "Deleted “Q3 revenue”. “sales” is no
+longer used by any visualization." followed by a text button **Move it
+to the Data trash** (several: "Deleted “Q3 revenue”. 2 data sets are no
+longer used by any visualization: “A”, “B”." and **Move them to the
+Data trash**). Nothing moves unless that button is pressed. Pressing it
+waits for the purge's save and moves them through
+`useMoveDatasetsToTrash`, which checks again at that moment that nothing
+uses them; the line then reads "Moved to the Data trash. It can be
+restored from the Data tab." ("They can be restored …"). One that came
+into use meanwhile stays ("Nothing was moved: “sales” is in use now."),
+and a purge whose save failed moves nothing ("Nothing was moved:
+deleting “Q3 revenue” didn’t save."). The line clears when the panel
+closes or another delete happens. Nothing expires on its own; the
+user empties the Trash.
 (`lib/visualTrash.ts`, `store/useDeleteVisuals.ts` — `useTrashVisuals`
 / `useRestoreVisuals` / `usePurgeVisuals`, `library/TrashButton.tsx`.)
 
@@ -8553,21 +9149,26 @@ Aesthetics → Canvas size is never required: it only seeds.
 
 On **Publish**, under the preview (where Save image has its
 button, so the controls and the preview stay put when switching
-tabs), sits the state of the pin it shows — "Not published yet" (with one sentence on
-what publishing does), or "Published · latest data · Nov 10, 2:45 PM"
-(or "· pinned to v2, Nov 9 …") — with **Publish** / **Republish**
-beside it and, once published, a quiet **Unpublish** link that asks
-twice. Then a collapsed **Data version settings** purple
+tabs), sits the state of the chart's published link. A chart has ONE
+published link: whether it shows the latest data or is pinned to a
+version is a SETTING of that link, changed in place by Republish with
+the same URLs — never a second link (`lib/embedInstances.ts`). The
+state line reads "Not published yet" (with one sentence on what
+publishing does), or "Published · latest data · Nov 10, 2:45 PM" /
+"Published · pinned to v2, Nov 9 · Nov 10, 2:45 PM" — the link's own
+setting and when it was last published — with **Publish** /
+**Republish** beside it and, once published, a quiet **Unpublish**
+link that asks twice. Then a collapsed **Data version settings** purple
 option panel (purple header and chevron, like the sidebar's) holds
-**Data** (the pin choice, below; one line per option) and, once
+**Data** (the link's setting, below; one line per option) and, once
 something is published, **Updates**: "Republish automatically whenever
 I save (this browser only)". Then, once published, **Get a link for**
 — the sidebar's purple segmented toggle, **Slides & documents**
 (default) or **Web page**, showing one at a time: the SVG and PNG
-picture links (see "Linked pictures"), or the `<iframe>` snippet sized
-to the figure, the **Legend as a separate iframe** checkbox under it
-(it shapes the next publish), the legend's own snippet after that once
-a split publish exists, and **Open published page in new tab**. The Zafiro bundle download and
+picture links (see "Linked pictures"), or the `<iframe>` snippet, the
+**Legend as a separate iframe** checkbox under it ("(takes effect on
+republish)"), the legend's own snippet after that once a split publish
+exists, and **Open published page in new tab**. The Zafiro bundle download and
 Save as template live in the editor's **Save** menu, not here: the
 menu's **Download as Zafiro file (.json)** writes this one
 visualization (with its data set, folder chain and custom theme) as a
@@ -8575,45 +9176,108 @@ library bundle immediately, the same file the library page's bulk
 **Download** produces and Settings → Sharing imports, named after the
 *saved* visual.
 
-The web page is an `<iframe>` snippet pointing at
-`/embed/<visualId>` on the same origin (cross-origin embedding is not
-supported, and the tab says so). A **Data** radio chooses
-between *Latest at publish* ("each republish takes the data this
-visualization is drawing": the version the visual draws from its own
-list, `visualVersionId`, never a version another visual added to the data
-set) and *pinned* (appends `?v=<versionId>`, frozen forever). With no
-`?v=`, the in-app embed page draws exactly what the visual draws (its
-saved pick). A `?v=` the visual doesn't list, but the data set still
-keeps, joins its list for that render only. Nothing on the embed page is
-ever saved. The **Legend
-as a separate iframe** checkbox splits the output into two
-snippets — `?part=chart` and `?part=legend` — so the legend can be
-placed independently in the host page. Iframe dimensions are seeded
-by measuring the live on-screen chart / plot area / legend subtree, so
-the embed inherits the size the user sees (fixed fallbacks when a
-piece can't be measured). The snippets are editable textareas: hand
-edits survive until an option that rebuilds the snippet changes.
-When the visual has a data table (§10b) it renders under the chart in
-the embed (in the chart part of a split embed), as the embed's Data
-tab when placed in a tab, or off screen when placed for screen readers
-only. The snippet carries `loading="lazy"`, so a browser loads an embed
-only as the reader scrolls near it. Copying a snippet
-records an embed instance, which is what lets a "latest" embed follow the
-data its visualization draws. The library's Data set column shows each
-instance's pinned version and when its snippet was last exported. The
-version is numbered by its place in the visualization's own list ("v2").
-One the visualization has since taken off its list reads "unlisted
-version" and is still a valid pin: its snapshot keeps working and a
-republish re-snapshots it. Only one the data set no longer has reads
-"v? (deleted)". The "Pin to current version" option names the version
-being pinned by its place in the visualization's own list ("v2 of 3"),
-with its upload date and note.
+**The link's data setting.** The tab opens on the published link with
+ITS OWN setting (`currentPublishedLinksAtom`, `managedPublishedLink`).
+The **Data** radio offers *Latest at publish* ("each republish takes
+the data this visualization is drawing": the version the visual draws
+from its own list, `visualVersionId`, never a version another visual
+added to the data set); the link's own pin, while that is not the
+version drawn ("Pinned to v1 of 3, Nov 9, 2026 · note — republishing
+keeps this data"); and "Pin to current version (v2 of 3, Nov 9, 2026 ·
+note) — republishing keeps this data" (named as the link's own pin
+when that IS the version drawn). Versions are named by their place in
+the visualization's own list, with upload date and note; one the
+visualization has taken off its list, but the data set keeps, reads "a
+version this visualization no longer holds" and is still a valid pin
+(its snapshot keeps working and a republish re-snapshots it); one the
+data set no longer has reads "a deleted version". Before the first
+publish the choice is the first publish's, starting on Latest. On a
+published link a different choice is STAGED, not applied: the state
+line then says what Republish will do — "Published · latest data ·
+Republish to pin it to v2, Nov 9", or "Published · pinned to v1, Nov 9
+· Republish to switch to the data this visualization is drawing" — and
+Republish publishes the SAME link with the new setting
+(`usePublishEmbed` with the link's `instanceId`;
+`recordEmbedPublishOn` sets its pin in place), so its id, its
+`publishId` and every public URL stay.
+
+Visuals published before one link per chart may have several published
+links (a latest one and pinned ones), each with live URLs; all are
+kept, each republishable on its own, and two may share a pin. For such
+a visual the tab shows a chooser above the state line — "This
+visualization has 2 published links", one radio per link ("Latest data
+· published Nov 10, 2:45 PM", "Pinned to v1, Nov 9 · published …"),
+oldest first (`publishedLinksOf`) — and manages the one picked (to
+start, the one the header's pinned-copy note named, below, else the one
+published most recently).
+
+**A pin the chart no longer draws.** When the link is pinned to a
+version other than the one the visual draws (`pinMismatchOf`, over the
+editor's draft list and pick), the published copy keeps showing its
+pin — nothing but the user moves a pin — so a purple note under the
+state line says so: "This visualization now draws v3. The published
+copy still shows v1 because it is pinned." ("… still shows a version
+this visualization no longer holds because it is pinned."; for a pin the
+data set no longer stores, "… The published copy is pinned to a version
+that is no longer in the data set: it keeps showing that data, but
+can't be republished on that pin."). It offers **Keep v1 published**
+("Keep that version published"; "Keep the published copy as it is"
+for a deleted pin), which quiets the note, and **Move the pin to v3**,
+which republishes the same link pinned to the version drawn, same URLs.
+"Keep" is remembered per link on this browser only
+(`keptPublishedPinsAtom`, device-local), for that pair of pinned and
+drawn versions: the note comes back once either changes. The note hides
+while a change is staged (the state line already says what Republish
+will do). The mismatch is stated wherever publish state is shown: the
+header's republish status slot (shown while the visual is published, in
+server mode) adds a quiet underlined note,
+"Published copy is pinned to v1" ("Published copies are pinned to v1,
+v2" for several; "an unlisted version" / "a deleted version" for a pin
+the visual doesn't list / the data set no longer has), until "Keep" is
+answered, and clicking it opens the Publish tab on that link
+(`exportModalAtom`, shared by `EditorActions` and `SaveBar`); the
+library's Pin State column reads "Published · chart draws v3" for such
+a pinned link (`drawnVersionLabel`, `lib/landingRows.ts`), whatever was
+answered.
+
+**The snippet.** The web page snippet is an `<iframe>` pointing at the
+published page (`<VIS_PUBLISH_BASE_URL>/embeds/<publishId>/index.html`,
+or `chart.html` and `legend.html` for a split publish). The **Legend
+as a separate iframe** checkbox splits the next publish into two pages
+— chart and legend, each with its own snippet — so the legend can be
+placed independently in the host page; it starts on the link's
+published parts, so a link published split opens checked. The combined
+iframe takes the figure's size; the split chart / legend iframes
+measure the live on-screen plot area and legend subtree (fixed
+fallbacks when a piece can't be measured). The snippets are editable
+textareas: hand edits survive until the link is republished (or another
+link is picked). When the visual has a data table (§10b) it renders
+under the chart in the embed (in the chart part of a split embed), as
+the embed's Data tab when placed in a tab, or off screen when placed
+for screen readers only. The snippet carries `loading="lazy"`, so a
+browser loads an embed only as the reader scrolls near it. Snippets
+exist only for a published link, and copying one marks the link
+exported (`markEmbedExported`, its `lastExportedAt`). The library's
+Data set column shows each link's pinned version and when its snippet
+was last exported: the version is numbered by its place in the
+visualization's own list ("v2"), one the visualization has since taken
+off its list reads "unlisted version", and only one the data set no
+longer has reads "v? (deleted)".
+
+The in-app embed page (`/embed/<visualId>`, which the dialog's preview,
+the off-screen publish capture, thumbnail capture and the export mode
+below use) is not the published page:
+with no `?v=` it draws exactly what the visual draws (its saved pick),
+and a `?v=` the visual doesn't list, but the data set still keeps,
+joins its list for that render only. Nothing on the embed page is ever
+saved.
 
 **Publishing and republishing.** Publishing is explicit and server-mode
 only (a browser-local session has nowhere public to publish to, and the
-tab says so). **Publish embed** writes the pin's public files and
-becomes **Republish** once the pin has them: same URLs, fresh snapshot
-of the saved visual. A "latest" pin publishes the version the saved
+tab says so). **Publish** writes the link's public files and
+becomes **Republish** once the link has them: same URLs, fresh snapshot
+of the saved visual, with the staged data setting if there is one. A
+link set to latest publishes the version the saved
 visual draws: its own pick from its own list (`visualVersionId`), not the
 data set's latest, which may be another visual's. A published page is PUBLIC, so it holds only what
 the chart is drawn from — the visual's name and settings, the columns
@@ -8675,37 +9339,37 @@ copy of the app) is converted in place when the server starts, onto
 the same app it was published with, so it looks the same; one that
 can't be converted is left as it is and keeps working. Web embeds and the PowerPoint add-in only ever see
 PUBLISHED content, so after an edit the user pushes it out again — and
-a visual can have several pins (latest, plus any pinned versions),
+a visual published before one link per chart can have several links,
 each its own publish. Two shortcuts cover that. Whenever the open
 visual is published (server mode only), the header's Publish button
 becomes a split button: its arrow ("More ways to publish") opens a
-menu whose **Republish** item republishes EVERY published pin of the
-visual in one click — each with its own pin and its own combined /
-split choice, URLs unchanged. The header's status slot (left of the
+menu whose **Republish** item republishes EVERY published link of the
+visual in one click — each by its own id, with its own pin and its own
+combined / split choice, URLs unchanged; a pinned link stays on its
+pin whatever the visual draws now (`store/republishVisual.ts`: only the
+user moves a pin, from the Publish tab). The header's status slot (left of the
 action group) reads "Publishing…" while it runs and then
-"Republished · 9:25 AM" (or the first error, if a pin failed; a later
-success clears it). Pins publish one after another,
+"Republished · 9:25 AM" (or the first error, if a link failed; a later
+success clears it), followed by the pinned-copy note when one applies
+(above). Links publish one after another,
 never at once, because each publish captures the on-screen figure for
 its picture. Clicks that land mid-run never stack: a run that is asked
 again finishes and goes once more, so a burst ends with exactly one
-up-to-date publish. Once the visual has a published pin, the Publish
-tab adds a **Republish on every save** checkbox (whichever pin the tab is
-showing): every autosave this user makes then republishes EVERY
-published pin of the visual — "so edits reach embedded pages and decks
-as you make them" — through the same coalesced run. It is PER USER
-and PER VISUAL, and it lives on this browser (device-local), never on
-the shared embed instances:
-the help says so — "This is your setting, on this browser — it
-doesn't change what happens when someone else edits the visual."
-Purging a visual drops its entry. Two badges make the setting
+up-to-date publish. Once the visual has a published link, the Publish
+tab's Data version settings add **Updates**: "Republish automatically
+whenever I save (this browser only)", for the visual (whichever link
+the tab manages): every autosave this user makes then republishes EVERY
+published link of the visual, each on its own pin, through the same
+coalesced run. It is PER USER and PER VISUAL, and it lives on this
+browser (device-local), never on the shared embed instances, as the
+label says. Purging a visual drops its entry. Two badges make the setting
 visible: the editor header wears a small purple "Republishes on
 save" chip in its republish status slot (same chip as the library's
 Template chip), and the library's Pin State column appends " · auto"
-to every published pin of such a visual — "Published · latest ·
-auto" — with the title "Republishes on every save (your setting)";
-"auto", not "live", because "live" already names the latest-version
-pin there. A failed autosave republish never breaks the save — the
-error shows in the header's republish status slot.
+to every published link of such a visual — "Published · latest ·
+auto"; "auto", not "live", because "live" already names the
+latest-version link there. A failed autosave republish never breaks
+the save — the error shows in the header's republish status slot.
 
 **Linked pictures.** Every publish also captures the figure and
 uploads it twice beside the HTML. The capture source is an embed laid
@@ -8716,10 +9380,10 @@ size (`lib/offscreenEmbed.ts`), so every path publishes the same
 figure: a PNG at 2 raster px per CSS px, stamped with that resolution so
 a slide places it at true size, and a portable SVG of the same figure
 for anything that keeps vectors sharp when zoomed or printed (slides,
-PDF, print). Both URLs are stable per published pin —
-`…/embeds/<publishId>/image.png` and `image.svg` — and both are
-replaced on every republish, so a link pasted into a deck shows the
-current chart. The Publish tab's Slides & documents view lists the SVG
+PDF, print). Both URLs are stable per published link —
+`…/embeds/<publishId>/image.png` and `image.svg`, kept when the link's
+data setting changes — and both are replaced on every republish, so a
+link pasted into a deck shows the current chart. The Publish tab's Slides & documents view lists the SVG
 link above the PNG, each with a Copy button. Either upload may fail without
 failing the publish (the embed is already live); the block then says
 "Picture didn't publish. Republish to retry." for that format, with
@@ -8730,13 +9394,16 @@ anything that scripts, fetches or isn't an SVG document is refused,
 because the publish host serves the file as a document.
 
 **Editing a published visual is flagged by a frame.** The landing
-page's Pin State column reports publish reality per instance (a "latest"
-pin reads "Published · behind" when the visual now draws a different
-version than the one published; a version another visual added to the
-same data set never makes it behind); in the
+page's Pin State column reports publish reality per link: one set to
+latest reads "Published · behind" when the visual now draws a different
+version than the one published (a version another visual added to the
+same data set never makes it behind), a pinned one "Published · chart
+draws v3" when the visual draws another version than its pin (above),
+and "Published · pin deleted" once the data set no longer has the
+pinned version; in the
 editor, while the open visual has at least one PUBLISHED instance (a
-publish record with live urls — a copied-but-unpublished snippet does
-not count, its urls are dead), the chart viewport wears a 4 px purple
+publish record with live urls — a row a copied snippet left from before
+publishing existed does not count, its urls are dead), the chart viewport wears a 4 px purple
 frame as the reminder that edits here reach embedded content. (The
 header's "Republishes on save" chip covers the more immediate case.)
 There is deliberately no notice on opening the visual: it fired
@@ -8821,7 +9488,7 @@ embed page behaves exactly as before.
 
 **Edits through the API.** A chart written by a program (an MCP
 client or a script, over the same per-item routes the editor uses) is a saved visual like any other, but it is not an
-editor autosave: it does not republish any published pin, "Republish on
+editor autosave: it does not republish any published link, "Republish on
 every save" does not see it, and the published-visual edit gate is not
 asked. A published chart changed through the API shows the change in the
 editor and at its embed URL only after someone republishes it there.

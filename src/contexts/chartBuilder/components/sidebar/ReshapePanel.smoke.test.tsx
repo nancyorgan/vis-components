@@ -10,6 +10,7 @@ import {
 import { DEFAULT_RESHAPE_CONFIG, type ReshapeConfig } from "../../lib/reshape"
 import type { Dataset, Field } from "../../lib/types"
 import {
+	currentDataVersionIdsAtom,
 	currentDatasetIdAtom,
 	currentDerivedVariablesAtom,
 	currentReshapeConfigAtom,
@@ -23,8 +24,8 @@ import { ReshapePanel } from "./ReshapePanel"
 
 /** Smoke coverage for the wide→long Reshape panel: it renders only while
  *  its menu is open, holds a DRAFT the chart doesn't see until "Apply
- *  reshape" saves the long table as a new data version (a fork of imported
- *  data, an append to a working copy), lists the wide columns, moves a
+ *  reshape" saves the long table as a new data version appended for this
+ *  visualization (imported data included), lists the wide columns, moves a
  *  column out of Combine when it's checked as an ID, surfaces naming
  *  collisions as warnings, and Cancel hides the menu without saving. An
  *  older visual's live reshape and derived variables seed the draft and are
@@ -135,6 +136,12 @@ const mount = (
 	return { ...utils, store: () => snapshot! }
 }
 
+/** The bound data set once it holds `count` versions (the apply landed). */
+const appended = (store: TestStore, count: number): Dataset | undefined => {
+	const ds = store.get(loadedDatasetsAtom)[ID]
+	return ds && ds.versions.length === count ? ds : undefined
+}
+
 describe("ReshapePanel", () => {
 	it("renders nothing while the menu is closed", () => {
 		const utils = mount({}, false)
@@ -232,32 +239,37 @@ describe("ReshapePanel", () => {
 		).toBe("day")
 	})
 
-	it("applies as a NEW data set: the long table as v2, the wide table kept as v1 with its own columns", async () => {
+	it("applies as a new version of imported data: the long table appended, the wide one keeping its own columns", async () => {
 		const utils = mount({
 			idFields: ["store"],
 			meltFields: ["monday", "tuesday"],
 			variableName: "day",
 			valueName: "sales",
 		})
-		expect(utils.container.textContent).toContain("creates a new data set version")
-		const name = utils.getByLabelText("Data set name") as HTMLInputElement
-		expect(name.value).toBe("reshape (reshaped)")
+		expect(utils.container.textContent).toContain(
+			"Reshaping adds a new version to this visualization."
+		)
+		expect(utils.queryByLabelText("Data set name")).toBeNull()
 		fireEvent.click(utils.getByRole("button", { name: "Apply reshape" }))
 
 		const store = utils.store()
-		await waitFor(() => expect(store.get(currentDatasetIdAtom)).not.toBe(ID))
-		const forked = store.get(loadedDatasetsAtom)[store.get(currentDatasetIdAtom)!]!
-		expect(forked.name).toBe("reshape (reshaped)")
-		expect(forked.fields.map((f) => f.name)).toEqual(["store", "day", "sales"])
-		expect(forked.versions.map((v) => v.filename)).toEqual([
+		await waitFor(() => expect(appended(store, 2)).toBeTruthy())
+		// No data set is forked: the editor stays on the one it had.
+		expect(store.get(currentDatasetIdAtom)).toBe(ID)
+		expect(Object.keys(store.get(loadedDatasetsAtom))).toEqual([ID])
+		const ds = appended(store, 2)!
+		expect(ds.name).toBe("reshape")
+		expect(ds.fields.map((f) => f.name)).toEqual(["store", "day", "sales"])
+		expect(ds.versions.map((v) => v.filename)).toEqual([
 			"reshape.csv",
 			"Reshaped data",
 		])
-		const [wide, long] = forked.versions
-		// The copy of the wide table keeps the wide columns as its own list.
+		const [wide, long] = ds.versions
+		// The wide table keeps the wide columns as its own list.
 		expect(wide!.fields?.map((f) => f.name)).toEqual(["store", "monday", "tuesday"])
 		expect(wide!.rows).toBe(ROWS)
 		expect(long!.editedFrom).toBe(wide!.id)
+		expect(long!.scoped).toBe(true)
 		expect(long!.transform).toEqual({
 			reshape: {
 				idFields: ["store"],
@@ -272,22 +284,21 @@ describe("ReshapePanel", () => {
 			{ store: "B", day: "monday", sales: "3" },
 			{ store: "B", day: "tuesday", sales: "4" },
 		])
-		// The imported data set is untouched, the live config is cleared, and
-		// the menu closed.
-		expect(store.get(loadedDatasetsAtom)[ID]).toEqual(buildDataset())
+		// This visualization holds and draws it, the live config is cleared,
+		// and the menu closed.
+		expect(store.get(currentDataVersionIdsAtom)).toEqual([wide!.id, long!.id])
 		expect(store.get(currentReshapeConfigAtom)).toEqual(DEFAULT_RESHAPE_CONFIG)
 		expect(store.get(reshapePanelOpenAtom)).toBe(false)
 	})
 
-	it("appends a version to a working copy, with no name box", async () => {
+	it("appends a version to a working copy too", async () => {
 		const utils = mount(
 			{ idFields: ["store"], meltFields: ["monday", "tuesday"] },
 			true,
 			[],
 			workingCopy()
 		)
-		expect(utils.container.textContent).toContain("adds a new version of this data set")
-		expect(utils.queryByLabelText("Data set name")).toBeNull()
+		expect(utils.container.textContent).toContain("adds a new version to this visualization")
 		fireEvent.click(utils.getByRole("button", { name: "Apply reshape" }))
 
 		const store = utils.store()
@@ -344,16 +355,16 @@ describe("ReshapePanel", () => {
 		fireEvent.click(utils.getByRole("button", { name: "Apply reshape" }))
 
 		const store = utils.store()
-		await waitFor(() => expect(store.get(currentDatasetIdAtom)).not.toBe(ID))
-		const forked = store.get(loadedDatasetsAtom)[store.get(currentDatasetIdAtom)!]!
-		expect(forked.fields.map((f) => f.name)).toEqual([
+		await waitFor(() => expect(appended(store, 2)).toBeTruthy())
+		const saved = appended(store, 2)!
+		expect(saved.fields.map((f) => f.name)).toEqual([
 			"store",
 			"day",
 			"sales",
 			"other day",
 			"other",
 		])
-		const long = forked.versions[1]!
+		const long = saved.versions[1]!
 		expect(long.transform?.reshape).toEqual({
 			idFields: ["store"],
 			meltFields: ["monday"],
@@ -438,16 +449,16 @@ describe("ReshapePanel", () => {
 		).toBeTruthy()
 		fireEvent.click(utils.getByRole("button", { name: "Apply reshape" }))
 		const store = utils.store()
-		await waitFor(() => expect(store.get(currentDatasetIdAtom)).not.toBe(ID))
-		const forked = store.get(loadedDatasetsAtom)[store.get(currentDatasetIdAtom)!]!
-		expect(forked.fields.map((f) => f.name)).toEqual([
+		await waitFor(() => expect(appended(store, 2)).toBeTruthy())
+		const saved = appended(store, 2)!
+		expect(saved.fields.map((f) => f.name)).toEqual([
 			"store",
 			"total",
 			"category",
 			"value",
 			"sign",
 		])
-		const long = forked.versions[1]!
+		const long = saved.versions[1]!
 		expect(long.transform?.added?.map((v) => v.name)).toEqual(["total", "sign"])
 		expect(long.rows[0]).toEqual({
 			store: "A",
@@ -575,10 +586,10 @@ describe("ReshapePanel — long → wide", () => {
 		fireEvent.click(utils.getByRole("button", { name: "Apply reshape" }))
 
 		const store = utils.store()
-		await waitFor(() => expect(store.get(currentDatasetIdAtom)).not.toBe(ID))
-		const forked = store.get(loadedDatasetsAtom)[store.get(currentDatasetIdAtom)!]!
-		expect(forked.fields.map((f) => f.name)).toEqual(["store", "monday", "tuesday", "north", "south"])
-		const wide = forked.versions[1]!
+		await waitFor(() => expect(appended(store, 2)).toBeTruthy())
+		const saved = appended(store, 2)!
+		expect(saved.fields.map((f) => f.name)).toEqual(["store", "monday", "tuesday", "north", "south"])
+		const wide = saved.versions[1]!
 		expect(wide.transform?.pivot).toEqual({
 			idFields: ["store"],
 			keyFields: ["day"],
@@ -602,23 +613,22 @@ describe("ReshapePanel — long → wide", () => {
 		expect(utils.queryByText("Split out (group 2)")).toBeNull()
 	})
 
-	it("applies as a NEW data set with the pivot recorded, the long table kept as v1", async () => {
+	it("applies as a new version with the pivot recorded, the long table kept as v1", async () => {
 		const utils = mount({}, true, [], longDataset())
 		toPivot(utils)
 		fireEvent.click(boxesFor(utils, "store")[0]!)
 		fireEvent.click(boxesFor(utils, "day")[1]!)
 		fireEvent.click(boxesFor(utils, "sales")[2]!)
-		expect((utils.getByLabelText("Data set name") as HTMLInputElement).value).toBe(
-			"long (reshaped)"
-		)
+		expect(utils.queryByLabelText("Data set name")).toBeNull()
 		fireEvent.click(utils.getByRole("button", { name: "Apply reshape" }))
 
 		const store = utils.store()
-		await waitFor(() => expect(store.get(currentDatasetIdAtom)).not.toBe(ID))
-		const forked = store.get(loadedDatasetsAtom)[store.get(currentDatasetIdAtom)!]!
-		expect(forked.fields.map((f) => f.name)).toEqual(["store", "monday", "tuesday"])
-		expect(forked.versions.map((v) => v.filename)).toEqual(["long.csv", "Reshaped data"])
-		const [long, wide] = forked.versions
+		await waitFor(() => expect(appended(store, 2)).toBeTruthy())
+		expect(store.get(currentDatasetIdAtom)).toBe(ID)
+		const saved = appended(store, 2)!
+		expect(saved.fields.map((f) => f.name)).toEqual(["store", "monday", "tuesday"])
+		expect(saved.versions.map((v) => v.filename)).toEqual(["long.csv", "Reshaped data"])
+		const [long, wide] = saved.versions
 		expect(long!.fields?.map((f) => f.name)).toEqual(["store", "day", "sales"])
 		expect(wide!.editedFrom).toBe(long!.id)
 		expect(wide!.transform).toEqual({
@@ -628,7 +638,7 @@ describe("ReshapePanel — long → wide", () => {
 			{ store: "A", monday: "1", tuesday: "2" },
 			{ store: "B", monday: "3", tuesday: "4" },
 		])
-		expect(store.get(loadedDatasetsAtom)[ID]).toEqual(longDataset())
+		expect(store.get(currentDataVersionIdsAtom)).toEqual([long!.id, wide!.id])
 		expect(store.get(reshapePanelOpenAtom)).toBe(false)
 	})
 })

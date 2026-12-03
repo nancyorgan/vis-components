@@ -230,9 +230,9 @@ describe("a duplicate's data is its own", () => {
 		})
 		let edited: Awaited<ReturnType<typeof result.current.saveEdited>> | undefined
 		await act(async () => {
-			edited = await result.current.saveEdited("city,sales\nLima,99", "sales (edited)")
+			edited = await result.current.saveEdited("city,sales\nLima,99")
 		})
-		expect(edited).toMatchObject({ ok: true, mode: "append", datasetId: ID })
+		expect(edited).toMatchObject({ ok: true, datasetId: ID })
 		const v3 = edited?.ok ? edited.versionId : ""
 		await act(async () => {
 			await result.current.save()
@@ -261,20 +261,70 @@ describe("removeDataVersionFromVisual", () => {
 		s.set(currentDataVersionIdsAtom, ["v1", "v2"])
 	}
 
-	it("refuses the entry drawn, the only entry and an id not listed", () => {
+	it("refuses the only entry and an id not listed", () => {
 		const { result, store } = mount(twoListed)
 		act(() => {
-			expect(result.current.remove("v2")).toEqual({ ok: false, reason: "drawn" })
 			expect(result.current.remove("nope")).toEqual({ ok: false, reason: "absent" })
 		})
 		act(() => {
 			expect(result.current.remove("v1")).toEqual({ ok: true, dataVersionIds: ["v2"] })
 		})
-		// The only entry is always the one drawn.
+		// The only entry (the one drawn) stays: a visual always holds one.
 		act(() => {
-			expect(result.current.remove("v2")).toEqual({ ok: false, reason: "drawn" })
+			expect(result.current.remove("v2")).toEqual({ ok: false, reason: "last" })
 		})
 		expect(store.get(currentDataVersionIdsAtom)).toEqual(["v2"])
+		expect(store.get(currentDrawnVersionIdAtom)).toBe("v2")
+	})
+
+	it("removes the entry drawn and draws the last remaining entry", () => {
+		const threeListed = (s: TestStore) => {
+			twoListed(s)
+			s.set(loadedDatasetsAtom, {
+				[ID]: {
+					...shared(),
+					versions: [
+						...shared().versions,
+						{ id: "v2", filename: "2025.csv", rows: [], createdAt: 2, scoped: true },
+						{ id: "v3", filename: "2026.csv", rows: [], createdAt: 3, scoped: true },
+					],
+					latestVersionId: "v3",
+				},
+			})
+			s.set(currentDataVersionIdsAtom, ["v1", "v2", "v3"])
+		}
+		// The last entry drawn: the one before it is the new last.
+		const last = mount(threeListed)
+		expect(last.store.get(currentDrawnVersionIdAtom)).toBe("v3")
+		act(() => {
+			expect(last.result.current.remove("v3")).toEqual({
+				ok: true,
+				dataVersionIds: ["v1", "v2"],
+			})
+		})
+		expect(last.store.get(currentDrawnVersionIdAtom)).toBe("v2")
+		expect(last.store.get(previewVersionIdAtom)).toBeNull()
+		cleanup()
+
+		// A picked entry drawn: it falls back to the last entry too.
+		const picked = mount((s) => {
+			threeListed(s)
+			s.set(previewVersionIdAtom, "v1")
+		})
+		act(() => {
+			expect(picked.result.current.remove("v1")).toEqual({
+				ok: true,
+				dataVersionIds: ["v2", "v3"],
+			})
+		})
+		expect(picked.store.get(currentDrawnVersionIdAtom)).toBe("v3")
+		expect(picked.store.get(previewVersionIdAtom)).toBeNull()
+		// The data set is untouched.
+		expect(picked.store.get(loadedDatasetsAtom)[ID]!.versions.map((v) => v.id)).toEqual([
+			"v1",
+			"v2",
+			"v3",
+		])
 	})
 
 	it("needs a bound data set", () => {

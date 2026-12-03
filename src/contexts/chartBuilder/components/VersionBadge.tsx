@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from "react"
-import { useAtom, useAtomValue, useSetAtom } from "jotai"
+import { useAtomValue, useSetAtom } from "jotai"
 import { publishedInstancesOf } from "../lib/embedInstances"
 import type { Dataset, DatasetMeta, EmbedInstance } from "../lib/types"
+import { visualEntryLabelParts, visualEntryName } from "../lib/versionLabel"
 import { downloadVersionLog } from "../lib/versionLog"
-import { describeVersionOrigin } from "../lib/versionTransforms"
 import {
 	currentDrawnVersionIdAtom,
 	currentVisualIdAtom,
@@ -22,17 +22,25 @@ import {
 	formatVersionTime,
 } from "./AddFromDataLibraryModal"
 
-/** The remove-from-this-visualization confirm text. Nothing is deleted —
- *  the entry leaves this visual's list and the data stays stored — so the
- *  only thing worth warning about is a published copy of THIS visual
- *  pinned to that version, which can no longer be republished. */
+/** The remove-from-this-visualization confirm text. `entry` names the
+ *  entry (`visualEntryName`: `“harvest-c.csv” (2 of 3)`). Nothing is
+ *  deleted — the entry leaves this visual's list and the data stays
+ *  stored — so what is worth saying is where the chart lands when the
+ *  entry is the one shown (`showsInstead`: the entry it will draw, named
+ *  the same way), and a published copy of THIS visual pinned to that
+ *  version: the pin stays valid (the data is still stored). */
 export const removeVersionMessage = (
-	versionNumber: number,
-	pinnedByPublished: boolean
+	entry: string,
+	pinnedByPublished: boolean,
+	showsInstead: string | null = null
 ): string => {
-	const base = `Remove v${versionNumber} from this visualization? Other visualizations are not affected, and the data stays in the data library.`
+	const shown =
+		showsInstead === null
+			? ""
+			: ` It is the version shown; the visualization will show ${showsInstead} instead.`
+	const base = `Remove ${entry} from this visualization?${shown} Other visualizations are not affected, and the data stays in the data library.`
 	return pinnedByPublished
-		? `${base} A published copy of this visualization is pinned to this version and can no longer be republished.`
+		? `${base} A published copy of this visualization is pinned to this version and stays published as it is.`
 		: base
 }
 
@@ -49,10 +57,14 @@ export const publishedPinTo = (
 
 /** The header's data version chip and its popover: the versions THIS
  *  visual holds (`currentVisualVersionIdsAtom` — its own list, not the
- *  data set's), numbered by position in that list, newest entry first.
- *  Picking a row is the visual's saved pick (`previewVersionIdAtom`, null =
- *  its last entry); Remove takes an entry off the list and never touches
- *  the data set (`useRemoveDataVersionFromVisual`).
+ *  data set's), newest entry first. Each row leads with what the entry is
+ *  (`visualEntryLabelParts`), its place in that list ("2 of 3") secondary —
+ *  the same stored version can be 2 of 3 here and 3 of 4 elsewhere; the
+ *  chip itself reads "v2 of 3 · latest". Picking a row is the visual's
+ *  saved pick (`previewVersionIdAtom`, null = its last entry); Remove takes
+ *  an entry off the list — the drawn one included, which lands on the last
+ *  remaining entry — and never touches the data set
+ *  (`useRemoveDataVersionFromVisual`).
  *
  *  `compact` (narrow layouts): drop the data set name so the chip fits on
  *  a phone row beside the action buttons; the version label stays. */
@@ -72,7 +84,12 @@ export const VersionBadge = ({ compact = false }: { compact?: boolean }) => {
 	// nothing. A refused Remove says so here too.
 	const [error, setError] = useState<string | null>(null)
 	const popoverRef = useRef<HTMLDivElement>(null)
-	const datasetMeta = useDatasetById(view?.id ?? "")
+	// The version list is pure metadata (id, filename, createdAt, note), so
+	// it reads the INDEX — present for every dataset — rather than the
+	// loaded-bodies map, which is empty for a dataset opened lazily and left
+	// the popover blank. The index also names a library copy's source.
+	const index = useAtomValue(datasetIndexAtom)
+	const datasetMeta: DatasetMeta | undefined = view ? index[view.id] : undefined
 
 	useEffect(() => {
 		if (!open) return
@@ -119,11 +136,9 @@ export const VersionBadge = ({ compact = false }: { compact?: boolean }) => {
 		}
 	}
 
-	const removeVersion = (versionId: string, versionNumber: number) => {
+	const removeVersion = (versionId: string, entry: string) => {
 		const result = removeFromVisual(versionId)
-		setError(
-			result.ok ? null : `Couldn't remove v${versionNumber} from this visualization.`
-		)
+		setError(result.ok ? null : `Couldn't remove ${entry} from this visualization.`)
 	}
 
 	const editVersionNote = (versionId: string, note: string) => {
@@ -147,6 +162,21 @@ export const VersionBadge = ({ compact = false }: { compact?: boolean }) => {
 		view.isLatest && !compact
 			? `v${view.versionIndex} of ${view.totalVersions} · latest`
 			: `v${view.versionIndex} of ${view.totalVersions}`
+
+	// The entry in use, labelled as its row is: what it is, then its place
+	// in the list, "latest", its time and its note.
+	const inUse = visualEntryLabelParts(
+		datasetMeta?.versions.find((v) => v.id === view.versionId) ?? {
+			filename: view.filename,
+		},
+		{
+			position: view.versionIndex,
+			count: view.totalVersions,
+			datasetName: (id) => index[id]?.name,
+			date: formatVersionTime(view.versionCreatedAt),
+			note: view.versionNote,
+		}
+	)
 
 	return (
 		<div className="relative" ref={popoverRef}>
@@ -172,12 +202,12 @@ export const VersionBadge = ({ compact = false }: { compact?: boolean }) => {
 						<div className="truncate text-sm font-medium vc-heading">
 							{view.name}
 						</div>
-						{/* The version in use right now: its upload time and note, so
-						    the header answers "which data am I looking at?" without
-						    scanning the list below. */}
+						{/* The version in use right now — what it is, its place in the
+						    list, its time and note — so the header answers "which data
+						    am I looking at?" without scanning the list below. */}
 						<div className="truncate text-xs vc-muted">
-							v{view.versionIndex} · {formatVersionTime(view.versionCreatedAt)}
-							{view.versionNote ? ` · ${view.versionNote}` : ""}
+							<span className="font-medium vc-text">{inUse.name}</span>
+							{` · ${inUse.detail}`}
 						</div>
 					</div>
 					{error && (
@@ -259,7 +289,8 @@ type VersionListProps = {
 	/** Draw this entry; null = the last entry. */
 	onPick: (versionId: string | null) => void
 	onEditNote: (versionId: string, note: string) => void
-	onRemove: (versionId: string, versionNumber: number) => void
+	/** Take the entry off the list; `entry` names it for an error. */
+	onRemove: (versionId: string, entry: string) => void
 	pinnedByPublished: (versionId: string) => boolean
 }
 
@@ -274,59 +305,75 @@ const VersionList = ({
 }: VersionListProps) => {
 	const [editingNoteId, setEditingNoteId] = useState<string | null>(null)
 	const [noteDraft, setNoteDraft] = useState("")
+	// A version copied from another data set reads `from “<its name>”`.
+	const index = useAtomValue(datasetIndexAtom)
+	const datasetName = (id: string) => index[id]?.name
 	const byId = new Map(dataset.versions.map((v) => [v.id, v]))
-	// Remove is offered while more than one entry remains (a visual always
-	// holds at least one version), for any entry but the one drawn.
-	const canRemove = listIds.length > 1
+	const count = listIds.length
+	// Remove is offered on every entry, the drawn one included, while more
+	// than one remains (a visual always holds at least one version).
+	const canRemove = count > 1
+	// Oldest first, numbered by place in the visual's list.
 	const entries = listIds.flatMap((id, i) => {
 		const v = byId.get(id)
-		return v ? [{ v, versionNumber: i + 1, isLast: i === listIds.length - 1 }] : []
+		return v ? [{ v, position: i + 1 }] : []
 	})
+	const nameOf = (entry: (typeof entries)[number]) =>
+		visualEntryName(entry.v, { position: entry.position, count, datasetName })
 	return (
 		<>
-			{entries.reverse().map(({ v, versionNumber, isLast }) => {
+			{[...entries].reverse().map((entry) => {
+				const { v, position } = entry
 				const isActive = v.id === drawnId
-				// How the version came to be: a hand edit, a reshape, a derived
-				// variable — nothing for an import.
-				const origin = describeVersionOrigin(v)
+				const isLast = position === count
+				// What the entry is (what made it, else its file name), then its
+				// place in the list, "latest" and its time.
+				const label = visualEntryLabelParts(v, {
+					position,
+					count,
+					datasetName,
+					date: formatVersionTime(v.createdAt),
+				})
+				const confirmRemove = () => {
+					const name = nameOf(entry)
+					// Removing the entry shown lands on the last one remaining.
+					const landing = isActive
+						? entries.filter((e) => e.v.id !== v.id).at(-1)
+						: undefined
+					const ok = globalThis.confirm(
+						removeVersionMessage(
+							name,
+							pinnedByPublished(v.id),
+							landing ? nameOf(landing) : null
+						)
+					)
+					if (ok) onRemove(v.id, name)
+				}
 				return (
 					<li
 						key={v.id}
-						className={`group/v px-3 py-2 text-sm transition-colors ${
+						className={`px-3 py-2 text-sm transition-colors ${
 							isActive
 								? "bg-blue-50 dark:bg-blue-900/20"
 								: "hover:bg-stone-100 dark:hover:bg-stone-700/50"
 						}`}
 					>
-						<div className="flex items-center justify-between gap-2">
+						<div className="flex items-start justify-between gap-2">
 							<button
 								type="button"
 								onClick={() => onPick(isLast ? null : v.id)}
 								className="min-w-0 flex-1 text-left"
 							>
-								<div className="flex items-center gap-2">
-									<span className="font-medium text-stone-900 dark:text-stone-100">
-										v{versionNumber}
-									</span>
-									{isLast && (
-										<span className="text-sm vc-muted">latest</span>
-									)}
+								<div className="font-medium break-words vc-heading">
+									{label.name}
 								</div>
-								<div className="text-sm vc-muted">
-									{formatVersionTime(v.createdAt)} · {v.filename}
-									{origin !== null && ` · ${origin}`}
-								</div>
+								<div className="text-sm vc-muted">{label.detail}</div>
 							</button>
-							{canRemove && !isActive && (
+							{canRemove && (
 								<button
 									type="button"
-									onClick={() => {
-										const ok = globalThis.confirm(
-											removeVersionMessage(versionNumber, pinnedByPublished(v.id))
-										)
-										if (ok) onRemove(v.id, versionNumber)
-									}}
-									className="text-sm opacity-0 transition-opacity group-hover/v:opacity-100 hover:text-red-600 focus-visible:opacity-100 vc-muted"
+									onClick={confirmRemove}
+									className="shrink-0 text-xs text-blue-700 hover:underline dark:text-blue-300"
 								>
 									Remove
 								</button>
@@ -368,12 +415,4 @@ const VersionList = ({
 			})}
 		</>
 	)
-}
-
-// The version list is pure metadata (id, filename, createdAt, note), so it
-// reads the INDEX — present for every dataset — rather than the loaded-bodies
-// map, which is empty for a dataset opened lazily and left the popover blank.
-const useDatasetById = (id: string): DatasetMeta | undefined => {
-	const [index] = useAtom(datasetIndexAtom)
-	return index[id]
 }

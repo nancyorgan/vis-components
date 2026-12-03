@@ -3,7 +3,6 @@ import { useAtom, useAtomValue, useSetAtom } from "jotai"
 import { Button } from "../../../components/ui/Button"
 import { Modal } from "../../../components/ui/Modal"
 import {
-	currentDatasetIdAtom,
 	dataFoldersAtom,
 	datasetIndexAtom,
 	deleteDatasetsAtom,
@@ -31,7 +30,7 @@ export const DataTrashButton = () => {
 	const datasets = useAtomValue(datasetIndexAtom)
 	const [folders, setFolders] = useAtom(dataFoldersAtom)
 	const deleteDatasets = useSetAtom(deleteDatasetsAtom)
-	const useCounts = useDatasetUseCounts(useAtomValue(currentDatasetIdAtom))
+	const useCounts = useDatasetUseCounts()
 	const [open, setOpen] = useState(false)
 	const [confirmEmpty, setConfirmEmpty] = useState(false)
 	// Where the last restore put its data set, said in the panel.

@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest"
 import {
 	alignEditedRows,
 	editBaseVersionId,
-	isWorkingCopy,
 	planEditedFields,
 } from "./datasetEdits"
 import type { Field } from "./types"
@@ -91,7 +90,7 @@ describe("planEditedFields", () => {
 		expect(kept.fields.map((f) => f.name)).toEqual(["city", "sales", "units"])
 	})
 
-	it("keeps the stored type when compatible, takes the new one otherwise on a fork", () => {
+	it("keeps the stored type when compatible, takes the new one otherwise (keepTypes off)", () => {
 		const widened = planEditedFields(
 			[c("code"), q("sales")],
 			[q("code"), c("sales")],
@@ -376,22 +375,4 @@ describe("editBaseVersionId", () => {
 		expect(editBaseVersionId({ versions: chain }, "v2")).toBeNull()
 	})
 
-	it("flags a working copy — a data set holding any version made from another", () => {
-		expect(isWorkingCopy({ versions })).toBe(true)
-		expect(isWorkingCopy({ versions: [versions[0]!] })).toBe(false)
-		expect(
-			isWorkingCopy({
-				versions: [
-					versions[0]!,
-					{
-						id: "r",
-						filename: "Reshaped data",
-						createdAt: 1,
-						editedFrom: "v1",
-						transform: { removed: ["x"] },
-					},
-				],
-			})
-		).toBe(true)
-	})
 })

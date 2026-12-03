@@ -1,6 +1,7 @@
 import { Fragment, useId, useState } from "react"
 import { Link } from "@tanstack/react-router"
-import { useAtom, useAtomValue } from "jotai"
+import { useAtom, useAtomValue, useSetAtom } from "jotai"
+import type { PinMismatch } from "../lib/embedInstances"
 import { nameCollides } from "../lib/nameUniqueness"
 import type { Visual } from "../lib/types"
 import { firstName } from "../../../lib/currentUser"
@@ -16,7 +17,11 @@ import {
 	saveStatusAtom,
 	visualsAtom,
 } from "../store/atoms"
-import { republishStateAtom } from "../store/republishVisual"
+import {
+	currentPublishedLinksAtom,
+	type CurrentPublishedLink,
+} from "../store/publishEmbed"
+import { exportModalAtom, republishStateAtom } from "../store/republishVisual"
 import { getStorageAdapter } from "../lib/storage/registry"
 import { folderAncestors } from "../../library/lib/folderSubtree"
 import { useMediaQuery, useNarrowLayout } from "../../../lib/useMediaQuery"
@@ -61,19 +66,53 @@ export const saveIndicatorText = (
 	return `Saved by ${firstName(saved.updatedBy.name)} ${today ? "at" : "on"} ${when}`
 }
 
+/** How the header names a pinned version in its pinned-copy note: its place
+ *  in the visual's own list ("v2"), else what became of it. */
+const pinnedVersionShort = (mismatch: PinMismatch): string =>
+	mismatch.pinDeleted
+		? "a deleted version"
+		: mismatch.pinnedPosition === null
+			? "an unlisted version"
+			: `v${mismatch.pinnedPosition}`
+
+/** The header's quiet pinned-copy note, or null: "Published copy is pinned
+ *  to v1" while a published link is pinned to a version other than the one
+ *  the visual draws and this user hasn't answered "Keep … published" for
+ *  that pair (several such links: "Published copies are pinned to v1,
+ *  v2"). Exported for tests. */
+export const pinnedCopyNoteText = (links: readonly CurrentPublishedLink[]): string | null => {
+	const open = links.filter((l) => l.mismatch !== null && !l.kept)
+	if (open.length === 0) return null
+	const labels: string[] = []
+	for (const { mismatch } of open) {
+		if (mismatch === null) continue
+		const label = pinnedVersionShort(mismatch)
+		if (!labels.includes(label)) labels.push(label)
+	}
+	return open.length === 1
+		? `Published copy is pinned to ${labels.join(", ")}`
+		: `Published copies are pinned to ${labels.join(", ")}`
+}
+
 /** What the Publish menu's one-click Republish last did (the button itself
  *  lives in EditorActions): "Publishing…" while a pass runs, then
  *  "Republished · 9:25 AM" after one that pushed at least one pin, or the
  *  first error of a failed pass — and a "Republishes on save" chip when
  *  this user has set the visual to republish on every save here (the
- *  library's Template chip, restyled as a status). Shown only when the
- *  visual is published AND this session runs in server mode. */
+ *  library's Template chip, restyled as a status). After them, the
+ *  pinned-copy note (`pinnedCopyNoteText`), which opens the Publish tab on
+ *  that link. Shown only when the visual is published AND this session
+ *  runs in server mode. */
 const RepublishStatus = ({ visualId }: { visualId: string }) => {
 	const { busy, error, lastAt } = useAtomValue(republishStateAtom)
 	const republishOnSave = republishOnSaveFor(
 		useAtomValue(republishOnSaveVisualsAtom),
 		visualId
 	)
+	const links = useAtomValue(currentPublishedLinksAtom)
+	const setExportModal = useSetAtom(exportModalAtom)
+	const pinnedNote = pinnedCopyNoteText(links)
+	const firstPinned = links.find((l) => l.mismatch !== null && !l.kept)?.link.id ?? null
 	const text = busy
 		? "Publishing…"
 		: error !== null
@@ -102,6 +141,15 @@ const RepublishStatus = ({ visualId }: { visualId: string }) => {
 			>
 				{text}
 			</span>
+			{pinnedNote !== null && (
+				<button
+					type="button"
+					onClick={() => setExportModal({ tab: "publish", linkId: firstPinned })}
+					className="truncate text-xs vc-muted underline hover:text-stone-900 dark:hover:text-white"
+				>
+					{pinnedNote}
+				</button>
+			)}
 		</div>
 	)
 }

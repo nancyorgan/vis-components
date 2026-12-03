@@ -65,6 +65,8 @@ type PrivateVersionKey =
 	| "transform"
 	// Which visuals hold the version: library bookkeeping, not drawing.
 	| "scoped"
+	// The library data set a copied version came from: bookkeeping.
+	| "importedFrom"
 
 /** `true` only when `Public` and `Private` together name exactly the keys
  *  of `Stored`; otherwise the offending keys, which is not `true`. */

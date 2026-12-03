@@ -1,5 +1,6 @@
 import type { Dataset, DatasetVersion, Visual, EmbedInstance } from "./types"
 import { stringifyJsonDangerous } from "../../../lib/json"
+import { remapImportedFrom } from "./importedFrom"
 import { remapVisualVersionIds } from "./visualDataVersions"
 
 /** Canonical content string for a dataset: name + field shape + every
@@ -160,7 +161,15 @@ export const dedupeDatasetStores = (input: DedupeInput): DedupeResult => {
 	const datasets: Record<string, Dataset> = {}
 	for (const [id, d] of Object.entries(survivors)) {
 		const hash = datasetContentHash(d)
-		datasets[id] = d.contentHash === hash ? d : { ...d, contentHash: hash }
+		const hashed = d.contentHash === hash ? d : { ...d, contentHash: hash }
+		// A version copied from a data set that just collapsed onto another
+		// (`importedFrom`) follows it; links to anything else stay as they are.
+		datasets[id] = remapImportedFrom(hashed, (ref) => {
+			const datasetId = datasetIdMap.get(ref.datasetId)
+			return datasetId === undefined
+				? ref
+				: { datasetId, versionId: versionIdMap.get(ref.versionId) ?? ref.versionId }
+		})
 	}
 
 	const remapVersion = (vid: string | null): string | null =>

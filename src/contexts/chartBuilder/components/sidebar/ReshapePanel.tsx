@@ -8,7 +8,6 @@ import { LABEL_COL } from "../../../../components/ui/LabeledField"
 import { Segmented } from "../../../../components/ui/Segmented"
 import { splitDerivedVariablesAroundReshape } from "../../lib/derivedReshapeStages"
 import { bakeTransforms } from "../../lib/materializeTransforms"
-import { nameCollides } from "../../lib/nameUniqueness"
 import {
 	DEFAULT_PIVOT_CONFIG,
 	pivotApplies,
@@ -31,15 +30,12 @@ import {
 } from "../../lib/reshape"
 import type { DatasetView, Field } from "../../lib/types"
 import {
-	currentDatasetIdAtom,
 	currentDerivedVariablesAtom,
 	currentFieldOverridesAtom,
 	currentReshapeConfigAtom,
-	datasetIndexAtom,
 	derivedVariableEditorAtom,
 	reshapePanelOpenAtom,
 } from "../../store/atoms"
-import { saveModeFor, suggestedCopyName } from "../../store/commitDatasetVersion"
 import { currentRawDatasetViewAtom } from "../../store/useCurrentDatasetView"
 import { useApplyReshape, type ReshapeDraft } from "../../store/useMaterializeVersion"
 import { IconButton } from "../../../../components/ui/IconButton"
@@ -50,9 +46,8 @@ import { IconButton } from "../../../../components/ui/IconButton"
  * (a pivot: spread one column's values out into columns of their own). The
  * checkboxes are a DRAFT: nothing changes until "Apply reshape", which
  * reshapes the version shown and saves the result as a NEW DATA VERSION
- * (`store/useMaterializeVersion.ts`) — the first change to imported data
- * forks a working copy, a change to a working copy appends a version — then
- * closes the menu. The stored table is never rewritten; the version list
+ * (`store/useMaterializeVersion.ts`) that this visualization holds and draws
+ * (no other visualization changes), then closes the menu. The stored table is never rewritten; the version list
  * takes you back to it. The lists hold the columns of the version shown
  * plus, for a visual saved before reshapes became versions, the live
  * derived variables that can be computed from them (ƒ-marked, after the
@@ -125,30 +120,9 @@ const ReshapeMenu = ({ raw }: { raw: DatasetView }) => {
 // Shared by both forms
 // ---------------------------------------------------------------------------
 
-/** Where Apply lands — a fork of imported data (with a name box) or an
- *  append to a working copy — and the fork's name. */
-const useSaveTarget = (raw: DatasetView) => {
-	const datasetId = useAtomValue(currentDatasetIdAtom)
-	const datasetIndex = useAtomValue(datasetIndexAtom)
-	const meta = datasetId ? datasetIndex[datasetId] : undefined
-	const mode = meta ? saveModeFor(meta) : "fork"
-	const [name, setName] = useState(() =>
-		mode === "fork" ? suggestedCopyName(raw.name, "reshaped") : raw.name
-	)
-	// Same-named data sets are allowed (the id is the identity); a collision
-	// only warns. Appending keeps the data set, so its own name doesn't count.
-	const collides = nameCollides(
-		name,
-		Object.values(datasetIndex),
-		mode === "append" ? (datasetId ?? undefined) : undefined
-	)
-	return { mode, name, setName, collides }
-}
-type SaveTarget = ReturnType<typeof useSaveTarget>
-
 /** Running Apply: the busy flag, the error line, and closing the menu on
  *  success. */
-const useApplyDraft = (name: string) => {
+const useApplyDraft = () => {
 	const setOpen = useSetAtom(reshapePanelOpenAtom)
 	const applyReshape = useApplyReshape()
 	const [busy, setBusy] = useState(false)
@@ -156,7 +130,7 @@ const useApplyDraft = (name: string) => {
 	const run = async (draft: ReshapeDraft) => {
 		setBusy(true)
 		setError(null)
-		const result = await applyReshape(draft, name)
+		const result = await applyReshape(draft)
 		setBusy(false)
 		if (!result.ok) {
 			setError(result.error)
@@ -239,54 +213,23 @@ const CountsLine = ({
 	</p>
 )
 
-/** The bottom of either form: where the version lands (and the fork's name
- *  box), the error line, Apply and Cancel. */
+/** The bottom of either form: where the version lands, the error line,
+ *  Apply and Cancel. */
 const ApplyFooter = ({
-	raw,
-	target,
 	error,
 	canApply,
 	onApply,
 }: {
-	raw: DatasetView
-	target: SaveTarget
 	error: string | null
 	canApply: boolean
 	onApply: () => void
 }) => {
 	const setOpen = useSetAtom(reshapePanelOpenAtom)
-	const { mode, name, setName, collides } = target
 	return (
 		<>
-			{mode === "fork" ? (
-				<>
-					<p className="vc-help">
-						Reshaping creates a new data set version.{" "}
-						<span className="font-medium vc-text">&ldquo;{raw.name}&rdquo;</span>{" "}
-						stays as it is, and this visualization moves to the reshaped
-						copy.
-					</p>
-					<label className="flex flex-col gap-1 text-sm">
-						<span className="vc-text">Data set name</span>
-						<Input
-							type="text"
-							className="w-full"
-							value={name}
-							onChange={(e) => setName(e.target.value)}
-						/>
-					</label>
-					{collides && (
-						<p className="vc-notice-warning text-xs">
-							A data set named &ldquo;{name.trim()}&rdquo; already exists.
-							This will be saved as a separate data set with the same name.
-						</p>
-					)}
-				</>
-			) : (
-				<p className="vc-help">
-					Reshaping adds a new version of this data set.
-				</p>
-			)}
+			<p className="vc-help">
+				Reshaping adds a new version to this visualization.
+			</p>
 			{error && (
 				<p
 					role="alert"
@@ -317,8 +260,7 @@ const MeltForm = ({ raw }: { raw: DatasetView }) => {
 	const legacy = useAtomValue(currentReshapeConfigAtom)
 	const legacyDerived = useAtomValue(currentDerivedVariablesAtom)
 	const overrides = useAtomValue(currentFieldOverridesAtom)
-	const target = useSaveTarget(raw)
-	const apply = useApplyDraft(target.name)
+	const apply = useApplyDraft()
 	// The draft: seeded from the live config an older visual still carries
 	// (so its reshape can be saved as it stands), the defaults otherwise.
 	const [config, setConfig] = useState<ReshapeConfig>(legacy)
@@ -368,7 +310,7 @@ const MeltForm = ({ raw }: { raw: DatasetView }) => {
 		.map((own) => own.length)
 		.filter((n) => n > 0)
 	const padded = groupSizes.length > 1 && new Set(groupSizes).size > 1
-	const canApply = applies && !apply.busy && target.name.trim() !== ""
+	const canApply = applies && !apply.busy
 
 	/** The draft with every group's Combine list passed through `fn`
 	 * (index 0 is the config's own list). */
@@ -551,8 +493,6 @@ const MeltForm = ({ raw }: { raw: DatasetView }) => {
 			<Issues issues={issues} />
 			{baked && <CountsLine from={baked.wide} to={baked} />}
 			<ApplyFooter
-				raw={raw}
-				target={target}
 				error={apply.error}
 				canApply={canApply}
 				onApply={() => void apply.run({ kind: "melt", config })}
@@ -572,8 +512,7 @@ const MINTED_PREVIEW = 6
 const PivotForm = ({ raw }: { raw: DatasetView }) => {
 	const legacyDerived = useAtomValue(currentDerivedVariablesAtom)
 	const overrides = useAtomValue(currentFieldOverridesAtom)
-	const target = useSaveTarget(raw)
-	const apply = useApplyDraft(target.name)
+	const apply = useApplyDraft()
 	const [config, setConfig] = useState<PivotConfig>(DEFAULT_PIVOT_CONFIG)
 	const nextGroupKey = useRef(0)
 	const [extraKeys, setExtraKeys] = useState<number[]>([])
@@ -634,7 +573,7 @@ const PivotForm = ({ raw }: { raw: DatasetView }) => {
 		? preview.fields.filter((f) => !idSet.has(f.name)).map((f) => f.name)
 		: []
 	const canApply =
-		baked !== null && issues.length === 0 && !apply.busy && target.name.trim() !== ""
+		baked !== null && issues.length === 0 && !apply.busy
 
 	/** The draft with every group passed through `fn` (index 0 is the
 	 *  config's own lists). */
@@ -813,8 +752,6 @@ const PivotForm = ({ raw }: { raw: DatasetView }) => {
 			<Issues issues={issues} />
 			{baked && <CountsLine from={baked.wide} to={baked} />}
 			<ApplyFooter
-				raw={raw}
-				target={target}
 				error={apply.error}
 				canApply={canApply}
 				onApply={() => void apply.run({ kind: "pivot", config })}

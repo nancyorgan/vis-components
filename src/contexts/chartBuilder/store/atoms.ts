@@ -95,6 +95,8 @@ import {
 	saveCurrentVisualId,
 	loadRepublishOnSaveVisuals,
 	saveRepublishOnSaveVisuals,
+	loadKeptPublishedPins,
+	saveKeptPublishedPins,
 	saveCurrentVisualName,
 	saveDrawerHeight,
 	saveContrastAlgorithm,
@@ -903,9 +905,10 @@ export const deleteDatasetsAtom = atom(
 	}
 )
 
-/** Lightweight record of every embed snippet the user has copied. Keyed by
- * the instance's own id; the dedup invariant (at most one per visualId +
- * versionId) is maintained at the write site via `upsertEmbedInstance`. */
+/** Every published link (and copied-snippet row) of every visual. Keyed by
+ * the instance's own id, never by its pin: a link's pin (`versionId`) is a
+ * setting changed in place (`recordEmbedPublishOn`), so two instances may
+ * share one — see lib/embedInstances.ts. */
 export const embedInstancesAtom = contentAtom<Record<string, EmbedInstance>>(
 	loadEmbedInstances,
 	(adapter) => adapter.loadEmbedInstances(),
@@ -990,6 +993,13 @@ export const currentVisualPublishedAtom = atom((get) => {
 export const republishOnSaveVisualsAtom = persistedAtom<Record<string, true>>(
 	loadRepublishOnSaveVisuals,
 	saveRepublishOnSaveVisuals
+)
+/** Published links whose pin THIS user chose to keep while the visual draws
+ *  another version (`KeptPublishedPins`, device-local): quiets the Publish
+ *  tab's and the header's pin note for that pair until either changes. */
+export const keptPublishedPinsAtom = persistedAtom(
+	loadKeptPublishedPins,
+	saveKeptPublishedPins
 )
 export const republishOnSaveFor = (
 	visuals: Record<string, true>,

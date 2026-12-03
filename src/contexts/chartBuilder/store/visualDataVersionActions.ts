@@ -20,7 +20,6 @@ import {
 import {
 	currentDataVersionIdsAtom,
 	currentDatasetIdAtom,
-	currentDrawnVersionIdAtom,
 	datasetIndexAtom,
 	loadedDatasetsAtom,
 	previewVersionIdAtom,
@@ -64,17 +63,17 @@ export type RemoveDataVersionResult =
 			ok: false
 			/** `"no-data"`: no data set is bound (or it isn't known yet).
 			 *  `"absent"`: the id isn't one of the visual's entries.
-			 *  `"drawn"`: it is the entry the visual draws — draw another first.
-			 *  `"last"`: it is the visual's only entry (which is always the one
-			 *  drawn, so `"drawn"` is what such a call reports; kept as a
-			 *  guard). */
-			reason: "no-data" | "absent" | "drawn" | "last"
+			 *  `"last"`: it is the visual's only entry — a visual always holds
+			 *  at least one version. */
+			reason: "no-data" | "absent" | "last"
 	  }
 
 /** Take one version off the OPEN visual's list. The data set keeps the
  * version — other visuals, duplicates included, are unaffected, and it can
- * be added back ({@link addDataVersionsToVisual}). Refuses the entry the
- * visual draws and its only entry. */
+ * be added back ({@link addDataVersionsToVisual}). Removing the entry the
+ * visual draws is allowed: it then draws its last remaining entry
+ * (`removeVisualVersionId`); removing any other keeps it drawing the same
+ * entry. Refuses only the visual's only entry. */
 export const removeDataVersionFromVisual = (
 	get: Getter,
 	set: Setter,
@@ -82,8 +81,6 @@ export const removeDataVersionFromVisual = (
 ): RemoveDataVersionResult => {
 	const dataset = boundDataset(get)
 	if (!dataset) return { ok: false, reason: "no-data" }
-	if (get(currentDrawnVersionIdAtom) === versionId)
-		return { ok: false, reason: "drawn" }
 	const current = editorSelection(get)
 	const next = removeVisualVersionId(current, dataset, versionId)
 	if (!next) {

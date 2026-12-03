@@ -1,9 +1,27 @@
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useId, useMemo, useRef, useState } from "react"
 import { Link } from "@tanstack/react-router"
 import { useAtom, useAtomValue } from "jotai"
 import { Button } from "../../../components/ui/Button"
+import { DisclosureChevron } from "../../../components/ui/Chevron"
+import { IconButton } from "../../../components/ui/IconButton"
+import {
+	MENU_HINT,
+	MENU_ITEM,
+	MENU_ITEM_DIVIDED,
+	MENU_ITEM_UNAVAILABLE,
+	MENU_ITEM_UNAVAILABLE_DIVIDED,
+	MENU_PANEL,
+	MENU_TITLE,
+	MENU_TITLE_DANGER,
+} from "../../../components/ui/menuStyles"
 import { Modal } from "../../../components/ui/Modal"
 import { Select } from "../../../components/ui/Select"
+import { useSplitMenu } from "../../../components/ui/useSplitMenu"
+import { combine as c } from "../../../lib/cls"
+import {
+	DatasetNameEditor,
+	type DatasetNameEditorHandle,
+} from "../../chartBuilder/components/DatasetNameEditor"
 import { EditDataBody } from "../../chartBuilder/components/drawer/EditDataModal"
 import { downloadDatasetCsv } from "../../chartBuilder/lib/downloadDataset"
 import { gridFromView } from "../../chartBuilder/lib/editGrid"
@@ -12,11 +30,11 @@ import {
 	resolveDatasetViewFromMeta,
 } from "../../chartBuilder/lib/resolveDatasetVersion"
 import { getStorageAdapter } from "../../chartBuilder/lib/storage/registry"
-import type { DatasetMeta, DatasetView } from "../../chartBuilder/lib/types"
-import { describeVersionOrigin } from "../../chartBuilder/lib/versionTransforms"
+import type { DatasetMeta, DatasetView, Visual } from "../../chartBuilder/lib/types"
+import { versionLabel } from "../../chartBuilder/lib/versionLabel"
 import { visualVersionId } from "../../chartBuilder/lib/visualDataVersions"
+import { isTrashed } from "../../chartBuilder/lib/visualTrash"
 import {
-	currentDatasetIdAtom,
 	dataFoldersAtom,
 	datasetIndexAtom,
 	loadedDatasetsAtom,
@@ -30,16 +48,36 @@ import {
 } from "../lib/dataLineage"
 import { folderTreeOrder } from "../lib/folderOrder"
 import { isStockDataFolder } from "../lib/stockDataFolder"
-import { isDataTrashFolder, trashDatasets } from "../lib/dataTrash"
-import { useDataFoldersView } from "../hooks/useDataFoldersView"
+import { isDataTrashFolder } from "../lib/dataTrash"
+import { editorDraftDatasetId } from "../lib/editorDraftUse"
+import { useMoveDatasetsToTrash } from "../hooks/useDatasetActions"
+import { useDataFoldersView, useDatasetUseCounts } from "../hooks/useDataFoldersView"
+import { editorDraftRefAtom, useDatasetVersionUsage } from "../hooks/useVersionUsage"
+import {
+	TEXT_ACTION,
+	VersionCleanupNotice,
+	VersionUsageLines,
+	useVersionCleanup,
+} from "./VersionUsage"
 
 /** A data set opened from the Data tab: its rows as a spreadsheet to scan
- *  and sort, and to edit — saving makes a new version exactly as the
- *  editor's Edit data dialog does (the first change to imported data makes
- *  a new data set under it; a change to one already made from another adds
- *  a version). Around the grid: which version is shown, what the data set
- *  was made from, its folder, a CSV download, a new visualization on it,
- *  and Move to trash once nothing draws from it. */
+ *  and sort, and to edit — saving adds a new version to the data set that
+ *  no visualization holds (the Edit data dialog's save, `detached`: no
+ *  visualization changes; the editor's pickers can add it to one).
+ *
+ *  Laid out to stay quiet until asked:
+ *   - the header: the name (click to rename — `DatasetNameEditor`, as in the
+ *     editor's Upload data panel — except a stock data set's, which is the
+ *     app's) with its size beside it; Download CSV, New visualization (the
+ *     one filled button), More, and close. More holds Rename… and the
+ *     destructive actions — deleting versions nothing holds
+ *     (`VersionUsage`), and Move data set to trash once nothing draws from
+ *     it — each disabled with its reason when it can't run;
+ *   - a delete's question, under the header;
+ *   - the version shown, the folder and what the data set was made from,
+ *     then who uses the version (thumbnail cards);
+ *   - the grid, whose Undo / Redo, change summary and Save appear with the
+ *     first change (`quietUntilEdited`). */
 export const DataPreviewModal = ({
 	datasetId,
 	versionId = null,
@@ -58,9 +96,10 @@ export const DataPreviewModal = ({
 		<Modal
 			open={meta !== undefined}
 			onClose={onClose}
-			title={meta?.name}
+			// No title bar: the panel's own header carries the name, the
+			// actions and the close button, and names the dialog.
+			aria-label={meta?.name}
 			widthClass="max-w-6xl"
-			closeButton
 		>
 			{meta && (
 				<DataPreview
@@ -74,6 +113,135 @@ export const DataPreviewModal = ({
 			)}
 		</Modal>
 	)
+}
+
+/** Whether the data set sits on the stock shelf (`lib/stockDataFolder.ts`):
+ *  the app's, so it stays there and keeps its name. */
+const useOnStockShelf = (datasetId: string): boolean =>
+	isStockDataFolder({
+		id: folderByDataset(useDataFoldersView()).get(datasetId)?.id ?? "",
+	})
+
+/** One item of the More menu: a destructive one reads in the danger color;
+ *  one that can't run now (`reason`) stays listed, disabled, with the
+ *  reason as its second line. */
+type MoreMenuEntry = {
+	key: string
+	label: string
+	reason: string | null
+	danger: boolean
+	onSelect: () => void
+}
+
+const MoreMenuItem = ({
+	entry,
+	divided,
+	onChosen,
+}: {
+	entry: MoreMenuEntry
+	/** The first item of a group after the first: a hairline above it. */
+	divided: boolean
+	onChosen: () => void
+}) => {
+	const labelId = useId()
+	const reasonId = useId()
+	const unavailable = entry.reason !== null
+	return (
+		<button
+			type="button"
+			role="menuitem"
+			// Focusable while unavailable, so the reason can be read.
+			aria-disabled={unavailable || undefined}
+			aria-labelledby={labelId}
+			aria-describedby={unavailable ? reasonId : undefined}
+			className={
+				unavailable
+					? divided
+						? MENU_ITEM_UNAVAILABLE_DIVIDED
+						: MENU_ITEM_UNAVAILABLE
+					: divided
+						? MENU_ITEM_DIVIDED
+						: MENU_ITEM
+			}
+			onClick={() => {
+				if (unavailable) return
+				onChosen()
+				entry.onSelect()
+			}}
+		>
+			<div
+				id={labelId}
+				className={c(entry.danger ? MENU_TITLE_DANGER : MENU_TITLE, unavailable && "opacity-60")}
+			>
+				{entry.label}
+			</div>
+			{unavailable && (
+				<div id={reasonId} className={MENU_HINT}>
+					{entry.reason}
+				</div>
+			)}
+		</button>
+	)
+}
+
+/** The header's More: a dropdown in the split-button menus' look
+ *  (`menuStyles`, `useSplitMenu`). Groups are split by a hairline; empty
+ *  groups are dropped, and with nothing to offer there is no button. */
+const MoreMenu = ({ groups }: { groups: MoreMenuEntry[][] }) => {
+	const { open, setOpen, ref, onKeyDown } = useSplitMenu()
+	const shown = groups.filter((group) => group.length > 0)
+	if (shown.length === 0) return null
+	return (
+		// eslint-disable-next-line jsx-a11y/no-static-element-interactions -- Escape-to-close for the menu below; the interactive elements are the buttons inside
+		<div className="relative" ref={ref} onKeyDown={onKeyDown}>
+			<button
+				type="button"
+				className={TEXT_ACTION}
+				aria-haspopup="menu"
+				aria-expanded={open}
+				onClick={() => setOpen((v) => !v)}
+			>
+				More
+				<DisclosureChevron open={open} />
+			</button>
+			{open && (
+				<div className={MENU_PANEL} role="menu">
+					{shown.map((group, g) =>
+						group.map((entry, i) => (
+							<MoreMenuItem
+								key={entry.key}
+								entry={entry}
+								divided={g > 0 && i === 0}
+								onChosen={() => setOpen(false)}
+							/>
+						))
+					)}
+				</div>
+			)}
+		</div>
+	)
+}
+
+/** Why a data set can't go to the trash, for one `datasetUseCounts` says is
+ *  used (null = nothing uses it): a visualization draws from it — the
+ *  Trash's too — or the editor's unsaved draft has it bound
+ *  (`editorDraftUse`). */
+const trashBlock = (
+	users: readonly Pick<Visual, "deletedAt">[],
+	inEditor: boolean
+): string | null => {
+	const live = users.filter((v) => !isTrashed(v)).length
+	const trashed = users.length - live
+	if (live > 0)
+		return live === 1
+			? "A visualization uses this data set."
+			: `${live} visualizations use this data set.`
+	if (trashed > 0)
+		return trashed === 1
+			? "A visualization in the Trash uses this data set."
+			: `${trashed} visualizations in the Trash use this data set.`
+	if (inEditor) return "The editor is using this data set."
+	return null
 }
 
 /** The outcome of the last fetch, tagged with the version it was for;
@@ -143,12 +311,7 @@ const PreviewGrid = ({
 			onClose={onClose}
 			detached
 			closeLabel="Close"
-			intro={
-				<div className="text-sm vc-muted">
-					Sort a column from the arrow beside its name. Change any cell to
-					save a new version of the data — the data as it is now is kept.
-				</div>
-			}
+			quietUntilEdited
 		/>
 	)
 }
@@ -166,14 +329,12 @@ const DataPreview = ({
 }) => {
 	const datasets = useAtomValue(datasetIndexAtom)
 	const visuals = useAtomValue(visualsAtom)
-	const editorDatasetId = useAtomValue(currentDatasetIdAtom)
+	const editorDraft = useAtomValue(editorDraftRefAtom)
 	// The picker offers the user's folders; the stock shelf is where a stock
 	// data set sits until it is filed in one of them.
 	const [storedFolders, setFolders] = useAtom(dataFoldersAtom)
 	const folders = storedFolders.filter((f) => !isDataTrashFolder(f))
-	const onStockShelf = isStockDataFolder({
-		id: folderByDataset(useDataFoldersView()).get(meta.id)?.id ?? "",
-	})
+	const onStockShelf = useOnStockShelf(meta.id)
 	const [pickedVersionId, setVersionId] = useState(
 		initialVersionId ?? meta.latestVersionId
 	)
@@ -184,19 +345,42 @@ const DataPreview = ({
 	const { view, failed } = useVersionView(meta, versionId)
 
 	const version = meta.versions.find((v) => v.id === versionId)
+	// A version copied from another data set reads `from “<its name>”`, as
+	// in the editor's version badge.
+	const datasetName = (id: string) => datasets[id]?.name
 	const sourceId = useMemo(
 		() => sourceIds(datasets).get(meta.id),
 		[datasets, meta.id]
 	)
 	const source = sourceId ? datasets[sourceId] : undefined
 	const folderId = folderByDataset(folders).get(meta.id)?.id ?? null
-	const users = visuals.filter((v) => v.datasetId === meta.id)
-	const liveUsers = users.filter((v) => !v.deletedAt).length
-	const trashedUsers = users.length - liveUsers
-	// A data set bound in the editor (an upload not yet saved as a visual
-	// included) is in use too. Every visual on the data set counts, whatever
-	// versions its own list holds.
-	const deletable = users.length === 0 && editorDatasetId !== meta.id
+	// Who holds each version — named for the version shown — and what may be
+	// deleted for good (`lib/versionUsage.ts`).
+	const { usage, ready: usageReady } = useDatasetVersionUsage(meta)
+	// Free to trash by the Data tab's one test (`datasetUseCounts`): every
+	// visual on the data set counts, whatever versions its own list holds,
+	// and so does the editor's draft when it is unsaved. Until the visuals
+	// list is authoritative the move refuses (`useMoveDatasetsToTrash`), so
+	// the item waits too.
+	const useCounts = useDatasetUseCounts()
+	const moveDatasetsToTrash = useMoveDatasetsToTrash()
+	const trashReason = !usageReady
+		? "Checking which visualizations use it…"
+		: useCounts.has(meta.id)
+			? trashBlock(
+					visuals.filter((v) => v.datasetId === meta.id),
+					editorDraftDatasetId(editorDraft, visuals) === meta.id
+				)
+			: null
+	const cleanup = useVersionCleanup({
+		meta,
+		versionId,
+		usage,
+		ready: usageReady,
+	})
+	const nameEditor = useRef<DatasetNameEditorHandle>(null)
+	const versionSelectId = useId()
+	const folderSelectId = useId()
 	// "New visualization" starts on the version shown. A new visual has no
 	// list of its own and would draw the version `visualVersionId({}, …)`
 	// names; any other shown version rides the route (`?versionId=`).
@@ -209,88 +393,71 @@ const DataPreview = ({
 		version &&
 			`${version.rowCount.toLocaleString()} rows × ${(version.fields ?? meta.fields).length.toLocaleString()} columns`,
 		version?.byteSize !== undefined && formatBytes(version.byteSize),
-		users.length === 0
-			? "Not used by any visualization"
-			: `Used by ${liveUsers} visualization${liveUsers === 1 ? "" : "s"}${
-					trashedUsers > 0 ? ` (and ${trashedUsers} in the Trash)` : ""
-				}`,
 	].filter(Boolean)
 
-	// Restorable from the Data tab's trash, so no confirmation.
+	// Restorable from the Data tab's trash, so no confirmation. The move
+	// checks again against the store as it is now.
 	const onTrash = () => {
-		void setFolders((prev) => trashDatasets(prev, [meta.id]))
-		onClose()
+		if (moveDatasetsToTrash([meta.id]).length > 0) onClose()
 	}
 
+	const menuGroups: MoreMenuEntry[][] = [
+		// A stock data set keeps its name.
+		onStockShelf
+			? []
+			: [
+					{
+						key: "rename",
+						label: "Rename…",
+						reason: null,
+						danger: false,
+						onSelect: () => nameEditor.current?.startEditing(),
+					},
+				],
+		[
+			...cleanup.actions.map((a) => ({ ...a, danger: true })),
+			// Only a data set no visualization draws from can be trashed.
+			{
+				key: "trash",
+				label: "Move data set to trash",
+				reason: trashReason,
+				danger: true,
+				onSelect: onTrash,
+			},
+		],
+	]
+
+	const showVersionPicker = meta.versions.length > 1
+	// A stock data set stays on its shelf: nothing to pick.
+	const showFolderPicker = folders.length > 0 && !onStockShelf
+
 	return (
-		<div className="flex flex-col gap-3">
-			<div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
-				<span className="vc-muted">{facts.join(" · ")}</span>
-				{source && (
-					<span className="vc-muted">
-						Made from{" "}
+		<div className="flex min-w-0 flex-col gap-3">
+			{/* The header, in place of a title bar (the body's padding pulled
+			 *  back so its hairline runs edge to edge): name and facts, the
+			 *  actions, the close ×. Narrow, it wraps — the name, facts and ×
+			 *  on the first line, the actions on the next (`order`). */}
+			<div className="-mx-4 -mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-stone-200 px-4 py-3 dark:border-stone-700">
+				<div className="order-1 flex min-w-0 flex-1 basis-64 flex-wrap items-baseline gap-x-3 gap-y-0.5 text-sm">
+					<div className="max-w-full min-w-0">
+						{onStockShelf ? (
+							<span className="font-medium vc-heading">{meta.name}</span>
+						) : (
+							<DatasetNameEditor
+								ref={nameEditor}
+								id={meta.id}
+								name={meta.name}
+								heading
+							/>
+						)}
+					</div>
+					{facts.length > 0 && <span className="vc-muted">{facts.join(" · ")}</span>}
+				</div>
+				<div className="order-3 ml-auto flex flex-wrap items-center justify-end gap-2 sm:order-2">
+					{view && (
 						<button
 							type="button"
-							className="underline hover:text-stone-900 dark:hover:text-white"
-							onClick={() => onOpenDataset(source.id)}
-						>
-							{source.name}
-						</button>
-					</span>
-				)}
-			</div>
-			<div className="flex flex-wrap items-center gap-2">
-				{meta.versions.length > 1 && (
-					<Select
-						value={versionId}
-						onChange={(e) => setVersionId(e.target.value)}
-						aria-label="Version shown"
-						className="w-72"
-					>
-						{[...meta.versions].reverse().map((v, i) => {
-							const origin = describeVersionOrigin(v)
-							return (
-								<option key={v.id} value={v.id}>
-									v{meta.versions.length - i}
-									{v.id === meta.latestVersionId ? " (latest)" : ""} ·{" "}
-									{v.filename}
-									{origin ? ` · ${origin}` : ""}
-								</option>
-							)
-						})}
-					</Select>
-				)}
-				{/* A stock data set stays on its shelf: nothing to pick. */}
-				{folders.length > 0 && !onStockShelf && (
-					<Select
-						value={folderId ?? ""}
-						onChange={(e) =>
-							void setFolders((prev) =>
-								moveDatasetsToFolder(prev, [meta.id], e.target.value || null)
-							)
-						}
-						aria-label="Folder"
-						className="w-48"
-					>
-						<option value="">Not in a folder</option>
-						{folderTreeOrder(folders).map(({ folder, depth }) => (
-							<option key={folder.id} value={folder.id}>
-								{"  ".repeat(depth)}
-								{folder.name}
-							</option>
-						))}
-					</Select>
-				)}
-				<div className="ml-auto flex flex-wrap items-center gap-2">
-					{/* Only a data set no visualization draws from can be trashed. */}
-					{deletable && (
-						<Button compact danger onClick={onTrash}>
-							Move to trash
-						</Button>
-					)}
-					{view && (
-						<Button
-							compact
+							className={TEXT_ACTION}
 							onClick={() =>
 								void downloadDatasetCsv(view, {
 									imported: version?.editedFrom === undefined,
@@ -298,13 +465,100 @@ const DataPreview = ({
 							}
 						>
 							Download CSV
-						</Button>
+						</button>
 					)}
 					<Link to="/editor/new" search={newVisualSearch}>
-						<Button compact>New visualization</Button>
+						<Button compact className="whitespace-nowrap">
+							New visualization
+						</Button>
 					</Link>
+					<MoreMenu groups={menuGroups} />
 				</div>
+				<IconButton
+					title="Close"
+					className="order-2 -mr-1 flex h-7 w-7 shrink-0 items-center justify-center sm:order-3"
+					onClick={onClose}
+				>
+					<svg
+						viewBox="0 0 16 16"
+						width={12}
+						height={12}
+						aria-hidden="true"
+						fill="none"
+						stroke="currentColor"
+						strokeWidth={1.75}
+						strokeLinecap="round"
+					>
+						<path d="M3.5 3.5l9 9M12.5 3.5l-9 9" />
+					</svg>
+				</IconButton>
 			</div>
+			<VersionCleanupNotice cleanup={cleanup} />
+			{(showVersionPicker || showFolderPicker || source) && (
+				<div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm">
+					{showVersionPicker && (
+						<div className="flex max-w-full min-w-0 items-center gap-2">
+							<label htmlFor={versionSelectId} className="shrink-0 vc-text">
+								Version
+							</label>
+							<Select
+								id={versionSelectId}
+								value={versionId}
+								onChange={(e) => setVersionId(e.target.value)}
+								className="w-72"
+							>
+								{[...meta.versions].reverse().map((v, i) => (
+									<option key={v.id} value={v.id}>
+										{versionLabel(v, {
+											number: meta.versions.length - i,
+											datasetName,
+											latest: v.id === meta.latestVersionId,
+										})}
+									</option>
+								))}
+							</Select>
+						</div>
+					)}
+					{showFolderPicker && (
+						<div className="flex max-w-full min-w-0 items-center gap-2">
+							<label htmlFor={folderSelectId} className="shrink-0 vc-text">
+								Folder
+							</label>
+							<Select
+								id={folderSelectId}
+								value={folderId ?? ""}
+								onChange={(e) =>
+									void setFolders((prev) =>
+										moveDatasetsToFolder(prev, [meta.id], e.target.value || null)
+									)
+								}
+								className="w-48"
+							>
+								<option value="">Not in a folder</option>
+								{folderTreeOrder(folders).map(({ folder, depth }) => (
+									<option key={folder.id} value={folder.id}>
+										{"  ".repeat(depth)}
+										{folder.name}
+									</option>
+								))}
+							</Select>
+						</div>
+					)}
+					{source && (
+						<span className="vc-muted">
+							Made from{" "}
+							<button
+								type="button"
+								className="underline hover:text-stone-900 dark:hover:text-white"
+								onClick={() => onOpenDataset(source.id)}
+							>
+								{source.name}
+							</button>
+						</span>
+					)}
+				</div>
+			)}
+			<VersionUsageLines usage={usage} versionId={versionId} ready={usageReady} />
 			{view ? (
 				<PreviewGrid key={view.versionId} view={view} onClose={onClose} />
 			) : (

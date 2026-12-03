@@ -1,4 +1,5 @@
 import type { DatasetLike } from "./datasetMeta"
+import { pinMismatchOf } from "./embedInstances"
 import type { EmbedInstance, Visual } from "./types"
 import { visualVersionId, visualVersionIds } from "./visualDataVersions"
 
@@ -20,6 +21,12 @@ export type LandingRowPublish = {
 	 * the data set's latest, which may belong to another visual): a
 	 * republish would change what viewers see. */
 	behind: boolean
+	/** For a PINNED embed whose visual now draws another version: that
+	 * version's label in the visual's own list (`"v3"`). The published copy
+	 * stays on its pin (only the user moves it), so the row states the
+	 * difference. Null for a "latest" embed, a pin the visual still draws,
+	 * and a dangling pin (whose row already says the pin is deleted). */
+	drawnVersionLabel: string | null
 }
 
 export type LandingRow =
@@ -94,11 +101,14 @@ const publishFor = (
 		publishedVersionId !== null &&
 		drawn !== undefined &&
 		drawn !== publishedVersionId
+	const mismatch = pinMismatchOf(instance, visual, dataset)
 	return {
 		publishedAt: instance.publishedAt,
 		resolvedVersionLabel:
 			publishedVersionId === null ? null : positionLabel(listed, publishedVersionId),
 		behind,
+		drawnVersionLabel:
+			mismatch === null || mismatch.pinDeleted ? null : `v${mismatch.drawnPosition}`,
 	}
 }
 
