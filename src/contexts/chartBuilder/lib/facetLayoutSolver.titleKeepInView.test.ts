@@ -199,3 +199,88 @@ describe("a title pulled toward the plot — the plot grows, but not over its ti
 		expect(pulled.panels[0]!.inner.height - rest.panels[0]!.inner.height).toBeCloseTo(10, 5)
 	})
 })
+
+/** A chart title or subtitle pushed sideways past the canvas edge asks for
+ *  room, so the plot ends up the set distance from it (LAYOUT.md §8). */
+describe("chart title — a sideways push the edge would swallow moves the plot", () => {
+	const withTitle = (
+		patch: Partial<NonNullable<SolverInput["chartTitle"]>>,
+		overrides: Partial<SolverInput> = {},
+	): SolverInput =>
+		base({
+			chartTitle: { text: "Sales", fontSize: 24, align: "left", textWidth: 80, ...patch },
+			...overrides,
+		})
+	const plotLeft = (s: ReturnType<typeof solveFacetLayout>) => s.panels[0]!.inner.x
+	const plotRight = (s: ReturnType<typeof solveFacetLayout>) =>
+		s.panels[0]!.inner.x + s.panels[0]!.inner.width
+
+	it("a push that fits just moves the title", () => {
+		const rest = solveFacetLayout(withTitle({}))
+		const nudged = solveFacetLayout(withTitle({ offsetX: -20 }))
+		expect(plotLeft(nudged)).toBe(plotLeft(rest))
+		expect(nudged.title!.x).toBeCloseTo(rest.title!.x - 20, 5)
+	})
+
+	it("left-aligned, pushed left past the edge: the plot moves right by the rest", () => {
+		const rest = solveFacetLayout(withTitle({}))
+		const spec = solveFacetLayout(withTitle({ offsetX: -300 }))
+		expect(spec.title!.x).toBeCloseTo(BUFFER, 0)
+		expect(plotLeft(spec) - spec.title!.x).toBeCloseTo(300, 0)
+		expect(plotLeft(spec)).toBeGreaterThan(plotLeft(rest))
+		expect(plotRight(spec)).toBeCloseTo(plotRight(rest), 5)
+		expect(spec.canvas.width).toBe(rest.canvas.width)
+	})
+
+	it("centered: the title stays the set distance from the plot's middle", () => {
+		const spec = solveFacetLayout(withTitle({ align: "center", offsetX: -500 }))
+		const middle = (plotLeft(spec) + plotRight(spec)) / 2
+		expect(middle - spec.title!.x).toBeCloseTo(500, 0)
+		expect(spec.title!.x - 40).toBeGreaterThanOrEqual(BUFFER - 0.5)
+	})
+
+	it("right-aligned, pushed right: the plot gives way on the right", () => {
+		const rest = solveFacetLayout(withTitle({ align: "right" }))
+		const spec = solveFacetLayout(withTitle({ align: "right", offsetX: 200 }))
+		expect(spec.title!.x - plotRight(spec)).toBeCloseTo(200, 0)
+		expect(plotLeft(spec)).toBeCloseTo(plotLeft(rest), 5)
+	})
+
+	it("the subtitle asks the same way", () => {
+		const spec = solveFacetLayout(
+			base({
+				chartSubtitle: {
+					text: "By month",
+					fontSize: 16,
+					align: "left",
+					textWidth: 70,
+					offsetX: -250,
+				},
+			}),
+		)
+		expect(plotLeft(spec) - spec.subtitle!.x).toBeCloseTo(250, 0)
+	})
+
+	it("aligned to the far edge, the title just stops", () => {
+		const rest = solveFacetLayout(withTitle({ align: "right" }))
+		const spec = solveFacetLayout(withTitle({ align: "right", offsetX: -5000 }))
+		expect(plotLeft(spec)).toBe(plotLeft(rest))
+		expect(plotRight(spec)).toBe(plotRight(rest))
+		expect(spec.title!.x).toBeCloseTo(BUFFER + 80, 5)
+	})
+
+	it("a title too long for the figure, with no push, takes no room", () => {
+		const rest = solveFacetLayout(withTitle({}))
+		const long = solveFacetLayout(withTitle({ textWidth: 2000 }))
+		expect(plotLeft(long)).toBe(plotLeft(rest))
+		expect(plotRight(long)).toBe(plotRight(rest))
+	})
+
+	it("pushed without limit, the plot shrinks to nothing and the canvas holds", () => {
+		const spec = solveFacetLayout(withTitle({ offsetX: -50000 }))
+		expect(spec.canvas.width).toBe(900)
+		expect(spec.panels[0]!.inner.width).toBeGreaterThanOrEqual(0)
+		expect(spec.panels[0]!.inner.width).toBeLessThan(1)
+		expect(spec.title!.x).toBeCloseTo(BUFFER, 0)
+	})
+})

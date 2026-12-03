@@ -1650,6 +1650,53 @@ const facetTitleOverflow = (
 	return out.top || out.bottom || out.left || out.right ? out : null
 }
 
+/** Room the chart title / subtitle asks for when "Adjust position" pushes
+ *  it sideways past the canvas edge (LAYOUT.md §8, "Chart title pushed
+ *  sideways"). The title is drawn at its alignment's anchor on the plot plus
+ *  the offset, and is held on the canvas (`clampTitleAnchorX`); without
+ *  this the offset stopped counting once the text reached the edge. The part
+ *  of the offset the edge swallowed is asked for as room on that side, so
+ *  the plot moves away from the title by the distance the user set — like a
+ *  title pushed UP. Only an anchor that room can move asks: a left-aligned
+ *  title pushed left moves one-for-one with the plot's left edge, a centered
+ *  one by half (so it asks for twice the shortfall), and a title aligned to
+ *  the FAR edge does not move at all, so it just stops. A title too long
+ *  for the figure with no offset asks for nothing. */
+const titleSidewaysPush = (
+	input: SolverInput,
+	spec: FacetLayoutSpec,
+): { left: number; right: number } | null => {
+	if (spec.panels.length === 0) return null
+	const plotLeft = min(spec.panels, (p) => p.inner.x) as number
+	const plotRight = max(spec.panels, (p) => p.inner.x + p.inner.width) as number
+	const overhang = spec.scroll
+		? NO_TITLE_OVERHANG
+		: (input.titleOverhang ?? NO_TITLE_OVERHANG)
+	const lo = VIEWPORT_BUFFER_PX - overhang.left
+	const hi = spec.canvas.width + overhang.right - VIEWPORT_BUFFER_PX
+	let left = 0
+	let right = 0
+	for (const t of [input.chartTitle, input.chartSubtitle]) {
+		const offsetX = t?.offsetX ?? 0
+		const width = measuredWidth(t)
+		if (!t || offsetX === 0 || width === 0) continue
+		const { before, after } = spanAround(textAnchorFor(t.align), width)
+		const x = xForAlignment(t.align, plotLeft, plotRight) + offsetX
+		// How much of the plot's edge movement reaches the anchor.
+		const follow = t.align === "center" ? 0.5 : 1
+		if (offsetX < 0 && t.align !== "right") {
+			const short = Math.min(-offsetX, lo - (x - before))
+			if (short > 0) left = Math.max(left, short / follow)
+		} else if (offsetX > 0 && t.align !== "left") {
+			const short = Math.min(offsetX, x + after - hi)
+			if (short > 0) right = Math.max(right, short / follow)
+		}
+	}
+	const ceil = (n: number) => (n > 0.5 ? Math.ceil(n) : 0)
+	const out = { left: ceil(left), right: ceil(right) }
+	return out.left || out.right ? out : null
+}
+
 /** Solve the layout, keeping every facet title on the canvas (LAYOUT.md
  *  §8, "Facet-title keep-in-view"): after a first solve, any per-panel
  *  label or header-strip title whose drawn extent — offsets and rotation
@@ -1660,8 +1707,15 @@ const facetTitleOverflow = (
  *  nudged away from the plot. */
 const solveKeepingFacetTitles = (rawInput: SolverInput): FacetLayoutSpec => {
 	const first = solveOnce(rawInput)
-	const over = facetTitleOverflow(rawInput, first)
-	if (!over) return first
+	const facetOver = facetTitleOverflow(rawInput, first)
+	const push = titleSidewaysPush(rawInput, first)
+	if (!facetOver && !push) return first
+	const over = {
+		top: facetOver?.top ?? 0,
+		bottom: facetOver?.bottom ?? 0,
+		left: (facetOver?.left ?? 0) + (push?.left ?? 0),
+		right: (facetOver?.right ?? 0) + (push?.right ?? 0),
+	}
 	return solveOnce({
 		...rawInput,
 		extraTopMargin: (rawInput.extraTopMargin ?? 0) + over.top,

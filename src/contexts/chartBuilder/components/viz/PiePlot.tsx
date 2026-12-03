@@ -60,7 +60,13 @@ import {
 	type LegendHighlight,
 } from "../../store/useLegendHighlight"
 
-import { DataLabelsLayer, type DataLabelAnchor } from "./DataLabelsLayer"
+import {
+	DataLabelsLayer,
+	useDataLabelExtents,
+	type DataLabelAnchor,
+} from "./DataLabelsLayer"
+import { useSharedPieLabelFit } from "./plotCanvas/PieLabelFitContext"
+import { pieLabelFitRatio } from "../../lib/pieLabelFit"
 import { HoverTooltip, type TooltipState } from "./HoverTooltip"
 import { Plot, type CoordFactory, type PlotContext } from "./Plot"
 
@@ -429,6 +435,46 @@ export const PiePlot = (props: PiePlotProps = {}) => {
 		markHover.enter(slice.groupValues.hue)
 	}
 
+	// The Data Labels layer's props and anchors for the pies at one radius —
+	// asked twice per render: once at the pie's natural radius to see how
+	// much room the labels need, then at the radius that fits (`FittedPies`).
+	const labelLayer = (ctx: PlotContext): PieLabelLayerProps => ({
+		rows: rowsForChart,
+		xScale: ctx.coord.kind === "cartesian" ? ctx.coord.scales.xScale : null,
+		yScale: ctx.coord.kind === "cartesian" ? ctx.coord.scales.yScale : null,
+		xType: "quantitative",
+		yType: "quantitative",
+		positionGate: "polar",
+	})
+	const pieAnchorsAt = (
+		pieRadius: number,
+		pieCenters: Parameters<typeof buildPieAnchors>[0]["pieCenters"],
+		valueFieldMapped: boolean
+	): PieAnchor[] => {
+		if (!aggregation || aggregation.kind !== "ok") return []
+		return buildPieAnchors({
+			stacks: aggregation.stacks,
+			pieCenters,
+			pieRadius,
+			measureField: aggregation.measureField,
+			categoryField: aggregation.categoryField,
+			decimals: dataLabelsDecimals,
+			formatSpec: dataLabelsFormatSpec,
+			sizeField: dataLabels?.size?.field ?? null,
+			labelFields: dataLabelsRowFields,
+			encodings,
+			rows: rowsForChart,
+			arc: resolvePieArc(channelConfigs.angle),
+			labelRadiusPct: dataLabelsRadiusPct,
+			labelAngleDeg: dataLabelsCfg?.polarLabelAngle,
+			fieldPlacements: dataLabelsPolarPlacements,
+			valueFieldMapped,
+			labelPointsScope: dataLabelsCfg?.labelPointsScope,
+			sliceOpacity: (groupValues) =>
+				groupHighlight(legendHighlight, groupValues, aestheticScales).opacityMul,
+		})
+	}
+
 	const marksBody = (ctx: PlotContext) => {
 		if (!aggregation || aggregation.kind !== "ok") return null
 		if (ctx.coord.kind !== "cartesian") return null
@@ -456,7 +502,7 @@ export const PiePlot = (props: PiePlotProps = {}) => {
 				props.radiusScale != null && props.radiusScale > 0
 					? Math.min(1, props.radiusScale)
 					: 1
-			const pieRadius = Math.max(4, basePieRadius * radiusScale)
+			const baseRadius = Math.max(MIN_PIE_RADIUS_PX, basePieRadius * radiusScale)
 			const cx = (ctx.inner.x0 + ctx.inner.x1) / 2
 			const cy = (ctx.inner.y0 + ctx.inner.y1) / 2
 			return (
@@ -466,6 +512,19 @@ export const PiePlot = (props: PiePlotProps = {}) => {
 					markHover.leave()
 				}}
 			>
+				<FittedPies
+					baseRadius={baseRadius}
+					bounds={ctx.inner}
+					layer={labelLayer(ctx)}
+					anchorsAt={
+						anyDataLabelsMapped
+							? (pieRadius) =>
+									pieAnchorsAt(pieRadius, [{ stackKey: null, cx, cy }], valueFieldMapped)
+							: null
+					}
+				>
+					{(pieRadius, labelsNode) => (
+						<>
 					{buildSinglePieWedges({
 						stacks: aggregation.stacks,
 						aestheticScales,
@@ -480,38 +539,10 @@ export const PiePlot = (props: PiePlotProps = {}) => {
 							includeDefaultPattern: true,
 						},
 					})}
-					{anyDataLabelsMapped && (
-						<DataLabelsLayer
-							rows={rowsForChart}
-							xScale={ctx.coord.scales.xScale}
-							yScale={ctx.coord.scales.yScale}
-							xType={"quantitative"}
-							yType={"quantitative"}
-							positionGate="polar"
-							anchors={buildPieAnchors({
-								stacks: aggregation.stacks,
-								pieCenters: [{ stackKey: null, cx, cy }],
-								pieRadius,
-								measureField: aggregation.measureField,
-								categoryField: aggregation.categoryField,
-								decimals: dataLabelsDecimals,
-								formatSpec: dataLabelsFormatSpec,
-								sizeField: dataLabels?.size?.field ?? null,
-								labelFields: dataLabelsRowFields,
-								encodings,
-								rows: rowsForChart,
-								arc: resolvePieArc(channelConfigs.angle),
-								labelRadiusPct: dataLabelsRadiusPct,
-								labelAngleDeg: dataLabelsCfg?.polarLabelAngle,
-								fieldPlacements: dataLabelsPolarPlacements,
-								valueFieldMapped,
-								labelPointsScope: dataLabelsCfg?.labelPointsScope,
-								sliceOpacity: (groupValues) =>
-									groupHighlight(legendHighlight, groupValues, aestheticScales)
-										.opacityMul,
-							})}
-						/>
+					{labelsNode}
+						</>
 					)}
+				</FittedPies>
 				</g>
 			)
 		}
@@ -529,7 +560,10 @@ export const PiePlot = (props: PiePlotProps = {}) => {
 			: ctx.inner.x1 - ctx.inner.x0
 		// Pies get 90% of the smaller of their band slot and the perpendicular
 		// plot dimension, so they don't overflow on either axis.
-		const pieRadius = Math.max(4, Math.min(bandSize, perpendicular) * 0.45)
+		const baseRadius = Math.max(
+			MIN_PIE_RADIUS_PX,
+			Math.min(bandSize, perpendicular) * 0.45
+		)
 		const perpCenter = aggregation.isVertical
 			? (ctx.inner.y0 + ctx.inner.y1) / 2
 			: (ctx.inner.x0 + ctx.inner.x1) / 2
@@ -554,6 +588,18 @@ export const PiePlot = (props: PiePlotProps = {}) => {
 					markHover.leave()
 				}}
 			>
+				<FittedPies
+					baseRadius={baseRadius}
+					bounds={ctx.inner}
+					layer={labelLayer(ctx)}
+					anchorsAt={
+						anyDataLabelsMapped
+							? (pieRadius) => pieAnchorsAt(pieRadius, pieCenters, valueFieldMapped)
+							: null
+					}
+				>
+					{(pieRadius, labelsNode) => (
+						<>
 				{buildWedges({
 					aggregation,
 					aestheticScales,
@@ -569,38 +615,10 @@ export const PiePlot = (props: PiePlotProps = {}) => {
 						includeDefaultPattern: true,
 					},
 				})}
-				{anyDataLabelsMapped && (
-					<DataLabelsLayer
-						rows={rowsForChart}
-						xScale={ctx.coord.scales.xScale}
-						yScale={ctx.coord.scales.yScale}
-						xType={"quantitative"}
-						yType={"quantitative"}
-						positionGate="polar"
-						anchors={buildPieAnchors({
-							stacks: aggregation.stacks,
-							pieCenters,
-							pieRadius,
-							measureField: aggregation.measureField,
-							categoryField: aggregation.categoryField,
-							decimals: dataLabelsDecimals,
-							formatSpec: dataLabelsFormatSpec,
-							sizeField: dataLabels?.size?.field ?? null,
-							labelFields: dataLabelsRowFields,
-							encodings,
-							rows: rowsForChart,
-							arc: resolvePieArc(channelConfigs.angle),
-							labelRadiusPct: dataLabelsRadiusPct,
-							labelAngleDeg: dataLabelsCfg?.polarLabelAngle,
-							fieldPlacements: dataLabelsPolarPlacements,
-							valueFieldMapped,
-							labelPointsScope: dataLabelsCfg?.labelPointsScope,
-							sliceOpacity: (groupValues) =>
-								groupHighlight(legendHighlight, groupValues, aestheticScales)
-									.opacityMul,
-						})}
-					/>
-				)}
+				{labelsNode}
+						</>
+					)}
+				</FittedPies>
 			</g>
 		)
 	}
@@ -621,6 +639,69 @@ export const PiePlot = (props: PiePlotProps = {}) => {
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
+
+/** A pie never draws smaller than this, however little room it has. */
+const MIN_PIE_RADIUS_PX = 4
+
+/** A wedge's label anchor plus the center of the pie it belongs to — every
+ *  point the label can sit at is that center plus a multiple of the radius. */
+type PieAnchor = DataLabelAnchor & { origin: { cx: number; cy: number } }
+
+type PieLabelLayerProps = Omit<
+	React.ComponentProps<typeof DataLabelsLayer>,
+	"anchors"
+>
+
+const NO_PIE_ANCHORS: PieAnchor[] = []
+
+/** Draws pies at the largest radius, up to `baseRadius`, at which their
+ *  data labels stay inside `bounds` (`lib/pieLabelFit.ts`): the labels
+ *  are laid out once at `baseRadius` to see what they cover, the radius
+ *  that fits is solved from that, and the pies and labels are drawn there.
+ *  Labels that already fit — and a pie with none (`anchorsAt` null) —
+ *  leave the pie at `baseRadius`. Panels of a faceted chart share the
+ *  smallest ratio, so they stay the same size. */
+const FittedPies = ({
+	baseRadius,
+	bounds,
+	layer,
+	anchorsAt,
+	children,
+}: {
+	baseRadius: number
+	bounds: { x0: number; y0: number; x1: number; y1: number }
+	layer: PieLabelLayerProps
+	anchorsAt: ((pieRadius: number) => PieAnchor[]) | null
+	children: (pieRadius: number, labels: React.ReactNode) => React.ReactNode
+}) => {
+	const probe = anchorsAt ? anchorsAt(baseRadius) : NO_PIE_ANCHORS
+	const extents = useDataLabelExtents({ ...layer, anchors: probe })
+	const ratio = useSharedPieLabelFit(
+		pieLabelFitRatio({
+			probeRadius: baseRadius,
+			bounds,
+			labels: extents.flatMap((extent) => {
+				const anchor = probe[extent.index]
+				return anchor ? [{ center: anchor.origin, extent }] : []
+			}),
+		})
+	)
+	const pieRadius =
+		ratio < 1 ? Math.max(MIN_PIE_RADIUS_PX, baseRadius * ratio) : baseRadius
+	const anchors = !anchorsAt
+		? null
+		: pieRadius === baseRadius
+			? probe
+			: anchorsAt(pieRadius)
+	return (
+		<>
+			{children(
+				pieRadius,
+				anchors && <DataLabelsLayer {...layer} anchors={anchors} />
+			)}
+		</>
+	)
+}
 
 type BuildWedgesArgs = {
 	aggregation: Extract<Aggregation, { kind: "ok" }>
@@ -816,8 +897,8 @@ export const buildPieAnchors = ({
 	 *  included): with no pies to run across, every scope reads as the
 	 *  wedge order, so "First" is the first wedge from the arc start. */
 	labelPointsScope?: LabelPointsScope
-}): DataLabelAnchor[] => {
-	const anchors: DataLabelAnchor[] = []
+}): PieAnchor[] => {
+	const anchors: PieAnchor[] = []
 	// Every scope's series + rank per anchor: the layer-wide one fills the
 	// anchor's `series` / `rank`, and the whole map rides along so each
 	// composed label can be ranked by its OWN "Of each" choice.
@@ -972,6 +1053,7 @@ export const buildPieAnchors = ({
 				cx,
 				cy,
 				outwardAlign: outwardAlignmentFor(midAngle),
+				origin: center,
 				fieldPlacements: fieldPoints,
 				key: `${stack.category}|${slice.key}`,
 				series,

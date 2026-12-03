@@ -8,7 +8,7 @@ import {
 	type DataLabelsConfig,
 } from "../../../lib/channelConfig"
 import { getChartModeDef } from "../../../lib/chartMode"
-import { isBarModeId } from "../../../lib/chartModes/families"
+import { isBarModeId, isPieModeId } from "../../../lib/chartModes/families"
 import { comboMarksFields, dataLabelLayerFor } from "../../../lib/comboOverlay"
 import {
 	labelKeysFor,
@@ -132,6 +132,11 @@ export const computeDataLabelOverflow = ({
 		mapConfig
 	)
 	if (memoMode.canvas.coordFamily === "geo") return empty
+	// Pies fit their labels inside their own panel: the pie shrinks until
+	// every label is in view (`lib/pieLabelFit.ts`), on all four sides and
+	// from where each label really sits. A side margin here would only take
+	// that room away twice.
+	if (isPieModeId(memoMode.id)) return empty
 	// The chart's intervals, when they draw: labels at interval values,
 	// placed by the Placement pair like bar labels (`lib/intervalLabels.ts`).
 	const getType = (name: string) => effectiveType(dataset, name, overrides)

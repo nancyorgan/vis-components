@@ -104,6 +104,7 @@ import {
 	FacetPanel,
 	type SharedPanelRenderInputs,
 } from "./plotCanvas/FacetPanel"
+import { PieLabelFitProvider } from "./plotCanvas/PieLabelFitContext"
 import { StripHeaders } from "./plotCanvas/StripHeaders"
 import { measureScrollbarWidth } from "../../lib/scrollbarWidth"
 
@@ -1063,7 +1064,9 @@ export const PlotCanvas = ({
 			</defs>
 			{/* data-canvas-clip tells tests apart from a per-panel clip. */}
 			<g clipPath={`url(#${canvasClipId})`} data-canvas-clip>
-				{/* Per-panel marks + per-panel facet label */}
+				{/* Per-panel marks + per-panel facet label. Pies shrinking for
+				    their data labels shrink together (PieLabelFitProvider). */}
+				<PieLabelFitProvider>
 				{spec.panels.map((p) => (
 					// The x tick labels' angle the solver decided for this panel:
 					// its axis draws that, instead of deciding again.
@@ -1088,6 +1091,7 @@ export const PlotCanvas = ({
 						/>
 					</SolvedXTickAngleContext.Provider>
 				))}
+				</PieLabelFitProvider>
 				{/* Shared axis titles and facet header strips — drawn AFTER the
 				    panels so a title nudged into the plot area paints on top of
 				    the marks instead of behind opaque fills. SVG paints in

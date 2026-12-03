@@ -8,6 +8,7 @@ import {
 	type LabelPointsScope,
 } from "../../lib/channelConfig"
 import { resolveOutwardAlignment } from "../../lib/polarLabelAlignment"
+import type { LabelExtent } from "../../lib/pieLabelFit"
 import {
 	alignBoxToAnchorEdge,
 	estimateLabelInk,
@@ -111,7 +112,7 @@ import {
 import { rowHighlight, useLegendHighlight } from "../../store/useLegendHighlight"
 import { useCurrentDatasetView } from "../../store/useCurrentDatasetView"
 import { useFacetPanelKey } from "./plotCanvas/FacetPanelContext"
-import { measureLabelInk } from "./plotCanvas/measureText"
+import { measureLabelInk, measureMaxLabelWidth } from "./plotCanvas/measureText"
 
 /** A pre-computed label position. Renderers like BarPlot / AreaPlot
  * compute these from their aggregation slices so labels sit at slice
@@ -787,7 +788,8 @@ const renderLabels = (
  *   - Anchor-based: caller pre-computes `anchors` (slice centers, layer
  *     centroids, etc.) and the layer just renders them. Used by bars
  *     and areas so labels respect stack / group / overlay layout. */
-export const DataLabelsLayer = ({
+const useDataLabels = (
+	{
 	rows,
 	xScale,
 	yScale,
@@ -800,7 +802,11 @@ export const DataLabelsLayer = ({
 	positionFields,
 	intervals,
 	preferOpenSpace,
-}: Props) => {
+	}: Props,
+	/** Anchor path only: return the box each label covers INSTEAD of
+	 *  drawing them (`useDataLabelExtents`). */
+	measureOnly: boolean
+): React.ReactElement | LabelExtent[] | null => {
 	const encodings: DataLabelsEncodings = {
 		...emptyDataLabelsEncodings(),
 		...useAtomValue(renderDataLabelsEncodingsAtom),
@@ -1383,6 +1389,56 @@ export const DataLabelsLayer = ({
 		return filtered.map((b) => moved.get(b.key) ?? b)
 	}
 
+	// The box a drawn label covers — its text at the font's measured width
+	// (the estimate without a canvas), its text background when it draws
+	// one, turned by its text angle — as `renderLabels` paints it.
+	const extentOf = (b: RenderBox): LabelExtent => {
+		const own = b.ownField ?? null
+		const font = resolveFieldFont(cfg, own)
+		const w =
+			measureMaxLabelWidth(
+				[b.text],
+				font.fontFamily,
+				b.fontSize,
+				font.fontWeight,
+				font.italic
+			) || labelWidth(b)
+		const halfH = labelBlockHeight(b) / 2 + (b.frame?.y ?? 0)
+		const padX = b.frame?.x ?? 0
+		const textAnchor = alignmentAnchor(b.alignment ?? cfg.alignment)
+		const left =
+			(textAnchor === "start"
+				? b.cx
+				: textAnchor === "end"
+					? b.cx - w
+					: b.cx - w / 2) - padX
+		const right = left + w + padX * 2
+		const { textAngle } = resolveFieldLayout(cfg, own)
+		const rad = (textAngle * Math.PI) / 180
+		const cos = Math.cos(rad)
+		const sin = Math.sin(rad)
+		const extent: LabelExtent = {
+			index: b.index,
+			anchorX: b.anchorX,
+			anchorY: b.anchorY,
+			minX: Infinity,
+			maxX: -Infinity,
+			minY: Infinity,
+			maxY: -Infinity,
+		}
+		for (const x of [left, right]) {
+			for (const y of [b.cy - halfH, b.cy + halfH]) {
+				const rx = b.cx + (x - b.cx) * cos - (y - b.cy) * sin
+				const ry = b.cy + (x - b.cx) * sin + (y - b.cy) * cos
+				extent.minX = Math.min(extent.minX, rx)
+				extent.maxX = Math.max(extent.maxX, rx)
+				extent.minY = Math.min(extent.minY, ry)
+				extent.maxY = Math.max(extent.maxY, ry)
+			}
+		}
+		return extent
+	}
+
 	// --- Anchor-based path (bars/areas). --------------------------------
 	if (anchors) {
 		if (anchors.length === 0) return null
@@ -1503,6 +1559,7 @@ export const DataLabelsLayer = ({
 			})
 		})
 		const finalBoxes = selectAndSpread(renderBoxes)
+		if (measureOnly) return finalBoxes.map(extentOf)
 		const labels = renderLabels(finalBoxes, cfg, layerBg)
 		// Maps only: leader lines from each region's centroid (the raw anchor)
 		// to its label's box edge, drawn UNDER the labels. A label still on its
@@ -1835,4 +1892,22 @@ export const DataLabelsLayer = ({
 		})
 	})
 	return renderLabels(selectAndSpread(renderBoxes), cfg, layerBg)
+}
+
+export const DataLabelsLayer = (props: Props) => {
+	const drawn = useDataLabels(props, false)
+	return Array.isArray(drawn) ? null : drawn
+}
+
+const NO_EXTENTS: LabelExtent[] = []
+
+/** The box each label of an anchor-based layer covers, without drawing it:
+ *  what a renderer that sizes its marks around its labels (pies —
+ *  `lib/pieLabelFit.ts`) asks before it draws. Runs the same selection,
+ *  wrapping, alignment and overlap passes as the layer, so it is exactly
+ *  what `<DataLabelsLayer>` draws from the same props. Empty when the
+ *  layer draws nothing. */
+export const useDataLabelExtents = (props: Props): LabelExtent[] => {
+	const measured = useDataLabels(props, true)
+	return Array.isArray(measured) ? measured : NO_EXTENTS
 }

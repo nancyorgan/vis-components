@@ -175,6 +175,37 @@ strip leaves no gap. Compacted grids stay dense (or wrap-ragged,
 exactly like wrap mode's last row), so the per-cell math below is
 unchanged.
 
+### 2b. A pie makes room for its own data labels (2026-12-03)
+
+A pie draws at 45 % of the smaller side of its panel. A data label
+outside it — the default 100 % distance with the text hanging outward,
+or further out — ran off the panel and was cut at the canvas edge, and
+the only reserve was the cartesian one (half the widest label, left and
+right, as if the labels sat on the outermost points of an x axis).
+
+The labels now ask the pie, not the canvas (`lib/pieLabelFit.ts`,
+`FittedPies` in PiePlot):
+
+1. The Data Labels layer lays the labels out with the pie at its natural
+   radius and reports the box each one covers (`useDataLabelExtents` —
+   the same selection, wrapping, alignment, text background, text angle
+   and overlap passes it draws with, measured in the label's font).
+2. A label's anchor is the pie's center plus a multiple of the radius;
+   its text is the same pixels at any radius. So each edge of each box is
+   a line in the radius, and the largest radius that keeps every box in
+   the panel's plot rect (less 4 px) is solved directly
+   (`pieLabelFitRatio`).
+3. The pie and its labels draw at that radius. Labels that already fit
+   leave the pie exactly where it was.
+
+The pie stays centered and shrinks to nothing (a 4 px floor), like the
+plot beside any other oversized ask; "Wrap text" is how a long label
+takes less room. Panels of a faceted chart share the smallest ratio
+(`PieLabelFitProvider`), so small multiples stay one size and "Size
+panels by unit" keeps its proportions. Pie modes no longer take the
+cartesian left / right reserve (`computeDataLabelOverflow` returns
+nothing for them).
+
 ---
 
 ## 3. Alignment by construction
@@ -646,6 +677,22 @@ itself. Behavior:
   from-bottom companion behavior — that would require adding to
   `bottomGrow` and intertwine with x-title's bottom-grow path
   (deferred; existing behavior is generally usable).
+- **offsetX past the canvas edge** (2026-12-03): the title is anchored to
+  the plot — its left edge, middle or right edge, by alignment — plus the
+  offset, and is held on the canvas. The offset used to stop counting
+  where the text reached the edge: the number kept going and nothing
+  moved. Now the part the edge swallowed is asked for as room on that
+  side (`titleSidewaysPush`, in the same second solve as the facet-title
+  keep-in-view), so the plot ends up the set distance from the title —
+  the sideways twin of a push up. Only an anchor that room can move
+  asks: a left-aligned title pushed left follows the plot's left edge
+  one for one; a centered one follows by half, so it asks for twice the
+  shortfall; a title aligned to the FAR edge (right-aligned, pushed
+  left) just stops. A title too long for the figure with no offset asks
+  for nothing. The room is a soft reserve (§2): the plot shrinks to
+  nothing and then the push stops. With a side legend the title first
+  slides into the legend's band (`titleOverhang`), and asks only for
+  what is left.
 
 ### Y-title — left direction (away)
 
@@ -1491,5 +1538,5 @@ bottom (`extraBottomMargin`). Two things were loose:
   bottom reserve, so one pass settles it).
 
 Still outside the solver: the data-label reserve subtracts the cartesian
-base margin on its own (polar charts included) and is cached on a
-hand-kept input list. That is the remaining layout work.
+base margin on its own (radar included; pies fit their labels inside
+their panel, §2b) and is cached on a hand-kept input list. That is the remaining layout work.
