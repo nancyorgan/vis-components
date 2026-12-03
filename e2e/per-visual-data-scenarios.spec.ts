@@ -57,7 +57,14 @@ import {
  *  5. Leaving the editor right after adding a version keeps it.
  *  6. Empty trash asks about the data sets only the purged visuals used.
  *  7. A single row's Delete forever names the data set it left unused and
- *     moves it to the Data trash only when asked. */
+ *     moves it to the Data trash only when asked.
+ *  8. The offer accepted for a copy reshaped wide → long: the reshape is
+ *     made again over the new wide file, and the copy draws it long.
+ *  9. A hand edit of the reshaped copy's long table is not offered to the
+ *     original, which draws the wide table (a duplicate of the copy, the
+ *     control, is).
+ * 10. Applying a reshape is never offered; the original keeps its wide
+ *     version alone. */
 
 const FILE_D = csv("harvest-d.csv", "fruit,count\nNectarine,61\nOlive,72\nPapaya,83\n")
 const D_LABELS = ["Nectarine", "Olive", "Papaya"]
@@ -865,6 +872,316 @@ test("7. Delete forever names the data set it left unused and moves it to the Da
 		await expect(dataTrash.locator("li").filter({ hasText: DATA })).toHaveCount(1)
 		await page.keyboard.press("Escape")
 		await expect(dataTrash).toHaveCount(0)
+	})
+
+	checkErrors()
+})
+
+// --- 8–10. A copy reshaped wide → long ---------------------------------------
+
+/** Wide: a column per year. The second file has the same columns, other
+ *  fruit, and numbers an order of magnitude apart. */
+const WIDE_A_ROWS = [
+	["Apple", "12", "15"],
+	["Banana", "18", "21"],
+	["Cherry", "25", "28"],
+]
+const WIDE_B_ROWS = [
+	["Durian", "410", "415"],
+	["Elderberry", "520", "525"],
+	["Fig", "630", "635"],
+	["Guava", "740", "745"],
+]
+const WIDE_HEADERS = ["fruit", "2023", "2024"]
+const wideCsv = (name: string, rows: string[][]) =>
+	csv(name, `${WIDE_HEADERS.join(",")}\n${rows.map((r) => r.join(",")).join("\n")}\n`)
+const WIDE_A = wideCsv("yields-wide-a.csv", WIDE_A_ROWS)
+const WIDE_B = wideCsv("yields-wide-b.csv", WIDE_B_ROWS)
+
+/** The reshape the copy is given: fruit kept, 2023 and 2024 combined into
+ *  year / tons. */
+const LONG_HEADERS = ["fruit", "year", "tons"]
+const melted = (rows: string[][]) =>
+	rows.flatMap(([fruit, y2023, y2024]) => [
+		[fruit, "2023", y2023],
+		[fruit, "2024", y2024],
+	])
+/** How the version list names a version a reshape made (by hand or
+ *  re-done over new data). */
+const RESHAPED_ENTRY = "reshaped (wide → long)"
+
+const encodingField = (v: StoredVisual | undefined, channel: string): string | undefined =>
+	(v as { encodings?: Record<string, { field?: string } | undefined> } | undefined)?.encodings?.[
+		channel
+	]?.field
+
+/** The tray's data table (its header ends with the "+" new-variable
+ *  column). */
+const trayTable = (page: Page) =>
+	page.locator("table").filter({ has: page.getByRole("button", { name: "New derived variable" }) })
+
+const expandTray = async (page: Page) => {
+	const expand = page.getByRole("button", { name: "Expand", exact: true })
+	if (await expand.isVisible()) await expand.click()
+	await expect(page.getByRole("button", { name: "New derived variable" })).toBeVisible()
+}
+
+/** The tray's table reads exactly `headers` and `rows`, in order. */
+const expectTrayTable = async (page: Page, headers: string[], rows: string[][]) => {
+	await expandTray(page)
+	const table = trayTable(page)
+	await expect(table.locator("thead th")).toHaveText([...headers, "+"])
+	await expect
+		.poll(
+			() =>
+				table.locator("tbody tr").evaluateAll((trs) =>
+					trs.map((tr) =>
+						// The last cell is the filler under "+".
+						Array.from(tr.querySelectorAll("td"))
+							.slice(0, -1)
+							.map((td) => td.textContent?.trim() ?? "")
+					)
+				),
+			{ message: "the data table's rows", timeout: 20_000 }
+		)
+		.toEqual(rows)
+}
+
+/** The sidebar's "N rows · N fields · vX of Y" line. */
+const dataSummary = (page: Page, text: string) => page.getByText(new RegExp(`^${text} ·`))
+
+/** One titled block of the Reshape panel ("ID columns", "Combine"). */
+const reshapeGroup = (panel: Locator, title: string) =>
+	panel
+		.locator(".vc-divider-group")
+		.filter({ has: panel.page().locator(".vc-group-header", { hasText: new RegExp(`^${title}$`) }) })
+
+/** Edit one cell of the open visual's version shown and save it as a new
+ *  version. */
+const editCell = async (page: Page, from: string, to: string) => {
+	await page.locator('button[data-tip="edit-data"]').click()
+	const editor = page.getByRole("dialog", { name: "Edit data" })
+	await expect(editor).toBeVisible()
+	await editor.getByRole("gridcell").filter({ hasText: new RegExp(`^${from}$`) }).dblclick()
+	const cell = editor.getByLabel("Cell value")
+	await cell.fill(to)
+	await cell.press("Enter")
+	await expect(editor.getByRole("status")).toContainText("1 cell changed")
+	await editor.getByRole("button", { name: "Save new version", exact: true }).click()
+	await expect(editor).toHaveCount(0)
+}
+
+/** The original on the wide file A (fruit on X, 2023 as length) and its
+ *  duplicate, reshaped wide → long in the tray and re-encoded on the long
+ *  columns (fruit on X, tons as length, year as color). Asserts on the way
+ *  that applying the reshape puts up no offer. Leaves the copy open. */
+const makeReshapedCopy = async (
+	page: Page,
+	orig: string
+): Promise<{ origId: string; copyId: string }> => {
+	const copy = `${orig} (copy)`
+	let origId = ""
+	let copyId = ""
+
+	await test.step("the original draws the wide table; its duplicate starts on it too", async () => {
+		origId = await makeVisual(page, orig, WIDE_A, A_LABELS, B_LABELS, "2023")
+		copyId = await duplicateInLibrary(page, orig)
+		await openFromLibrary(page, copy, copyId)
+		await expect(badge(page)).toContainText("v1 of 1")
+		await expectChartDraws(page, A_LABELS, B_LABELS)
+		await expectTrayTable(page, WIDE_HEADERS, WIDE_A_ROWS)
+	})
+
+	await test.step("the copy is reshaped wide → long: a version of its own, never offered", async () => {
+		await page.locator('button[data-tip="reshape-data"]').click()
+		const panel = page
+			.locator(".vc-option-panel")
+			.filter({ has: page.getByRole("button", { name: "Apply reshape", exact: true }) })
+		await expect(panel).toBeVisible()
+		await expect(panel).toContainText("Reshaping adds a new version to this visualization.")
+		await reshapeGroup(panel, "ID columns").getByRole("checkbox", { name: "fruit", exact: true }).check()
+		const combine = reshapeGroup(panel, "Combine")
+		await combine.getByRole("checkbox", { name: "2023", exact: true }).check()
+		await combine.getByRole("checkbox", { name: "2024", exact: true }).check()
+		await panel.getByLabel("Combined variable name", { exact: true }).fill("year")
+		await panel.getByLabel("Value variable name", { exact: true }).fill("tons")
+		await expect(panel).toContainText("3 rows × 3 columns → 6 rows × 3 columns.")
+		await panel.getByRole("button", { name: "Apply reshape", exact: true }).click()
+		await expect(panel).toHaveCount(0)
+		await expect(badge(page)).toContainText("v2 of 2 · latest")
+		// A reshape is never offered (APPLICATION.md §2.1b, §2.4). Nothing
+		// offers asynchronously: an offer is put up in the same update that
+		// lands the version, so with the version drawn it would be up by now.
+		await expect(offerDialog(page)).toHaveCount(0)
+		await expectVersionList(page, [WIDE_A.name, RESHAPED_ENTRY])
+		await expectTrayTable(page, LONG_HEADERS, melted(WIDE_A_ROWS))
+		await expect(dataSummary(page, "6 rows · 3 fields · v2 of 2")).toBeVisible()
+		await waitForStored(page, copy, listLength(2), "the copy's reshaped version")
+	})
+
+	await test.step("the copy's encodings move onto the long columns", async () => {
+		const enc = encodings(page)
+		await enc.getByLabel("Length", { exact: true }).selectOption("tons")
+		await enc.getByLabel("Color", { exact: true }).selectOption("year")
+		await expectChartDraws(page, A_LABELS, B_LABELS)
+		await waitForStored(
+			page,
+			copy,
+			(v) =>
+				encodingField(v, "x") === "fruit" &&
+				encodingField(v, "length") === "tons" &&
+				encodingField(v, "hue") === "year",
+			"the copy's long encodings"
+		)
+	})
+
+	return { origId, copyId }
+}
+
+test("8. accepting the offer re-does a reshaped copy's reshape over the new wide file", async ({
+	page,
+}) => {
+	test.setTimeout(300_000)
+	const checkErrors = trackErrors(page)
+	const ORIG = "Wide original"
+	const COPY = `${ORIG} (copy)`
+
+	const { origId, copyId } = await makeReshapedCopy(page, ORIG)
+
+	await test.step("the second wide file into the original, accepted for the copy (“Will re-apply”)", async () => {
+		await openFromLibrary(page, ORIG, origId)
+		await expect(badge(page)).toContainText("v1 of 1")
+		await expectChartDraws(page, A_LABELS, B_LABELS)
+		await uploadAsVersion(page, WIDE_B)
+		await expect(offerDialog(page)).toBeVisible()
+		note("offer row for the reshaped copy", await offerItem(page, COPY).innerText())
+		await expect(offerItem(page, COPY)).toContainText("Will re-apply: reshape (wide → long).")
+		await acceptOffer(page, [COPY])
+		await expect(badge(page)).toContainText("v2 of 2 · latest")
+		await waitForStored(page, ORIG, listLength(2), "the original's two wide versions")
+		await waitForStored(page, COPY, listLength(4), "the copy's accepted file and its re-done reshape")
+	})
+
+	await test.step("the original holds the two wide versions and draws the new one, unreshaped", async () => {
+		await expectVersionList(page, [WIDE_A.name, WIDE_B.name])
+		await expectChartDraws(page, B_LABELS, A_LABELS)
+		await expectTrayTable(page, WIDE_HEADERS, WIDE_B_ROWS)
+		await expect(dataSummary(page, "4 rows · 3 fields · v2 of 2")).toBeVisible()
+		await expect(encodings(page).getByLabel("Length", { exact: true })).toHaveValue("2023")
+	})
+
+	await test.step("the copy gained the raw file and a re-reshaped version, and draws it long", async () => {
+		const orig = await storedOrFail(page, ORIG)
+		const copy = await storedOrFail(page, COPY)
+		note(
+			"stored lists after accept",
+			`original=${JSON.stringify(orig.dataVersionIds)} copy=${JSON.stringify(copy.dataVersionIds)} copy pick=${JSON.stringify(copy.dataVersionId)}`
+		)
+		// One stored copy of each wide file, on both lists; the two reshaped
+		// versions are the copy's alone. The copy follows its newest entry.
+		expect(copy.dataVersionIds?.[0]).toBe(orig.dataVersionIds?.[0])
+		expect(copy.dataVersionIds?.[2]).toBe(orig.dataVersionIds?.[1])
+		expect(orig.dataVersionIds).not.toContain(copy.dataVersionIds?.[1])
+		expect(orig.dataVersionIds).not.toContain(copy.dataVersionIds?.[3])
+		expect(copy.dataVersionId ?? null).toBeNull()
+
+		await openFromLibrary(page, COPY, copyId)
+		await expect(badge(page)).toContainText("v4 of 4 · latest")
+		await expect(badge(page)).not.toHaveClass(/amber/)
+		await expectVersionList(page, [WIDE_A.name, RESHAPED_ENTRY, WIDE_B.name, RESHAPED_ENTRY])
+		await expectTrayTable(page, LONG_HEADERS, melted(WIDE_B_ROWS))
+		await expect(dataSummary(page, "8 rows · 3 fields · v4 of 4")).toBeVisible()
+		// Its encodings survived the new data and still draw.
+		const enc = encodings(page)
+		await expect(enc.getByLabel("X position", { exact: true })).toHaveValue("fruit")
+		await expect(enc.getByLabel("Length", { exact: true })).toHaveValue("tons")
+		await expect(enc.getByLabel("Color", { exact: true })).toHaveValue("year")
+		await expectChartDraws(page, B_LABELS, A_LABELS)
+	})
+
+	checkErrors()
+})
+
+test("9. a hand edit of a reshaped copy's long table is not offered to the original on the wide table", async ({
+	page,
+}) => {
+	test.setTimeout(300_000)
+	const checkErrors = trackErrors(page)
+	const ORIG = "Long edit original"
+	const COPY = `${ORIG} (copy)`
+	const TWIN = `${COPY} (copy)`
+
+	const { origId, copyId } = await makeReshapedCopy(page, ORIG)
+	const editedOnce = melted(WIDE_A_ROWS).map((r) => (r[2] === "12" ? [r[0], r[1], "99"] : r))
+
+	await test.step("a cell of the copy's long table edited: no offer, the original can't take it", async () => {
+		await editCell(page, "12", "99")
+		await expect(badge(page)).toContainText("v3 of 3 · latest")
+		// The only other visual draws the wide import; a long-shaped edit
+		// starts from the reshape, which its chain doesn't have, so nobody
+		// qualifies and no dialog is shown (an offer would be up by now: it is
+		// set as the Edit dialog closes).
+		await expect(offerDialog(page)).toHaveCount(0)
+		await expectVersionList(page, [WIDE_A.name, RESHAPED_ENTRY, "edited by hand"])
+		await expectTrayTable(page, LONG_HEADERS, editedOnce)
+		await waitForStored(page, COPY, listLength(3), "the copy's hand-edited version")
+	})
+
+	await test.step("the original is untouched: its one wide version", async () => {
+		const orig = await storedOrFail(page, ORIG)
+		expect(orig.dataVersionIds?.length ?? 1).toBe(1)
+		await openFromLibrary(page, ORIG, origId)
+		await expect(badge(page)).toContainText("v1 of 1")
+		await expectVersionList(page, [WIDE_A.name])
+		await expectTrayTable(page, WIDE_HEADERS, WIDE_A_ROWS)
+		await expectChartDraws(page, A_LABELS, B_LABELS)
+	})
+
+	await test.step("control: a duplicate of the copy IS offered the next edit; the original still is not", async () => {
+		await duplicateInLibrary(page, COPY)
+		await openFromLibrary(page, COPY, copyId)
+		await expect(badge(page)).toContainText("v3 of 3 · latest")
+		await editCell(page, "15", "77")
+		await expect(badge(page)).toContainText("v4 of 4 · latest")
+		await expect(offerDialog(page)).toBeVisible()
+		note("offer after the second long edit", await offerDialog(page).innerText())
+		await expect(offerDialog(page)).toContainText(
+			"1 other visualization uses data from “yields-wide-a”."
+		)
+		await expect(offerItem(page, TWIN)).toContainText("on the version you edited")
+		await expect(offerItem(page, ORIG)).toHaveCount(0)
+		await declineOffer(page, [TWIN])
+	})
+
+	checkErrors()
+})
+
+test("10. applying a reshape is never offered; the original keeps its wide version alone", async ({
+	page,
+}) => {
+	test.setTimeout(240_000)
+	const checkErrors = trackErrors(page)
+	const ORIG = "Reshape quiet original"
+	const COPY = `${ORIG} (copy)`
+
+	// The no-offer check is made right after Apply, inside the setup.
+	const { origId } = await makeReshapedCopy(page, ORIG)
+
+	await test.step("the reshaped version joined the copy's list only", async () => {
+		const orig = await storedOrFail(page, ORIG)
+		const copy = await storedOrFail(page, COPY)
+		expect(orig.dataVersionIds?.length ?? 1).toBe(1)
+		expect(copy.dataVersionIds).toHaveLength(2)
+		expect(copy.datasetId).toBe(orig.datasetId)
+		expect(orig.dataVersionIds ?? []).not.toContain(copy.dataVersionIds?.[1])
+
+		await openFromLibrary(page, ORIG, origId)
+		await expect(badge(page)).toContainText("v1 of 1")
+		await expect(offerDialog(page)).toHaveCount(0)
+		await expectVersionList(page, [WIDE_A.name])
+		await expectTrayTable(page, WIDE_HEADERS, WIDE_A_ROWS)
+		await expect(encodings(page).getByLabel("Length", { exact: true })).toHaveValue("2023")
+		await expectChartDraws(page, A_LABELS, B_LABELS)
 	})
 
 	checkErrors()

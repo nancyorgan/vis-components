@@ -200,15 +200,16 @@ export const listLength = (n: number) => (v: StoredVisual | undefined) =>
 
 export const encodings = (page: Page) => page.locator('[id="aside-section-encodings"]')
 
-/** A new visual made from `file` (fruit on X, count as length), named
- *  `name` and saved; the chart draws `labels` and none of `hidden`.
- *  Resolves to its id. */
+/** A new visual made from `file` (fruit on X, `lengthField` — count unless
+ *  given — as length), named `name` and saved; the chart draws `labels`
+ *  and none of `hidden`. Resolves to its id. */
 export const makeVisual = async (
 	page: Page,
 	name: string,
 	file: CsvFile,
 	labels: string[],
-	hidden: string[] = []
+	hidden: string[] = [],
+	lengthField = "count"
 ): Promise<string> => {
 	await page.goto("/editor/new", { waitUntil: "domcontentloaded" })
 	const fileInput = page.locator('input[type="file"][accept*="csv"]')
@@ -217,7 +218,7 @@ export const makeVisual = async (
 
 	const enc = encodings(page)
 	await enc.getByLabel("X position", { exact: true }).selectOption("fruit")
-	await enc.getByLabel("Length", { exact: true }).selectOption("count")
+	await enc.getByLabel("Length", { exact: true }).selectOption(lengthField)
 	await expectChartDraws(page, labels, hidden)
 
 	await page.getByLabel("Visualization title").fill(name)
