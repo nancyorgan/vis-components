@@ -96,7 +96,11 @@ export const PalettePickerButton = ({
 						onBlur={closeIfFocusLeft}
 						onKeyDown={closeOnEscape}
 						aria-label={`Use ${c}`}
-						className={`h-5 w-5 flex-shrink-0 rounded ${
+						// The faint translucent border sits over the swatch's own
+						// color: invisible on a saturated swatch, but it gives a
+						// white (or popover-colored) one an edge, so it doesn't
+						// read as a gap in the palette.
+						className={`h-5 w-5 flex-shrink-0 rounded border border-stone-900/15 dark:border-white/20 ${
 							isCurrent
 								? "ring-1 ring-stone-900 dark:ring-white"
 								: ""
