@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
-import { SYSTEM_LIGHT_THEME, themeOf } from "../../../chartBuilder/lib/systemThemes"
+import { LIGHT_THEME_BASE } from "../../../chartBuilder/lib/systemThemes"
 import type { Theme } from "../../../chartBuilder/lib/types"
 
 import { LegendSection } from "./LegendSection"
@@ -9,7 +9,9 @@ import type { ThemeSetter } from "./types"
 
 afterEach(cleanup)
 
-const THEME: Theme = themeOf(SYSTEM_LIGHT_THEME)
+// The neutral base, not System (Light): that one ships a legend background
+// and border, and these tests start from a legend with neither.
+const THEME: Theme = LIGHT_THEME_BASE
 
 const mount = (theme: Theme = THEME) => {
 	const set = vi.fn() as unknown as ThemeSetter

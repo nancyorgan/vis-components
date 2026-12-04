@@ -49,8 +49,10 @@ const LIGHT_CATEGORICAL_PALETTES: SavedCategoricalPalette[] = [
 			"#083B4D",
 			"#B0B0B0",
 			"#D1D1D1",
+			"#FFFFFF",
+			"#000000",
 		],
-		patternInks: CATEGORICAL_INKS,
+		patternInks: [...CATEGORICAL_INKS, "#D6D6D6", "#676767"],
 	},
 	{
 		id: "cat-mohtmuv1-dcxj",
@@ -70,14 +72,44 @@ const LIGHT_CATEGORICAL_PALETTES: SavedCategoricalPalette[] = [
 		colors: [...TINT_COLORS, "#efefef"],
 		patternInks: [...TINT_INKS, "#dedede"],
 	},
+	// Light theme only (Nancy's "Test Theme", 2026-12-04).
+	{
+		id: "cat-mw3szbe8-fsib",
+		name: "Data Vis for People of All Ages",
+		colors: [
+			"#02A976",
+			"#FEC91F",
+			"#FF5E26",
+			"#BA0133",
+			"#A198FF",
+			"#FFAAAB",
+			"#59B2DD",
+			"#79E7BA",
+			"#0050C3",
+		],
+		patternInks: [
+			"#74ECCE",
+			"#F9DEA4",
+			"#FBB67E",
+			"#EB5D83",
+			"#BEB9EA",
+			"#E77F80",
+			"#9FD5F0",
+			"#C9EEDF",
+			"#6292D6",
+		],
+	},
 ]
 
 /** Dark-theme swatches: cream (`#FEFFF0`) and its pattern ink replace the
- *  navy sixth swatch in every palette, and the pale tints are the text
- *  palette. Same ids as the light list, so palette picks survive a
+ *  navy sixth swatch in every palette, the main palette ends on white and
+ *  the navy background where the light one ends on white and black, and the
+ *  pale tints are the text palette. Same ids as the light list, so palette picks survive a
  *  light↔dark switch. */
 const CREAM = "#FEFFF0"
 const CREAM_INK = "#eaecc5"
+/** The dark theme's navy chart background. */
+const DARK_BG = "#040038"
 
 const DARK_CATEGORICAL_PALETTES: SavedCategoricalPalette[] = [
 	{
@@ -92,8 +124,14 @@ const DARK_CATEGORICAL_PALETTES: SavedCategoricalPalette[] = [
 			CREAM,
 			"#B0B0B0",
 			"#D1D1D1",
+			"#FFFFFF",
+			DARK_BG,
 		],
-		patternInks: CATEGORICAL_INKS.map((ink, i) => (i === 5 ? CREAM_INK : ink)),
+		patternInks: [
+			...CATEGORICAL_INKS.map((ink, i) => (i === 5 ? CREAM_INK : ink)),
+			"#DDDDDD",
+			"#8380A6",
+		],
 	},
 	{
 		id: "cat-mqphdwv2-255y",
@@ -159,7 +197,7 @@ const QUICKSAND = "'Quicksand', system-ui, sans-serif"
  * The system themes' optional styling lives in `SYSTEM_THEME_STYLE`. */
 export const LIGHT_THEME_BASE: Theme = {
 	defaultFill: "#EF476F",
-	defaultRadius: 9,
+	defaultRadius: 6,
 	defaultOpacity: 1,
 	defaultShape: 0,
 	outlineColor: "#ffffff",
@@ -213,9 +251,9 @@ export const LIGHT_THEME_BASE: Theme = {
 	dataLabelsItalic: false,
 	dataLabelsUnderline: false,
 	distributionOverlayStroke: "#000000",
-	distributionOverlayFill: "#DBDBDB",
+	distributionOverlayFill: "#E0E0E0",
 	regressionStroke: "#000000",
-	regressionCiFill: "#DBDBDB",
+	regressionCiFill: "#E0E0E0",
 	connectionThickness: 2,
 	connectionColor: "#000000",
 	lengthMin: 4,
@@ -292,7 +330,6 @@ export const LIGHT_THEME_BASE: Theme = {
  * background: near-white text, ticks, connections and overlays, the dark
  * palette variants, and navy pattern ink / legend swatches. */
 const DARK_INK = "#FAFAFA"
-const DARK_BG = "#040038"
 
 const DARK_THEME_BASE: Theme = {
 	...LIGHT_THEME_BASE,
@@ -368,6 +405,23 @@ const SYSTEM_THEME_STYLE: Partial<Theme> = {
 	dataTableCaptionFontSize: 10,
 }
 
+/** Styling only System (Light) ships with (lifted from Nancy's "Test
+ * Theme", 2026-12-04): a white, rounded, gray-bordered legend box, the
+ * no-data map colors, and the panel border settings. Kept out of
+ * `SYSTEM_THEME_STYLE` because the dark theme shares that, and out of
+ * `LIGHT_THEME_BASE` because a white legend background in the backfill
+ * floor would be frozen into sparse dark themes. */
+const LIGHT_THEME_STYLE: Partial<Theme> = {
+	legendBackgroundColor: "#ffffff",
+	legendShowBorder: true,
+	legendBorderColor: "#E0E0E0",
+	legendBorderRadius: 5,
+	mapNoDataFill: "#E0E0E0",
+	mapNoDataPatternInk: "#B7B7B7",
+	panelBorderEnabled: false,
+	panelBorderColor: "#000000",
+}
+
 export const SYSTEM_LIGHT_THEME: SavedTheme = {
 	id: "system-light",
 	name: "System (Light)",
@@ -375,6 +429,7 @@ export const SYSTEM_LIGHT_THEME: SavedTheme = {
 	managed: true,
 	...LIGHT_THEME_BASE,
 	...SYSTEM_THEME_STYLE,
+	...LIGHT_THEME_STYLE,
 }
 
 /** Dark overrides of `SYSTEM_THEME_STYLE`: every ink that is black in the

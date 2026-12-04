@@ -41,6 +41,10 @@ import { ScatterPlot } from "./ScatterPlot"
 
 const DATASET_ID = "ds-pattern-dash"
 
+// The default line color (black) is a swatch of the system palette with its
+// own paired ink; tests of the default-ink fallback recolor the lines.
+const OFF_PALETTE = { north: "#13579b", south: "#13579b" }
+
 // `status` varies WITHIN each region's line (months 1–2 known, 3–4
 // projected) — the known-vs-forecast shape the pattern channel must split
 // each polyline over.
@@ -304,7 +308,8 @@ describe("Pattern channel drives connection-line dash (scatter/line chart)", () 
 
 	it("gap color falls back to the default pattern ink (never the invisible background)", () => {
 		const container = mount({
-			connection: { defaultDashPattern: "dashed" },
+			// Lines in a color no theme palette holds, so no paired ink applies.
+			connection: { defaultDashPattern: "dashed", lineColors: OFF_PALETTE },
 			configs: { defaultPatternInk: "#123456" },
 		})
 		const underlays = polylines(container).filter((p) => dashOf(p) === null)
@@ -381,6 +386,8 @@ describe("Pattern channel drives connection-line dash (scatter/line chart)", () 
 				defaultDashPattern: "blank",
 				dashGapFill: true,
 				dashRange: { enabled: true, min: "2", max: null },
+				// Lines in a color no theme palette holds, so no paired ink applies.
+				lineColors: OFF_PALETTE,
 			},
 			configs: { defaultPatternInk: "#123456" },
 		})
