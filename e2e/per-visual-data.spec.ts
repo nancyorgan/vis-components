@@ -426,7 +426,9 @@ test("a hand edit is the visual's own version, and a declined offer changes noth
 		await goToDataTab(page)
 		const rows = page.getByTestId("data-table").locator("tr[data-dataset-id]")
 		await expect(rows.filter({ hasText: "harvest-a" })).toHaveCount(1)
-		await expect(rows.filter({ hasText: "edited" })).toHaveCount(0)
+		// By name: the stock examples ship a data set of their own called
+		// "play-survey (edited)", so a bare "edited" matches that one.
+		await expect(rows.filter({ hasText: "harvest-a (edited)" })).toHaveCount(0)
 	})
 
 	await test.step("the original is unchanged", async () => {
