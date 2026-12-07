@@ -23,6 +23,7 @@ import { estimateLongestLineWidth } from "../../lib/estimateMargins"
 import { format as d3Format } from "d3-format"
 
 import { evenlySpacedTimeTicks, pinnedAxisTicks } from "../../lib/evenTicks"
+import { labelledTickFlags } from "../../lib/tickLabelEvery"
 import {
 	buildTickFormatter,
 	buildReplacedTickFormatter,
@@ -344,7 +345,14 @@ export const Axis = ({
 
 	// `value` is what the label shows — the category text or the number (a
 	// mirrored axis's magnitude) — and what the tick-label color rules test.
-	const ticks: Array<{ pos: number; label: string; value: unknown }> = (() => {
+	// `labelled: false` marks a tick "Label every N ticks" left bare: its
+	// mark draws, its label doesn't.
+	const ticks: Array<{
+		pos: number
+		label: string
+		value: unknown
+		labelled?: boolean
+	}> = (() => {
 		const s = scale as unknown as {
 			ticks?: (count: number) => unknown[]
 			tickFormat?: (count: number) => (v: unknown) => string
@@ -402,8 +410,9 @@ export const Axis = ({
 								: {}),
 						})
 			const seen = new Set<string>()
-			return sorted
+			const drawn = sorted
 				.map((v) => ({
+					raw: v,
 					pos: (scale as unknown as (x: unknown) => number)(v),
 					label: fmt(toMagnitude(v)),
 					value: toMagnitude(v),
@@ -414,6 +423,18 @@ export const Axis = ({
 					seen.add(key)
 					return true
 				})
+			// "Label every N ticks": every tick keeps its mark, every Nth its
+			// label.
+			const labelled = labelledTickFlags(
+				drawn.map((t) => t.raw),
+				config?.tickLabelEvery
+			)
+			return drawn.map(({ pos, label, value }, i) => ({
+				pos,
+				label,
+				value,
+				labelled: labelled[i],
+			}))
 		}
 		// Honor the explicit "no ticks" request before doing any tick-list
 		// construction. Without this short-circuit, `ticks(0)` against a band
@@ -470,6 +491,37 @@ export const Axis = ({
 	// A spine moved to a zero crossing leaves the ticks anchored at the edge,
 	// where there's no spine stroke to clear.
 	const tickSpineInset = spinePosition === undefined ? spine.thickness / 2 : 0
+	// A tick mark at the very start or end of the spine is centered on the
+	// spine's end, so half its width hangs past it — and because the mark
+	// starts just outside the spine (above), that overhang leaves a notch
+	// at the corner. The spine runs half a tick width further at an end
+	// that carries a tick mark, squaring the corner off. Only while the
+	// spine sits at the plot edge: moved to a zero crossing, the tick marks
+	// don't touch it.
+	const spineLine = (() => {
+		const marksTouchSpine =
+			showTicksAndLabels &&
+			spinePosition === undefined &&
+			tick.thickness > 0 &&
+			tick.length > 0
+		if (!marksTouchSpine) return axisLine
+		const half = tick.thickness / 2
+		const at = (end: number) => ticks.some((t) => Math.abs(t.pos - end) < 0.5)
+		// Extend AWAY from the spine's middle, whichever way the range runs.
+		const grow = (end: number, other: number) =>
+			at(end) ? end + Math.sign(end - other) * half : end
+		return isX
+			? {
+					...axisLine,
+					x1: grow(axisLine.x1, axisLine.x2),
+					x2: grow(axisLine.x2, axisLine.x1),
+				}
+			: {
+					...axisLine,
+					y1: grow(axisLine.y1, axisLine.y2),
+					y2: grow(axisLine.y2, axisLine.y1),
+				}
+	})()
 	// "Wrap text": fold long tick labels into multi-line blocks. X labels
 	// wrap to their per-tick slot width; y labels to the fixed max width.
 	// PlotCanvas pre-wraps the panel-input labels the same way, so the
@@ -477,9 +529,10 @@ export const Axis = ({
 	const wrapEnabled = config?.wrapTickLabels === true
 	// Per-tick slot width — the wrap budget for x labels, and (when wrapping)
 	// the shared alignment frame every x label aligns within (below).
+	const labelledCount = ticks.filter((t) => t.labelled !== false).length
 	const xSlotPx =
-		ticks.length > 0
-			? ((inner.x1 - inner.x0) / ticks.length) * TICK_WRAP_SLOT_FRACTION
+		labelledCount > 0
+			? ((inner.x1 - inner.x0) / labelledCount) * TICK_WRAP_SLOT_FRACTION
 			: 0
 	const wrappedTicks = (() => {
 		if (!wrapEnabled || ticks.length === 0) return ticks
@@ -494,6 +547,10 @@ export const Axis = ({
 			),
 		}))
 	})()
+	// The ticks that carry a label: all of them unless "Label every N ticks"
+	// thinned a continuous axis. Label drawing and label measuring read
+	// this; tick marks keep reading `wrappedTicks`.
+	const labelTicks = wrappedTicks.filter((t) => t.labelled !== false)
 	// Categorical x-axis labels rotate on their own when neighboring labels
 	// would collide — long category names don't overlap without the user
 	// having to set tickLabelAngle. Inside the canvas that decision is the
@@ -551,7 +608,7 @@ export const Axis = ({
 		? wrapEnabled && effectiveLabelAngle === 0
 			? xSlotPx
 			: 0
-		: wrappedTicks.reduce(
+		: labelTicks.reduce(
 				(w, t) => Math.max(w, estimateLongestLineWidth(t.label, tickFontSize)),
 				0
 			)
@@ -717,14 +774,14 @@ export const Axis = ({
 				 *  outer panel show a spine. */}
 				{layer !== "back" && spine.thickness > 0 && (
 					<line
-						{...axisLine}
+						{...spineLine}
 						stroke={spine.color}
 						strokeWidth={spine.thickness}
 					/>
 				)}
 				{drawFront && (
 					<>
-						{wrappedTicks.map((t, i) => {
+						{labelTicks.map((t, i) => {
 							const [x, y] = isX ? [t.pos, edgeY] : [edgeX, t.pos]
 							const labelAngle = effectiveLabelAngle
 							const rotated = labelAngle !== 0
@@ -900,7 +957,7 @@ export const Axis = ({
 								// Wrapped labels count their WIDEST LINE — the rendered
 								// bounding box of stacked tspans is the widest line, not
 								// the joined string.
-								const longestLabelChars = wrappedTicks.reduce(
+								const longestLabelChars = labelTicks.reduce(
 									(max, t) =>
 										t.label
 											.split("\n")

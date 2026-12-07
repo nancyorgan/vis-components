@@ -4895,6 +4895,8 @@ row**: a plain divider has at least two rows of settings on each side.
 - One exception, kept on purpose: the color rules keep the line above
   "+ Add color rule" (and "+ Add text color rule") even before a rule
   exists, where the link is the block's only row.
+- A second, asked for: an axis's **Label every tick** checkbox keeps
+  the line above it while it is the block's only row (checked).
 
 `e2e/sweep/dividers.sweep.ts` checks this in the browser: on every panel
 of every sample chart it changes every setting and, after each change,
@@ -5127,6 +5129,22 @@ while the intervals draw (not while a pair is still missing a side).
   labels along the 12 o'clock spoke, and the rings and spokes stay put.
   X and Y each carry their own reset link, shown only while that value
   is non-zero; resetting one keeps the other's nudge.
+- **Label every tick** (end of Tick labels, after Adjust position,
+  behind a divider) — a checkbox, checked by default, on a continuous
+  (quantitative / temporal) x or y axis. Unchecked, a **Label every N
+  ticks** number (2 and up, starting at 2) appears: every tick mark
+  still draws and only every Nth tick keeps its label, so an axis can
+  show more ticks than labels. Stored as `tickLabelEvery` (absent =
+  every tick); checking the box again clears it, which is why the
+  number has no reset link. Which ticks keep their label
+  (`lib/tickLabelEvery.ts`): evenly spaced numbers count from ZERO, so
+  the labels land on round values (ticks 5 apart, every 2nd → 0, 10,
+  20, wherever the axis starts); dates, and ticks made uneven by Custom
+  breaks, count from the first tick. The layout reserves room for the
+  labelled ticks only, and wrapped x labels share the width among them.
+  Not offered on categorical or histogram axes (their "Tick every" /
+  "Label every" thins ticks and labels together) or on the radar R axis
+  (its rings already count apart from its labels, under Gridlines).
 - **Angle** (Tick labels) — tick label rotation in degrees. Blank =
   auto: a categorical / ordinal x-axis rotates its labels to -45° when
   two NEIGHBORING labels would collide (half of each label's measured

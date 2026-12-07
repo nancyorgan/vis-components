@@ -167,6 +167,7 @@ export const AxisOptionsPanel = ({ channel }: Props) => {
 			configs[channel]?.jitterOverlappingOnly,
 			undefined
 		),
+		tickLabelEvery: (configs[channel]?.tickLabelEvery ?? 1) > 1,
 		offset:
 			valueChanged(configs[channel]?.offset, undefined) ||
 			valueChanged(configs[channel]?.offsetX, undefined) ||
@@ -198,7 +199,8 @@ export const AxisOptionsPanel = ({ channel }: Props) => {
 			ch.wrapTickLabels ||
 			ch.wrapTickLabelAlign ||
 			ch.wrapTickLabelChars ||
-			ch.offset,
+			ch.offset ||
+			ch.tickLabelEvery,
 		Spine: ch.spine || ch.spineAtZero || ch.side,
 		Gridlines: ch.gridlines,
 	}
@@ -850,6 +852,17 @@ export const AxisOptionsPanel = ({ channel }: Props) => {
 						})
 					}
 				/>
+				{/* More ticks than labels: every tick keeps its mark, every Nth
+				 *  its label. Continuous x / y only — a categorical or binned
+				 *  axis thins ticks and labels together in the Ticks section,
+				 *  and the radar's rings already count apart from its labels. */}
+				{channel !== "r" && isContinuous && !isBinnedAxis && (
+					<TickLabelEveryControl
+						every={config.tickLabelEvery}
+						changed={ch.tickLabelEvery}
+						onChange={(tickLabelEvery) => update({ tickLabelEvery })}
+					/>
+				)}
 			</Section>
 
 			{/* Radar: the spine is the spokes, one along each angle category —
@@ -1096,6 +1109,50 @@ const AxisAdjustPositionControl = ({
 		</div>
 	</div>
 )
+
+/** "Label every tick" at the end of the Tick labels section, behind a
+ *  divider. Checked (the default): every tick is labelled. Unchecked: a
+ *  number box picks N, and only every Nth tick keeps its label while all
+ *  the tick marks stay. Checking it again is the way back, so the number
+ *  has no reset link of its own. */
+const TickLabelEveryControl = ({
+	every,
+	changed,
+	onChange,
+}: {
+	/** Stored `tickLabelEvery`; absent or 1 = every tick. */
+	every: number | undefined
+	changed: boolean
+	onChange: (every: number | undefined) => void
+}) => {
+	const n = Math.max(1, Math.floor(every ?? 1))
+	return (
+		<div className="vc-divider-group" data-vc-lone-divider>
+			<Checkbox
+				label="Label every tick"
+				checked={n <= 1}
+				onChange={(on) => onChange(on ? undefined : 2)}
+				changed={changed}
+			/>
+			{n > 1 && (
+				<div className="flex items-center gap-2 text-sm">
+					<NumberInput
+						label="Label every"
+						labelClassName={LABEL_COL}
+						value={n}
+						min={2}
+						step={1}
+						clamp
+						onChange={onChange}
+						inputClassName="w-20"
+						changed={changed}
+					/>
+					<span className="text-sm vc-muted">ticks</span>
+				</div>
+			)}
+		</div>
+	)
+}
 
 /** Histogram sub-options (counts vs density, bin count, bin labels), shown when
  * "Histogram" is the selected distribution type. The on/off decision lives in

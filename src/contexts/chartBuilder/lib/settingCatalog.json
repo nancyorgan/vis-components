@@ -10726,6 +10726,12 @@
 				"string"
 			]
 		},
+		"channelConfigs.r.tickLabelEvery": {
+			"doc": "\"Label every tick\" in the Tick labels section, unchecked: label only every Nth tick of a continuous (quantitative / temporal) x or y axis. Every tick mark still draws, so an axis can show more ticks than labels.",
+			"kinds": [
+				"number"
+			]
+		},
 		"channelConfigs.r.tickLabelFont": {
 			"doc": "Per-axis tick LABEL font override. Any subset of family / size / color / weight / italic / underline may be set; unset fields fall through to the global Text encoding font (`labels.baseFont.text`). Lets the user style an individual axis's tick labels independently — e.g. a smaller monospace y-axis.",
 			"kinds": [
@@ -12934,6 +12940,12 @@
 				"string"
 			]
 		},
+		"channelConfigs.x.tickLabelEvery": {
+			"doc": "\"Label every tick\" in the Tick labels section, unchecked: label only every Nth tick of a continuous (quantitative / temporal) x or y axis. Every tick mark still draws, so an axis can show more ticks than labels.",
+			"kinds": [
+				"number"
+			]
+		},
 		"channelConfigs.x.tickLabelFont": {
 			"doc": "Per-axis tick LABEL font override. Any subset of family / size / color / weight / italic / underline may be set; unset fields fall through to the global Text encoding font (`labels.baseFont.text`). Lets the user style an individual axis's tick labels independently — e.g. a smaller monospace y-axis.",
 			"kinds": [
@@ -13553,6 +13565,12 @@
 		"channelConfigs.y.tickLabelColorRules[].condition": {
 			"kinds": [
 				"string"
+			]
+		},
+		"channelConfigs.y.tickLabelEvery": {
+			"doc": "\"Label every tick\" in the Tick labels section, unchecked: label only every Nth tick of a continuous (quantitative / temporal) x or y axis. Every tick mark still draws, so an axis can show more ticks than labels.",
+			"kinds": [
+				"number"
 			]
 		},
 		"channelConfigs.y.tickLabelFont": {

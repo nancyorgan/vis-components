@@ -313,6 +313,8 @@ const clamp = (n: number, lo: number, hi: number) => Math.min(Math.max(n, lo), h
 const CLAMPS: Record<string, (n: number) => number> = {
 	"channelConfigs.x.categoricalTickStride": (n) => Math.max(1, Math.floor(n)),
 	"channelConfigs.y.categoricalTickStride": (n) => Math.max(1, Math.floor(n)),
+	"channelConfigs.x.tickLabelEvery": (n) => Math.max(1, Math.floor(n)),
+	"channelConfigs.y.tickLabelEvery": (n) => Math.max(1, Math.floor(n)),
 	"channelConfigs.connection.chordAxis.labelEvery": (n) => Math.max(1, Math.floor(n)),
 	"channelConfigs.connection.pointEveryN": (n) => Math.max(1, Math.floor(n)),
 	"channelConfigs.length.barGapPx": (n) => Math.max(0, n),

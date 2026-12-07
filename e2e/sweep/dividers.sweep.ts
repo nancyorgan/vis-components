@@ -7,7 +7,8 @@
  *  A row opened to show its own settings (a title's font settings) ends
  *  them with a divider when another row follows, whatever that row's size.
  *  The color rules keep the line above "+ Add color rule" even before a
- *  rule exists: the one divider that may sit over a single row.
+ *  rule exists, and an axis's "Label every tick" checkbox keeps the line
+ *  above it: the two dividers that may sit over a single row.
  *  No divider sits at the very top of a card or with nothing under it.
  *
  *  For one chart of every type this opens every options panel — each
@@ -66,8 +67,9 @@ export type GroupSeen = {
 	titled: boolean
 	/** The divider above it closes an opened row's own settings. */
 	afterOpen: boolean
-	/** It is the color rules block ("+ Add color rule"), which keeps its
-	 *  divider whatever it holds. */
+	/** It is the color rules block ("+ Add color rule") or the axis's
+	 *  "Label every tick" block (`data-vc-lone-divider`), which keep their
+	 *  divider whatever they hold. */
 	addsRules: boolean
 	/** Headings further down the group, with rows above them and no
 	 *  divider of their own. */
@@ -148,7 +150,8 @@ const measure = ({ root }: { root: string }): CardSeen[] => {
 		const card = cardOf(el)
 		const addsRules =
 	el.classList.contains("vc-divider-group") &&
-	el.querySelector(':scope > button[data-tip="color-rules"]') !== null
+	(el.querySelector(':scope > button[data-tip="color-rules"]') !== null ||
+		el.hasAttribute("data-vc-lone-divider"))
 rules.set(card, [...(rules.get(card) ?? []), { y, closes, addsRules }])
 	}
 

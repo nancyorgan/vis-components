@@ -13,6 +13,7 @@ import { comboOverlayChannel } from "../../../lib/chartModes/families"
 import type { ChartModeDef } from "../../../lib/chartModes/types"
 import { overlayMeasureExtent } from "../../../lib/comboOverlay"
 import { evenlySpacedTimeTicks, pinnedAxisTicks } from "../../../lib/evenTicks"
+import { labelledTickFlags } from "../../../lib/tickLabelEvery"
 import type { SolverPanelInput } from "../../../lib/facetLayoutSolver"
 import { effectiveType } from "../../../lib/fieldType"
 import { intervalExtent, resolveIntervalPlan } from "../../../lib/intervals"
@@ -337,7 +338,9 @@ export const buildSolverPanelInputs = ({
 				tickValues: ticks,
 			}
 		)
-		return ticks.map(fmt)
+		// "Label every N ticks": only the labelled ticks take room.
+		const labelled = labelledTickFlags(ticks, cfg?.tickLabelEvery)
+		return ticks.map(fmt).filter((_, i) => labelled[i])
 	}
 	/** The tick labels a continuous axis draws over `extent`, laid out the
 	 *  way Axes.tsx lays them out: a user-pinned Scale range end replaces the
@@ -365,7 +368,10 @@ export const buildSolverPanelInputs = ({
 		}
 		if (replaceTicks) {
 			const sorted = [...replaceTicks].sort((a, b) => a - b)
-			return sorted.map(replacedTickFmt(axis, sorted))
+			const labelled = labelledTickFlags(sorted, cfg?.tickLabelEvery)
+			return sorted
+				.map(replacedTickFmt(axis, sorted))
+				.filter((_, i) => labelled[i])
 		}
 		const lo = pinMin ?? extent.min
 		const hi = pinMax ?? extent.max
@@ -381,7 +387,8 @@ export const buildSolverPanelInputs = ({
 		const dHi = Math.max(lo, hi)
 		const breaks = (cfg?.breaks ?? []).filter((b) => b >= dLo && b <= dHi)
 		const ticks = [...auto, ...breaks].sort((a, b) => a - b)
-		return ticks.map(tickFmtFor(axis, ticks))
+		const labelled = labelledTickFlags(ticks, cfg?.tickLabelEvery)
+		return ticks.map(tickFmtFor(axis, ticks)).filter((_, i) => labelled[i])
 	}
 	const labelsAxisFor = (
 		axis: "x" | "y",

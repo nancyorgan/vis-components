@@ -480,6 +480,14 @@ export type AxisConfig = {
 	 * the axis ends stay anchored. Ignored on quantitative/temporal axes
 	 * (those use `tickCount` directly via d3's `.ticks()`). */
 	categoricalTickStride?: number
+	/** "Label every tick" in the Tick labels section, unchecked: label only
+	 * every Nth tick of a continuous (quantitative / temporal) x or y axis.
+	 * Every tick mark still draws, so an axis can show more ticks than
+	 * labels. Evenly spaced numbers count from zero (ticks 5 apart with 2
+	 * here read 0, 10, 20); dates and axes with custom breaks count from the
+	 * first tick. Absent or 1 labels every tick. Ignored on categorical
+	 * axes, which thin ticks and labels together (`categoricalTickStride`). */
+	tickLabelEvery?: number
 	/** Per-axis tick LABEL color. Superseded by `tickLabelFont.color` when
 	 * that is set; kept for back-compat with visuals saved before the fuller
 	 * `tickLabelFont` override existed. When neither is set, tick labels
