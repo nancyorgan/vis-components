@@ -58,6 +58,16 @@ export const versionLabel = (v: LabelledVersion, options: VersionLabelOptions): 
 	return `${name}${tail}`
 }
 
+/** What a version row nested under another says to a screen reader, as its
+ *  DESCRIPTION (never its name): "made from v1 · survey-2025.csv", the
+ *  parent written as its own row's label is. The trees indent such a row
+ *  under its parent; this is that indent in words. */
+export const versionMadeFromLabel = (
+	parent: { version: LabelledVersion; number: number },
+	datasetName?: (datasetId: string) => string | undefined
+): string =>
+	`made from ${versionLabel(parent.version, { number: parent.number, datasetName })}`
+
 export type VisualEntryLabelOptions = {
 	/** The entry's place in the visual's own list, from 1. */
 	position: number

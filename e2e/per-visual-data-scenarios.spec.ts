@@ -1100,6 +1100,27 @@ test("8. accepting the offer re-does a reshaped copy's reshape over the new wide
 		await expectChartDraws(page, B_LABELS, A_LABELS)
 	})
 
+	await test.step("the Data tab's rail draws each reshape under the file it was made from", async () => {
+		await goToDataTab(page)
+		const rows = railVersionRows(page, "yields-wide-a")
+		await expect(rows).toHaveText([
+			`v1 · ${WIDE_A.name}`,
+			`v2 · ${RESHAPED_ENTRY}`,
+			`v3 · ${WIDE_B.name}`,
+			`v4 · ${RESHAPED_ENTRY}`,
+		])
+		expect(await rows.evaluateAll((els) => els.map((el) => el.getAttribute("data-depth")))).toEqual(
+			["0", "1", "0", "1"]
+		)
+		// Indented, not just marked: a reshape starts to the right of its file.
+		const left = await rows.evaluateAll((els) =>
+			els.map((el) => el.querySelector("button")!.getBoundingClientRect().left)
+		)
+		expect(left[1]).toBeGreaterThan(left[0])
+		expect(left[3]).toBeGreaterThan(left[2])
+		expect(left[2]).toBe(left[0])
+	})
+
 	checkErrors()
 })
 

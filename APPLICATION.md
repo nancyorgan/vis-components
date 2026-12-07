@@ -1099,9 +1099,13 @@ its `v2 of 3` form). The labels come from `visualEntryLabelParts` /
     and every pick is a row of the tree — no radio buttons, no version
     dropdown: clicking a data set's row picks its latest version; one
     with several versions (or data sets made from it) opens with its
-    chevron, which picks nothing, to list its versions as rows, oldest
-    first, as the rail labels them ("v2 · <what made it, else the file
-    name> · <date> · latest"), and clicking a version picks that one.
+    chevron, which picks nothing, to list its versions as rows, as the
+    rail draws and labels them ("v2 · <what made it, else the file
+    name> · <date> · latest"): new data at the top level, oldest first,
+    and a version made from another one step in under it, to the rail's
+    three levels (§2.4a, "Versions in the rail"; the same
+    `versionTreeRows`). Clicking a version picks that one, wherever it
+    sits in the tree.
     Only the row clicked is highlighted (a data set's row and its latest
     version's row pick the same version). "No data set matches “…”."
     answers an empty search, and "There are no other data sets in the
@@ -1634,10 +1638,42 @@ finding a visual that happens to use it.
   with the same line), and the preview offers no folder
   picker for it — so sorting one's own data never empties the shelf.
 - **Versions in the rail.** A data set with more than one version lists
-  them under it, oldest first ("v1 · sales.csv", "v2 · edited by hand",
+  them under it ("v1 · sales.csv", "v2 · edited by hand",
   "v3 · from “Survey 2025”" — the origin from `describeVersionOrigin`,
   else the file name), ahead of
-  the data sets made from it. A version nothing holds (see "Deleting
+  the data sets made from it. They are drawn as a tree by parent
+  (`versionTreeRows`, `chartBuilder/lib/versionTree.ts`, shared with the
+  editor's "Pick from the data library" tree, §2.4): new data — an
+  upload, a paste, a pick from the data library — lists at the top
+  level, oldest first, and a version made from another (a reshape, a
+  derived variable, a filter, a hand edit: its `editedFrom`) sits one
+  step in under the version it was made from, in stored order. So a
+  file shows its reshape beneath it and the derived variable beneath
+  that; a newer file shows the steps re-applied over it beneath itself;
+  and two visualizations' separate changes to one file are sibling
+  branches under it. The number in a label stays the version's place in
+  the data set, so the numbers under one file need not be consecutive
+  ("v1", "v2", "v3", "v8", then "v4" for the next file). A version row
+  steps in by the rail's 16px a level for up to three levels
+  (`VERSION_INDENT_CAP`); a longer chain stays in that third column, so
+  its labels keep their room, and a label that still doesn't fit
+  truncates. The nesting is also said, not only shown: a version row
+  listed under another is DESCRIBED to a screen reader by the version it
+  was made from — "made from v1 · survey-2025.csv", the parent written
+  as its own row is, and the true parent even past the indent cap — so a
+  nested row is heard as "v2 · reshaped, button, made from v1 ·
+  survey-2025.csv". The note is a hidden element tied to the row's
+  button with `aria-describedby`; the button's name stays its visible
+  label, and a top-level row has no description. (The rows are plain
+  buttons, not tree items, so there is no `aria-level`.) The same holds
+  in the editor's "Pick from the data library" tree (§2.4). A version
+  whose parent is gone (made from a deleted
+  version, above) lists at the top level, in its stored place; so does
+  one that names itself, and the first version of a loop in hand-edited
+  or bundled data: every stored version has exactly one row. Version
+  rows have no chevrons of their own; the data set's chevron opens and
+  closes the whole list. A data set whose versions are all new data
+  reads as it always did, one column. A version nothing holds (see "Deleting
   stored versions") reads fainter and ends " · unused" — once the visuals
   list is authoritative; before then none is marked. Clicking a version
   (in the unfiled block, its label) opens the preview on that version.

@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react"
+import { Fragment, useId, useMemo, useState } from "react"
 import { useAtom, useAtomValue, useSetAtom } from "jotai"
 import { SectionChevron } from "../../../components/ui/Chevron"
 import { IconButton } from "../../../components/ui/IconButton"
@@ -23,7 +23,8 @@ import {
 } from "../lib/dataLineage"
 import { UNFILED_FOLDER_ID } from "../lib/folderSubtree"
 import { isStockDataFolder, stockIdsIn } from "../lib/stockDataFolder"
-import { versionLabel } from "../../chartBuilder/lib/versionLabel"
+import { versionLabel, versionMadeFromLabel } from "../../chartBuilder/lib/versionLabel"
+import { versionIndentLevels, versionTreeRows } from "../../chartBuilder/lib/versionTree"
 import {
 	useDataFoldersView,
 	useListedDatasets,
@@ -119,6 +120,7 @@ export const DataFolderTree = ({
 	// trashed ones included.
 	const index = useAtomValue(datasetIndexAtom)
 	const datasetName = (id: string) => index[id]?.name
+	const treeId = useId()
 	const [collapsed, setCollapsed] = useAtom(libraryCollapsedFoldersAtom)
 	const [renamingId, setRenamingId] = useState<string | null>(null)
 	const [dropTarget, setDropTarget] = useState<string | null>(null)
@@ -205,9 +207,10 @@ export const DataFolderTree = ({
 	) => {
 		const { meta, children } = node
 		const open = !collapsed.has(meta.id)
-		// A data set with a history lists it: every version, oldest first,
-		// then the data sets made from it.
-		const versions = meta.versions.length > 1 ? meta.versions : []
+		// A data set with a history lists it: every version — new data at the
+		// top level, oldest first, a change under the version it was made
+		// from (`versionTreeRows`) — then the data sets made from it.
+		const versions = meta.versions.length > 1 ? versionTreeRows(meta.versions) : []
 		const expandable = versions.length > 0 || children.length > 0
 		const active = openDatasetId === meta.id && openVersionId === null
 		return (
@@ -267,42 +270,60 @@ export const DataFolderTree = ({
 					</button>
 				</div>
 				{open &&
-					versions.map((v, i) => {
-						const label = versionLabel(v, { number: i + 1, datasetName })
+					versions.map(({ version: v, number, depth: versionDepth, parent }) => {
+						const label = versionLabel(v, { number, datasetName })
+						// The indent in words, for a screen reader: a nested row's
+						// button is DESCRIBED by the version it was made from (its
+						// name stays the label). These rows are plain buttons, not
+						// tree items, so there is no `aria-level` to set.
+						const madeFromId = parent ? `${treeId}-${meta.id}-v${number}` : undefined
 						const active = openDatasetId === meta.id && openVersionId === v.id
 						// A version no visualization holds reads fainter, and says
 						// so: what the preview's cleanup can delete.
 						const unused =
 							usage !== null && isVersionUnused(usage.get(meta.id)?.get(v.id))
 						return (
-							// eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- pointer convenience; the label button is the keyboard path
-							<div
-								key={v.id}
-								// In the unfiled block, as a data set row there: no hover
-								// highlight of its own, and only the label opens it.
-								className={`${TREE_ROW} ${
-									active ? "vc-nav-active" : unfiled ? "vc-text" : ROW_IDLE
-								}`}
-								style={{ paddingLeft: 4 + (depth + 1) * INDENT }}
-								data-version-row={v.id}
-								// In the unfiled block the click goes on to the block's handler.
-								onClick={() => {
-									if (!unfiled) onOpenDataset(meta.id, v.id)
-								}}
-							>
-								<span className={ROW_CHEVRON_BOX} />
-								<button
-									type="button"
-									className={`${
-										unfiled ? UNFILED_NAME : "min-w-0 flex-1 truncate text-left"
-									} ${unused ? "vc-faint" : "vc-muted"}`}
-									data-unused={unused || undefined}
-									onClick={unfiled ? () => onOpenDataset(meta.id, v.id) : undefined}
+							<Fragment key={v.id}>
+								{/* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- pointer convenience; the label button is the keyboard path */}
+								<div
+									// In the unfiled block, as a data set row there: no hover
+									// highlight of its own, and only the label opens it.
+									className={`${TREE_ROW} ${
+										active ? "vc-nav-active" : unfiled ? "vc-text" : ROW_IDLE
+									}`}
+									// A step in per version made from another, to a cap.
+									style={{
+										paddingLeft:
+											4 + (depth + 1 + versionIndentLevels(versionDepth)) * INDENT,
+									}}
+									data-version-row={v.id}
+									data-depth={versionDepth}
+									// In the unfiled block the click goes on to the block's handler.
+									onClick={() => {
+										if (!unfiled) onOpenDataset(meta.id, v.id)
+									}}
 								>
-									{label}
-									{unused ? " · unused" : ""}
-								</button>
-							</div>
+									<span className={ROW_CHEVRON_BOX} />
+									<button
+										type="button"
+										className={`${
+											unfiled ? UNFILED_NAME : "min-w-0 flex-1 truncate text-left"
+										} ${unused ? "vc-faint" : "vc-muted"}`}
+										data-unused={unused || undefined}
+										aria-describedby={madeFromId}
+										onClick={unfiled ? () => onOpenDataset(meta.id, v.id) : undefined}
+									>
+										{label}
+										{unused ? " · unused" : ""}
+									</button>
+								</div>
+								{parent && (
+									// Hidden: read only as the button's description.
+									<span id={madeFromId} hidden>
+										{versionMadeFromLabel(parent, datasetName)}
+									</span>
+								)}
+							</Fragment>
 						)
 					})}
 				{open &&

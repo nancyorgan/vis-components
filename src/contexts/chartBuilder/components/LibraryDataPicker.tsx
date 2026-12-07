@@ -1,10 +1,11 @@
-import { useMemo, useState } from "react"
+import { Fragment, useId, useMemo, useState } from "react"
 import { describeAddedColumns, describeDiff } from "../lib/datasetCompat"
 import type { LibraryPickPlan, LibraryVersionRef } from "../lib/libraryImport"
 import type { DatasetMeta, DatasetVersionMeta, Folder } from "../lib/types"
 import { fieldsOfVersion } from "../lib/versionFields"
 import { describeReplayApplied, describeReplaySkipped } from "../lib/versionReplay"
-import { versionLabelParts } from "../lib/versionLabel"
+import { versionLabelParts, versionMadeFromLabel } from "../lib/versionLabel"
+import { versionIndentLevels, versionTreeRows, type VersionTreeRow } from "../lib/versionTree"
 import {
 	folderByDataset,
 	lineageTrees,
@@ -213,6 +214,7 @@ export const LibraryDataTree = ({
 		() => new Set()
 	)
 	const [pickedRow, setPickedRow] = useState<PickedRow>("dataset")
+	const treeId = useId()
 	const tree = useMemo(
 		() => libraryPickerTree(datasets, folders, excludeId, query),
 		[datasets, folders, excludeId, query]
@@ -237,9 +239,19 @@ export const LibraryDataTree = ({
 	const groupStartsOpen = (count: number) =>
 		searching || topLevelRows === 1 || count <= SHORT_GROUP
 
-	const renderVersion = (meta: DatasetMeta, v: DatasetVersionMeta, i: number, depth: number) => {
+	/** A version's row, `depth` being its data set's version column: a
+	 *  version made from another steps in from there, to a cap. */
+	const renderVersion = (
+		meta: DatasetMeta,
+		{ version: v, number, depth: versionDepth, parent }: VersionTreeRow<DatasetVersionMeta>,
+		depth: number
+	) => {
+		// The indent in words, for a screen reader, as in the rail: a nested
+		// row is DESCRIBED by the version it was made from (its name stays
+		// the label). Plain buttons, not tree items: no `aria-level`.
+		const madeFromId = parent ? `${treeId}-${meta.id}-v${number}` : undefined
 		const label = versionLabelParts(v, {
-			number: i + 1,
+			number,
 			datasetName,
 			date: formatVersionTime(v.createdAt),
 			latest: v.id === meta.latestVersionId,
@@ -247,28 +259,37 @@ export const LibraryDataTree = ({
 		const active =
 			pickedRow === "version" && pick?.datasetId === meta.id && pick.versionId === v.id
 		return (
-			<button
-				key={v.id}
-				type="button"
-				className={`${TREE_ROW} ${active ? "vc-nav-active" : ROW_IDLE}`}
-				style={indent(depth)}
-				aria-current={active ? "true" : undefined}
-				data-version-row={v.id}
-				onClick={() => {
-					setPickedRow("version")
-					onPick({ datasetId: meta.id, versionId: v.id })
-				}}
-			>
-				<span className={ROW_CHEVRON_BOX} aria-hidden="true" />
-				<span className="flex min-w-0 flex-1 vc-muted">
-					{/* As the rail and the data set window write a version
-					 *  (`versionLabelParts`), with the date; the date and
-					 *  "latest" stay in view while a long file name
-					 *  truncates. */}
-					<span className="truncate">{label.name}</span>
-					<span className="shrink-0 whitespace-pre">{label.tail}</span>
-				</span>
-			</button>
+			<Fragment key={v.id}>
+				<button
+					type="button"
+					className={`${TREE_ROW} ${active ? "vc-nav-active" : ROW_IDLE}`}
+					style={indent(depth + versionIndentLevels(versionDepth))}
+					aria-current={active ? "true" : undefined}
+					aria-describedby={madeFromId}
+					data-version-row={v.id}
+					data-depth={versionDepth}
+					onClick={() => {
+						setPickedRow("version")
+						onPick({ datasetId: meta.id, versionId: v.id })
+					}}
+				>
+					<span className={ROW_CHEVRON_BOX} aria-hidden="true" />
+					<span className="flex min-w-0 flex-1 vc-muted">
+						{/* As the rail and the data set window write a version
+						 *  (`versionLabelParts`), with the date; the date and
+						 *  "latest" stay in view while a long file name
+						 *  truncates. */}
+						<span className="truncate">{label.name}</span>
+						<span className="shrink-0 whitespace-pre">{label.tail}</span>
+					</span>
+				</button>
+				{parent && (
+					// Hidden: read only as the button's description.
+					<span id={madeFromId} hidden>
+						{versionMadeFromLabel(parent, datasetName)}
+					</span>
+				)}
+			</Fragment>
 		)
 	}
 
@@ -276,7 +297,9 @@ export const LibraryDataTree = ({
 		const { meta, children } = node
 		const key = `dataset:${meta.id}`
 		const open = isOpen(key, false)
-		const versions = meta.versions.length > 1 ? meta.versions : []
+		// New data at the top level, oldest first; a change under the version
+		// it was made from, as in the rail (`versionTreeRows`).
+		const versions = meta.versions.length > 1 ? versionTreeRows(meta.versions) : []
 		const expandable = versions.length > 0 || children.length > 0
 		const active = pickedRow === "dataset" && pick?.datasetId === meta.id
 		const pickLatest = () => {
@@ -323,7 +346,7 @@ export const LibraryDataTree = ({
 						{meta.name}
 					</button>
 				</div>
-				{open && versions.map((v, i) => renderVersion(meta, v, i, depth + 1))}
+				{open && versions.map((row) => renderVersion(meta, row, depth + 1))}
 				{open && children.map((child) => renderDataset(child, depth + 1, true))}
 			</div>
 		)

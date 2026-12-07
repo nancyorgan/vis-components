@@ -234,6 +234,102 @@ describe("the rail's unfiled block", () => {
 		expect(onSelect).not.toHaveBeenCalled()
 	})
 
+	it("lists a data set's versions as a tree: a change under the version it was made from", () => {
+		const row = { city: "A", sales: "1" }
+		const v = (id: string, filename: string, editedFrom?: string) => ({
+			id,
+			filename,
+			rows: [row],
+			createdAt: 1,
+			...(editedFrom ? { editedFrom } : {}),
+		})
+		const branched = buildDataset({
+			id: "ds-t",
+			name: "branched",
+			fields: FIELDS,
+			versions: [
+				v("a", "a.csv"),
+				v("a-edit", "Edited data", "a"),
+				v("a-edit2", "Edited data", "a-edit"),
+				v("b", "b.csv"),
+				v("b-edit", "Edited data", "b"),
+				// A second, separate change to the first file.
+				v("a-other", "Edited data", "a"),
+				// Four more deep: past the indent cap.
+				v("a-edit3", "Edited data", "a-edit2"),
+				v("a-edit4", "Edited data", "a-edit3"),
+				// Made from a version that was deleted since.
+				v("orphan", "Edited data", "gone"),
+			],
+		})
+		const tree = mount({
+			datasets: [branched],
+			folders: [folder("fl-mine", "Mine", ["ds-t"])],
+		})
+		const drawn = [...tree.querySelectorAll<HTMLElement>("[data-version-row]")].map(
+			(el) =>
+				`${el.dataset.depth} ${el.style.paddingLeft} ${el.textContent!.replace(" · unused", "")}`
+		)
+		// The data set's row is at 20px (in a folder); its top-level versions
+		// one step in, 16px a level after that, held at three levels.
+		expect(drawn).toEqual([
+			"0 36px v1 · a.csv",
+			"1 52px v2 · edited by hand",
+			"2 68px v3 · edited by hand",
+			"3 84px v7 · edited by hand",
+			"4 84px v8 · edited by hand",
+			"1 52px v6 · edited by hand",
+			"0 36px v4 · b.csv",
+			"1 52px v5 · edited by hand",
+			"0 36px v9 · edited by hand",
+		])
+		// The indent in words, for a screen reader: a nested row's button is
+		// described by the version it was made from — the true parent, past
+		// the indent cap too — and its name is still its label alone.
+		const described = [...tree.querySelectorAll<HTMLElement>("[data-version-row]")].map(
+			(el) => {
+				const button = within(el).getByRole("button")
+				const id = button.getAttribute("aria-describedby")
+				const note = id === null ? null : document.getElementById(id)
+				// Hidden: heard as the description, never as text of its own.
+				if (note) expect(note.hidden).toBe(true)
+				expect(button.getAttribute("aria-level")).toBeNull()
+				return note?.textContent ?? null
+			}
+		)
+		expect(described).toEqual([
+			null,
+			"made from v1 · a.csv",
+			"made from v2 · edited by hand",
+			"made from v3 · edited by hand",
+			"made from v7 · edited by hand",
+			"made from v1 · a.csv",
+			null,
+			"made from v4 · b.csv",
+			null,
+		])
+		expect(
+			within(versionRow(tree, "a-edit")).getByRole("button", {
+				name: "v2 · edited by hand · unused",
+			})
+		).toBeTruthy()
+		// A row opens its own version, wherever it sits in the tree.
+		fireEvent.click(versionRow(tree, "a-other"))
+		expect(onOpenDataset).toHaveBeenCalledWith("ds-t", "a-other")
+	})
+
+	it("lists versions that are all new data as before: one column, oldest first", () => {
+		const tree = mount({
+			datasets: [history()],
+			folders: [folder("fl-mine", "Mine", ["ds-h"])],
+		})
+		expect(
+			[...tree.querySelectorAll<HTMLElement>("[data-version-row]")].map(
+				(el) => `${el.dataset.depth} ${el.style.paddingLeft} ${el.dataset.versionRow}`
+			)
+		).toEqual(["0 36px h1", "0 36px h2"])
+	})
+
 	it("a row there still drags", () => {
 		const tree = mount()
 		const row = datasetRow(tree, "ds-a")

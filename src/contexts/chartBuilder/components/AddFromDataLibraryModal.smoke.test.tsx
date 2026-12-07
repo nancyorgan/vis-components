@@ -247,6 +247,92 @@ describe("AddFromDataLibraryModal — the whole library", () => {
 		expect(list(dialog).querySelector("[data-version-row]")).toBeNull()
 	})
 
+	it("lists an opened data set's versions as a tree: a change under the version it was made from", () => {
+		const row = { Year: "2025", Jan: "10", Feb: "20" }
+		const v = (id: string, filename: string, editedFrom?: string) => ({
+			id,
+			filename,
+			rows: [row],
+			createdAt: 40,
+			...(editedFrom ? { editedFrom } : {}),
+		})
+		const branched: Dataset = {
+			id: "ds-branched",
+			name: "branched",
+			fields: WIDE,
+			versions: [
+				v("t-a", "a.csv"),
+				v("t-a-edit", "Edited data", "t-a"),
+				v("t-a-edit2", "Edited data", "t-a-edit"),
+				v("t-b", "b.csv"),
+				v("t-b-edit", "Edited data", "t-b"),
+				// A second, separate change to the first file.
+				v("t-a-other", "Edited data", "t-a"),
+				// Past the indent cap.
+				v("t-a-edit3", "Edited data", "t-a-edit2"),
+				v("t-a-edit4", "Edited data", "t-a-edit3"),
+				// Made from a version that was deleted since.
+				v("t-orphan", "Edited data", "gone"),
+			],
+			latestVersionId: "t-orphan",
+			createdAt: 40,
+		}
+		const { dialog } = mount("ds-bound", [branched])
+		fireEvent.click(within(dialog).getByRole("button", { name: "Expand the versions of branched" }))
+		const versions = [...list(dialog).querySelectorAll<HTMLElement>("[data-version-row]")]
+		// "branched" sits under "Not in a folder" at 20px; its top-level
+		// versions one step in, 16px a level after that, held at three levels.
+		expect(
+			versions.map(
+				(el) =>
+					`${el.dataset.depth} ${el.style.paddingLeft} ${el.textContent!.split(" · ").slice(0, 2).join(" · ")}`
+			)
+		).toEqual([
+			"0 36px v1 · a.csv",
+			"1 52px v2 · edited by hand",
+			"2 68px v3 · edited by hand",
+			"3 84px v7 · edited by hand",
+			"4 84px v8 · edited by hand",
+			"1 52px v6 · edited by hand",
+			"0 36px v4 · b.csv",
+			"1 52px v5 · edited by hand",
+			"0 36px v9 · edited by hand",
+		])
+		// The indent in words, for a screen reader: a nested row is described
+		// by the version it was made from (the true parent, past the indent
+		// cap too), in a hidden note outside the button, so its name is
+		// still its label alone.
+		expect(
+			versions.map((el) => {
+				const id = el.getAttribute("aria-describedby")
+				const note = id === null ? null : document.getElementById(id)
+				if (note) {
+					expect(note.hidden).toBe(true)
+					expect(el.contains(note)).toBe(false)
+				}
+				expect(el.getAttribute("aria-level")).toBeNull()
+				return note?.textContent ?? null
+			})
+		).toEqual([
+			null,
+			"made from v1 · a.csv",
+			"made from v2 · edited by hand",
+			"made from v3 · edited by hand",
+			"made from v7 · edited by hand",
+			"made from v1 · a.csv",
+			null,
+			"made from v4 · b.csv",
+			null,
+		])
+		expect(versions.at(-1)!.textContent).toMatch(/ · latest$/)
+		// A nested row picks its own version, and only it is marked.
+		const nested = versions.find((el) => el.dataset.versionRow === "t-a-other")!
+		fireEvent.click(nested)
+		expect(nested.getAttribute("aria-current")).toBe("true")
+		expect(list(dialog).querySelectorAll('[aria-current="true"]')).toHaveLength(1)
+		expect(within(dialog).getByTestId("library-pick-facts").textContent).toContain("9 versions")
+	})
+
 	it("picks a data set on its latest version and shows its size and what Add does", async () => {
 		const { dialog, store, onClose } = mount("ds-bound")
 		fireEvent.click(datasetButton(dialog, "Sales 2025"))
