@@ -1,5 +1,5 @@
 import { max } from "d3-array"
-import { hierarchy, pack, type HierarchyCircularNode } from "d3-hierarchy"
+import { hierarchy, type HierarchyCircularNode } from "d3-hierarchy"
 
 import type { HierarchyNode } from "../../lib/buildHierarchy"
 import type { ChartRendererBaseProps } from "../../lib/chartRendererProps"
@@ -10,6 +10,7 @@ import {
 	type Rect,
 } from "../../lib/packArcLabels"
 import { ptToPx } from "../../lib/fontUnit"
+import { packIntoRect } from "../../lib/packLayout"
 import { PatternDefs, type PatternDefSpec } from "../../lib/patternDefs"
 import type { HierarchyLabelLine } from "../../lib/hierarchyLabels"
 
@@ -93,11 +94,14 @@ export const PackedCirclesPlot = (props: PackedCirclesPlotProps = {}) => {
 		const labelGutter = wrapLevels.includes(1)
 			? ptToPx(labelCfg.fontSize) * 1.8
 			: 0
-		const packed = pack<HierarchyNode>()
-			.size([
-				Math.max(w - 2 * labelGutter, 1),
-				Math.max(h - 2 * labelGutter, 1),
-			])
+		// The pack fills the panel RECTANGLE: top-level circles spread along
+		// whichever side is longer (see `lib/packLayout.ts`).
+		const packed = packIntoRect<HierarchyNode>(
+			hierarchy<HierarchyNode>(scaffold.root)
+				.sum((d) => (d.children.length === 0 ? packValue(d) : 0))
+				.sort((a, b) => (b.value ?? 0) - (a.value ?? 0)),
+			Math.max(w - 2 * labelGutter, 1),
+			Math.max(h - 2 * labelGutter, 1),
 			// Padding separates siblings and keeps a container's rim visible
 			// around its contents. A container holding exactly ONE leaf has
 			// neither job — padding would only shrink the leaf and expose the
@@ -105,14 +109,10 @@ export const PackedCirclesPlot = (props: PackedCirclesPlotProps = {}) => {
 			// (e.g. connection = the row's own name, one row per group). Such
 			// a group lays its leaf out at full size; the container's rim
 			// label still draws on top.
-			.padding((n) =>
+			(n) =>
 				n.children?.length === 1 && !n.children[0].children
 					? 0
 					: PACK_PADDING
-			)(
-			hierarchy<HierarchyNode>(scaffold.root)
-				.sum((d) => (d.children.length === 0 ? packValue(d) : 0))
-				.sort((a, b) => (b.value ?? 0) - (a.value ?? 0))
 		)
 
 		const nodes = (
