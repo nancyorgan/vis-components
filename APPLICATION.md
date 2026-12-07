@@ -6510,7 +6510,7 @@ title, and facet/legend titles. Each title has:
   variable on a radar), following a re-mapped variable live. The first
   keystroke stores the box's text as the title. Clearing the box stores
   an empty title (no title drawn; it does not snap back). A
-  right-aligned **Reset to variable name** link, shown only while a
+  right-aligned **reset** link, shown only while a
   title is stored, returns to the automatic text. Hiding a title
   outright is the Titles shown box's job (below).
 - An alignment control (Left / Center / Right glyph buttons).

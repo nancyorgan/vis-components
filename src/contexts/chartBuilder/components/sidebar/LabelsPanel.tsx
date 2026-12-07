@@ -214,7 +214,7 @@ export const LabelsPanel = () => {
 			legendTitles: { ...prev.legendTitles, [channel]: value },
 		}))
 	}
-	// "Reset to variable name": back to `undefined` (the legend headers with
+	// "reset": back to `undefined` (the legend headers with
 	// its field / derived label again), for every member of a combined group.
 	const resetLegendTitle = (channels: LegendChannel[]) =>
 		setLabels((prev) => {
@@ -365,7 +365,7 @@ export const LabelsPanel = () => {
 	//                           a re-mapped field live
 	//   ""        (cleared)   → empty box, no title drawn
 	//   custom string         → that text.
-	// "Reset to variable name" (shown while a value is stored) returns to
+	// "reset" (shown while a value is stored) returns to
 	// `undefined`; hiding the title outright is the "Titles shown" box's job.
 	const axisTitleDefaults = defaultAxisTitles(modeDef, encodings, histMeasure, intervalPlan)
 	const xTitleFallback = axisTitleDefaults.x
@@ -1173,7 +1173,7 @@ type LabelRowProps = {
 	onChange: (v: string) => void
 	/** Returns the text to its automatic value (the axis titles' mapped
 	 *  field name). Pass it only while a value is stored — the row shows a
-	 *  right-aligned "Reset to variable name" link whenever it's given. */
+	 *  right-aligned "reset" link whenever it's given. */
 	onReset?: () => void
 	override: Partial<FontConfig> | undefined
 	onOverride: (patch: Partial<FontConfig> | null) => void
@@ -1783,7 +1783,6 @@ const LabelRow = ({
 					</div>
 					{onReset && (
 						<ResetLink
-							label="Reset to variable name"
 							className="self-end"
 							ariaLabel={`Reset ${label} to variable name`}
 							onClick={onReset}

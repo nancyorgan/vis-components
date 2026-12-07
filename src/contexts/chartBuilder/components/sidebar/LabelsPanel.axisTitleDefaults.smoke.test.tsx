@@ -15,7 +15,7 @@ import { LabelsPanel } from "./LabelsPanel"
 /** The axis-title boxes SHOW the mapped field name as their real value
  *  (not a placeholder) while no title is stored, so what the user reads is
  *  what the figure draws. Typing stores the text; clearing stores `""` (no
- *  title); "Reset to variable name" returns to the automatic field name. */
+ *  title); "reset" returns to the automatic field name. */
 describe("LabelsPanel — axis-title boxes show the variable name as their value", () => {
 	afterEach(cleanup)
 
