@@ -616,6 +616,17 @@ const InsideLegendLayout = ({
 		setRenderedAutoX(autoX)
 		return () => setRenderedAutoX(null)
 	}, [autoX, setRenderedAutoX])
+	// The chart area is padded to make room for a legend parked beside the
+	// plot. Like the band over a left / right legend, that room (and the
+	// area's own pad) is room the chart title and subtitle may paint into
+	// (LAYOUT.md §7). Without it a title wider than the padded chart had
+	// nowhere to go: "Adjust position" X did nothing.
+	const overhangLeft = CHART_PAD + extras.left
+	const overhangRight = CHART_PAD + extras.right
+	const titleOverhang = useMemo<TitleOverhang>(
+		() => ({ left: overhangLeft, right: overhangRight }),
+		[overhangLeft, overhangRight],
+	)
 	return (
 		<div
 			ref={canvasRef}
@@ -631,7 +642,7 @@ const InsideLegendLayout = ({
 					paddingLeft: CHART_PAD + extras.left,
 				}}
 			>
-				<ChartBody />
+				<ChartBody titleOverhang={titleOverhang} />
 			</div>
 			<Legend
 				insideExtras={legendExtras}

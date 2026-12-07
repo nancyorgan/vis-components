@@ -97,6 +97,13 @@ export type TextRect = {
 	 *  title's bottom line stays where a single line would be (LAYOUT.md §7);
 	 *  axis titles keep the first-line convention. */
 	readonly growUp?: boolean
+	/** How far "Adjust position" moved this text from where the layout
+	 *  drew it, in px (chart title / subtitle only; absent when it did not
+	 *  move). The canvas-margin measurement takes it back out, so a margin
+	 *  holds the layout and the nudge moves the title from there
+	 *  (LAYOUT.md §16). A push AWAY from the plot is not a nudge: that one
+	 *  moves the plot, and the title stays put. */
+	readonly nudge?: { readonly x: number; readonly y: number }
 }
 
 export type SharedTitleInput = {
@@ -626,6 +633,57 @@ const clampTitleAnchorX = (
 /** Baseline-to-visual-center, as a fraction of font size (about half a cap
  *  height). Lifts a centered title so its ink, not its baseline, centers. */
 const TITLE_CAP_CENTER_RATIO = 0.35
+
+/** Where a chart title / subtitle is drawn along x. `base` is the spot the
+ *  layout gives it with no offset: its alignment's anchor on the plot, slid
+ *  only as far as keeps the text in view. "Adjust position" X counts from
+ *  THERE, and the result is held in view again. It used to count from the
+ *  raw anchor, so a title the clamp had already slid (a centered title
+ *  wider than its plot) spent the offset undoing that slide first: the
+ *  number went up and nothing moved. Unmeasured text is not clamped. */
+const chartTitleX = (
+	t: SharedTitleInput,
+	plotLeft: number,
+	plotRight: number,
+	canvasW: number,
+	overhang: TitleOverhang,
+): { base: number; x: number } => {
+	const anchor = xForAlignment(t.align, plotLeft, plotRight)
+	const offsetX = t.offsetX ?? 0
+	if (!t.textWidth) return { base: anchor, x: anchor + offsetX }
+	const textAnchor = textAnchorFor(t.align)
+	const width = t.textWidth
+	const hold = (x: number) => clampTitleAnchorX(x, textAnchor, width, canvasW, overhang)
+	const base = hold(anchor)
+	if (offsetX === 0) return { base, x: base }
+	if (!chartTitleFits(width, canvasW, overhang)) {
+		// Too long to be kept in view at all: holding it would pin it to one
+		// spot whatever the offset says. It moves as asked instead, as far as
+		// leaves `TITLE_TOO_LONG_KEEP_PX` of it on the figure.
+		const { before, after } = spanAround(textAnchor, width)
+		const lo = VIEWPORT_BUFFER_PX - overhang.left
+		const hi = canvasW + overhang.right - VIEWPORT_BUFFER_PX
+		const x = Math.max(
+			lo + TITLE_TOO_LONG_KEEP_PX - after,
+			Math.min(hi - TITLE_TOO_LONG_KEEP_PX + before, base + offsetX),
+		)
+		return { base, x }
+	}
+	return { base, x: hold(base + offsetX) }
+}
+
+/** How much of a too-long chart title a sideways nudge must leave on the
+ *  figure (see `chartTitleX`). */
+const TITLE_TOO_LONG_KEEP_PX = 40
+
+/** Whether a chart title's widest line fits the figure (canvas plus the
+ *  title overhang, less the buffers) at all. */
+const chartTitleFits = (width: number, canvasW: number, overhang: TitleOverhang): boolean =>
+	width <= canvasW + overhang.left + overhang.right - 2 * VIEWPORT_BUFFER_PX
+
+/** A title's `TextRect.nudge`, or nothing when it did not move. */
+const nudgeOf = (x: number, y: number): { nudge?: { x: number; y: number } } =>
+	Math.abs(x) > 1e-6 || Math.abs(y) > 1e-6 ? { nudge: { x, y } } : {}
 
 const textAnchorFor = (align: Alignment): TextAnchorSpec =>
 	align === "left" ? "start" : align === "right" ? "end" : "middle"
@@ -1680,8 +1738,13 @@ const titleSidewaysPush = (
 		const offsetX = t?.offsetX ?? 0
 		const width = measuredWidth(t)
 		if (!t || offsetX === 0 || width === 0) continue
+		// No room can bring a title that does not fit back into view, so it
+		// asks for none: it used to shrink the plot for nothing.
+		if (!chartTitleFits(width, spec.canvas.width, overhang)) continue
 		const { before, after } = spanAround(textAnchorFor(t.align), width)
-		const x = xForAlignment(t.align, plotLeft, plotRight) + offsetX
+		// From where the layout draws it (`chartTitleX`), like the renderer.
+		const x =
+			chartTitleX(t, plotLeft, plotRight, spec.canvas.width, overhang).base + offsetX
 		// How much of the plot's edge movement reaches the anchor.
 		const follow = t.align === "center" ? 0.5 : 1
 		if (offsetX < 0 && t.align !== "right") {
@@ -2799,9 +2862,7 @@ const solveOnce = (rawInput: SolverInput): FacetLayoutSpec => {
 	// "title clips off-canvas." Toward-the-plot offsets (positive Y)
 	// don't grow, so the title shifts into the plot region as a pure
 	// override (per spec §6.4).
-	const titleOffsetX = input.chartTitle?.offsetX ?? 0
 	const titleOffsetY = input.chartTitle?.offsetY ?? 0
-	const subOffsetX = input.chartSubtitle?.offsetX ?? 0
 	const subOffsetY = input.chartSubtitle?.offsetY ?? 0
 	const xTOffsetX = input.xTitle?.offsetX ?? 0
 	const xTOffsetY = input.xTitle?.offsetY ?? 0
@@ -2819,45 +2880,26 @@ const solveOnce = (rawInput: SolverInput): FacetLayoutSpec => {
 	const titleOverhang = scroll
 		? NO_TITLE_OVERHANG
 		: (input.titleOverhang ?? NO_TITLE_OVERHANG)
-	const titleAnchorX = (t: SharedTitleInput, offsetX: number): number => {
-		const x = xForAlignment(t.align, plotLeft, plotRight) + offsetX
-		return t.textWidth
-			? clampTitleAnchorX(
-					x,
-					textAnchorFor(t.align),
-					t.textWidth,
-					canvasW,
-					titleOverhang,
-				)
-			: x
-	}
-	const title: TextRect | null = input.chartTitle
-		? {
-				x: titleAnchorX(input.chartTitle, titleOffsetX),
-				// `y` is the BOTTOM line: the single line's natural baseline
-				// pushed down by the room the extra lines reserved above it, so
-				// it keeps the single line's distance to the subtitle / plot and
-				// the earlier lines stack up into that room.
-				y: clampBaselineY(
+	const titleXOf = (t: SharedTitleInput) =>
+		chartTitleX(t, plotLeft, plotRight, canvasW, titleOverhang)
+	const titleX = input.chartTitle ? titleXOf(input.chartTitle) : null
+	const subtitleX = input.chartSubtitle ? titleXOf(input.chartSubtitle) : null
+	// The baseline before a toward-the-plot offset moves it, and after.
+	const titleBaselineY = (offsetY: number): number =>
+		input.chartTitle
+			? clampBaselineY(
 					titleReserve(input.chartTitle.fontSize) * 0.7 +
 						outerReserves.titleLinesGrow +
-						titleOffsetY +
+						offsetY +
 						outerReserves.titleAwayGrow,
 					input.chartTitle.fontSize,
 					canvasH,
 					outerReserves.titleLinesGrow,
-				),
-				textAnchor: textAnchorFor(input.chartTitle.align),
-				rotation: 0,
-				width: plotRight - plotLeft,
-				height: outerReserves.titleHeight,
-				growUp: true,
-			}
-		: null
-	const subtitle: TextRect | null = input.chartSubtitle
-		? {
-				x: titleAnchorX(input.chartSubtitle, subOffsetX),
-				y: clampBaselineY(
+				)
+			: 0
+	const subtitleBaselineY = (offsetY: number): number =>
+		input.chartSubtitle
+			? clampBaselineY(
 					// The subtitle hangs below the title band — font-derived (and
 					// grown for the title's extra lines) when a title is present,
 					// the fixed reserve otherwise (matching computeOuterReserves'
@@ -2866,17 +2908,47 @@ const solveOnce = (rawInput: SolverInput): FacetLayoutSpec => {
 					(input.chartTitle ? outerReserves.titleHeight : TITLE_RESERVE) +
 						subtitleReserve(input.chartSubtitle.fontSize) * 0.75 +
 						outerReserves.subtitleLinesGrow +
-						subOffsetY +
+						offsetY +
 						outerReserves.subtitleAwayGrow,
 					input.chartSubtitle.fontSize,
 					canvasH,
 					outerReserves.subtitleLinesGrow,
+				)
+			: 0
+	const title: TextRect | null = input.chartTitle && titleX
+		? {
+				x: titleX.x,
+				// `y` is the BOTTOM line: the single line's natural baseline
+				// pushed down by the room the extra lines reserved above it, so
+				// it keeps the single line's distance to the subtitle / plot and
+				// the earlier lines stack up into that room.
+				y: titleBaselineY(titleOffsetY),
+				textAnchor: textAnchorFor(input.chartTitle.align),
+				rotation: 0,
+				width: plotRight - plotLeft,
+				height: outerReserves.titleHeight,
+				growUp: true,
+				// An away (negative) offset is cancelled by its own grow: the
+				// plot moved, not the title, so only the rest is a nudge.
+				...nudgeOf(
+					titleX.x - titleX.base,
+					titleBaselineY(titleOffsetY) - titleBaselineY(Math.min(0, titleOffsetY)),
 				),
+			}
+		: null
+	const subtitle: TextRect | null = input.chartSubtitle && subtitleX
+		? {
+				x: subtitleX.x,
+				y: subtitleBaselineY(subOffsetY),
 				textAnchor: textAnchorFor(input.chartSubtitle.align),
 				rotation: 0,
 				width: plotRight - plotLeft,
 				height: outerReserves.subtitleHeight,
 				growUp: true,
+				...nudgeOf(
+					subtitleX.x - subtitleX.base,
+					subtitleBaselineY(subOffsetY) - subtitleBaselineY(Math.min(0, subOffsetY)),
+				),
 			}
 		: null
 	// xTitleGap and yTitleGap already computed at the top of this function

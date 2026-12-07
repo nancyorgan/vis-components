@@ -693,6 +693,27 @@ itself. Behavior:
   nothing and then the push stops. With a side legend the title first
   slides into the legend's band (`titleOverhang`), and asks only for
   what is left.
+- **offsetX counts from where the title is drawn** (2026-12-07,
+  `chartTitleX`): the title's resting spot is its anchor on the plot,
+  slid only as far as keeps the text in view. The offset is added to
+  THAT spot and the result held in view again. It used to be added to
+  the raw anchor, so a title the clamp had already slid — a centered
+  title wider than its plot beside a legend — spent the offset undoing
+  the slide: the X box counted up and the title sat still.
+- **A title too long for the figure** (wider than the canvas plus its
+  overhang) cannot be kept in view, so holding it pinned it to one spot
+  and the push it asked for shrank the plot on every step. It now moves
+  by the offset as asked, as far as leaves 40 px of itself on the
+  figure, and asks for no room.
+- **Floating legend beside the plot**: the chart area is padded to make
+  room for it (`computeInsideExtras`). That pad is passed as
+  `titleOverhang` too, like the band over a left / right legend, so a
+  title wider than the padded chart rests aligned to the plot and can
+  slide over the blank band above the legend.
+- **`TextRect.nudge`**: how far the offset actually moved the title /
+  subtitle from its resting spot (x as above; y only for a toward-the-
+  plot offset — a push away moves the plot, not the title). Canvas
+  margins take it back out when they measure (§16).
 
 ### Y-title — left direction (away)
 
@@ -1292,6 +1313,13 @@ clamped to the box:
   pinned-range area never pulls the frame toward off-plot geometry.
 - Hidden subtrees (`display:none`, `visibility:hidden`, opacity 0) are
   skipped.
+- Text that "Adjust position" moved counts where the LAYOUT drew it: the
+  chart title and subtitle carry `data-ink-nudge-x` / `-y` (SVG px, from
+  `TextRect.nudge`, §8) and the measurement takes that distance back
+  out. A margin holds the chart as laid out and a nudge moves the title
+  from there. Counting the nudged rect made the frame pull a nudged
+  title straight back to the margin: the X box counted up, the box
+  twitched through its correction passes, and the title did not move.
 - HTML text nodes count by their Range rect; an element's background /
   border counts only inside `[data-legend-root]` — the chart's own
   wrappers carry the canvas background, which is not content. Tooltips

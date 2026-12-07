@@ -71,6 +71,10 @@ export const SharedText = ({
 			fill={fill}
 			className={fill ? undefined : TITLE_FILL_FALLBACK}
 			pointerEvents="none"
+			// Read by the canvas-margin measurement (`inkExtent`), which takes
+			// an "Adjust position" nudge back out of this text's rect.
+			data-ink-nudge-x={rect.nudge?.x || undefined}
+			data-ink-nudge-y={rect.nudge?.y || undefined}
 		>
 			{renderMultilineTspans(text, rect.x, {
 				prefix,

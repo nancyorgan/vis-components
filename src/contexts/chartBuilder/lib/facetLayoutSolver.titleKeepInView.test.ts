@@ -284,3 +284,76 @@ describe("chart title — a sideways push the edge would swallow moves the plot"
 		expect(spec.title!.x).toBeCloseTo(BUFFER, 0)
 	})
 })
+
+/** "Adjust position" X counts from where the title is DRAWN. A centered
+ *  title wider than the room around its plot is slid to stay in view; the
+ *  offset used to count from the raw anchor, so it only undid that slide
+ *  and the title sat still. */
+describe("chart title — a sideways nudge starts from where the title is drawn", () => {
+	// Wide enough that centering on the plot would run it off the left edge,
+	// with room to the right in the band over a right legend.
+	const wide = (offsetX?: number): SolverInput =>
+		base({
+			chartTitle: { text: "Sales", fontSize: 24, align: "center", textWidth: 1000, offsetX },
+			titleOverhang: { left: 0, right: 300 },
+		})
+
+	it("moves one pixel per pixel from the first pixel", () => {
+		const rest = solveFacetLayout(wide())
+		// Held in view: it starts at the buffer, not centered on the plot.
+		expect(rest.title!.x - 500).toBeCloseTo(BUFFER, 5)
+		for (const dx of [1, 5, 30]) {
+			expect(solveFacetLayout(wide(dx)).title!.x).toBeCloseTo(rest.title!.x + dx, 5)
+		}
+	})
+
+	it("reports how far the nudge moved it, and nothing when it did not", () => {
+		expect(solveFacetLayout(wide()).title!.nudge).toBeUndefined()
+		expect(solveFacetLayout(wide(30)).title!.nudge).toEqual({ x: 30, y: 0 })
+		// Stopped by the far edge of the legend band: only the distance moved.
+		expect(solveFacetLayout(wide(5000)).title!.nudge).toEqual({ x: 180, y: 0 })
+	})
+
+	// The bus-delays pie: a title wider than its chart, with no band to slide
+	// into. Held "in view" it sat on one spot whatever X said, and the push
+	// it asked for shrank the plot on every step.
+	describe("a title too long for the figure", () => {
+		const tooLong = (offsetX?: number): SolverInput =>
+			base({
+				chartTitle: { text: "Sales", fontSize: 24, align: "left", textWidth: 2000, offsetX },
+			})
+		const plot = (s: ReturnType<typeof solveFacetLayout>) => s.panels[0]!.inner
+
+		it("moves as asked, either way", () => {
+			const rest = solveFacetLayout(tooLong())
+			for (const dx of [1, 30, -30]) {
+				expect(solveFacetLayout(tooLong(dx)).title!.x).toBeCloseTo(rest.title!.x + dx, 5)
+			}
+		})
+
+		it("leaves the plot alone", () => {
+			const rest = solveFacetLayout(tooLong())
+			for (const dx of [30, -30, 5000]) {
+				expect(plot(solveFacetLayout(tooLong(dx)))).toEqual(plot(rest))
+			}
+		})
+
+		it("keeps some of itself on the figure", () => {
+			const right = solveFacetLayout(tooLong(50000)).title!
+			expect(right.x).toBeLessThan(900 - BUFFER)
+			const left = solveFacetLayout(tooLong(-50000)).title!
+			expect(left.x + 2000).toBeGreaterThan(BUFFER)
+		})
+	})
+
+	it("a nudge toward the plot is a nudge; a push away moves the plot instead", () => {
+		const down = solveFacetLayout(
+			base({ chartTitle: { text: "Sales", fontSize: 24, align: "left", textWidth: 80, offsetY: 12 } }),
+		)
+		expect(down.title!.nudge).toEqual({ x: 0, y: 12 })
+		const up = solveFacetLayout(
+			base({ chartTitle: { text: "Sales", fontSize: 24, align: "left", textWidth: 80, offsetY: -12 } }),
+		)
+		expect(up.title!.nudge).toBeUndefined()
+	})
+})

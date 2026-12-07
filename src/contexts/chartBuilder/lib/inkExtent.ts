@@ -180,6 +180,35 @@ const clipRectOf = (
 	}
 }
 
+/** Client px per SVG user unit. The chart SVG has no viewBox: one user unit
+ *  is one CSS px, scaled by whatever CSS transform the editor applies
+ *  (narrow-screen shrink). */
+const svgScaleOf = (svgRoot: SVGSVGElement): number => {
+	const svgRect = svgRoot.getBoundingClientRect()
+	const svgW = numberOr(svgRoot.getAttribute("width"), svgRect.width)
+	return svgW > 0 && svgRect.width > 0 ? svgRect.width / svgW : 1
+}
+
+/** A leaf's rect where the LAYOUT drew it: text that "Adjust position"
+ *  moved carries the distance (`data-ink-nudge-x` / `-y`, SVG px — the
+ *  chart title and subtitle, `TextRect.nudge`), and it is taken back out.
+ *  A margin is the distance to the content as laid out; if the nudged rect
+ *  counted, the frame would pull a nudged title straight back to the
+ *  margin — the number in the X box went up, the chart box twitched
+ *  through its correction passes, and the title stayed where it was. */
+const unNudged = (el: Element, r: Rect, svgRoot: SVGSVGElement): Rect => {
+	const dx = numberOr(el.getAttribute("data-ink-nudge-x"), 0)
+	const dy = numberOr(el.getAttribute("data-ink-nudge-y"), 0)
+	if (dx === 0 && dy === 0) return r
+	const scale = svgScaleOf(svgRoot)
+	return {
+		left: r.left - dx * scale,
+		top: r.top - dy * scale,
+		right: r.right - dx * scale,
+		bottom: r.bottom - dy * scale,
+	}
+}
+
 const isHidden = (el: Element, style: CSSStyleDeclaration): boolean =>
 	paintProp(el, style, "display", "display") === "none" ||
 	paintProp(el, style, "visibility", "visibility") === "hidden" ||
@@ -210,7 +239,7 @@ const collectInk = (box: HTMLElement, doc: Document): Rect | null => {
 		if (SVG_LEAVES.has(name)) {
 			const r = svgLeafRect(el, style)
 			if (!r) return
-			add(ownClip ? intersect(r, ownClip) : r)
+			add(ownClip ? intersect(unNudged(el, r, svgRoot), ownClip) : unNudged(el, r, svgRoot))
 			return
 		}
 		for (const child of el.children) walkSvg(child, svgRoot, ownClip)

@@ -72,6 +72,34 @@ describe("measureInkExtent", () => {
 		})
 	})
 
+	it("measures nudged text where the layout drew it (Adjust position)", () => {
+		// The title is the leftmost and topmost ink. Nudged 30 right and 8
+		// down, it must measure exactly as it does un-nudged — otherwise the
+		// margin frame pulls it straight back and the nudge does nothing.
+		const at = (x: number, y: number, attrs: string) =>
+			measureInkExtent(
+				mountBox(`
+				<svg width="400" height="300">
+					<text data-r="${x},${y},200,20" fill="#333" ${attrs}>Title</text>
+					<rect data-r="80,60,200,150" fill="steelblue" />
+				</svg>`),
+			)
+		const rest = at(20, 10, "")
+		expect(at(50, 18, 'data-ink-nudge-x="30" data-ink-nudge-y="8"')).toEqual(rest)
+		expect(rest).toEqual({ left: 20, top: 10, right: 280, bottom: 210 })
+	})
+
+	it("takes a nudge out at the SVG's display scale", () => {
+		const box = mountBox(
+			`
+			<svg width="400" height="300" data-r="0,0,400,300">
+				<text data-r="50,10,200,20" fill="#333" data-ink-nudge-x="30">Title</text>
+			</svg>`,
+			{ w: 400, h: 300, scale: 0.5 },
+		)
+		expect(measureInkExtent(box)).toEqual({ left: 20, top: 10, right: 220, bottom: 30 })
+	})
+
 	it("ignores whitespace-only text (a blank title slot has a line box but no glyphs)", () => {
 		const box = mountBox(`
 			<svg width="400" height="300">
