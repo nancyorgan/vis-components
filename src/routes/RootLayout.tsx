@@ -9,6 +9,7 @@ import { StaleBuildBanner } from "../components/StaleBuildBanner"
 import { EMBED_PATH_PREFIX } from "../lib/embedPath"
 import { pageTitle, useDocumentTitle } from "../lib/documentTitle"
 import { installFocusModality } from "../lib/focusModality"
+import { StoredCopyOfferModal } from "../contexts/chartBuilder/components/StoredCopyOfferModal"
 import { UploadNoticeModal } from "../contexts/chartBuilder/components/UploadNoticeModal"
 import { registerUserFonts } from "../contexts/chartBuilder/lib/fontRegistration"
 import { userFontsAtom } from "../contexts/chartBuilder/store/atoms"
@@ -107,6 +108,10 @@ export const RootLayout = () => {
 			{/* Above the outlet so an upload notice survives the navigation that
 			 *  creating a new visualization performs. Embeds never upload. */}
 			{!isEmbed && <UploadNoticeModal />}
+			{/* Here for the same reason: its answers can start a new
+			 *  visualization. Only ever opens for an upload whose rows the
+			 *  library already stores. */}
+			{!isEmbed && <StoredCopyOfferModal />}
 			{/* Just-in-time helper bubbles (src/tips/tips.ts). */}
 			{!isEmbed && <TipHost />}
 		</div>

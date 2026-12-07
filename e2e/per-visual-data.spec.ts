@@ -807,3 +807,77 @@ test("the Visuals tab rail's unfiled block shows the visualizations in no folder
 
 	checkErrors()
 })
+
+test("uploading a file the library already stores offers the stored data set instead of a copy", async ({
+	page,
+}) => {
+	test.setTimeout(120_000)
+	const checkErrors = trackErrors(page)
+	const first = "Stored copy e2e"
+	const second = "Stored copy e2e, second"
+	const TALLY_ROWS = "fruit,count\nPlum,7\nQuince,9\nPear,11\n"
+	const TALLY = csv("orchard-tally.csv", TALLY_ROWS)
+	// The same file under another name.
+	const TALLY_AGAIN = csv("tally-from-email.csv", TALLY_ROWS)
+	const TALLY_LABELS = ["Plum", "Quince", "Pear"]
+
+	await makeVisual(page, first, TALLY, TALLY_LABELS)
+
+	await test.step("a hand edit gives the data set a second version", async () => {
+		await page.locator('button[data-tip="edit-data"]').click()
+		const editor = page.getByRole("dialog", { name: "Edit data" })
+		await editor.getByRole("gridcell").filter({ hasText: /^Plum$/ }).dblclick()
+		const cell = editor.getByLabel("Cell value")
+		await cell.fill("Prune")
+		await cell.press("Enter")
+		await editor.getByRole("button", { name: "Save new version", exact: true }).click()
+		await expect(editor).toHaveCount(0)
+		await expect(badge(page)).toContainText("v2 of 2 · latest")
+		await waitForStored(page, first, listLength(2), "the edited version")
+	})
+
+	await test.step("a new visualization, and the same file under another name", async () => {
+		await goToLibrary(page)
+		await page.locator('button[data-tip="new-visual"]').click()
+		await expect(page).toHaveURL(/\/editor\/new/)
+		await expect(page.getByRole("button", { name: "Upload CSV…" })).toBeVisible()
+		await page.locator('input[type="file"][accept*="csv"]').setInputFiles(TALLY_AGAIN)
+	})
+
+	await test.step("the offer names the data set and the version; use it", async () => {
+		const offer = page.getByRole("dialog", { name: "Already in the data library" })
+		await expect(offer).toBeVisible()
+		await expect(offer).toContainText(
+			"This file is already in the data library as “orchard-tally” (v1 · orchard-tally.csv)."
+		)
+		await offer.getByRole("button", { name: "Use that data set", exact: true }).click()
+		await expect(offer).toHaveCount(0)
+	})
+
+	await test.step("the editor is bound to the stored data set, at the file's version", async () => {
+		await expect(badge(page).locator("span").first()).toHaveText("orchard-tally")
+		await expect(dataSummary(page, "3 rows · 2 fields · v1")).toBeVisible()
+		const enc = page.locator('[id="aside-section-encodings"]')
+		await enc.getByLabel("X position", { exact: true }).selectOption("fruit")
+		await enc.getByLabel("Length", { exact: true }).selectOption("count")
+		// The file as uploaded, not the first visual's hand edit.
+		await expectChartDraws(page, TALLY_LABELS, ["Prune"])
+		await page.getByLabel("Visualization title").fill(second)
+		await expect(page).toHaveURL(/\/editor\/vs-/, { timeout: 15_000 })
+		await waitForStored(page, second, (v) => v?.datasetId !== undefined, "the second visual")
+	})
+
+	await test.step("the library still has one data set for the file", async () => {
+		await goToDataTab(page)
+		const rows = page.getByTestId("data-table").locator("tr[data-dataset-id]")
+		await expect(rows.filter({ hasText: "orchard-tally" })).toHaveCount(1)
+		await expect(rows.filter({ hasText: "tally-from-email" })).toHaveCount(0)
+		const datasetId = await rows
+			.filter({ hasText: "orchard-tally" })
+			.getAttribute("data-dataset-id")
+		expect((await storedByName(page, first))?.datasetId).toBe(datasetId)
+		expect((await storedByName(page, second))?.datasetId).toBe(datasetId)
+	})
+
+	checkErrors()
+})

@@ -443,7 +443,9 @@ the fresh-editor upload, which takes the filename with no prompt,
 creates silently. The only refusal left is an upload whose hash
 matches an existing same-named data set (a probable byte-identical
 re-upload) that the store couldn't load to confirm — storing it would
-be the very copy dedupe exists to prevent. The bound data set's name
+be the very copy dedupe exists to prevent. (An upload whose name AND
+whole content match an existing data set is reused without a question,
+as before; the offer below covers every other copy.) The bound data set's name
 in the summary line is a click-to-edit rename control (a pencil
 appears on hover; `components/DatasetNameEditor.tsx`), and so is the
 name heading the Data tab's preview (§2.4a), whose More → Rename… opens
@@ -456,6 +458,61 @@ writes the body through `mutateDatasetBodyAtom` with a refreshed
 table and grid, the data-set filter, and the version badge show the
 new name with no second write. There is no cascade — visuals bind by
 id.
+
+**A file the library already stores.** Before an upload, a dropped CSV
+or a paste becomes a NEW data set, the app checks whether those exact
+rows are already stored as a version of any data set, whatever that data
+set is called and however many versions it has gained since
+(`lib/storedCopy.ts`, `store/storedCopyOffer.ts`). If they are, nothing
+is stored yet and a dialog, "Already in the data library", says so:
+"This file is already in the data library as “survey-2025”." — with the
+version named as the Data tab labels it when that data set holds several
+("“survey-2025” (v1 · survey.csv)"), and "This data" for a paste. Three
+buttons: **Use that data set** binds the visualization to the stored
+data set at the matching version, exactly as picking that version from
+the data library does for an editor with no data (§2.4; a pending
+template snaps onto it), and stores nothing; **Upload as a new data
+set** stores the upload as a separate data set, as before; **Cancel**
+(or Escape) does neither. The dialog only ever opens when a copy has
+been confirmed, so an ordinary upload still asks nothing. It applies to
+the fresh editor's upload button, a CSV dropped on the editor, the Paste
+data dialog, and the Add-data prompt's "Start a new visualization"
+branch — there the prompt closes and the dialog takes over BEFORE the
+open visualization is saved or the editor wiped; either answer then
+saves it and opens the fresh editor, on the stored data set or on the
+new one. "Add as a new data version for this visualization" is not
+part of this: it stores the file in the visual's own data set, as
+above. A size or cost note for the upload waits until the dialog has
+been answered.
+
+- *What counts as the same file.* The same columns in the same order,
+  the same number of rows, and every cell's text identical. Column types
+  don't count (they are how the app reads a column), and neither does a
+  column renamed in the app: stored rows keep the file's own headers, so
+  the file still matches. Only imported versions are compared — an
+  upload, a paste, a copy taken from the library; a version made by a
+  hand edit, a reshape or a derived variable is never offered.
+- *How it looks.* The library's rows are not in memory, so the check
+  first narrows on what the index knows about each version (row count,
+  columns, and the stored size where there is one), then reads the rows
+  of at most three of the versions left (`STORED_COPY_LOAD_CAP`; rows
+  already in memory don't count) and compares them cell for cell. A
+  match on the index alone is never shown. A version that can't be read
+  is passed over, so a failed read never blocks an upload: the file is
+  then stored as it always was.
+- *Which one is offered* when several match: a data set in the library
+  before one in the Data trash (a trashed one is offered only when
+  nothing in the library matches, the dialog says it "is in the trash",
+  and using it restores it to the folder it came from); a version that
+  was uploaded or pasted before one that is itself a copy taken from the
+  library; then the oldest data set, and the earliest version in it.
+- *The Data tab's Upload data set* (§2.4a) runs the same check against
+  the data sets it lists. A file already stored is held back; once the
+  other files have gone in, a dialog names where each one already is
+  ("report.csv is already in the data library as “survey-2025”.") with
+  **Don't upload** (a line under the header then says it "is already in
+  the library as “survey-2025”, so it wasn't uploaded again.") and
+  **Upload anyway**, which stores the copies.
 
 ### 2.1b Reshape (wide → long, long → wide)
 The tool wants long data (one observation per row), but users often

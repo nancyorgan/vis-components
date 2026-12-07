@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useRef, useState } from "react"
-import { useNavigate } from "@tanstack/react-router"
 import { useAtom, useAtomValue, useSetAtom } from "jotai"
 import { describeAddedColumns, describeDiff } from "../../lib/datasetCompat"
 import { findDuplicateByHash } from "../../lib/datasetDedupe"
@@ -24,11 +23,11 @@ import {
 	type AppendImportResult,
 } from "../../store/appendImportVersion"
 import { useOfferNewDataToOtherVisuals } from "../../store/dataOffer"
-import { useResetVisual, useSaveVisual } from "../../store/saveVisual"
 import {
-	useCreateNewDataset,
-	useHandleCsvUpload,
-} from "../../store/useCreateNewDataset"
+	storedCopyOfferAtom,
+	useFindStoredCopyOfUpload,
+} from "../../store/storedCopyOffer"
+import { useHandleCsvUpload } from "../../store/useCreateNewDataset"
 import {
 	currentRawDatasetViewAtom,
 	useCurrentDatasetView,
@@ -49,6 +48,7 @@ import { Radio } from "../../../../components/ui/RadioGroup"
 import { useSplitMenu } from "../../../../components/ui/useSplitMenu"
 import { AddFromDataLibraryModal } from "../AddFromDataLibraryModal"
 import { DatasetNameEditor } from "../DatasetNameEditor"
+import { useStartNewVisualization } from "../useStartNewVisualization"
 
 type Mode = "addVersion" | "newVisualization"
 
@@ -251,10 +251,9 @@ const UploadPromptModal = ({
 	const currentVisualName = useAtomValue(currentVisualNameAtom)
 	const appendImport = useAppendImportVersion()
 	const offerToOtherVisuals = useOfferNewDataToOtherVisuals()
-	const createNewDataset = useCreateNewDataset()
-	const saveVisual = useSaveVisual()
-	const resetVisual = useResetVisual()
-	const navigate = useNavigate()
+	const { startWithUpload } = useStartNewVisualization()
+	const findStoredCopy = useFindStoredCopyOfUpload()
+	const setStoredCopyOffer = useSetAtom(storedCopyOfferAtom)
 
 	const [mode, setMode] = useState<Mode>("addVersion")
 	const [newName, setNewName] = useState("")
@@ -351,18 +350,22 @@ const UploadPromptModal = ({
 		return result.importedVersionId
 	}
 
-	const startNewVisualization = async (parsed: NonNullable<typeof pending>) => {
-		// Snapshot the current visual to the library before we wipe editor state,
-		// so it survives intact regardless of what happens next.
-		await saveVisual()
-		await resetVisual()
-		const newDatasetId = await createNewDataset(parsed, newName)
-		// Pass the dataset id via search params so VisualLoaderForNew's reset
-		// doesn't strip the binding we just established.
-		await navigate({
-			to: "/editor/new",
-			search: { datasetId: newDatasetId },
+	// Starting fresh on a file the library already stores (as a version of
+	// any data set, under any name) first asks whether to use that data set:
+	// this prompt closes and the offer takes over, BEFORE anything is saved
+	// or wiped (`StoredCopyOfferModal`). True when the offer was raised.
+	const offerStoredCopy = async (
+		parsed: NonNullable<typeof pending>
+	): Promise<boolean> => {
+		const match = await findStoredCopy(parsed, newName)
+		if (!match) return false
+		setStoredCopyOffer({
+			parsed,
+			name: newName,
+			match,
+			startsNewVisualization: true,
 		})
+		return true
 	}
 
 	const onConfirm = async () => {
@@ -377,7 +380,8 @@ const UploadPromptModal = ({
 				added = { datasetId: currentDatasetMeta.id, versionId }
 			} else {
 				if (!newName.trim()) return
-				await startNewVisualization(pending)
+				if (!(await offerStoredCopy(pending)))
+					await startWithUpload(pending, newName)
 			}
 		} catch (error) {
 			// The body load (or the save/navigate) failed — keep the modal (and

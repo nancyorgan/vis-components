@@ -25,6 +25,7 @@
 import type { Getter, Setter } from "jotai"
 import { useAtomCallback } from "jotai/utils"
 import { useCallback } from "react"
+import { restoreDatasets, trashedDatasetIds } from "../../library/lib/dataTrash"
 import {
 	findLibraryCopy,
 	heldVersionFromCopy,
@@ -44,12 +45,14 @@ import {
 	currentDatasetIdAtom,
 	currentDrawnVersionIdAtom,
 	currentVisualVersionIdsAtom,
+	dataFoldersAtom,
 	datasetIndexAtom,
 	getDatasetBody,
 	loadedDatasetsAtom,
 	previewVersionIdAtom,
 } from "./atoms"
 import { bindDatasetToDraft } from "./bindDatasetToDraft"
+import type { StoredCopyMatch } from "./storedCopyOffer"
 import { addDataVersionsToVisual } from "./visualDataVersionActions"
 
 export type AddLibraryDataResult =
@@ -118,6 +121,52 @@ const startOnVersion = (
 	addDataVersionsToVisual(get, set, [versionId], versionId)
 }
 
+/** Bind the draft to library data set `dataset` itself, started on
+ *  `versionId` — nothing is copied or stored. What a pick does when no data
+ *  set is bound, and what accepting "this file is already in the data
+ *  library" does (`store/storedCopyOffer.ts`), whatever was bound before:
+ *  like an upload into the fresh editor, the bind replaces it. */
+export const bindLibraryVersionToDraft = async (
+	get: Getter,
+	set: Setter,
+	dataset: DatasetMeta,
+	versionId: string
+): Promise<void> => {
+	// The body is what a pending template snaps onto; a failed load binds
+	// without it (no snap, the plain bind), as the new-visual loader does.
+	const body = await getDatasetBody(get, dataset.id).catch(() => null)
+	bindDatasetToDraft(get, set, dataset.id, body)
+	startOnVersion(get, set, dataset, versionId)
+}
+
+/** Use a stored data set instead of an upload that turned out to be an
+ *  exact copy of one of its versions (`store/storedCopyOffer.ts`): bind the
+ *  draft to it at that version ({@link bindLibraryVersionToDraft}). Nothing
+ *  is stored. A data set in the Data trash goes back to the folder it came
+ *  from first: the trash only holds data sets nothing uses. False when the
+ *  data set or the version has gone since the offer was made. */
+export const bindStoredCopy = async (
+	get: Getter,
+	set: Setter,
+	match: StoredCopyMatch
+): Promise<boolean> => {
+	const dataset = get(datasetIndexAtom)[match.datasetId]
+	if (!dataset || !dataset.versions.some((v) => v.id === match.versionId)) return false
+	if (trashedDatasetIds(get(dataFoldersAtom)).includes(dataset.id)) {
+		void set(dataFoldersAtom, (prev) => restoreDatasets(prev, [dataset.id]).folders)
+	}
+	await bindLibraryVersionToDraft(get, set, dataset, match.versionId)
+	return true
+}
+
+export const useBindStoredCopy = () =>
+	useAtomCallback(
+		useCallback(
+			(get, set, match: StoredCopyMatch) => bindStoredCopy(get, set, match),
+			[]
+		)
+	)
+
 const reusedResult = (
 	datasetId: string,
 	versionId: string,
@@ -152,11 +201,7 @@ export const addLibraryDataToVisual = async (
 
 	// No data set bound: use the picked one itself.
 	if (!bound) {
-		// The body is what a pending template snaps onto; a failed load binds
-		// without it (no snap, the plain bind), as the new-visual loader does.
-		const body = await getDatasetBody(get, sourceMeta.id).catch(() => null)
-		bindDatasetToDraft(get, set, sourceMeta.id, body)
-		startOnVersion(get, set, sourceMeta, version.id)
+		await bindLibraryVersionToDraft(get, set, sourceMeta, version.id)
 		return {
 			ok: true,
 			datasetId: sourceMeta.id,

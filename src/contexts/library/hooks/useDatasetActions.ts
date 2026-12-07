@@ -25,6 +25,11 @@ import { CSV_BOM } from "../../chartBuilder/lib/csvBom"
 import { withoutDatasetVersions } from "../../chartBuilder/lib/deleteDatasetVersions"
 import { resolveDatasetView } from "../../chartBuilder/lib/resolveDatasetVersion"
 import { downloadBlob } from "../../chartBuilder/lib/saveFile"
+import { getStorageAdapter } from "../../chartBuilder/lib/storage/registry"
+import {
+	findStoredCopy,
+	type StoredCopyRef,
+} from "../../chartBuilder/lib/storedCopy"
 import type { Dataset, DatasetMeta } from "../../chartBuilder/lib/types"
 import {
 	dataFoldersAtom,
@@ -216,6 +221,10 @@ export type LibraryUploadResult =
 	| { ok: true; datasetId: string; name: string; warning?: string }
 	/** The same file under the same name is already in the library. */
 	| { ok: false; duplicateOf: string; name: string }
+	/** The file's rows are already stored, as this version of a listed data
+	 *  set (any name). Nothing was stored; the caller may ask again with
+	 *  `storeCopy`. */
+	| { ok: false; storedAs: StoredCopyRef; name: string }
 	| { ok: false; error: string; name: string }
 
 /** Upload a CSV straight into the library, into `folderId` (null = no
@@ -223,8 +232,12 @@ export type LibraryUploadResult =
  *  editor's draft and its bound data set are left alone. The same size gate,
  *  parse and type inference as the editor's upload
  *  (`store/useCreateNewDataset.ts`), and the same dedupe: a file whose name
- *  and contents match a listed data set is not stored twice. `listed` is
- *  what the Data tab shows — a twin sitting in the trash doesn't count. */
+ *  and contents match a listed data set is not stored twice. A file whose
+ *  rows are already a version of a listed data set under ANY name
+ *  (`lib/storedCopy.ts`) is held back too, as `storedAs`, unless
+ *  `storeCopy` says to store it regardless — the user's "upload anyway".
+ *  `listed` is what the Data tab shows — a twin sitting in the trash
+ *  doesn't count. */
 export const useUploadDatasetToLibrary = () =>
 	useAtomCallback(
 		useCallback(
@@ -233,7 +246,8 @@ export const useUploadDatasetToLibrary = () =>
 				set,
 				file: File,
 				folderId: string | null,
-				listed: Record<string, DatasetMeta>
+				listed: Record<string, DatasetMeta>,
+				{ storeCopy = false }: { storeCopy?: boolean } = {}
 			): Promise<LibraryUploadResult> => {
 				const name = file.name.replace(/\.csv$/i, "")
 				if (datasetSizeIssue(file.size) === "reject")
@@ -267,6 +281,29 @@ export const useUploadDatasetToLibrary = () =>
 					// dedupe exists to prevent (as in the editor's upload).
 					if (!body || datasetsEqual(body, candidate))
 						return { ok: false, duplicateOf: hashMatch, name }
+				}
+				if (!storeCopy) {
+					const storedAs = await findStoredCopy(
+						listed,
+						{ fields: candidate.fields, rows: candidate.versions[0].rows },
+						{
+							rowsInMemory: ({ datasetId, versionId }) =>
+								get(loadedDatasetsAtom)[datasetId]?.versions.find(
+									(v) => v.id === versionId
+								)?.rows,
+							loadRows: ({ datasetId, versionId }) =>
+								getStorageAdapter().loadDatasetVersion(datasetId, versionId),
+						}
+					)
+					if (storedAs)
+						return {
+							ok: false,
+							storedAs: {
+								datasetId: storedAs.datasetId,
+								versionId: storedAs.versionId,
+							},
+							name,
+						}
 				}
 				void set(loadedDatasetsAtom, (prev) => ({
 					...prev,

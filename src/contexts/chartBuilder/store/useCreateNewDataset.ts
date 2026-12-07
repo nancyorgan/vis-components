@@ -23,6 +23,7 @@ import {
 	pendingUploadAtom,
 } from "./atoms"
 import { bindDatasetToDraft } from "./bindDatasetToDraft"
+import { findStoredCopyOfUpload, storedCopyOfferAtom } from "./storedCopyOffer"
 
 /** Thrown when an upload probably duplicates an existing dataset (same name,
  *  same content hash) but the stored body couldn't be loaded to confirm it.
@@ -131,8 +132,10 @@ export type UploadResult =
 /** Common tail of every data-import path once the text is parsed: hand the
  *  upload to the Add-data prompt when a Visual is open (new version vs. new
  *  visualization is the user's call), otherwise create the data set on the
- *  spot. The cost notes are advisory and can fire together: a modest import
- *  can still carry a column too wide to chart quickly. */
+ *  spot — unless the library already stores those exact rows, in which case
+ *  the user is offered that data set instead (`store/storedCopyOffer.ts`).
+ *  The cost notes are advisory and can fire together: a modest import can
+ *  still carry a column too wide to chart quickly. */
 const useRouteParsedUpload = () => {
 	const createNewDataset = useCreateNewDataset()
 	return useAtomCallback(
@@ -144,20 +147,33 @@ const useRouteParsedUpload = () => {
 				name: string,
 				bytes: number
 			): Promise<UploadResult> => {
-				const visualId = get(currentVisualIdAtom)
-				if (visualId) {
-					set(pendingUploadAtom, parsed)
-				} else {
-					await createNewDataset(parsed, name)
-				}
 				const warnings = [
 					datasetSizeIssue(bytes) === "warn" ? datasetWarnMessage(bytes) : null,
 					datasetPerformanceWarning(parsed.fields, parsed.rows),
 				].filter((w): w is string => w !== null)
-				return {
-					ok: true,
-					warning: warnings.length > 0 ? warnings.join(" ") : undefined,
+				const warning = warnings.length > 0 ? warnings.join(" ") : undefined
+				const visualId = get(currentVisualIdAtom)
+				if (visualId) {
+					set(pendingUploadAtom, parsed)
+					return { ok: true, warning }
 				}
+				// Already in the data library (as a version of any data set,
+				// under any name)? Then nothing is created here: the offer asks
+				// whether to use the stored one, and carries the cost note so
+				// the two dialogs don't open on top of each other.
+				const match = await findStoredCopyOfUpload(get, parsed, name)
+				if (match) {
+					set(storedCopyOfferAtom, {
+						parsed,
+						name,
+						match,
+						startsNewVisualization: false,
+						warning,
+					})
+					return { ok: true }
+				}
+				await createNewDataset(parsed, name)
+				return { ok: true, warning }
 			},
 			[createNewDataset]
 		)
