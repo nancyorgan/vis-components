@@ -27,12 +27,16 @@ const buildDataset = (): Dataset =>
 			{ name: "size", inferredType: "quantitative" },
 			{ name: "rate_low", inferredType: "quantitative" },
 			{ name: "rate_high", inferredType: "quantitative" },
+			{ name: "temp_low", inferredType: "quantitative" },
+			{ name: "temp_high", inferredType: "quantitative" },
 		],
 		rows: Array.from({ length: 4 }, (_, i) => ({
 			payer: `P${i}`,
 			size: String(i),
 			rate_low: String(10 + i),
 			rate_high: String(20 + i),
+			temp_low: String(i - 3), // -3..0 — reaches below zero
+			temp_high: String(10 + i),
 		})),
 	})
 
@@ -111,6 +115,29 @@ describe("AxisOptionsPanel — an interval measure axis with no variable", () =>
 			{ y: overlay({ showBoxPlot: true }) as unknown as ChannelConfigs["y"] }
 		)
 		expect(dotted(await mount("y"))).toBe(true)
+	})
+
+	it("offers Set spine at 0 on the category axis when the intervals reach below zero", async () => {
+		const offered = (q: Awaited<ReturnType<typeof mount>>) => {
+			fireEvent.click(q.getByText("Spine"))
+			return q.queryByText("Set spine at 0") !== null
+		}
+		const below: ChannelConfigs = { interval: { pairs: [{ from: "temp_low", to: "temp_high" }] } }
+		// Horizontal intervals, no X position: the y spine can sit at x = 0.
+		seed({ y: { field: "payer" } }, below)
+		expect(offered(await mount("y"))).toBe(true)
+		cleanup()
+		// Vertical: the x spine.
+		seed({ x: { field: "payer" } }, below)
+		expect(offered(await mount("x"))).toBe(true)
+		cleanup()
+		// A measure variable that stays above zero, intervals that don't.
+		seed({ y: { field: "payer" }, x: { field: "size" } }, below)
+		expect(offered(await mount("y"))).toBe(true)
+		cleanup()
+		// Intervals that never go below zero: nothing to move to.
+		seed({ y: { field: "payer" } }, RANGE)
+		expect(offered(await mount("y"))).toBe(false)
 	})
 
 	it("without intervals that draw, the empty axis stays as it was (no Scale)", async () => {

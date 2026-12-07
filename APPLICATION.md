@@ -4982,7 +4982,9 @@ while the intervals draw (not while a pair is still missing a side).
   the vertical spine moves to x = 0. Shown only when the perpendicular
   position variable (its direct field, or the `length` measure when
   that axis is the implied measure axis) is quantitative with data
-  below 0 — or while already checked, so it can always be unchecked;
+  below 0, or the chart's intervals run along the perpendicular axis
+  and reach below 0 (with or without a variable on that axis) — or
+  while already checked, so it can always be unchecked;
   hidden on the histogram count axis (the binned perpendicular axis is
   bands, so 0 has no pixel). Only the spine line moves; ticks, labels,
   and title stay at the edge (and the edge-anchored ticks drop their

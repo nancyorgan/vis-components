@@ -20,6 +20,7 @@ import {
 } from "../../../lib/channelConfig"
 import { distributionTypeOf, distributionTypePatch, type DistributionType } from "../../../lib/distributionType"
 import { intervalBoxReplacesOverlay } from "../../../lib/computedOverlay"
+import { intervalExtent } from "../../../lib/intervals"
 import { naturalWrapAlignFor } from "../../../lib/tickLabelWrap"
 import {
 	angleConfigFromTheme,
@@ -321,6 +322,13 @@ export const AxisOptionsPanel = ({ channel }: Props) => {
 			const n = typeof v === "number" ? v : Number(v)
 			return Number.isFinite(n) && n < 0
 		})
+	// Intervals running along the perpendicular axis reach below zero: that
+	// axis's scale covers them (`intervalExtent`) whether or not it also has
+	// a variable of its own — `y + interval` with no X position included.
+	const perpIntervalsBelowZero =
+		otherChannel !== null &&
+		intervalPlan?.axis === otherChannel &&
+		(intervalExtent(dataset?.rows ?? [], intervalPlan)?.min ?? 0) < 0
 	// A mirrored measure axis on the perpendicular panel puts bars on both
 	// sides of 0 even though the data is all-positive — the category spine
 	// then has a zero crossing to sit at.
@@ -330,7 +338,10 @@ export const AxisOptionsPanel = ({ channel }: Props) => {
 		!!lengthFieldName &&
 		configs[otherChannel]?.mirror?.enabled === true
 	const showSpineAtZero =
-		perpHasNegatives || perpMirrored || config.spineAtZero === true
+		perpHasNegatives ||
+		perpIntervalsBelowZero ||
+		perpMirrored ||
+		config.spineAtZero === true
 
 	const isViolinCandidate =
 		channel !== "r" &&

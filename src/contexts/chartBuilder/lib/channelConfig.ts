@@ -593,7 +593,8 @@ export type AxisConfig = {
 	 * moves: each panel's Spine section styles one line, and this
 	 * repositions that same line. Only the spine line moves; ticks, labels,
 	 * and title stay at the edge. Surfaced only while the perpendicular
-	 * position variable is quantitative with data below 0, and falls back to
+	 * position variable is quantitative with data below 0 (or the chart's
+	 * intervals run along that axis and reach below 0), and falls back to
 	 * the edge at render time when 0 lies outside the perpendicular resolved
 	 * domain (a pinned min/max can push it out), so the spine never
 	 * vanishes. Optional so saved visuals load unchanged — absent reads as
