@@ -750,18 +750,25 @@ const FacetWrapPanel = () => {
 
 			{/* ─── Panel spacing and sizing ──────────────────────────────────────── */}
 			<CollapsibleSubsection title="Panel spacing and sizing">
-				<GapInput
-					label="Horizontal gap"
-					value={cfg.gapX}
-					defaultValue={DEFAULT_FACET_CONFIG.gapX}
-					onChange={(n) => updateCfg({ gapX: n })}
-				/>
-				<GapInput
-					label="Vertical gap"
-					value={cfg.gapY}
-					defaultValue={DEFAULT_FACET_CONFIG.gapY}
-					onChange={(n) => updateCfg({ gapY: n })}
-				/>
+				{/* A gap sits between two panels: with one column there is no
+				 *  horizontal gap to set, with one row no vertical one. (Pies
+				 *  stacked along Y inside a panel are one row of panels.) */}
+				{grid.cols >= 2 && (
+					<GapInput
+						label="Horizontal gap"
+						value={cfg.gapX}
+						defaultValue={DEFAULT_FACET_CONFIG.gapX}
+						onChange={(n) => updateCfg({ gapX: n })}
+					/>
+				)}
+				{grid.rows >= 2 && (
+					<GapInput
+						label="Vertical gap"
+						value={cfg.gapY}
+						defaultValue={DEFAULT_FACET_CONFIG.gapY}
+						onChange={(n) => updateCfg({ gapY: n })}
+					/>
+				)}
 				{axisMap.showPanelSize &&
 					(() => {
 						// Hide a panel-size input when the perpendicular sizing

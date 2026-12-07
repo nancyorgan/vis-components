@@ -372,6 +372,50 @@ describe("FacetOptionsPanel (two variables) — preserved asymmetries", () => {
 	})
 })
 
+describe("FacetOptionsPanel — a gap is offered only between two panels", () => {
+	it("Rows only: Vertical gap, no Horizontal gap (there is one column)", () => {
+		const utils = mount(
+			scatterEncodings({ facetCol: { field: null } }),
+			facetConfigs(),
+			<FacetOptionsPanel />,
+		)
+		expand(utils, /panel spacing and sizing/i)
+		expect(utils.getByLabelText(/Vertical gap/)).toBeTruthy()
+		expect(utils.queryByLabelText(/Horizontal gap/)).toBeNull()
+	})
+
+	it("one variable in a single row (pies stacked along Y inside each panel): Horizontal gap only", () => {
+		const utils = mount(
+			{
+				...emptyEncodings(),
+				angle: { field: "xv" },
+				y: { field: "rowcat" },
+				facet: { field: "colcat" },
+			},
+			facetConfigs({ rows: 1 }),
+			<FacetOptionsPanel />,
+		)
+		expand(utils, /panel spacing and sizing/i)
+		expect(utils.getByLabelText(/Horizontal gap/)).toBeTruthy()
+		expect(utils.queryByLabelText(/Vertical gap/)).toBeNull()
+	})
+
+	it("one variable in a single column: Vertical gap only", () => {
+		const utils = mount(
+			scatterEncodings({
+				facetRow: { field: null },
+				facetCol: { field: null },
+				facet: { field: "colcat" },
+			}),
+			facetConfigs({ cols: 1 }),
+			<FacetOptionsPanel />,
+		)
+		expand(utils, /panel spacing and sizing/i)
+		expect(utils.getByLabelText(/Vertical gap/)).toBeTruthy()
+		expect(utils.queryByLabelText(/Horizontal gap/)).toBeNull()
+	})
+})
+
 describe("FacetOptionsPanel (two variables) — hide empty panels", () => {
 	it("surfaces the checkbox when both facet channels are mapped", () => {
 		const utils = mount(

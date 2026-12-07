@@ -596,18 +596,24 @@ export const FacetGridPanel = () => {
 			/>
 
 			<CollapsibleSubsection title="Panel spacing and sizing">
-				<GapInput
-					label={COL_SPEC.gapLabel}
-					value={cfg.gapX}
-					defaultValue={DEFAULT_FACET_CONFIG.gapX}
-					onChange={(n) => updateCfg({ gapX: n })}
-				/>
-				<GapInput
-					label={ROW_SPEC.gapLabel}
-					value={cfg.gapY}
-					defaultValue={DEFAULT_FACET_CONFIG.gapY}
-					onChange={(n) => updateCfg({ gapY: n })}
-				/>
+				{/* A gap sits between two panels: one column has no horizontal
+				 *  gap to set, one row no vertical one. */}
+				{colCount >= 2 && (
+					<GapInput
+						label={COL_SPEC.gapLabel}
+						value={cfg.gapX}
+						defaultValue={DEFAULT_FACET_CONFIG.gapX}
+						onChange={(n) => updateCfg({ gapX: n })}
+					/>
+				)}
+				{rowCount >= 2 && (
+					<GapInput
+						label={ROW_SPEC.gapLabel}
+						value={cfg.gapY}
+						defaultValue={DEFAULT_FACET_CONFIG.gapY}
+						onChange={(n) => updateCfg({ gapY: n })}
+					/>
+				)}
 				{axisMap.showPanelSize && !colSizingActive && (
 					<PanelDimInput
 						label={COL_SPEC.panelDimLabel}
