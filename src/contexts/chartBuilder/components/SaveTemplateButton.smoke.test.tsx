@@ -30,7 +30,7 @@ vi.mock("../store/useTemplateDiff", () => ({
 	useTemplateDiff: () => () => ({
 		diff: {
 			mapping: {},
-			sections: [{ id: "legend", label: "Legend", changes: ["position"], formats: [] }],
+			sections: [{ id: "legend", label: "Legend", changes: ["Position"], formats: [] }],
 		},
 		changedSinceStart: false,
 	}),

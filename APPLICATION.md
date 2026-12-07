@@ -1895,9 +1895,16 @@ Encodings, X axis, Y axis, Radial axis, Angle, Length, Size, Color,
 Saturation/brightness/opacity, Shape & pattern, Connection, Facets,
 Titles, Legend, Data labels, Tooltips and hover, Caption, Data table,
 Annotations, Maps, Aesthetics & theme, Accessibility — each a checkbox
-(all on) over the settings that differ, named by their path ("gridlines
-› color"), plus the formats it would learn ("Learns the percent format
-for the Y axis (.0%)"). Before comparing, the template is renamed into
+(all on) over the settings that differ, plus the formats it would learn
+("Learns the percent format for the Y axis (.0%)"). Each setting is named
+by its path in the SIDEBAR'S words, never a stored key ("Color ›
+Variable" for a changed Color variable, "Gridlines › Color", "Font ›
+X-axis title › Size"): a channel as the encoding shelf labels it, a
+legend as the Legend panel does, a setting as its control is labelled
+(`lib/templates/templateSettingNames.ts`); a setting with no control of
+its own reads as its key in plain words, and a key that is the user's own
+(a category value, a variable, a facet panel) prints as it is. The names
+say what differs, not the old and new values. Before comparing, the template is renamed into
 the visual's field names (same name, then former name, then whatever sits
 in the same slot), and format strings are set aside, so a snap's renames
 and per-kind formats never show as changes; custom prose was stripped by

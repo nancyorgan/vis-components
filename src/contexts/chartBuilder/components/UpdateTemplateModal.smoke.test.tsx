@@ -84,10 +84,10 @@ const twoSections = (): TemplateDiff => ({
 		{
 			id: "yAxis",
 			label: "Y axis",
-			changes: ["tick count"],
+			changes: ["Tick count"],
 			formats: ["Learns the percent format for the Y axis (.0%)"],
 		},
-		{ id: "legend", label: "Legend", changes: ["position"], formats: [] },
+		{ id: "legend", label: "Legend", changes: ["Position"], formats: [] },
 	],
 })
 

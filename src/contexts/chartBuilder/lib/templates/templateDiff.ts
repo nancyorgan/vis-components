@@ -24,6 +24,7 @@ import {
 	templateSectionLabel,
 	type TemplateSectionId,
 } from "./templateSections"
+import { rootName, settingName, userKeyDepth, wholeRootName } from "./templateSettingNames"
 
 /** What "Update template" compares and splices: a template body plus the
  * metadata describing the fields it was authored against. */
@@ -197,25 +198,28 @@ const diffPaths = (a: unknown, b: unknown, prefix: string[]): string[][] => {
 	return out
 }
 
-const humanizeSegment = (s: string): string =>
-	/^\d+$/.test(s)
-		? `#${Number(s) + 1}`
-		: s
-				.replace(/([a-z0-9])([A-Z])/g, "$1 $2")
-				.replace(/_/g, " ")
-				.toLowerCase()
-
-/** "gridlines › color" — the path relative to the section root, with the
- * root itself named only when a section spans several roots. */
-const describePath = (path: string[], root: string, multiRoot: boolean) => {
-	const rel = path.map(humanizeSegment)
-	const head = multiRoot ? [humanizeRoot(root)] : []
-	return [...head, ...rel].join(" › ")
-}
-
-const humanizeRoot = (root: string): string => {
-	const ch = CHANNELS[root as EncodingChannel]
-	return ch ? ch.label.toLowerCase() : humanizeSegment(root)
+/** "Gridlines › Color": the path in the sidebar's words
+ * (`templateSettingNames.ts`), relative to the section root. The root is
+ * named in front only when the section spans several roots and the root
+ * is not the section itself. A key under a map of the user's own words (a
+ * category value, a variable, a facet panel) prints as it is. */
+export const describePath = (path: string[], root: string, multiRoot: boolean): string => {
+	const out: string[] = []
+	const head = multiRoot ? rootName(root) : null
+	if (head !== null) out.push(head)
+	let verbatim = userKeyDepth(root, PER_VALUE_MAP_KEYS)
+	path.forEach((key, i) => {
+		if (verbatim > 0) {
+			verbatim--
+			out.push(key)
+			return
+		}
+		out.push(settingName(key, root, i === 0 ? root : path[i - 1]))
+		verbatim = userKeyDepth(key, PER_VALUE_MAP_KEYS)
+	})
+	// A root that differs as a whole, in a section that leaves it unnamed.
+	if (out.length === 0) return wholeRootName(root)
+	return out.join(" › ")
 }
 
 /** The roots a section diffs: top-level body keys, and `channelConfigs`
@@ -238,12 +242,13 @@ const sectionRoots = (id: TemplateSectionId): Root[] => {
 const readRoot = (body: TemplateBody, root: Root): unknown =>
 	root.sub ? body.channelConfigs[root.sub] : body[root.key]
 
-const rootName = (root: Root): string => root.sub ?? root.key
+const rootKey = (root: Root): string => root.sub ?? root.key
 
 export type TemplateSectionDiff = {
 	id: TemplateSectionId
 	label: string
-	/** Humanized setting paths that differ, in no particular order. */
+	/** The settings that differ, each a path in the sidebar's words
+	 * ("Color › Variable"), in no particular order. */
 	changes: string[]
 	/** Format-memory sentences: "Learns the percent format for Y axis (.0%)". */
 	formats: string[]
@@ -307,7 +312,7 @@ export const diffTemplate = (
 		const changes: string[] = []
 		for (const root of roots) {
 			for (const path of diffPaths(readRoot(base, root), readRoot(next, root), []))
-				changes.push(describePath(path, rootName(root), multiRoot))
+				changes.push(describePath(path, rootKey(root), multiRoot))
 		}
 		const learned = formats[id] ?? []
 		if (changes.length === 0 && learned.length === 0) continue

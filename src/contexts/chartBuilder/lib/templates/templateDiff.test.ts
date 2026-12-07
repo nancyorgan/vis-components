@@ -135,7 +135,7 @@ describe("diffTemplate", () => {
 	it("does not count the snap's renames or per-kind format strings as changes", () => {
 		expect(byId.encodings).toBeUndefined()
 		expect(byId.xAxis).toBeUndefined()
-		expect(byId.yAxis?.changes).toEqual(["tick count"])
+		expect(byId.yAxis?.changes).toEqual(["Tick count"])
 	})
 
 	it("reports a format the template has yet to learn, by surface and kind", () => {
@@ -146,8 +146,8 @@ describe("diffTemplate", () => {
 
 	it("reports per-value map additions and removals under their section", () => {
 		expect(byId.color?.changes.sort()).toEqual([
-			"color › colors › commercial",
-			"color › colors › other",
+			"Colors › Commercial",
+			"Colors › Other",
 		])
 	})
 
