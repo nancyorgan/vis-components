@@ -512,6 +512,29 @@
 		color: var(--color-amber-200);
 	}
 
+	/* A full-width strip above the editor's chart (the "Template applied"
+	 * banner, and any notice that joins it there). Owns the row layout, the
+	 * hairline under it, text size and padding. The left padding (2.5rem,
+	 * the library panes' `pl-10`) clears the sidebar's pull tab (`RailTab`),
+	 * which hangs over this column's top-left corner whether the menu is
+	 * open, collapsed or a sheet. Colors come from the call site
+	 * (`vc-nav-active` for information). */
+	.vc-canvas-banner {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: space-between;
+		column-gap: 0.75rem;
+		row-gap: 0.25rem;
+		border-bottom: 1px solid var(--color-stone-200);
+		padding: 0.5rem 1rem 0.5rem 2.5rem;
+		font-size: 0.875rem; /* matches text-sm */
+		line-height: 1.25rem;
+	}
+	.dark .vc-canvas-banner {
+		border-bottom-color: var(--color-stone-700);
+	}
+
 	/* A button that shows only an icon or glyph (remove ×, move ▲▼, collapse).
 	 * Use the `IconButton` primitive (components/ui/IconButton), which
 	 * applies these; the class owns color, hover, radius and the disabled

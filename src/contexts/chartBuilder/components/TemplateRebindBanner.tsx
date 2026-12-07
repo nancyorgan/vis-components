@@ -14,7 +14,9 @@ export const TemplateRebindBanner = () => {
 	return (
 		<div
 			role="status"
-			className="vc-nav-active flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-stone-200 px-4 py-2 text-sm dark:border-stone-700"
+			// `.vc-canvas-banner` owns the strip's layout and the left padding
+			// that clears the sidebar's pull tab.
+			className="vc-canvas-banner vc-nav-active"
 		>
 			<span>{describeRebind(notice)}</span>
 			<Button compact aria-label="Dismiss" onClick={() => setNotice(null)}>
