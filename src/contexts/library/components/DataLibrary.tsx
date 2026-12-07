@@ -72,15 +72,45 @@ export const DataLibrary = () => {
 	const useCounts = useDatasetUseCounts()
 	const search = useSearch({ from: "/" })
 	const navigate = useNavigate({ from: "/" })
-	// The data set open in the preview, and the version asked for (null =
-	// its latest; set by a version row of the rail).
-	const [opened, setOpened] = useState<{
-		id: string
-		versionId: string | null
-	} | null>(null)
+	// The data set open in the preview and the version shown (null = its
+	// latest) live in the URL (`?open=`, `?version=`), so the browser's Back
+	// from a visual opened out of the window returns to the window. Opening,
+	// closing and picking a version REPLACE the entry: Back from the Data
+	// tab never steps through windows already closed. The one exception is
+	// the window's "Made from" link (`push`): it leads from one data set to
+	// another, so it ADDS an entry and Back returns to the data set it was
+	// followed from, on the version that window showed.
+	const setOpened = (
+		next: { id: string; versionId: string | null } | null,
+		history: "replace" | "push" = "replace"
+	) =>
+		void navigate({
+			search: (prev) => ({
+				...prev,
+				open: next?.id,
+				version: next?.versionId ?? undefined,
+			}),
+			replace: history === "replace",
+		})
+	// A data set not listed (yet) opens nothing: one still loading opens
+	// when the index has it; one that is gone or in the Data trash never
+	// does, and its id is dropped from the URL below.
+	const opened =
+		search.open !== undefined && datasets[search.open] !== undefined
+			? { id: search.open, versionId: search.version ?? null }
+			: null
 	const openDatasetId = opened?.id ?? null
 	const setOpenDatasetId = (id: string | null) =>
 		setOpened(id === null ? null : { id, versionId: null })
+	const staleOpen =
+		indexReady && search.open !== undefined && opened === null
+	const clearOpenRef = useRef(() => setOpened(null))
+	useEffect(() => {
+		clearOpenRef.current = () => setOpened(null)
+	})
+	useEffect(() => {
+		if (staleOpen) clearOpenRef.current()
+	}, [staleOpen])
 
 	const query = search.q ?? ""
 	const sort = parseDataSort(search.sort)
@@ -103,6 +133,8 @@ export const DataLibrary = () => {
 				kind: next,
 				folder: undefined,
 				sort: undefined,
+				open: undefined,
+				version: undefined,
 			}),
 		})
 	const onSort = (field: DataSortField) => {
@@ -523,7 +555,11 @@ export const DataLibrary = () => {
 				datasetId={openDatasetId}
 				versionId={opened?.versionId ?? null}
 				onClose={() => setOpenDatasetId(null)}
-				onOpenDataset={setOpenDatasetId}
+				// Only "Made from" opens another data set from inside the window.
+				onOpenDataset={(id) => setOpened({ id, versionId: null }, "push")}
+				onVersionChange={(versionId) => {
+					if (opened) setOpened({ id: opened.id, versionId })
+				}}
 			/>
 		</>
 	)

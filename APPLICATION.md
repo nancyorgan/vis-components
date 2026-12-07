@@ -1387,7 +1387,26 @@ finding a visual that happens to use it.
   device (`useDatasetSizes`).
 - **The preview.** Clicking a data set opens it as a spreadsheet
   (`DataPreviewModal`) on its latest version; a version row in the rail
-  opens it on that version. The window has no title bar. Its own header,
+  opens it on that version. Which data set is open, and the version
+  shown, are part of the URL (`?open=<data set id>`, plus
+  `&version=<version id>` when a version was asked for or picked; absent
+  = the latest), so the browser's Back from anything the window led to —
+  a "Used by" card's visualization, New visualization — returns to the
+  Data tab with the same window open on the same version. Opening,
+  closing and picking a version REPLACE the
+  history entry rather than add one: Back from the Data tab leaves it in
+  one step and never reopens a window already closed. The one exception
+  is the window's "Made from <name>" link, which leads from one data set
+  to another and so ADDS an entry: Back returns to the window of the data
+  set it was followed from, on the version that window showed, and Back
+  again behaves as before. (The rail's rows — a data set, a version, a
+  copy nested under its source — are ordinary opens and replace.) A data set still
+  loading opens once the index has it; an id that names nothing, or a
+  data set in the Data trash, shows the plain Data tab and is dropped
+  from the URL; a version that no longer exists shows the latest. Only
+  the Data tab reads the two (`validateSearch` drops them elsewhere), and
+  unsaved edits in the grid are not kept across leaving.
+  The window has no title bar. Its own header,
   over a hairline that runs edge to edge, names the data set: the name
   renames it on a click (`DatasetNameEditor`, as in the editor's Data
   section, §2.1 "Data set names") — except a stock data set's, which is

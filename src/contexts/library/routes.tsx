@@ -14,6 +14,11 @@ import { parseLibraryKind, type LibraryKind } from "./lib/libraryKind"
 // kind    — "templates" | "data"; absent = ordinary visuals only. "data" is
 //           the Data tab: `folder` then names a DATA folder and `sort` one
 //           of its columns; `dataset` and `view` don't apply.
+// open    — Data tab only: the id of the data set whose window is open;
+//           absent = none. In the URL so the browser's Back, from a visual
+//           opened out of the window, returns to it. Opening and closing
+//           REPLACE the entry (no trail of windows to step back through).
+// version — with `open`: the id of the version shown; absent = the latest.
 export type LibrarySearch = {
 	folder?: string
 	dataset?: string
@@ -21,6 +26,8 @@ export type LibrarySearch = {
 	q?: string
 	sort?: string
 	kind?: LibraryKind
+	open?: string
+	version?: string
 }
 
 export const validateSearch = (raw: Record<string, unknown>): LibrarySearch => {
@@ -36,6 +43,12 @@ export const validateSearch = (raw: Record<string, unknown>): LibrarySearch => {
 	if (typeof raw.sort === "string" && raw.sort.length > 0) out.sort = raw.sort
 	const kind = parseLibraryKind(raw.kind)
 	if (kind) out.kind = kind
+	if (kind === "data" && typeof raw.open === "string" && raw.open.length > 0) {
+		out.open = raw.open
+		if (typeof raw.version === "string" && raw.version.length > 0) {
+			out.version = raw.version
+		}
+	}
 	return out
 }
 

@@ -15,6 +15,7 @@ import {
 	goToDataTab,
 	goToLibrary,
 	libraryCard,
+	listLength,
 	makeVisual,
 	offerDialog,
 	offerRow,
@@ -589,6 +590,60 @@ test("the Data tab deletes a version no visualization holds", async ({ page }) =
 		await openFromLibrary(page, NAME, visualId)
 		await expect(badge(page)).toContainText("v1 of 1")
 		await expectChartDraws(page, B_LABELS, A_LABELS)
+	})
+
+	checkErrors()
+})
+
+test("Back from a visual opened out of a data set's window returns to the window", async ({
+	page,
+}) => {
+	test.setTimeout(120_000)
+	const checkErrors = trackErrors(page)
+
+	await makeVisualFromA(page, NAME)
+	await uploadAsVersion(page, FILE_B)
+	await expect(badge(page)).toContainText("v2 of 2 · latest")
+	await waitForStored(page, NAME, listLength(2), "the two-entry list")
+
+	const versionRows = page
+		.getByTestId("data-folder-tree")
+		.locator("[data-dataset-row]")
+		.filter({ hasText: "harvest-a" })
+		.locator("..")
+		.locator("[data-version-row]")
+	const preview = page.getByRole("dialog", { name: "harvest-a", exact: true })
+	const picker = preview.getByLabel("Version", { exact: true })
+	let v1 = ""
+
+	await test.step("open the data set on its first version; the URL names both", async () => {
+		await goToDataTab(page)
+		v1 = (await versionRows.nth(0).getAttribute("data-version-row"))!
+		await versionRows.nth(0).getByRole("button").click()
+		await expect(preview).toBeVisible()
+		await expect(picker).toHaveValue(v1)
+		await expect(page).toHaveURL(/[?&]open=/)
+		expect(new URL(page.url()).searchParams.get("version")).toBe(v1)
+	})
+
+	await test.step("a Used by card opens the visual; Back reopens the window as it was", async () => {
+		await preview
+			.getByTestId("version-usage")
+			.getByRole("list", { name: "Used by" })
+			.getByRole("link", { name: NAME, exact: true })
+			.click()
+		await expect(page).toHaveURL(/\/editor\//)
+		await expect(badge(page)).toBeVisible()
+		await page.goBack()
+		await expect(preview).toBeVisible()
+		await expect(picker).toHaveValue(v1)
+	})
+
+	await test.step("closing the window clears it from the URL", async () => {
+		await preview.getByRole("button", { name: "Close", exact: true }).first().click()
+		await expect(preview).toHaveCount(0)
+		await expect(page).not.toHaveURL(/[?&]open=/)
+		await expect(page.getByTestId("data-table")).toBeVisible()
 	})
 
 	checkErrors()

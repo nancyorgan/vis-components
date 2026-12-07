@@ -1,4 +1,5 @@
 import {
+	act,
 	cleanup,
 	fireEvent,
 	render,
@@ -33,35 +34,57 @@ import { LibraryPage } from "./LibraryPage"
 const router = vi.hoisted(() => ({
 	search: {} as Record<string, unknown>,
 	navigate: vi.fn(),
+	listeners: new Set<() => void>(),
 }))
-vi.mock("@tanstack/react-router", () => ({
-	useSearch: () => router.search,
-	useNavigate: () => router.navigate,
-	Link: ({
-		children,
-		to,
-		params,
-		search,
-		...rest
-	}: React.PropsWithChildren<
-		{
-			to: string
-			params?: Record<string, string>
-			search?: Record<string, string>
-		} & React.AnchorHTMLAttributes<HTMLAnchorElement>
-	>) => {
-		let href = to
-		for (const [k, v] of Object.entries(params ?? {})) {
-			href = href.replace(`$${k}`, v)
+vi.mock("@tanstack/react-router", async () => {
+	const { useSyncExternalStore } = await import("react")
+	return {
+		useSearch: () =>
+			useSyncExternalStore(
+				(notify) => {
+					router.listeners.add(notify)
+					return () => router.listeners.delete(notify)
+				},
+				() => router.search
+			),
+		useNavigate: () => router.navigate,
+		Link: ({
+			children,
+			to,
+			params,
+			search,
+			...rest
+		}: React.PropsWithChildren<
+			{
+				to: string
+				params?: Record<string, string>
+				search?: Record<string, string>
+			} & React.AnchorHTMLAttributes<HTMLAnchorElement>
+		>) => {
+			let href = to
+			for (const [k, v] of Object.entries(params ?? {})) {
+				href = href.replace(`$${k}`, v)
+			}
+			const qs = new URLSearchParams(search ?? {}).toString()
+			return (
+				<a {...rest} href={qs ? `${href}?${qs}` : href}>
+					{children}
+				</a>
+			)
+		},
+	}
+})
+
+/** Let the last navigate land: the page then reads the search it wrote
+ *  (the Data tab's open data set lives there). */
+const followNavigate = () =>
+	act(() => {
+		const arg = router.navigate.mock.calls.at(-1)![0] as {
+			search: (prev: LibrarySearch) => LibrarySearch
 		}
-		const qs = new URLSearchParams(search ?? {}).toString()
-		return (
-			<a {...rest} href={qs ? `${href}?${qs}` : href}>
-				{children}
-			</a>
-		)
-	},
-}))
+		router.search = arg.search(router.search)
+		for (const notify of router.listeners) notify()
+	})
 
 const mkVisual = (id: string, over: Partial<Visual> = {}): Visual => ({
 	id,
@@ -276,6 +299,7 @@ describe("LibraryPage data tab", () => {
 		fireEvent.click(
 			within(screen.getByTestId("data-table")).getByText("sales (edited)")
 		)
+		followNavigate()
 		const dialog = screen.getByRole("dialog")
 		expect(dialog.textContent).toContain("1 rows × 2 columns")
 		const usedBy = within(dialog).getByRole("list", { name: "Used by" })
@@ -370,6 +394,7 @@ describe("LibraryPage data tab", () => {
 		).toEqual(["v1 · trend.csv · unused", "v2 · edited by hand · unused"])
 		// The single-version data set lists none.
 		fireEvent.click(within(tree).getByText("v1 · trend.csv · unused"))
+		followNavigate()
 		const dialog = screen.getByRole("dialog")
 		expect(dialog.textContent).toContain("1 rows × 2 columns")
 		expect(

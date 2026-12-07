@@ -83,12 +83,16 @@ export const DataPreviewModal = ({
 	versionId = null,
 	onClose,
 	onOpenDataset,
+	onVersionChange,
 }: {
 	datasetId: string | null
 	/** The version to open on (null = the latest). */
 	versionId?: string | null
 	onClose: () => void
 	onOpenDataset: (id: string) => void
+	/** The picker chose another version: the owner may keep it (the Data
+	 *  tab's URL does) and hand it back as `versionId`. */
+	onVersionChange?: (versionId: string) => void
 }) => {
 	const datasets = useAtomValue(datasetIndexAtom)
 	const meta = datasetId ? datasets[datasetId] : undefined
@@ -104,11 +108,14 @@ export const DataPreviewModal = ({
 			{meta && (
 				<DataPreview
 					// A fresh panel per data set: version pick, edits and all.
-					key={`${meta.id}:${versionId ?? ""}`}
+					// Another version asked for on the same data set is adopted
+					// in place (below), so the picker keeps focus.
+					key={meta.id}
 					meta={meta}
 					initialVersionId={versionId}
 					onClose={onClose}
 					onOpenDataset={onOpenDataset}
+					onVersionChange={onVersionChange}
 				/>
 			)}
 		</Modal>
@@ -321,11 +328,13 @@ const DataPreview = ({
 	initialVersionId,
 	onClose,
 	onOpenDataset,
+	onVersionChange,
 }: {
 	meta: DatasetMeta
 	initialVersionId: string | null
 	onClose: () => void
 	onOpenDataset: (id: string) => void
+	onVersionChange?: (versionId: string) => void
 }) => {
 	const datasets = useAtomValue(datasetIndexAtom)
 	const visuals = useAtomValue(visualsAtom)
@@ -338,6 +347,13 @@ const DataPreview = ({
 	const [pickedVersionId, setVersionId] = useState(
 		initialVersionId ?? meta.latestVersionId
 	)
+	// The owner asked for another version (a version row of the rail, the
+	// URL on Back): show it.
+	const [askedVersionId, setAskedVersionId] = useState(initialVersionId)
+	if (askedVersionId !== initialVersionId) {
+		setAskedVersionId(initialVersionId)
+		setVersionId(initialVersionId ?? meta.latestVersionId)
+	}
 	// A version deleted elsewhere while this is open falls back to the latest.
 	const versionId = meta.versions.some((v) => v.id === pickedVersionId)
 		? pickedVersionId
@@ -504,7 +520,10 @@ const DataPreview = ({
 							<Select
 								id={versionSelectId}
 								value={versionId}
-								onChange={(e) => setVersionId(e.target.value)}
+								onChange={(e) => {
+									setVersionId(e.target.value)
+									onVersionChange?.(e.target.value)
+								}}
 								className="w-72"
 							>
 								{[...meta.versions].reverse().map((v, i) => (
