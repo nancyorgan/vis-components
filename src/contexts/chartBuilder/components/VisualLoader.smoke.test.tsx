@@ -135,7 +135,8 @@ describe("VisualLoader template entry points", () => {
 				expect.any(Function),
 				expect.any(Function),
 				"ds-fresh",
-				FRESH
+				FRESH,
+				null
 			)
 		)
 		expect(navigate).not.toHaveBeenCalled()
@@ -143,6 +144,25 @@ describe("VisualLoader template entry points", () => {
 		expect(store.get(currentDatasetIdAtom)).toBe("ds-fresh")
 		expect(store.get(newVisualFolderIdAtom)).toBe("fl-work")
 		expect(store.get(currentVisualNameAtom)).toBe("Q4 sales")
+	})
+
+	it("with ?versionId, snaps onto that version and starts the draft on it", async () => {
+		search = { templateId: "t-1", datasetId: "ds-versioned", versionId: "v3" }
+		const store = mount(<VisualLoaderForNew />)
+		await waitFor(() =>
+			expect(bindDatasetToDraft).toHaveBeenCalledWith(
+				expect.any(Function),
+				expect.any(Function),
+				"ds-versioned",
+				VERSIONED,
+				"v3"
+			)
+		)
+		expect(store.get(currentTemplateIdAtom)).toBe("t-1")
+		expect(store.get(currentDatasetIdAtom)).toBe("ds-versioned")
+		// The bind leaves the draft with no list; the start version follows it.
+		expect(store.get(currentDrawnVersionIdAtom)).toBe("v3")
+		expect(store.get(currentDataVersionIdsAtom)).toEqual(["v1", "v3"])
 	})
 
 	it("a template without ?datasetId stays pending, named after the template", async () => {

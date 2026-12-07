@@ -30,19 +30,27 @@ const RAIL_IDLE = "vc-muted hover:bg-stone-100 dark:hover:bg-stone-800"
  * library tree's order; the grid shows the selected folder's templates.
  * Click selects, double-click / Enter / "Use template" picks. When the
  * editor already has a data set, a checkbox passes it along so the snap
- * happens at once.
+ * happens at once. Opened FOR a data set (the Data tab's data set window,
+ * `forDataset`) there is nothing to choose: the footer names the data set
+ * in the checkbox's place.
  */
 export const TemplatePickerModal = ({
 	open,
 	onClose,
 	onPick,
 	currentDatasetName,
+	forDataset,
 }: {
 	open: boolean
 	onClose: () => void
 	onPick: (templateId: string, useCurrentDataset: boolean) => void
 	/** The editor's bound data set; absent hides the checkbox. */
 	currentDatasetName?: string
+	/** The data set the new visual is for, as the footer names it (its name,
+	 *  with the version when it has several). Set, the checkbox is gone and
+	 *  `onPick`'s second argument is always false: the caller already holds
+	 *  the data set. */
+	forDataset?: string
 }) => (
 	<Modal
 		open={open}
@@ -58,6 +66,7 @@ export const TemplatePickerModal = ({
 			onClose={onClose}
 			onPick={onPick}
 			currentDatasetName={currentDatasetName}
+			forDataset={forDataset}
 		/>
 	</Modal>
 )
@@ -66,10 +75,12 @@ const PickerBody = ({
 	onClose,
 	onPick,
 	currentDatasetName,
+	forDataset,
 }: {
 	onClose: () => void
 	onPick: (templateId: string, useCurrentDataset: boolean) => void
 	currentDatasetName?: string
+	forDataset?: string
 }) => {
 	const liveVisuals = useAtomValue(liveVisualsAtom)
 	const folders = useAtomValue(foldersAtom)
@@ -99,7 +110,10 @@ const PickerBody = ({
 
 	const pick = (id: string | null) => {
 		if (id === null || !templates.some((t) => t.id === id)) return
-		onPick(id, currentDatasetName !== undefined && useCurrent)
+		onPick(
+			id,
+			forDataset === undefined && currentDatasetName !== undefined && useCurrent
+		)
 	}
 
 	return (
@@ -147,12 +161,19 @@ const PickerBody = ({
 				</div>
 			)}
 			<div className="mt-4 flex items-center gap-4 border-t border-stone-200 pt-4 dark:border-stone-700">
-				{currentDatasetName !== undefined && templates.length > 0 && (
-					<Checkbox
-						label={`Use the current data set (${currentDatasetName})`}
-						checked={useCurrent}
-						onChange={setUseCurrent}
-					/>
+				{forDataset !== undefined ? (
+					<p className="min-w-0 text-sm vc-muted">
+						Data set: <span className="vc-text">{forDataset}</span>
+					</p>
+				) : (
+					currentDatasetName !== undefined &&
+					templates.length > 0 && (
+						<Checkbox
+							label={`Use the current data set (${currentDatasetName})`}
+							checked={useCurrent}
+							onChange={setUseCurrent}
+						/>
+					)
 				)}
 				<div className="ml-auto flex gap-2">
 					<Button compact onClick={onClose}>

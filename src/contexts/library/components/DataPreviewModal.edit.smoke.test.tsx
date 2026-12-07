@@ -10,6 +10,7 @@ import { DataPreviewModal } from "./DataPreviewModal"
 
 vi.mock("@tanstack/react-router", () => ({
 	Link: ({ children }: React.PropsWithChildren) => <>{children}</>,
+	useNavigate: () => () => {},
 }))
 
 /** The preview's grid (the real one): the editing chrome — Undo / Redo,

@@ -60,6 +60,8 @@ vi.mock("@tanstack/react-router", () => ({
 			</a>
 		)
 	},
+	// The data set window's "Combine with a template".
+	useNavigate: () => () => {},
 }))
 // The grid is the Edit-data dialog's body; these tests are about what sits
 // above it.

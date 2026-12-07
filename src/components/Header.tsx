@@ -9,26 +9,25 @@ import {
 	blackAndWhiteModeAtom,
 	currentDatasetIdAtom,
 	currentDrawnVersionIdAtom,
-	currentVisualIdAtom,
 	datasetIndexAtom,
 	foldersAtom,
 	liveVisualsAtom,
-	visualsAtom,
 } from "../contexts/chartBuilder/store/atoms"
 import {
 	FolderPickerModal,
 	type NameField,
 } from "../contexts/library/components/FolderPickerModal"
-import { TemplatePickerModal } from "../contexts/library/components/TemplatePickerModal"
-import { UNFILED_FOLDER_ID } from "../contexts/library/lib/folderSubtree"
-import { isTemplate } from "../contexts/chartBuilder/lib/visualTrash"
-import { visualVersionId } from "../contexts/chartBuilder/lib/visualDataVersions"
-import { parseLibraryBundle } from "../contexts/chartBuilder/lib/libraryBundle"
 import {
-	UNTITLED_VISUAL_NAME,
-	nameCollides,
-} from "../contexts/chartBuilder/lib/nameUniqueness"
+	NewVisualDetailsModal,
+	useNewVisualDefaultFolderId,
+} from "../contexts/library/components/NewVisualDetailsModal"
+import { TemplatePickerModal } from "../contexts/library/components/TemplatePickerModal"
+import { isTemplate } from "../contexts/chartBuilder/lib/visualTrash"
+import { newVisualSearch } from "../contexts/chartBuilder/lib/newVisualSearch"
+import { parseLibraryBundle } from "../contexts/chartBuilder/lib/libraryBundle"
+import { nameCollides } from "../contexts/chartBuilder/lib/nameUniqueness"
 import { ImportProblemList } from "./ImportProblemList"
+import { GatedMenuItem, NO_TEMPLATES_REASON } from "./ui/GatedMenuItem"
 import {
 	MENU_HINT,
 	MENU_ITEM,
@@ -252,25 +251,8 @@ const NewVisualizationButton = () => {
 	const hasTemplates = liveVisuals.some((v) => isTemplate(v))
 	const [templatePickerOpen, setTemplatePickerOpen] = useState(false)
 	// The picker's starting point: the open visual's folder in the editor,
-	// the folder being browsed on the library page (its `?folder=` param;
-	// the "unfiled" pseudo-folder means the root). Id lookup on the full
-	// list — the editor's own visual.
-	const currentVisualId = useAtomValue(currentVisualIdAtom)
-	const visuals = useAtomValue(visualsAtom)
-	const libraryFolder = useRouterState({
-		select: (s) =>
-			(s.location.search as Record<string, unknown> | undefined)?.folder,
-	})
-	const defaultFolderId = ((): string | null => {
-		const candidate = inEditor
-			? visuals.find((v) => v.id === currentVisualId)?.folderId
-			: inLibrary && typeof libraryFolder === "string"
-				? libraryFolder
-				: null
-		return candidate && candidate !== UNFILED_FOLDER_ID && folders.some((f) => f.id === candidate)
-			? candidate
-			: null
-	})()
+	// the folder being browsed on the library page.
+	const defaultFolderId = useNewVisualDefaultFolderId()
 	const [pending, setPending] = useState<PendingAction | null>(null)
 
 	const navigate = useNavigate()
@@ -317,19 +299,15 @@ const NewVisualizationButton = () => {
 		name: string | null,
 		templateId?: string
 	) => {
-		const search = {
-			...(templateId ? { templateId } : {}),
-			...(keepDatasetId ? { datasetId: keepDatasetId } : {}),
-			// Only when it isn't what a visual with no list of its own draws
-			// anyway (as the Data tab's preview does), so the URL stays clean.
-			...(keepDatasetId &&
-			drawnVersionId &&
-			drawnVersionId !== visualVersionId({}, datasets[keepDatasetId])
-				? { versionId: drawnVersionId }
-				: {}),
-			...(folderId ? { folderId } : {}),
-			...(name && name !== UNTITLED_VISUAL_NAME ? { name } : {}),
-		}
+		// The open visual's version rides along with the data set it keeps
+		// (`newVisualSearch` leaves it off when a new visual draws it anyway).
+		const search = newVisualSearch({
+			templateId,
+			dataset: keepDatasetId ? datasets[keepDatasetId] : undefined,
+			versionId: drawnVersionId,
+			folderId,
+			name,
+		})
 		await navigate(
 			Object.keys(search).length > 0
 				? { to: "/editor/new", search }
@@ -377,7 +355,11 @@ const NewVisualizationButton = () => {
 	 *  to choose from and nothing to name, i.e. a multi-visual import into
 	 *  a folderless library), in which case the action just runs. */
 	const request = (action: PendingAction) => {
-		if (folders.length === 0 && nameFieldFor(action) === undefined) {
+		if (
+			folders.length === 0 &&
+			action.kind === "import" &&
+			importNameField(action.singleVisualName) === undefined
+		) {
 			void perform(action, null, null)
 		} else {
 			setPending(action)
@@ -428,48 +410,31 @@ const NewVisualizationButton = () => {
 		}
 		request({ kind: "import", file, singleVisualName })
 	}
-	const pickerTitle =
-		pending?.kind === "import"
-			? `Import ${pending.file.name}`
-			: pending?.kind === "template"
-				? `New from template: ${
-						liveVisuals.find((v) => v.id === pending.templateId)?.name ??
-						"template"
-					}`
-				: "New visualization"
-	// New visuals must not take a live name (the Save button refuses one);
-	// an import may duplicate by design, so there the clash only warns. The
-	// box starts with the name the visual would get anyway — "Untitled" —
-	// and that default is let through even beside an existing "Untitled",
-	// exactly as the editor's reset + autosave would have filed it.
-	const nameFieldFor = (action: PendingAction): NameField | undefined =>
-		action.kind === "import"
-			? action.singleVisualName === null
-				? undefined
-				: {
-						label: "Name",
-						initial: action.singleVisualName,
-						collision: {
-							test: (n) => nameCollides(n, liveVisuals),
-							message:
-								"A visualization with this name already exists. The import will add a second one.",
-							blocks: false,
-						},
-					}
+	// A new visual's name and folder are asked by `NewVisualDetailsModal`
+	// (shared with the Data tab's data set window). An import asks here: it
+	// may duplicate a live name by design, so there the clash only warns,
+	// and a file of several visuals has nothing to name.
+	const importNameField = (
+		singleVisualName: string | null
+	): NameField | undefined =>
+		singleVisualName === null
+			? undefined
 			: {
 					label: "Name",
-					// A template draft starts "Untitled" too: templates share the
-					// namespace, so defaulting to the template's own name would
-					// block Start every time. The template is named in the title.
-					initial: UNTITLED_VISUAL_NAME,
+					initial: singleVisualName,
 					collision: {
-						test: (n) =>
-							n !== UNTITLED_VISUAL_NAME && nameCollides(n, liveVisuals),
-						message: "A visualization with this name already exists.",
-						blocks: true,
+						test: (n) => nameCollides(n, liveVisuals),
+						message:
+							"A visualization with this name already exists. The import will add a second one.",
+						blocks: false,
 					},
 				}
-	const nameField = pending === null ? undefined : nameFieldFor(pending)
+	const pendingImport = pending?.kind === "import" ? pending : null
+	const confirmPending = (folderId: string | null, name: string | null) => {
+		const action = pending
+		setPending(null)
+		if (action) void perform(action, folderId, name)
+	}
 
 	// Escape closes the menu and hands focus back to the arrow segment, so a
 	// keyboard user isn't stranded on a menu item that just disappeared.
@@ -536,18 +501,16 @@ const NewVisualizationButton = () => {
 							</button>
 						</>
 					)}
-					<button
-						type="button"
-						role="menuitem"
-						onClick={onPickTemplate}
-						disabled={!hasTemplates}
-						className={currentDataset ? MENU_ITEM_DIVIDED : MENU_ITEM}
-					>
-						<div className={MENU_TITLE}>New from template…</div>
-						<div className={MENU_HINT}>
-							Start from a saved design, then attach data.
-						</div>
-					</button>
+					{/* Unavailable (faded, still focusable, saying why) until a
+					 *  template exists — as the data set window's "Combine
+					 *  with a template" is. */}
+					<GatedMenuItem
+						title="New from template…"
+						hint="Start from a saved design, then attach data."
+						unavailableReason={hasTemplates ? null : NO_TEMPLATES_REASON}
+						divided={Boolean(currentDataset)}
+						onSelect={onPickTemplate}
+					/>
 					<button
 						type="button"
 						role="menuitem"
@@ -583,18 +546,25 @@ const NewVisualizationButton = () => {
 				onPick={onTemplatePicked}
 				currentDatasetName={currentDataset?.name}
 			/>
-			<FolderPickerModal
-				open={pending !== null}
-				title={pickerTitle}
-				confirmLabel={pending?.kind === "import" ? "Import" : "Start"}
-				initialTarget={defaultFolderId}
-				nameField={nameField}
+			<NewVisualDetailsModal
+				open={pending !== null && pending.kind !== "import"}
+				templateId={pending?.kind === "template" ? pending.templateId : null}
+				defaultFolderId={defaultFolderId}
 				onCancel={() => setPending(null)}
-				onConfirm={(folderId, name) => {
-					const action = pending
-					setPending(null)
-					if (action) void perform(action, folderId, name || null)
-				}}
+				onConfirm={confirmPending}
+			/>
+			<FolderPickerModal
+				open={pendingImport !== null}
+				title={`Import ${pendingImport?.file.name ?? ""}`}
+				confirmLabel="Import"
+				initialTarget={defaultFolderId}
+				nameField={
+					pendingImport
+						? importNameField(pendingImport.singleVisualName)
+						: undefined
+				}
+				onCancel={() => setPending(null)}
+				onConfirm={(folderId, name) => confirmPending(folderId, name || null)}
 			/>
 			<ImportOutcomeModal
 				outcome={importOutcome}

@@ -163,5 +163,72 @@ test.describe("templates", () => {
 		await waitForChart(page)
 		await expect(enc.getByLabel("Color", { exact: true })).toHaveValue("region")
 		await expect(enc.getByLabel("X position", { exact: true })).toHaveValue("rate")
+
+		// --- The other way in: the Data tab's data set window. Its New
+		// visualization ▾ → "Combine with a template" opens the same
+		// picker, with the data set stated instead of the checkbox, then the
+		// header's name step; Start opens the editor, snapped, under that
+		// name. ---
+		await expect(page).toHaveURL(/\/editor\/vs-/, { timeout: 15_000 })
+		await page.getByRole("banner").getByRole("link", { name: "Zafiro" }).click()
+		await page.getByRole("radio", { name: "Data", exact: true }).click()
+		await page
+			.getByTestId("data-table")
+			.locator("tr[data-dataset-id]")
+			.filter({ hasText: "templates-target" })
+			.getByRole("button")
+			.first()
+			.click()
+		const dataWindow = page.getByRole("dialog", { name: "templates-target", exact: true })
+		await dataWindow.getByRole("button", { name: "More ways to start" }).click()
+		await dataWindow
+			.getByRole("menuitem", { name: /Combine with a template/ })
+			.click()
+		const picker3 = page.getByRole("dialog").filter({ hasText: "New from template" })
+		await expect(picker3.getByText("Data set: templates-target")).toBeVisible()
+		await expect(picker3.getByRole("checkbox")).toHaveCount(0)
+		// Escape closes the picker only; the window is still there.
+		await page.keyboard.press("Escape")
+		await expect(picker3).toHaveCount(0)
+		await expect(dataWindow).toBeVisible()
+		await dataWindow.getByRole("button", { name: "More ways to start" }).click()
+		await dataWindow
+			.getByRole("menuitem", { name: /Combine with a template/ })
+			.click()
+		await picker3.getByText(TEMPLATE_NAME).dblclick()
+		// The name step, as in the header's flow. Escape closes it only: the
+		// window is still there, and the picker does not come back.
+		const nameStep = page.getByRole("dialog", {
+			name: `New from template: ${TEMPLATE_NAME}`,
+		})
+		await expect(nameStep.getByLabel("Name")).toHaveValue("Untitled")
+		await page.keyboard.press("Escape")
+		await expect(nameStep).toHaveCount(0)
+		await expect(picker3).toHaveCount(0)
+		await expect(dataWindow).toBeVisible()
+		await expect(
+			dataWindow.getByRole("button", { name: "More ways to start" })
+		).toBeFocused()
+		await dataWindow.getByRole("button", { name: "More ways to start" }).click()
+		await dataWindow
+			.getByRole("menuitem", { name: /Combine with a template/ })
+			.click()
+		await picker3.getByText(TEMPLATE_NAME).dblclick()
+		await nameStep.getByLabel("Name").fill("Combined chart")
+		await nameStep.getByRole("button", { name: "Start", exact: true }).click()
+		await expect(page).toHaveURL(/\/editor\/new\?.*templateId=/)
+		expect(new URL(page.url()).searchParams.get("datasetId")).toBeTruthy()
+		expect(new URL(page.url()).searchParams.get("name")).toBe("Combined chart")
+		await expect(page.getByLabel("Visualization title")).toHaveValue("Combined chart")
+		await waitForChart(page)
+		await expect(
+			page.getByRole("status").filter({ hasText: "Template applied" })
+		).toBeVisible()
+		await expect(enc.getByLabel("Color", { exact: true })).toHaveValue("region")
+		await expect(enc.getByLabel("X position", { exact: true })).toHaveValue("rate")
+
+		// Back from the new visual returns to the data set window.
+		await page.goBack()
+		await expect(dataWindow).toBeVisible()
 	})
 })

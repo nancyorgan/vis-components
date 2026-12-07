@@ -290,6 +290,42 @@ describe("applyTemplateToDraft + bindDatasetToDraft", () => {
 		expect(store.get(templatePendingAtom)).toBe(false)
 	})
 
+	it("pending: with a start version, snaps onto THAT version's columns", async () => {
+		const { store } = await startFromTemplate()
+		// v1 (what a new visual draws by default) and a later version whose
+		// columns were renamed.
+		const versioned = buildDataset({
+			id: "ds-versioned",
+			fields: FRESH.fields,
+			versions: [
+				{ id: "v1", filename: "a.csv", rows: FRESH.versions[0]!.rows, createdAt: 1 },
+				{
+					id: "v2",
+					filename: "a.csv",
+					rows: [{ Zone: "North", Income: "5" }],
+					fields: [
+						{ name: "Zone", inferredType: "categorical" },
+						{ name: "Income", inferredType: "quantitative" },
+					],
+					createdAt: 2,
+					scoped: true,
+				},
+			],
+		})
+		act(() => bindDatasetToDraft(store.get, store.set, versioned.id, versioned, "v2"))
+		expect(store.get(currentEncodingsAtom).x.field).toBe("Income")
+		expect(store.get(currentEncodingsAtom).hue.field).toBe("Zone")
+		expect(store.get(templateRebindNoticeAtom)).toMatchObject({
+			mapping: { Sales: "Income", Region: "Zone" },
+		})
+	})
+
+	it("pending: a start version the data set doesn't have snaps onto the default one", async () => {
+		const { store } = await startFromTemplate()
+		act(() => bindDatasetToDraft(store.get, store.set, FRESH.id, FRESH, "v-elsewhere"))
+		expect(store.get(currentEncodingsAtom).x.field).toBe("Revenue")
+	})
+
 	it("not pending: wipes the data-bound draft state", async () => {
 		const m = mount()
 		await seedVisual(m)

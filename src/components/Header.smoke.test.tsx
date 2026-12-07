@@ -475,7 +475,7 @@ describe("Header → New from template…", () => {
 			| HTMLButtonElement
 			| undefined
 
-	it("is disabled until a live template exists", () => {
+	it("is unavailable, saying why, yet reachable, until a live template exists", () => {
 		mount((s) => {
 			s.set(visualsAtom, [
 				vis("v-1"),
@@ -484,9 +484,52 @@ describe("Header → New from template…", () => {
 		})
 		openMenu()
 		const item = templateItem()!
-		expect(item.disabled).toBe(true)
+		// Not `disabled`: it stays in the keyboard order and takes focus.
+		expect(item.disabled).toBe(false)
+		expect(item.getAttribute("aria-disabled")).toBe("true")
+		item.focus()
+		expect(document.activeElement).toBe(item)
+		// The whole item fades, as a disabled one does, and takes no hover.
+		expect(item.className).toContain("opacity-60")
+		expect(item.className).toContain("cursor-not-allowed")
+		expect(item.className).not.toContain("hover:bg-")
+		// Named by its title; the second line is the reason, read with it.
+		expect(
+			document.getElementById(item.getAttribute("aria-labelledby") ?? "")?.textContent
+		).toBe("New from template…")
+		expect(
+			document.getElementById(item.getAttribute("aria-describedby") ?? "")?.textContent
+		).toBe("No templates yet. Save one from the editor's Save menu.")
+		expect(item.textContent).not.toContain("Start from a saved design")
+		expect(item.getAttribute("title")).toBeNull()
+		// Activating it does nothing: the menu stays, no picker opens.
 		fireEvent.click(item)
+		expect(screen.getByRole("menu")).toBeTruthy()
 		expect(screen.queryByText("New from template")).toBeNull()
+	})
+
+	it("keeps its hairline while unavailable in the editor's menu", () => {
+		pathname = "/editor/dv-1"
+		mount((s) => {
+			s.set(loadedDatasetsAtom, { "ds-1": dataset() })
+			s.set(currentDatasetIdAtom, "ds-1")
+		})
+		openMenu()
+		const item = templateItem()!
+		expect(item.getAttribute("aria-disabled")).toBe("true")
+		expect(item.className).toContain("border-t")
+	})
+
+	it("with a template it is an ordinary item with its own hint", () => {
+		mount((s) => {
+			s.set(visualsAtom, [template("t-1", "Quarterly layout")])
+		})
+		openMenu()
+		const item = templateItem()!
+		expect(item.getAttribute("aria-disabled")).toBeNull()
+		expect(item.getAttribute("aria-describedby")).toBeNull()
+		expect(item.className).toContain("hover:bg-")
+		expect(item.textContent).toContain("Start from a saved design, then attach data.")
 	})
 
 	it("picks a template, then asks folder + name (Untitled default, template in the title)", () => {

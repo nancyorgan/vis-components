@@ -1419,6 +1419,28 @@ finding a visual that happens to use it.
   visualization** the one filled button, and the close ×. Narrow, the
   header wraps: the name, facts and × on the first line, the actions on
   the next.
+  **New visualization** is a split button in the app header's look. Its
+  main part opens an empty editor with this data set loaded, at the
+  version shown. The arrow beside it ("More ways to start") drops a menu
+  with one item, **Combine with a template**, which opens the
+  template picker (§2.5, "Starting from one") over the window. Picking a
+  template brings up the same name and folder step the header's New from
+  template… uses (same dialog, same order: template first, then name and
+  folder), and **Start** opens a new visualization from the template
+  with this data set at the version shown, under that name, in that
+  folder, the template's settings matched to its columns at once. The
+  folder starts at the root: the Data tab's folders are data folders,
+  not the visuals'. The main part asks nothing.
+  With no template to pick the item is unavailable: the whole item
+  fades, as a disabled one does, and its second line reads "No templates
+  yet. Save one from the editor's Save menu." It can still be reached by
+  keyboard and is read aloud with that reason (`aria-disabled`, the
+  reason tied to it); choosing it does nothing and leaves the menu open.
+  Cancelling either dialog (Cancel, Escape, a click beside it) comes
+  back to the window as it was, unsaved edits included, with focus on
+  the arrow; cancelling the name and folder step does not reopen the
+  picker (the header's doesn't either). While one of the two is up
+  Escape closes that dialog only.
   **More** drops a menu in the split-button menus' look (`menuStyles`,
   `useSplitMenu`; Escape closes the menu, not the dialog): **Rename…**,
   which opens the same rename box as the name, then, after a hairline,
@@ -1464,7 +1486,11 @@ finding a visual that happens to use it.
   The editor's new-visual loader puts it on the draft's list and draws it;
   a version a list-less visual already holds is simply picked. The header's
   New visualization → with this data set passes the version the open visual
-  draws the same way.
+  draws the same way. Combine with a template adds `&templateId=`
+  (and `&folderId=` / `&name=` from its name and folder step)
+  to the same route: every one of these links is put together in one
+  place (`lib/newVisualSearch.ts`), and a template is matched to the
+  columns of the version the visual starts on, not to another version's.
 - **Who uses a version.** Above the grid the preview shows who holds
   the version shown (`lib/versionUsage.ts`, read through
   `hooks/useVersionUsage.ts`; which versions a visual holds is
@@ -1795,7 +1821,12 @@ creation time are kept; the thumbnail is refreshed from the visual. With
 every section chosen this is a full update.
 
 **Starting from one.** New visualization ▾ → **New from template…**
-(disabled, with a hint, until a template exists) opens a picker: on the
+(unavailable until a template exists: the whole item fades, takes no
+hover and does nothing when activated, the menu staying open; it stays
+reachable by keyboard and its second line reads "No templates yet. Save
+one from the editor's Save menu." — the same treatment, from the same
+component, as the data set window's Combine with a template below)
+opens a picker: on the
 left "All templates" plus every folder whose subtree holds a template,
 on the right the thumbnail cards; click selects, double-click / Enter /
 "Use template" picks. Then the usual destination folder + name step runs,
@@ -1811,6 +1842,21 @@ is disabled while pending ("Attach a data set first"), so a data-less
 visual is never written. When
 the editor already had a data set, the picker's "Use the current data
 set" box passes it along and the snap happens immediately.
+
+The other way in starts from the data: in the Data tab's data set
+window (§2.4a), New visualization ▾ → **Combine with a template**
+(unavailable in the same way until a template exists) opens the
+same picker over the window. There the data set is already chosen, so
+the picker has no "Use the current data set" box; in its place it reads
+"Data set: <name>", with the version shown after the name ("sales · v2
+· from “budget” · latest", as the window's Version picker writes it)
+when the data set has more than one. A pick is followed by the same
+folder + name step as above — one component, `NewVisualDetailsModal`,
+serves the header and the window — and Start opens the editor on
+`/editor/new?templateId=&datasetId=`, plus `&versionId=` as New
+visualization passes it and `&folderId=` / `&name=` from the step, and
+the snap happens immediately. The folder starts at the root there.
+Cancelling the step returns to the window, which stays open underneath.
 
 **The snap** happens the first time a data set binds to a pending draft
 — upload, paste, dedupe hit on an identical upload, or `?datasetId=` on

@@ -25,8 +25,15 @@ import {
 } from "../../chartBuilder/store/atoms"
 import { DataPreviewModal } from "./DataPreviewModal"
 
+const navigate = vi.fn()
+// The main segment's link, recorded so a test can read where it goes.
+const linkSearches: unknown[] = []
 vi.mock("@tanstack/react-router", () => ({
-	Link: ({ children }: React.PropsWithChildren) => <>{children}</>,
+	Link: ({ children, search }: React.PropsWithChildren<{ search?: unknown }>) => {
+		linkSearches.push(search)
+		return <>{children}</>
+	},
+	useNavigate: () => navigate,
 }))
 // The grid is the Edit-data dialog's body; these tests are about its title
 // and the version picker.
@@ -123,6 +130,8 @@ beforeEach(() => {
 	installInMemoryLocalStorage()
 	store = null
 	onClose.mockClear()
+	navigate.mockClear()
+	linkSearches.length = 0
 })
 afterEach(() => {
 	cleanup()
@@ -368,6 +377,245 @@ describe("the preview's header and More menu", () => {
 	it("a single-version data set has no version picker", () => {
 		const dialog = mount()
 		expect(within(dialog).queryByLabelText("Version")).toBeNull()
+	})
+})
+
+describe("New visualization → Combine with a template", () => {
+	const template = (id: string, over: Partial<Visual> = {}): Visual =>
+		visual(id, {
+			datasetId: null,
+			template: { sourceFields: [], formatMemory: {} },
+			...over,
+		})
+	// v1 came with the data set; v2 was added since (`scoped`), so a new
+	// visual draws v1 unless told otherwise — and v2 is the latest.
+	const twoVersions = () => sales([version("v1"), version("v2", { scoped: true })])
+
+	const openStartMenu = (dialog: HTMLElement) => {
+		fireEvent.click(within(dialog).getByRole("button", { name: "More ways to start" }))
+		return within(dialog).getByRole("menuitem", {
+			name: /Combine with a template/,
+		}) as HTMLButtonElement
+	}
+	const picker = () => screen.getByRole("dialog", { name: "New from template" })
+	// The header's name + folder step, titled for the template.
+	const details = (name = "Layout") =>
+		screen.getByRole("dialog", { name: `New from template: ${name}` })
+	const start = () =>
+		fireEvent.click(within(details()).getByRole("button", { name: "Start" }))
+	const folder = (id: string, name: string) => ({
+		id,
+		name,
+		parentId: null,
+		createdAt: 1,
+	})
+
+	it("is a split button: the main segment beside an arrow with the one item", () => {
+		const dialog = mount({ visuals: [template("Layout")] })
+		const main = within(dialog).getByRole("button", { name: "New visualization" })
+		const arrow = within(dialog).getByRole("button", { name: "More ways to start" })
+		// The app header's split button: squared inner corners, both filled.
+		expect(main.className).toContain("rounded-r-none")
+		expect(arrow.className).toContain("rounded-l-none")
+		expect(arrow.className).toContain("bg-brand-text-aa")
+		expect(arrow.getAttribute("aria-haspopup")).toBe("menu")
+		expect(arrow.getAttribute("aria-expanded")).toBe("false")
+		expect(within(dialog).queryByRole("menu")).toBeNull()
+
+		const item = openStartMenu(dialog)
+		expect(arrow.getAttribute("aria-expanded")).toBe("true")
+		expect(within(within(dialog).getByRole("menu")).getAllByRole("menuitem")).toEqual([item])
+		expect(item.disabled).toBe(false)
+		expect(item.getAttribute("aria-disabled")).toBeNull()
+		expect(item.getAttribute("aria-describedby")).toBeNull()
+		expect(item.textContent).toContain("Start from a saved design, matched to this data.")
+		// Escape closes the menu, not the window.
+		fireEvent.keyDown(item, { key: "Escape" })
+		expect(within(dialog).queryByRole("menu")).toBeNull()
+		expect(onClose).not.toHaveBeenCalled()
+	})
+
+	it("is unavailable, saying why, yet reachable, until a live template exists", () => {
+		const dialog = mount({
+			visuals: [visual("Chart"), template("Old layout", { deletedAt: 5 })],
+		})
+		const item = openStartMenu(dialog)
+		// Not `disabled`: it stays in the keyboard order and takes focus.
+		expect(item.disabled).toBe(false)
+		expect(item.getAttribute("aria-disabled")).toBe("true")
+		item.focus()
+		expect(document.activeElement).toBe(item)
+		// The whole item fades, as a disabled one does.
+		expect(item.className).toContain("opacity-60")
+		expect(item.className).toContain("cursor-not-allowed")
+		expect(item.className).not.toContain("hover:bg-")
+		// The reason is on the item and read with it, not in a hover label.
+		expect(
+			document.getElementById(item.getAttribute("aria-describedby") ?? "")?.textContent
+		).toBe("No templates yet. Save one from the editor's Save menu.")
+		expect(item.getAttribute("title")).toBeNull()
+		// Activating it does nothing: the menu stays, no picker opens.
+		fireEvent.click(item)
+		expect(within(dialog).getByRole("menu")).toBeTruthy()
+		expect(screen.getAllByRole("dialog")).toEqual([dialog])
+		expect(navigate).not.toHaveBeenCalled()
+	})
+
+	it("the picker names the data set in place of the checkbox, over the open window", () => {
+		const dialog = mount({ visuals: [template("Layout")] })
+		fireEvent.click(openStartMenu(dialog))
+		expect(within(dialog).queryByRole("menu")).toBeNull()
+		// The window stays, with the picker over it.
+		expect(screen.getAllByRole("dialog")).toEqual([dialog, picker()])
+		expect(within(picker()).queryByLabelText(/Use the current data set/)).toBeNull()
+		expect(picker().textContent).toContain("Data set: sales")
+	})
+
+	it("cancelling the picker — Cancel or Escape — leaves the window open", () => {
+		const dialog = mount({ visuals: [template("Layout")] })
+		fireEvent.click(openStartMenu(dialog))
+		fireEvent.click(within(picker()).getByRole("button", { name: "Cancel" }))
+		expect(screen.getAllByRole("dialog")).toEqual([dialog])
+
+		fireEvent.click(openStartMenu(dialog))
+		fireEvent.keyDown(window, { key: "Escape" })
+		expect(screen.getAllByRole("dialog")).toEqual([dialog])
+		expect(onClose).not.toHaveBeenCalled()
+		expect(navigate).not.toHaveBeenCalled()
+		// With the picker gone, Escape is the window's again.
+		fireEvent.keyDown(window, { key: "Escape" })
+		expect(onClose).toHaveBeenCalledTimes(1)
+	})
+
+	it("a pick asks for the name and folder, then starts from the template with this data set", () => {
+		const dialog = mount({ visuals: [template("Layout")] })
+		fireEvent.click(openStartMenu(dialog))
+		fireEvent.doubleClick(within(picker()).getByText("Layout"))
+		// The picker gave way to the name + folder step, over the window.
+		expect(navigate).not.toHaveBeenCalled()
+		expect(screen.getAllByRole("dialog")).toEqual([dialog, details()])
+		expect((within(details()).getByLabelText("Name") as HTMLInputElement).value).toBe(
+			"Untitled"
+		)
+		// Left as it is: "Untitled" at the root, neither in the URL.
+		start()
+		expect(navigate).toHaveBeenCalledWith({
+			to: "/editor/new",
+			search: { templateId: "Layout", datasetId: "ds" },
+		})
+		expect(screen.getAllByRole("dialog")).toEqual([dialog])
+	})
+
+	it("the name and folder given reach the new visualization", () => {
+		const dialog = mount({
+			visuals: [template("Layout")],
+			setup: (s) => {
+				s.set(foldersAtom, [folder("fl-reports", "Reports")])
+				// A Data tab folder is not a place for a visualization: the
+				// step lists the visuals' folders and starts at the root.
+				s.set(dataFoldersAtom, [
+					{ ...folder("fl-mine", "Mine"), kind: "data", datasetIds: [] },
+				])
+			},
+		})
+		fireEvent.click(openStartMenu(dialog))
+		fireEvent.doubleClick(within(picker()).getByText("Layout"))
+		const step = details()
+		expect(within(step).queryByRole("button", { name: "Mine" })).toBeNull()
+		expect(
+			within(step).getByRole("button", { name: "Root (no folder)" }).className
+		).toContain("vc-nav-active")
+		fireEvent.change(within(step).getByLabelText("Name"), {
+			target: { value: "  Sales by city  " },
+		})
+		fireEvent.click(within(step).getByRole("button", { name: "Reports" }))
+		start()
+		expect(navigate).toHaveBeenCalledWith({
+			to: "/editor/new",
+			search: {
+				templateId: "Layout",
+				datasetId: "ds",
+				folderId: "fl-reports",
+				name: "Sales by city",
+			},
+		})
+	})
+
+	it("a name a live visualization carries blocks Start, as in the header", () => {
+		const dialog = mount({ visuals: [template("Layout"), visual("Chart")] })
+		fireEvent.click(openStartMenu(dialog))
+		fireEvent.doubleClick(within(picker()).getByText("Layout"))
+		fireEvent.change(within(details()).getByLabelText("Name"), {
+			target: { value: "Chart" },
+		})
+		expect(details().textContent).toContain(
+			"A visualization with this name already exists."
+		)
+		start()
+		expect(navigate).not.toHaveBeenCalled()
+	})
+
+	it("cancelling the name and folder step — Cancel or Escape — leaves the window open", () => {
+		const dialog = mount({ visuals: [template("Layout")] })
+		const arrow = within(dialog).getByRole("button", { name: "More ways to start" })
+		fireEvent.click(openStartMenu(dialog))
+		fireEvent.doubleClick(within(picker()).getByText("Layout"))
+		fireEvent.click(within(details()).getByRole("button", { name: "Cancel" }))
+		// Back to the window, as the header's step goes back to the page:
+		// the picker does not reopen.
+		expect(screen.getAllByRole("dialog")).toEqual([dialog])
+		expect(document.activeElement).toBe(arrow)
+
+		fireEvent.click(openStartMenu(dialog))
+		fireEvent.doubleClick(within(picker()).getByText("Layout"))
+		expect(screen.getAllByRole("dialog")).toEqual([dialog, details()])
+		// One Escape closes the step only.
+		fireEvent.keyDown(window, { key: "Escape" })
+		expect(screen.getAllByRole("dialog")).toEqual([dialog])
+		expect(onClose).not.toHaveBeenCalled()
+		expect(navigate).not.toHaveBeenCalled()
+		expect(document.activeElement).toBe(arrow)
+		// With the step gone, Escape is the window's again.
+		fireEvent.keyDown(window, { key: "Escape" })
+		expect(onClose).toHaveBeenCalledTimes(1)
+	})
+
+	it("the main segment asks nothing", () => {
+		const dialog = mount({ visuals: [template("Layout")] })
+		fireEvent.click(within(dialog).getByRole("button", { name: "New visualization" }))
+		expect(screen.getAllByRole("dialog")).toEqual([dialog])
+		expect(linkSearches.at(-1)).toEqual({ datasetId: "ds" })
+	})
+
+	it("a pick carries the version shown when a new visual wouldn't draw it anyway", () => {
+		// Opened on the latest, which a new visual does NOT draw by default.
+		const dialog = mount({ datasets: [twoVersions()], visuals: [template("Layout")] })
+		expect((within(dialog).getByLabelText("Version") as HTMLSelectElement).value).toBe("v2")
+		fireEvent.click(openStartMenu(dialog))
+		expect(picker().textContent).toContain("Data set: sales · v2 · v2.csv · latest")
+		fireEvent.click(within(picker()).getByText("Layout"))
+		fireEvent.click(within(picker()).getByRole("button", { name: "Use template" }))
+		start()
+		expect(navigate).toHaveBeenCalledWith({
+			to: "/editor/new",
+			search: { templateId: "Layout", datasetId: "ds", versionId: "v2" },
+		})
+	})
+
+	it("a pick follows the Version picker to a version that isn't the latest", () => {
+		const legacy = sales([version("v1"), version("v2"), version("v3")])
+		const dialog = mount({ datasets: [legacy], visuals: [template("Layout")] })
+		fireEvent.change(within(dialog).getByLabelText("Version"), { target: { value: "v2" } })
+		// The main segment goes to the same data set and version, no template.
+		expect(linkSearches.at(-1)).toEqual({ datasetId: "ds", versionId: "v2" })
+		fireEvent.click(openStartMenu(dialog))
+		expect(picker().textContent).toContain("Data set: sales · v2 · v2.csv")
+		fireEvent.doubleClick(within(picker()).getByText("Layout"))
+		start()
+		expect(navigate).toHaveBeenCalledWith({
+			to: "/editor/new",
+			search: { templateId: "Layout", datasetId: "ds", versionId: "v2" },
+		})
 	})
 })
 

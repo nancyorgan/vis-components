@@ -62,7 +62,7 @@ const VISUALS: Visual[] = [
 
 const mount = (
 	visuals: Visual[],
-	props: { currentDatasetName?: string } = {}
+	props: { currentDatasetName?: string; forDataset?: string } = {}
 ) => {
 	installInMemoryLocalStorage()
 	const onPick = vi.fn()
@@ -135,6 +135,17 @@ describe("TemplatePickerModal", () => {
 		fireEvent.click(box)
 		fireEvent.doubleClick(screen.getByText("Bar template"))
 		expect(onPick).toHaveBeenLastCalledWith("t-bar", true)
+	})
+
+	it("opened for a data set, names it in place of the checkbox", () => {
+		const { onPick } = mount(VISUALS, { forDataset: "Q3 Sales · v2 · latest" })
+		expect(screen.queryByRole("checkbox")).toBeNull()
+		expect(screen.getByText("Q3 Sales · v2 · latest").parentElement!.textContent).toBe(
+			"Data set: Q3 Sales · v2 · latest"
+		)
+		// The caller holds the data set: nothing for the pick to carry.
+		fireEvent.doubleClick(screen.getByText("Bar template"))
+		expect(onPick).toHaveBeenLastCalledWith("t-bar", false)
 	})
 
 	it("Enter on a card picks it", () => {

@@ -24,21 +24,31 @@ import {
 } from "./atoms"
 import { readFieldConfigs, writeFieldConfigs } from "./useRenameField"
 
-/** The fields a fresh data set shows at the version a visual with no list
- * of its own draws (its last version that isn't `scoped`), with the
- * view-time cell conversions applied so dollar / percent columns carry
- * their `formatHint` (the data kind the snap matches on). No live reshape
- * or derived stage: a data set just attached has none, and columns a
- * version baked in come through as ordinary fields. */
-const latestViewFields = (body: Dataset): Field[] =>
-	applyCellConversions(resolveDatasetView(body, visualVersionId({}, body)), {})
-		?.fields ?? []
+/** The fields a fresh data set shows at the version the new draft starts
+ * on — `versionId` when the data set has it (the Data tab's data set
+ * window, the header's "keep this data set"), else the version a visual
+ * with no list of its own draws (its last version that isn't `scoped`) —
+ * with the view-time cell conversions applied so dollar / percent columns
+ * carry their `formatHint` (the data kind the snap matches on). No live
+ * reshape or derived stage: a data set just attached has none, and columns
+ * a version baked in come through as ordinary fields. */
+const startViewFields = (body: Dataset, versionId: string | null): Field[] => {
+	const startId =
+		versionId !== null && body.versions.some((v) => v.id === versionId)
+			? versionId
+			: visualVersionId({}, body)
+	return applyCellConversions(resolveDatasetView(body, startId), {})?.fields ?? []
+}
 
 /** Bind a data set to the open draft — THE one place a template snap
  * happens. When the draft is a pending template draft
  * (`templatePendingAtom`, evaluated BEFORE the binding changes it) and the
  * data set's body is at hand, the template's field references are rebound
  * onto the new fields (`rebindTemplate`) and the banner notice is set.
+ * The new fields are those of `startVersionId` when the draft is about to
+ * start on a particular version (versions of one data set can differ in
+ * their columns); the caller still puts the draft on that version, since
+ * this bind leaves it with no list.
  * Otherwise the draft's data-bound state is wiped as a data set change
  * always has: empty encodings, no type overrides, no reshape or derived
  * variables.
@@ -50,7 +60,8 @@ export const bindDatasetToDraft = (
 	get: Getter,
 	set: Setter,
 	datasetId: string,
-	body: Dataset | null
+	body: Dataset | null,
+	startVersionId: string | null = null
 ): void => {
 	const pending = get(templatePendingAtom)
 	const templateId = get(currentTemplateIdAtom)
@@ -62,7 +73,7 @@ export const bindDatasetToDraft = (
 		const result = rebindTemplate(
 			configs,
 			template.template.sourceFields,
-			latestViewFields(body),
+			startViewFields(body, startVersionId),
 			template.template.formatMemory
 		)
 		writeFieldConfigs(set, configs, result.configs)

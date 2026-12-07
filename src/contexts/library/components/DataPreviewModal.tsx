@@ -1,8 +1,9 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react"
-import { Link } from "@tanstack/react-router"
+import { Link, useNavigate } from "@tanstack/react-router"
 import { useAtom, useAtomValue } from "jotai"
 import { Button } from "../../../components/ui/Button"
 import { DisclosureChevron } from "../../../components/ui/Chevron"
+import { GatedMenuItem, NO_TEMPLATES_REASON } from "../../../components/ui/GatedMenuItem"
 import { IconButton } from "../../../components/ui/IconButton"
 import {
 	MENU_HINT,
@@ -26,17 +27,21 @@ import { EditDataBody } from "../../chartBuilder/components/drawer/EditDataModal
 import { downloadDatasetCsv } from "../../chartBuilder/lib/downloadDataset"
 import { gridFromView } from "../../chartBuilder/lib/editGrid"
 import {
+	newVisualSearch,
+	type NewVisualSearch,
+} from "../../chartBuilder/lib/newVisualSearch"
+import {
 	resolveDatasetView,
 	resolveDatasetViewFromMeta,
 } from "../../chartBuilder/lib/resolveDatasetVersion"
 import { getStorageAdapter } from "../../chartBuilder/lib/storage/registry"
 import type { DatasetMeta, DatasetView, Visual } from "../../chartBuilder/lib/types"
 import { versionLabel } from "../../chartBuilder/lib/versionLabel"
-import { visualVersionId } from "../../chartBuilder/lib/visualDataVersions"
-import { isTrashed } from "../../chartBuilder/lib/visualTrash"
+import { isTemplate, isTrashed } from "../../chartBuilder/lib/visualTrash"
 import {
 	dataFoldersAtom,
 	datasetIndexAtom,
+	liveVisualsAtom,
 	loadedDatasetsAtom,
 	visualsAtom,
 } from "../../chartBuilder/store/atoms"
@@ -53,6 +58,8 @@ import { editorDraftDatasetId } from "../lib/editorDraftUse"
 import { useMoveDatasetsToTrash } from "../hooks/useDatasetActions"
 import { useDataFoldersView, useDatasetUseCounts } from "../hooks/useDataFoldersView"
 import { editorDraftRefAtom, useDatasetVersionUsage } from "../hooks/useVersionUsage"
+import { NewVisualDetailsModal } from "./NewVisualDetailsModal"
+import { TemplatePickerModal } from "./TemplatePickerModal"
 import {
 	TEXT_ACTION,
 	VersionCleanupNotice,
@@ -69,7 +76,10 @@ import {
  *   - the header: the name (click to rename — `DatasetNameEditor`, as in the
  *     editor's Upload data panel — except a stock data set's, which is the
  *     app's) with its size beside it; Download CSV, New visualization (the
- *     one filled button), More, and close. More holds Rename… and the
+ *     one filled button — a split button whose arrow offers "Combine with
+ *     a template": the template picker, then the header's name-and-folder
+ *     step, each laid over this window),
+ *     More, and close. More holds Rename… and the
  *     destructive actions — deleting versions nothing holds
  *     (`VersionUsage`), and Move data set to trash once nothing draws from
  *     it — each disabled with its reason when it can't run;
@@ -96,10 +106,15 @@ export const DataPreviewModal = ({
 }) => {
 	const datasets = useAtomValue(datasetIndexAtom)
 	const meta = datasetId ? datasets[datasetId] : undefined
+	// "Combine with a template" lays its two dialogs — the template picker,
+	// then the name-and-folder step — OVER this window (which may hold
+	// unsaved edits), and every open Modal hears Escape: while either is up,
+	// Escape is that dialog's alone, so cancelling it lands back here.
+	const [templateStart, setTemplateStart] = useState<TemplateStart>(null)
 	return (
 		<Modal
 			open={meta !== undefined}
-			onClose={onClose}
+			onClose={templateStart !== null ? ignoreClose : onClose}
 			// No title bar: the panel's own header carries the name, the
 			// actions and the close button, and names the dialog.
 			aria-label={meta?.name}
@@ -116,11 +131,21 @@ export const DataPreviewModal = ({
 					onClose={onClose}
 					onOpenDataset={onOpenDataset}
 					onVersionChange={onVersionChange}
+					templateStart={templateStart}
+					setTemplateStart={setTemplateStart}
 				/>
 			)}
 		</Modal>
 	)
 }
+
+const ignoreClose = () => {}
+
+/** Where "Combine with a template" stands: not started (null), choosing
+ *  the template, or — with one chosen — naming the visualization and
+ *  picking its folder. The same order as the header's "New from
+ *  template…". */
+type TemplateStart = null | "picking" | { templateId: string }
 
 /** Whether the data set sits on the stock shelf (`lib/stockDataFolder.ts`):
  *  the app's, so it stays there and keeps its name. */
@@ -229,6 +254,66 @@ const MoreMenu = ({ groups }: { groups: MoreMenuEntry[][] }) => {
 	)
 }
 
+/** The header's New visualization: a split button in the app header's own
+ *  look. The main segment opens an empty editor on this data set at the
+ *  version shown; the arrow's menu holds "Combine with a template",
+ *  unavailable (faded, its second line saying why, but still reachable by
+ *  keyboard: `aria-disabled`) until a template exists. */
+const NewVisualizationButton = ({
+	search,
+	hasTemplates,
+	onUseTemplate,
+}: {
+	search: NewVisualSearch
+	hasTemplates: boolean
+	onUseTemplate: () => void
+}) => {
+	const { open, setOpen, ref, onKeyDown } = useSplitMenu()
+	return (
+		// eslint-disable-next-line jsx-a11y/no-static-element-interactions -- Escape-to-close for the menu below; the interactive elements are the buttons inside
+		<div className="relative" ref={ref} onKeyDown={onKeyDown}>
+			<div className="flex">
+				<Link to="/editor/new" search={search}>
+					<Button compact className="rounded-r-none whitespace-nowrap">
+						New visualization
+					</Button>
+				</Link>
+				<Button
+					compact
+					className="rounded-l-none border-l border-l-white/30 px-2"
+					onClick={() => setOpen((v) => !v)}
+					aria-label="More ways to start"
+					title="More ways to start"
+					aria-haspopup="menu"
+					aria-expanded={open}
+				>
+					<DisclosureChevron open={open} />
+				</Button>
+			</div>
+			{open && (
+				<div className={MENU_PANEL} role="menu">
+					<GatedMenuItem
+						title="Combine with a template"
+						hint="Start from a saved design, matched to this data."
+						unavailableReason={hasTemplates ? null : NO_TEMPLATES_REASON}
+						onSelect={() => {
+							setOpen(false)
+							// Focus goes to the arrow before the picker opens, so
+							// cancelling the picker — or the name step after it —
+							// hands it back there (the menu item itself is gone by
+							// then).
+							ref.current
+								?.querySelector<HTMLElement>("[aria-haspopup=menu]")
+								?.focus()
+							onUseTemplate()
+						}}
+					/>
+				</div>
+			)}
+		</div>
+	)
+}
+
 /** Why a data set can't go to the trash, for one `datasetUseCounts` says is
  *  used (null = nothing uses it): a visualization draws from it — the
  *  Trash's too — or the editor's unsaved draft has it bound
@@ -329,12 +414,18 @@ const DataPreview = ({
 	onClose,
 	onOpenDataset,
 	onVersionChange,
+	templateStart,
+	setTemplateStart,
 }: {
 	meta: DatasetMeta
 	initialVersionId: string | null
 	onClose: () => void
 	onOpenDataset: (id: string) => void
 	onVersionChange?: (versionId: string) => void
+	/** How far "Combine with a template" has got (held by the window so it
+	 *  can sit out Escape while one of its dialogs is up). */
+	templateStart: TemplateStart
+	setTemplateStart: (next: TemplateStart) => void
 }) => {
 	const datasets = useAtomValue(datasetIndexAtom)
 	const visuals = useAtomValue(visualsAtom)
@@ -397,13 +488,38 @@ const DataPreview = ({
 	const nameEditor = useRef<DatasetNameEditorHandle>(null)
 	const versionSelectId = useId()
 	const folderSelectId = useId()
-	// "New visualization" starts on the version shown. A new visual has no
-	// list of its own and would draw the version `visualVersionId({}, …)`
-	// names; any other shown version rides the route (`?versionId=`).
-	const newVisualSearch =
-		versionId === visualVersionId({}, meta)
-			? { datasetId: meta.id }
-			: { datasetId: meta.id, versionId }
+	// "New visualization" starts on the version shown, with or without a
+	// template: the data set and that version ride the route
+	// (`newVisualSearch`, which leaves the version off when a new visual
+	// draws it anyway).
+	const startSearch = newVisualSearch({ dataset: meta, versionId })
+	const hasTemplates = useAtomValue(liveVisualsAtom).some((v) => isTemplate(v))
+	const navigate = useNavigate()
+	// The picker answers WHICH template; the name + folder step follows, as
+	// in the header (`NewVisualDetailsModal`, the header's own). Cancelling
+	// either lands back on this window.
+	const pickedTemplateId =
+		templateStart !== null && templateStart !== "picking"
+			? templateStart.templateId
+			: null
+	const onTemplateStart = (folderId: string | null, name: string | null) => {
+		if (pickedTemplateId === null) return
+		setTemplateStart(null)
+		void navigate({
+			to: "/editor/new",
+			search: newVisualSearch({
+				templateId: pickedTemplateId,
+				dataset: meta,
+				versionId,
+				folderId,
+				name,
+			}),
+		})
+	}
+	// A window that goes away under the dialogs takes them with it.
+	useEffect(() => () => setTemplateStart(null), [setTemplateStart])
+	// As the Version picker writes the version shown.
+	const shownVersionNumber = meta.versions.findIndex((v) => v.id === versionId) + 1
 
 	const facts = [
 		version &&
@@ -483,11 +599,11 @@ const DataPreview = ({
 							Download CSV
 						</button>
 					)}
-					<Link to="/editor/new" search={newVisualSearch}>
-						<Button compact className="whitespace-nowrap">
-							New visualization
-						</Button>
-					</Link>
+					<NewVisualizationButton
+						search={startSearch}
+						hasTemplates={hasTemplates}
+						onUseTemplate={() => setTemplateStart("picking")}
+					/>
 					<MoreMenu groups={menuGroups} />
 				</div>
 				<IconButton
@@ -509,6 +625,30 @@ const DataPreview = ({
 					</svg>
 				</IconButton>
 			</div>
+			<TemplatePickerModal
+				open={templateStart === "picking"}
+				onClose={() => setTemplateStart(null)}
+				onPick={(templateId) => setTemplateStart({ templateId })}
+				forDataset={
+					version && meta.versions.length > 1
+						? `${meta.name} · ${versionLabel(version, {
+								number: shownVersionNumber,
+								datasetName,
+								latest: version.id === meta.latestVersionId,
+							})}`
+						: meta.name
+				}
+			/>
+			<NewVisualDetailsModal
+				open={pickedTemplateId !== null}
+				templateId={pickedTemplateId}
+				// The root: the folder browsed on the Data tab is a data
+				// folder, not one a visualization can be filed in (the
+				// header's own default comes to the root here too).
+				defaultFolderId={null}
+				onCancel={() => setTemplateStart(null)}
+				onConfirm={onTemplateStart}
+			/>
 			<VersionCleanupNotice cleanup={cleanup} />
 			{(showVersionPicker || showFolderPicker || source) && (
 				<div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm">
