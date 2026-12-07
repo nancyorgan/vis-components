@@ -170,6 +170,44 @@ export const lineageTrees = (
 	return tops.sort(byName).map(build)
 }
 
+/** What the rail must have expanded for a data set's row to be drawn: the
+ *  folders it is filed under, then the data sets it sits beneath in that
+ *  folder's lineage (`lineageTrees`: a source filed in the same place).
+ *  Null for a data set that isn't listed. */
+export const datasetRowAncestors = (
+	datasetId: string,
+	datasets: Record<string, DatasetMeta>,
+	folders: readonly Folder[],
+	sources: ReadonlyMap<string, string>
+): string[] | null => {
+	if (datasets[datasetId] === undefined) return null
+	const byDataset = folderByDataset(folders)
+	const home = byDataset.get(datasetId)
+	const out: string[] = []
+	const seen = new Set<string>()
+	for (
+		let folder = home;
+		folder !== undefined && !seen.has(folder.id);
+		folder = folders.find((f) => f.id === folder?.parentId)
+	) {
+		seen.add(folder.id)
+		out.push(folder.id)
+	}
+	seen.add(datasetId)
+	for (
+		let source = sources.get(datasetId);
+		source !== undefined &&
+		!seen.has(source) &&
+		datasets[source] !== undefined &&
+		byDataset.get(source)?.id === home?.id;
+		source = sources.get(source)
+	) {
+		seen.add(source)
+		out.push(source)
+	}
+	return out
+}
+
 /** One line of the Data tab's list. */
 export type DataRow = {
 	meta: DatasetMeta

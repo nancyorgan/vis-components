@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react"
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { buildDataset } from "../../../testSupport/fixtures"
@@ -7,6 +7,7 @@ import { TestProvider, type TestStore } from "../../../testSupport/TestProvider"
 import type { Dataset, Folder } from "../../chartBuilder/lib/types"
 import {
 	dataFoldersAtom,
+	libraryCollapsedFoldersAtom,
 	loadedDatasetsAtom,
 	visualsAtom,
 } from "../../chartBuilder/store/atoms"
@@ -51,10 +52,18 @@ const mount = ({
 	datasets = [ds("ds-a", "alpha"), ds("ds-b", "beta"), ds("ds-c", "gamma")],
 	folders = [folder("fl-mine", "Mine", ["ds-c"])],
 	selectedFolderId = null,
+	openDatasetId = null,
+	openVersionId = null,
+	revealOpen = false,
+	collapsed = [],
 }: {
 	datasets?: Dataset[]
 	folders?: Folder[]
 	selectedFolderId?: string | null
+	openDatasetId?: string | null
+	openVersionId?: string | null
+	revealOpen?: boolean
+	collapsed?: string[]
 } = {}) => {
 	render(
 		<TestProvider
@@ -63,13 +72,16 @@ const mount = ({
 				s.set(visualsAtom, [])
 				s.set(loadedDatasetsAtom, Object.fromEntries(datasets.map((d) => [d.id, d])))
 				s.set(dataFoldersAtom, folders)
+				s.set(libraryCollapsedFoldersAtom, new Set(collapsed))
 			}}
 		>
 			<DataFolderTree
 				selectedFolderId={selectedFolderId}
 				onSelect={onSelect}
 				onOpenDataset={onOpenDataset}
-				openDatasetId={null}
+				openDatasetId={openDatasetId}
+				openVersionId={openVersionId}
+				revealOpen={revealOpen}
 			/>
 		</TestProvider>
 	)
@@ -379,5 +391,122 @@ describe("the rail's hover labels", () => {
 			})
 		).toBeTruthy()
 		expect(datasetRow(tree, "ds-d").textContent).toBe("↳copy")
+	})
+})
+
+/** The page arrived on an open data set (Back, a reload, a link): the rail
+ *  opens what hides its row and scrolls just far enough to show it. A data
+ *  set picked in the rail or the list is where the user is looking, and
+ *  moves nothing. */
+describe("the rail brings the open data set's row into view", () => {
+	const scrolled = vi.fn<(this: Element, options?: ScrollIntoViewOptions) => void>()
+	beforeEach(() => {
+		scrolled.mockClear()
+		Element.prototype.scrollIntoView = function (this: Element, options) {
+			scrolled.call(this, options as ScrollIntoViewOptions)
+		}
+	})
+	const scrolledRows = () => scrolled.mock.contexts
+
+	it("scrolls to the row once, by the least that shows it, without animation", () => {
+		const tree = mount({ openDatasetId: "ds-b", revealOpen: true })
+		expect(scrolledRows()).toEqual([datasetRow(tree, "ds-b")])
+		expect(scrolled).toHaveBeenCalledWith({
+			block: "nearest",
+			inline: "nearest",
+			behavior: "instant",
+		})
+		// Later renders and snapshots don't scroll again.
+		act(() => {
+			store!.set(visualsAtom, [])
+		})
+		act(() => {
+			store!.set(dataFoldersAtom, (prev) => prev.map((f) => ({ ...f })))
+		})
+		expect(scrolled).toHaveBeenCalledTimes(1)
+	})
+
+	it("leaves the rail alone for a data set picked here", () => {
+		mount({ openDatasetId: "ds-b", collapsed: ["fl-mine"] })
+		expect(scrolled).not.toHaveBeenCalled()
+		expect(store!.get(libraryCollapsedFoldersAtom).has("fl-mine")).toBe(true)
+	})
+
+	it("opens the folders above the row, and no others", () => {
+		const tree = mount({
+			datasets: [ds("ds-a", "alpha"), ds("ds-c", "gamma")],
+			folders: [
+				folder("fl-top", "Top", []),
+				{ ...folder("fl-inner", "Inner", ["ds-c"]), parentId: "fl-top" },
+				folder("fl-other", "Other", ["ds-a"]),
+			],
+			collapsed: ["fl-top", "fl-inner", "fl-other"],
+			openDatasetId: "ds-c",
+			revealOpen: true,
+		})
+		expect(scrolledRows()).toEqual([datasetRow(tree, "ds-c")])
+		expect([...store!.get(libraryCollapsedFoldersAtom)]).toEqual(["fl-other"])
+		expect(datasetRow(tree, "ds-a")).toBeNull()
+	})
+
+	it("opens the version list when a version is the one marked", () => {
+		const tree = mount({
+			datasets: [history()],
+			folders: [],
+			collapsed: ["ds-h"],
+			openDatasetId: "ds-h",
+			openVersionId: "h1",
+			revealOpen: true,
+		})
+		expect(scrolledRows()).toEqual([versionRow(tree, "h1")])
+	})
+
+	it("keeps a closed version list closed when the data set's own row is marked", () => {
+		const tree = mount({
+			datasets: [history()],
+			folders: [],
+			collapsed: ["ds-h"],
+			openDatasetId: "ds-h",
+			revealOpen: true,
+		})
+		expect(scrolledRows()).toEqual([datasetRow(tree, "ds-h")])
+		expect(store!.get(libraryCollapsedFoldersAtom).has("ds-h")).toBe(true)
+	})
+
+	it("opens the data set a copy sits under", () => {
+		const copy: Dataset = {
+			...ds("ds-copy", "alpha (edited)"),
+			derivedFrom: { datasetId: "ds-a", versionId: "ds-a-v1" },
+		}
+		const tree = mount({
+			datasets: [ds("ds-a", "alpha"), copy],
+			folders: [],
+			collapsed: ["ds-a"],
+			openDatasetId: "ds-copy",
+			revealOpen: true,
+		})
+		expect(scrolledRows()).toEqual([datasetRow(tree, "ds-copy")])
+	})
+
+	// Server mode: the index and the folders land after the first paint.
+	it("waits for the row, then follows it into its folder when the folders land", () => {
+		const tree = mount({
+			datasets: [],
+			folders: [],
+			collapsed: ["fl-late"],
+			openDatasetId: "ds-c",
+			revealOpen: true,
+		})
+		expect(scrolled).not.toHaveBeenCalled()
+		act(() => {
+			store!.set(loadedDatasetsAtom, { "ds-c": ds("ds-c", "gamma") })
+		})
+		expect(scrolled).toHaveBeenCalledTimes(1)
+		act(() => {
+			store!.set(dataFoldersAtom, [folder("fl-late", "Late", ["ds-c"])])
+		})
+		expect(scrolled).toHaveBeenCalledTimes(2)
+		expect(scrolledRows()[1]).toBe(datasetRow(tree, "ds-c"))
+		expect(store!.get(libraryCollapsedFoldersAtom).has("fl-late")).toBe(false)
 	})
 })

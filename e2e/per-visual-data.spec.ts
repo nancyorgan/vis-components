@@ -617,6 +617,28 @@ test("Back from a visual opened out of a data set's window returns to the window
 	let v1 = ""
 
 	await test.step("open the data set on its first version; the URL names both", async () => {
+		// Enough data folders that the unfiled data sets sit below the
+		// rail's fold.
+		await page.evaluate(() => {
+			// eslint-disable-next-line no-restricted-globals, @vc/no-storage-outside-try -- seeding the store in the browser context
+			const stored = localStorage.getItem("vis-components:folders")
+			const raw = JSON.parse(stored ?? "[]") as unknown
+			const list = (Array.isArray(raw) ? raw : (raw as { data: unknown[] }).data) as unknown[]
+			for (let i = 0; i < 40; i++) {
+				list.push({
+					id: `fl-e2e-${i}`,
+					name: `Folder ${i}`,
+					parentId: null,
+					createdAt: i,
+					kind: "data",
+					datasetIds: [],
+				})
+			}
+			// eslint-disable-next-line no-restricted-globals, @vc/no-storage-outside-try -- as above
+			localStorage.setItem("vis-components:folders", JSON.stringify(raw))
+		})
+		await page.reload()
+		await expect(badge(page)).toBeVisible({ timeout: 20_000 })
 		await goToDataTab(page)
 		v1 = (await versionRows.nth(0).getAttribute("data-version-row"))!
 		await versionRows.nth(0).getByRole("button").click()
@@ -637,6 +659,13 @@ test("Back from a visual opened out of a data set's window returns to the window
 		await page.goBack()
 		await expect(preview).toBeVisible()
 		await expect(picker).toHaveValue(v1)
+		// The rail behind the window shows the open version's row again: the
+		// page came back with the rail at its top, and the folders fill it
+		// before the unfiled data sets.
+		await expect(versionRows.nth(0)).toBeInViewport()
+		expect(
+			await page.getByTestId("data-folder-tree").evaluate((el) => el.scrollTop)
+		).toBeGreaterThan(0)
 	})
 
 	await test.step("closing the window clears it from the URL", async () => {

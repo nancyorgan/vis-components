@@ -1472,6 +1472,19 @@ finding a visual that happens to use it.
   from the URL; a version that no longer exists shows the latest. Only
   the Data tab reads the two (`validateSearch` drops them elsewhere), and
   unsaved edits in the grid are not kept across leaving.
+  When the page ARRIVES on an open data set — Back or Forward, a reload,
+  a pasted link, or the window's "Made from" link — the rail behind the
+  window brings that data set's row into view (the version's row, when a
+  version is the one marked): it opens whatever hides the row (the
+  folders above it, the data set a copy sits under, the data set's own
+  version list for a version row) and scrolls just far enough to show
+  it, without animation; a row already in view moves nothing. What it
+  opens stays open, like an expand the user made; nothing else in the
+  rail changes. It waits for the row to exist (in server mode the data
+  sets and folders arrive after the first paint) and does it once per
+  arrival. A data set opened by a click on its row in the rail or the
+  list, and a version picked in the window, never move the rail: the
+  user is already looking there.
   The window has no title bar. Its own header,
   over a hairline that runs edge to edge, names the data set: the name
   renames it on a click (`DatasetNameEditor`, as in the editor's Data

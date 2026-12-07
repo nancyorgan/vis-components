@@ -100,8 +100,32 @@ export const DataLibrary = () => {
 			? { id: search.open, versionId: search.version ?? null }
 			: null
 	const openDatasetId = opened?.id ?? null
+	const openVersionId = opened?.versionId ?? null
+	// Should the rail bring the open data set's row into view? Yes when the
+	// page ARRIVED on it — Back or Forward, a reload, a link, the window's
+	// "Made from" — since the rail is then wherever the page left it. No
+	// when the user picked it here: a click on its row in the rail or the
+	// list (they are looking at it), or a version picked in the window.
+	// `pickedHere` names what such a pick is about to open; the effect
+	// reads it once the URL has caught up.
+	const pickedHere = useRef<{ id: string; versionId: string | null } | null>(null)
+	const pick = (id: string, versionId: string | null) => {
+		// A pick of what is already open changes nothing, so leaves no note.
+		if (id !== openDatasetId || versionId !== openVersionId)
+			pickedHere.current = { id, versionId }
+		setOpened({ id, versionId })
+	}
+	const [revealOpen, setRevealOpen] = useState(false)
+	useEffect(() => {
+		const picked = pickedHere.current
+		pickedHere.current = null
+		setRevealOpen(
+			openDatasetId !== null &&
+				!(picked?.id === openDatasetId && picked.versionId === openVersionId)
+		)
+	}, [openDatasetId, openVersionId])
 	const setOpenDatasetId = (id: string | null) =>
-		setOpened(id === null ? null : { id, versionId: null })
+		id === null ? setOpened(null) : pick(id, null)
 	const staleOpen =
 		indexReady && search.open !== undefined && opened === null
 	const clearOpenRef = useRef(() => setOpened(null))
@@ -329,13 +353,14 @@ export const DataLibrary = () => {
 					<DataFolderTree
 						selectedFolderId={selectedFolderId}
 						openDatasetId={openDatasetId}
-						openVersionId={opened?.versionId ?? null}
+						openVersionId={openVersionId}
+						revealOpen={revealOpen}
 						onSelect={(id) => {
 							setSelectedFolderId(id)
 							onPicked()
 						}}
 						onOpenDataset={(id, versionId) => {
-							setOpened({ id, versionId: versionId ?? null })
+							pick(id, versionId ?? null)
 							onPicked()
 						}}
 					/>
@@ -553,12 +578,12 @@ export const DataLibrary = () => {
 			<DataTrashButton />
 			<DataPreviewModal
 				datasetId={openDatasetId}
-				versionId={opened?.versionId ?? null}
+				versionId={openVersionId}
 				onClose={() => setOpenDatasetId(null)}
 				// Only "Made from" opens another data set from inside the window.
 				onOpenDataset={(id) => setOpened({ id, versionId: null }, "push")}
 				onVersionChange={(versionId) => {
-					if (opened) setOpened({ id: opened.id, versionId })
+					if (opened) pick(opened.id, versionId)
 				}}
 			/>
 		</>

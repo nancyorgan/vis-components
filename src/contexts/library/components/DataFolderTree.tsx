@@ -1,4 +1,4 @@
-import { Fragment, useId, useMemo, useState } from "react"
+import { Fragment, useEffect, useId, useMemo, useRef, useState } from "react"
 import { useAtom, useAtomValue, useSetAtom } from "jotai"
 import { SectionChevron } from "../../../components/ui/Chevron"
 import { IconButton } from "../../../components/ui/IconButton"
@@ -14,6 +14,7 @@ import {
 	encodeDatasetsDrag,
 } from "../lib/dataDnd"
 import {
+	datasetRowAncestors,
 	folderByDataset,
 	lineageTrees,
 	moveDatasetsToFolder,
@@ -91,13 +92,21 @@ const CROSS = "M3 3l6 6M9 3l-6 6"
  *  from the visuals' folders (`dataFoldersAtom`). The stock shelf
  *  (`lib/stockDataFolder.ts`) comes last among the folders and is the
  *  app's: it lists and filters like a folder but takes no rename, delete,
- *  subfolder or drop. */
+ *  subfolder or drop.
+ *
+ *  `revealOpen`: the open data set was not picked here or in the list (the
+ *  page arrived on it: Back, a reload, a link, the window's "Made from"),
+ *  so its row may be folded away or scrolled out of sight. The rail then
+ *  opens what hides the row — the folders above it, the data sets it sits
+ *  under, its own version list when a version is the one marked — and
+ *  scrolls just far enough to show it. */
 export const DataFolderTree = ({
 	selectedFolderId,
 	onSelect,
 	onOpenDataset,
 	openDatasetId,
 	openVersionId = null,
+	revealOpen = false,
 }: {
 	selectedFolderId: string | null
 	onSelect: (id: string | null) => void
@@ -107,6 +116,8 @@ export const DataFolderTree = ({
 	openDatasetId: string | null
 	/** The version the open preview was asked for, to mark its row. */
 	openVersionId?: string | null
+	/** Bring the open data set's row into view (see above). */
+	revealOpen?: boolean
 }) => {
 	// Written: the stored folders. Shown: those plus the stock shelf.
 	const setFolders = useSetAtom(dataFoldersAtom)
@@ -132,6 +143,64 @@ export const DataFolderTree = ({
 		Object.values(datasets).filter(
 			(d) => (byDataset.get(d.id)?.id ?? null) === folderId
 		)
+
+	// The reveal. It waits for the row to exist (in server mode the index
+	// and the folders arrive after the first paint), then runs once for the
+	// place the row is in: `revealedAt` holds that place, so a re-render
+	// doesn't scroll again, and a row that then moves (the folders landing
+	// after the data sets) is shown where it now is. Opening is the least
+	// that shows the row, and is kept like any expand the user makes.
+	const listRef = useRef<HTMLDivElement>(null)
+	const revealedAt = useRef<string | null>(null)
+	useEffect(() => {
+		if (!revealOpen || openDatasetId === null) {
+			revealedAt.current = null
+			return
+		}
+		const meta = datasets[openDatasetId]
+		const above = datasetRowAncestors(openDatasetId, datasets, folders, sources)
+		if (meta === undefined || above === null) return
+		// A version has a row of its own only in a history of several.
+		const versionRow =
+			openVersionId !== null &&
+			meta.versions.length > 1 &&
+			meta.versions.some((v) => v.id === openVersionId)
+		const closed = [...above, ...(versionRow ? [openDatasetId] : [])]
+		// In memory only: what the row sits under, then the row.
+		const place = [...above, openDatasetId, versionRow ? openVersionId : ""].join("\n")
+		if (revealedAt.current === place) return
+		if (closed.some((id) => collapsed.has(id))) {
+			setCollapsed((prev) => {
+				const next = new Set(prev)
+				for (const id of closed) next.delete(id)
+				return next
+			})
+			return
+		}
+		const row = [
+			...(listRef.current?.querySelectorAll<HTMLElement>(
+				versionRow ? "[data-version-row]" : "[data-dataset-row]"
+			) ?? []),
+		].find(
+			(el) =>
+				(versionRow ? el.dataset.versionRow : el.dataset.datasetRow) ===
+				(versionRow ? openVersionId : openDatasetId)
+		)
+		if (!row) return
+		revealedAt.current = place
+		// The least scroll that shows it — none when it already shows — and
+		// a jump, not a glide. happy-dom has no scrollIntoView.
+		row.scrollIntoView?.({ block: "nearest", inline: "nearest", behavior: "instant" })
+	}, [
+		revealOpen,
+		openDatasetId,
+		openVersionId,
+		datasets,
+		folders,
+		sources,
+		collapsed,
+		setCollapsed,
+	])
 
 	const toggle = (id: string) =>
 		setCollapsed((prev) => {
@@ -508,6 +577,7 @@ export const DataFolderTree = ({
 			 *  background, not a control (`?folder=unfiled` reaches the same). */}
 			{/* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- background shortcut, see above */}
 			<div
+				ref={listRef}
 				className="flex flex-1 cursor-pointer flex-col overflow-y-auto px-1 py-1"
 				data-testid="data-folder-tree"
 				onClick={(e) => {

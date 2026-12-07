@@ -185,6 +185,81 @@ describe("the Data tab's open data set lives in the URL", () => {
 	})
 })
 
+/** Arriving on an open data set (Back, a reload, a link, "Made from")
+ *  brings its row into view in the rail; picking one here doesn't. */
+describe("the rail follows the open data set only on arrival", () => {
+	const scrolled = vi.fn<(this: Element) => void>()
+	beforeEach(() => {
+		scrolled.mockClear()
+		Element.prototype.scrollIntoView = function (this: Element) {
+			scrolled.call(this)
+		}
+	})
+	const railRow = (id: string) =>
+		screen.getByTestId("data-folder-tree").querySelector(`[data-dataset-row="${id}"]`)
+	/** In the unfiled block only a row's name opens the data set. */
+	const clickRail = (id: string) =>
+		fireEvent.click([...railRow(id)!.querySelectorAll("button")].at(-1)!)
+	/** The URL catching up with a navigate: the router is mocked, so render
+	 *  again with the search the last navigate asked for. */
+	const follow = (view: ReturnType<typeof render>, from: LibrarySearch) => {
+		router.search = lastNavigate().search(from)
+		view.rerender(tree())
+	}
+	const tree = () => (
+		<TestProvider
+			initializeState={(s) => {
+				s.set(loadedDatasetsAtom, { ds: sales(), "ds-copy": copy() })
+			}}
+		>
+			<DataLibrary />
+		</TestProvider>
+	)
+	const arrive = (search: LibrarySearch) => {
+		router.search = search
+		return render(tree())
+	}
+
+	it("arriving with ?open= shows its row", () => {
+		arrive({ kind: "data", open: "ds" })
+		expect(scrolled.mock.contexts).toEqual([railRow("ds")])
+	})
+
+	it("a click on a row of the list moves nothing", () => {
+		const view = arrive({ kind: "data" })
+		fireEvent.click(
+			within(screen.getByTestId("data-table")).getByRole("button", { name: "sales" })
+		)
+		follow(view, { kind: "data" })
+		expect(screen.getByRole("dialog", { name: "sales" })).toBeTruthy()
+		expect(scrolled).not.toHaveBeenCalled()
+	})
+
+	it("a click on a row of the rail moves nothing, nor does picking a version", () => {
+		const view = arrive({ kind: "data" })
+		clickRail("ds")
+		follow(view, { kind: "data" })
+		fireEvent.change(
+			within(screen.getByRole("dialog", { name: "sales" })).getByLabelText("Version"),
+			{ target: { value: "v1" } }
+		)
+		follow(view, { kind: "data", open: "ds" })
+		expect(router.search).toEqual({ kind: "data", open: "ds", version: "v1" })
+		expect(scrolled).not.toHaveBeenCalled()
+	})
+
+	it("following Made from shows the row of the data set it leads to", () => {
+		const view = arrive({ kind: "data" })
+		clickRail("ds-copy")
+		follow(view, { kind: "data" })
+		expect(scrolled).not.toHaveBeenCalled()
+		const dialog = screen.getByRole("dialog", { name: "sales (edited)" })
+		fireEvent.click(within(dialog).getByRole("button", { name: "sales" }))
+		follow(view, { kind: "data", open: "ds-copy" })
+		expect(scrolled.mock.contexts).toEqual([railRow("ds")])
+	})
+})
+
 describe("the library route's search", () => {
 	it("keeps open and version on the Data tab only", () => {
 		expect(validateSearch({ kind: "data", open: "ds", version: "v1" })).toEqual({
