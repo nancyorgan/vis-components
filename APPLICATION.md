@@ -8963,7 +8963,11 @@ for as long as the host is hidden — because the solver has no room
 then and collapses the canvas to its chrome; every capture (the
 autosave thumbnail, the library's offscreen refresh, image export)
 refuses that frame, the autosave keeping the old picture and stamp so
-the library re-renders it instead. Saves are upsert-only — the in-memory record is a subset of
+the library re-renders it instead. The autosave does the same while the
+pointer rests on the plot or the legend (`chartUnderPointer`): a hover
+redraws the chart for the pointer — the hovered series strong, the
+others faded — and that must never be stored as the visual's preview.
+Saves are upsert-only — the in-memory record is a subset of
 the store, so absence never implies deletion; deleting a dataset is an
 explicit operation that removes its body, its per-version rows, and
 its index entry together. Deleting a single VERSION (nothing in the app

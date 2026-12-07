@@ -1,10 +1,11 @@
-import { describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 
 import {
 	PLOT_SVG_ID,
 	UNMEASURED_ATTR,
 	captureThumbnail,
 	chartLayoutReady,
+	chartUnderPointer,
 	serializeChartSvg,
 	serializeEmbedCapture,
 } from "./captureThumbnail"
@@ -303,6 +304,73 @@ describe("captureThumbnail (autosave path)", () => {
 
 	it("resolves null while the plot SVG has no layout rect", async () => {
 		document.body.innerHTML = `<svg id="${PLOT_SVG_ID}" width="400" height="300"></svg>`
+		await expect(captureThumbnail()).resolves.toBeNull()
+	})
+})
+
+describe("captureThumbnail: the pointer on the chart", () => {
+	afterEach(() => {
+		vi.unstubAllGlobals()
+		vi.restoreAllMocks()
+	})
+
+	/** happy-dom has no pointer: say which elements it is over. */
+	const hover = (el: Element) => {
+		const matches = el.matches.bind(el)
+		el.matches = (selector: string) => selector === ":hover" || matches(selector)
+	}
+	const stubRaster = () => {
+		class FakeImage {
+			naturalWidth = 400
+			naturalHeight = 300
+			onload: (() => void) | null = null
+			onerror: (() => void) | null = null
+			set src(_v: string) {
+				void Promise.resolve().then(() => this.onload?.())
+			}
+		}
+		vi.stubGlobal("Image", FakeImage)
+		vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({
+			drawImage: () => {},
+			fillRect: () => {},
+		} as never)
+		vi.spyOn(HTMLCanvasElement.prototype, "toDataURL").mockReturnValue(
+			"data:image/png;base64,AAAA"
+		)
+	}
+	const mount = () => {
+		document.body.innerHTML = `
+			<svg id="${PLOT_SVG_ID}" width="400" height="300">
+				<rect fill="#003063" fill-opacity="1" width="10" height="10"></rect>
+				<rect fill="#8e81ee" fill-opacity="0.15" width="10" height="10"></rect>
+			</svg>
+			<div data-legend-root><span>Q1</span></div>`
+		const svg = document.querySelector(`#${PLOT_SVG_ID}`)!
+		stubRect(svg, { left: 0, top: 0, width: 400, height: 300 })
+		return { svg, legend: document.querySelector("[data-legend-root]")! }
+	}
+
+	it("captures when the pointer is elsewhere", async () => {
+		stubRaster()
+		mount()
+		expect(chartUnderPointer(document)).toBe(false)
+		await expect(captureThumbnail()).resolves.toMatch(/^data:image\/png/)
+	})
+
+	// Regression: a save that landed while the pointer rested on a bar stored
+	// the hover's picture (that series strong, the others at 15%) as the
+	// visual's library preview. Null keeps the old picture and stamp, so the
+	// library's refresh re-renders it offscreen.
+	it("resolves null while the pointer is on the plot", async () => {
+		stubRaster()
+		hover(mount().svg)
+		expect(chartUnderPointer(document)).toBe(true)
+		await expect(captureThumbnail()).resolves.toBeNull()
+	})
+
+	it("resolves null while the pointer is on the legend", async () => {
+		stubRaster()
+		hover(mount().legend)
 		await expect(captureThumbnail()).resolves.toBeNull()
 	})
 })

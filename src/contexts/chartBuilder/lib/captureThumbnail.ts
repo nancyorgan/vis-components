@@ -789,6 +789,16 @@ export const withoutDisplayScale = <T>(doc: Document, fn: () => T): T => {
 	}
 }
 
+/** True while the pointer rests on the chart or its legend. A hovered mark
+ *  or legend entry redraws the chart for the pointer — its series at full
+ *  strength, the others faded ("Fade other elements"), a hovered point's
+ *  neighbours dimmed — and that is in the live SVG a capture serializes.
+ *  The offscreen renders (library refresh, exports) have no pointer. */
+export const chartUnderPointer = (doc: Document): boolean =>
+	[...doc.querySelectorAll(`#${PLOT_SVG_ID}, [data-legend-root]`)].some((el) =>
+		el.matches(":hover")
+	)
+
 const captureThumbnailFromDocument = async (
 	doc: Document,
 	opts: CaptureOptions = {}
@@ -799,8 +809,16 @@ const captureThumbnailFromDocument = async (
 	// stored a collapsed, giant-text preview with a current stamp, which the
 	// library's refresh then trusted. Null keeps the old picture and the
 	// old stamp, so the refresh re-renders it offscreen instead.
+	//
+	// The same answer while the pointer is on the chart: the hover it
+	// draws (one series strong, the rest faded) is the pointer's, not the
+	// chart's, and a save landing then — typing a title with the mouse
+	// parked on a bar, a dialog closing over the chart — stored the faded
+	// picture as the visual's preview.
 	const svgText = withoutDisplayScale(doc, () =>
-		chartLayoutReady(doc) ? serializeChartSvg(doc) : null
+		chartLayoutReady(doc) && !chartUnderPointer(doc)
+			? serializeChartSvg(doc)
+			: null
 	)
 	if (!svgText) return null
 	return thumbnailFromChartSvgText(svgText, opts)
