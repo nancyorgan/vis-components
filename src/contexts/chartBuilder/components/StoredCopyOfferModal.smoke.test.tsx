@@ -32,8 +32,8 @@ vi.mock("@tanstack/react-router", () => ({
 /** An upload whose rows the library already stores — under another name, or
  *  in a data set that has gained versions since — is not stored again
  *  without asking: the offer names the data set, "Use that data set" binds
- *  it at the matching version and stores nothing, "Upload as a new data
- *  set" stores the copy as before. Any other upload never sees the dialog. */
+ *  it at the matching version and stores nothing, "Upload anyway" stores
+ *  the copy as before. Any other upload never sees the dialog. */
 
 beforeEach(() => {
 	installInMemoryLocalStorage()
@@ -121,13 +121,28 @@ describe("the offer for an upload the library already stores", () => {
 		expect(screen.queryByRole("dialog")).toBeNull()
 	})
 
+	it("asks Don’t upload, Upload anyway, then Use that data set, which has the focus", async () => {
+		const { container } = mount()
+		upload(container, CSV, "my copy.csv")
+		const dialog = await offerDialog()
+		// The Data tab's held-back upload asks with the same two first.
+		expect(within(dialog).getAllByRole("button").map((b) => b.textContent)).toEqual([
+			"Don’t upload",
+			"Upload anyway",
+			"Use that data set",
+		])
+		await waitFor(() =>
+			expect(document.activeElement).toBe(
+				within(dialog).getByRole("button", { name: "Use that data set" })
+			)
+		)
+	})
+
 	it("uploads it anyway as a second data set", async () => {
 		const { container, store } = mount()
 		upload(container, CSV, "my copy.csv")
 		const dialog = await offerDialog()
-		fireEvent.click(
-			within(dialog).getByRole("button", { name: "Upload as a new data set" })
-		)
+		fireEvent.click(within(dialog).getByRole("button", { name: "Upload anyway" }))
 		await waitFor(() => expect(store.get(storedCopyOfferAtom)).toBeNull())
 		const all = store.get(loadedDatasetsAtom)
 		expect(Object.keys(all)).toHaveLength(2)
@@ -141,7 +156,7 @@ describe("the offer for an upload the library already stores", () => {
 		const { container, store } = mount()
 		upload(container, CSV, "my copy.csv")
 		const dialog = await offerDialog()
-		fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }))
+		fireEvent.click(within(dialog).getByRole("button", { name: "Don’t upload" }))
 		expect(screen.queryByRole("dialog")).toBeNull()
 		expect(Object.keys(store.get(loadedDatasetsAtom))).toEqual(["ds-survey"])
 		expect(store.get(currentDatasetIdAtom)).toBeNull()
@@ -277,9 +292,7 @@ describe("the offer from the Add-data prompt's Start a new visualization", () =>
 		const { store } = mountWithVisual()
 		startNew()
 		const dialog = await offerDialog()
-		fireEvent.click(
-			within(dialog).getByRole("button", { name: "Upload as a new data set" })
-		)
+		fireEvent.click(within(dialog).getByRole("button", { name: "Upload anyway" }))
 		await waitFor(() => expect(navigate).toHaveBeenCalledTimes(1))
 		const all = store.get(loadedDatasetsAtom)
 		expect(Object.keys(all)).toHaveLength(3)

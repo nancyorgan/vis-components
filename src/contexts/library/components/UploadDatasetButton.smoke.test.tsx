@@ -105,6 +105,24 @@ describe("the Data tab's upload of a file the library already stores", () => {
 		expect(Object.keys(store.get(loadedDatasetsAtom))).toEqual(["ds-survey"])
 	})
 
+	it("asks Don’t upload, which has the focus, then Upload anyway", async () => {
+		mount()
+		pick(CSV, "my copy.csv")
+		const dialog = await waitFor(() =>
+			screen.getByRole("dialog", { name: "Already in the data library" })
+		)
+		// The same two, in the same order, as the editor's offer.
+		expect(within(dialog).getAllByRole("button").map((b) => b.textContent)).toEqual([
+			"Don’t upload",
+			"Upload anyway",
+		])
+		await waitFor(() =>
+			expect(document.activeElement).toBe(
+				within(dialog).getByRole("button", { name: "Don’t upload" })
+			)
+		)
+	})
+
 	it("stores the copy when asked to anyway", async () => {
 		const store = mount()
 		pick(CSV, "my copy.csv")

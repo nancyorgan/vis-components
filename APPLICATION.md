@@ -468,22 +468,25 @@ is stored yet and a dialog, "Already in the data library", says so:
 "This file is already in the data library as “survey-2025”." — with the
 version named as the Data tab labels it when that data set holds several
 ("“survey-2025” (v1 · survey.csv)"), and "This data" for a paste. Three
-buttons: **Use that data set** binds the visualization to the stored
-data set at the matching version, exactly as picking that version from
-the data library does for an editor with no data (§2.4; a pending
-template snaps onto it), and stores nothing; **Upload as a new data
-set** stores the upload as a separate data set, as before; **Cancel**
-(or Escape) does neither. The dialog only ever opens when a copy has
-been confirmed, so an ordinary upload still asks nothing. It applies to
-the fresh editor's upload button, a CSV dropped on the editor, the Paste
-data dialog, and the Add-data prompt's "Start a new visualization"
-branch — there the prompt closes and the dialog takes over BEFORE the
-open visualization is saved or the editor wiped; either answer then
-saves it and opens the fresh editor, on the stored data set or on the
-new one. "Add as a new data version for this visualization" is not
-part of this: it stores the file in the visual's own data set, as
-above. A size or cost note for the upload waits until the dialog has
-been answered.
+buttons, left to right: **Don't upload** (like Escape or a click
+outside) closes it and stores nothing; **Upload anyway** stores the
+upload as a separate data set, as before; **Use that data set**, the
+default that has the focus, binds the visualization to the stored data
+set at the matching version, exactly as picking that version from the
+data library does for an editor with no data (§2.4; a pending template
+snaps onto it), and stores nothing. The first two are the Data tab's
+labels for the same choices, in the same order (below). The dialog only
+ever opens when a copy has been confirmed, so an ordinary upload still
+asks nothing. It applies to the fresh editor's upload button, a CSV
+dropped on the editor, the Paste data dialog, and the Add-data prompt's
+"Start a new visualization" branch — there the prompt closes and the
+dialog takes over BEFORE the open visualization is saved or the editor
+wiped; Use that data set or Upload anyway then saves it and opens the
+fresh editor, on the stored data set or on the new one, and Don't
+upload leaves it open as it was. "Add as a new data version for this
+visualization" is not part of this: it stores the file in the visual's
+own data set, as above. A size or cost note for the upload waits until
+the dialog has been answered.
 
 - *What counts as the same file.* The same columns in the same order,
   the same number of rows, and every cell's text identical. Column types
@@ -510,9 +513,11 @@ been answered.
   the data sets it lists. A file already stored is held back; once the
   other files have gone in, a dialog names where each one already is
   ("report.csv is already in the data library as “survey-2025”.") with
-  **Don't upload** (a line under the header then says it "is already in
-  the library as “survey-2025”, so it wasn't uploaded again.") and
-  **Upload anyway**, which stores the copies.
+  two buttons, the editor dialog's first two: **Don't upload**, the
+  default that has the focus (Escape and a click outside do the same; a
+  line under the header then says it "is already in the library as
+  “survey-2025”, so it wasn't uploaded again."), then **Upload anyway**,
+  which stores the copies.
 
 ### 2.1b Reshape (wide → long, long → wide)
 The tool wants long data (one observation per row), but users often

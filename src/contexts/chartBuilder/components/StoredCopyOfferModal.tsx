@@ -15,10 +15,10 @@ import { useStartNewVisualization } from "./useStartNewVisualization"
 /** "This file is already in the data library." Raised when an upload, a
  *  dropped CSV or a paste that would become a NEW data set turns out to be
  *  an exact copy of a version the library already stores
- *  (`store/storedCopyOffer.ts`); never for any other upload. Two answers:
- *  use the stored data set (bound at the matching version, as picking it
- *  from the data library binds it; nothing is stored), or store the upload
- *  as a new data set anyway. Closing it does neither.
+ *  (`store/storedCopyOffer.ts`); never for any other upload. Use that data
+ *  set (the default: bound at the matching version, as picking it from the
+ *  data library binds it; nothing is stored), Upload anyway (stored as a
+ *  new data set), or Don't upload, which, like closing it, does neither.
  *
  *  Rendered from RootLayout, like `UploadNoticeModal`: starting a new
  *  visualization navigates, and the sidebar that began the upload remounts. */
@@ -51,7 +51,7 @@ const OfferBody = ({ offer, onDone }: { offer: StoredCopyOffer; onDone: () => vo
 	const subject = parsed.filename === PASTED_DATA_FILENAME ? "This data" : "This file"
 	const stored = dataset
 		? describeStoredCopy(dataset, match.versionId, (id) => datasetIndex[id]?.name)
-		: "a data set"
+		: "another data set"
 
 	const finish = () => {
 		if (offer.warning) setUploadNotice(offer.warning)
@@ -100,19 +100,22 @@ const OfferBody = ({ offer, onDone }: { offer: StoredCopyOffer; onDone: () => vo
 					? "Use that data set to restore it from the trash instead of storing a second copy."
 					: "Use that data set instead of storing a second copy."}
 				{offer.startsNewVisualization &&
-					" Either way, the open visualization is saved to your library and a fresh editor opens."}
+					" Using it or uploading anyway saves the open visualization to your library and opens a fresh editor."}
 			</div>
 			{error && (
 				<div role="alert" className="vc-notice-error">
 					{error}
 				</div>
 			)}
+			{/* The Data tab's held-back upload (`UploadDatasetButton`) asks with
+			    the same two labels in the same order; this one adds the stored
+			    data set, its default, at the end. */}
 			<div className="flex flex-wrap justify-end gap-2">
 				<Button compact onClick={onDone} disabled={busy}>
-					Cancel
+					Don&rsquo;t upload
 				</Button>
 				<Button compact onClick={() => void uploadAnyway()} disabled={busy}>
-					Upload as a new data set
+					Upload anyway
 				</Button>
 				<Button
 					compact

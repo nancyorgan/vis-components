@@ -197,10 +197,9 @@ export const UploadDatasetButton = ({
 								? "It hasn't been uploaded. Uploading it anyway stores a second copy."
 								: "They haven't been uploaded. Uploading them anyway stores a second copy of each."}
 						</div>
+						{/* The same labels, in the same order, as the editor's offer
+						    (`StoredCopyOfferModal`), which adds "Use that data set". */}
 						<div className="flex flex-wrap justify-end gap-2">
-							<Button compact onClick={() => void uploadAnyway(heldBack)}>
-								Upload anyway
-							</Button>
 							<Button
 								compact
 								onClick={() => leaveOut(heldBack)}
@@ -208,6 +207,9 @@ export const UploadDatasetButton = ({
 								autoFocus
 							>
 								Don&rsquo;t upload
+							</Button>
+							<Button compact onClick={() => void uploadAnyway(heldBack)}>
+								Upload anyway
 							</Button>
 						</div>
 					</div>
