@@ -101,8 +101,9 @@ describe("EditorActions Save while a template is pending", () => {
 })
 
 /** Save is a split button for a SAVED visual: the arrow opens a menu of
- *  the other ways to save — as a template (the dialog is
- *  SaveTemplateButton's test), as a Zafiro file, as an image. A draft has
+ *  the other ways to save — as a new template, into the template the
+ *  visual is tied to (the dialogs are SaveTemplateButton's test), as a
+ *  Zafiro file, as an image. A draft has
  *  no arrow — nothing saved to build a template from. */
 describe("EditorActions Save menu", () => {
 	const SAVED: Visual = { ...TEMPLATE, id: "dv-1", name: "Sales", template: undefined }
@@ -122,17 +123,21 @@ describe("EditorActions Save menu", () => {
 	const serverMode = () =>
 		setStorageAdapter({ ...localStorageAdapter, capabilities: { remoteLoad: true } })
 
-	const renderSaved = (visualId: string | null, instances: EmbedInstance[] = []) =>
+	const renderSaved = (
+		visualId: string | null,
+		instances: EmbedInstance[] = [],
+		templateId: string | null = null
+	) =>
 		render(
 			<TestProvider
 				initializeState={(store) => {
-					store.set(visualsAtom, [SAVED])
+					store.set(visualsAtom, templateId ? [TEMPLATE, SAVED] : [SAVED])
 					store.set(currentVisualIdAtom, visualId)
 					store.set(
 						embedInstancesAtom,
 						Object.fromEntries(instances.map((i) => [i.id, i]))
 					)
-					store.set(currentTemplateIdAtom, null)
+					store.set(currentTemplateIdAtom, templateId)
 					store.set(currentDatasetIdAtom, "ds-1")
 				}}
 			>
@@ -140,15 +145,74 @@ describe("EditorActions Save menu", () => {
 			</TestProvider>
 		)
 
-	it("opens Save as template… from the arrow beside Save", () => {
+	it("opens Save as new template from the arrow beside Save", () => {
 		renderSaved("dv-1")
 		expect(screen.queryByRole("menu")).toBeNull()
 		fireEvent.click(screen.getByRole("button", { name: "More ways to save" }))
-		expect(screen.getByRole("menuitem", { name: /Save as template…/ })).toBeTruthy()
+		expect(screen.getByRole("menuitem", { name: /Save as new template/ })).toBeTruthy()
 		expect(screen.getByRole("menuitem", { name: /Download as Zafiro file/ })).toBeTruthy()
-		fireEvent.click(screen.getByRole("menuitem", { name: /Save as template…/ }))
+		// Not tied to a template: nothing to save changes to, and no item
+		// under the old name.
+		expect(screen.queryByRole("menuitem", { name: /Save changes to this template/ })).toBeNull()
+		expect(screen.queryByRole("menuitem", { name: /Save as template…/ })).toBeNull()
+		fireEvent.click(screen.getByRole("menuitem", { name: /Save as new template/ }))
 		expect(screen.queryByRole("menu")).toBeNull()
 		expect(screen.getByLabelText("Template name")).toBeTruthy()
+	})
+
+	it("offers both template items, together at the top, for a visual tied to a live template", () => {
+		renderSaved("dv-1", [], "tpl-1")
+		// Nothing template-related sits in the bar itself any more.
+		expect(screen.queryByRole("button", { name: /template/i })).toBeNull()
+		fireEvent.click(screen.getByRole("button", { name: "More ways to save" }))
+		const items = screen.getAllByRole("menuitem")
+		// The two template items carry no "…"; Save image keeps its own.
+		expect(items.map((i) => i.firstElementChild?.textContent)).toEqual([
+			"Save as new template",
+			"Save changes to this template",
+			"Download as Zafiro file (.json)",
+			"Save image…",
+		])
+		// One group: a hairline before the next group, none between the two.
+		expect(items[1].className).not.toContain("border-t")
+		expect(items[2].className).toContain("border-t")
+		// Both say which template they mean.
+		expect(items[0].textContent).toContain("“Quarterly” stays as it is")
+		expect(items[1].textContent).toContain("“Quarterly”")
+
+		fireEvent.click(items[1])
+		expect(screen.queryByRole("menu")).toBeNull()
+		expect(screen.getByRole("dialog").textContent).toContain('Update template "Quarterly"')
+		expect(screen.queryByLabelText("Template name")).toBeNull()
+	})
+
+	it("drops Save changes to this template once the template is in the Trash", () => {
+		render(
+			<TestProvider
+				initializeState={(store) => {
+					store.set(visualsAtom, [{ ...TEMPLATE, deletedAt: 5 }, SAVED])
+					store.set(currentVisualIdAtom, "dv-1")
+					store.set(currentTemplateIdAtom, "tpl-1")
+					store.set(currentDatasetIdAtom, "ds-1")
+				}}
+			>
+				<EditorActions />
+			</TestProvider>
+		)
+		fireEvent.click(screen.getByRole("button", { name: "More ways to save" }))
+		expect(screen.getByRole("menuitem", { name: /Save as new template/ })).toBeTruthy()
+		expect(screen.queryByRole("menuitem", { name: /Save changes to this template/ })).toBeNull()
+	})
+
+	it("closes the Save menu on Escape and hands focus back to its arrow", () => {
+		renderSaved("dv-1", [], "tpl-1")
+		const arrow = screen.getByRole("button", { name: "More ways to save" })
+		fireEvent.click(arrow)
+		const item = screen.getByRole("menuitem", { name: /Save changes to this template/ })
+		item.focus()
+		fireEvent.keyDown(item, { key: "Escape" })
+		expect(screen.queryByRole("menu")).toBeNull()
+		expect(document.activeElement).toBe(arrow)
 	})
 
 	it("has no arrow while the visual is unsaved", () => {

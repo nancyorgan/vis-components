@@ -1687,17 +1687,19 @@ copied from the visual it was saved from and never recaptured (no data
 set → nothing to draw).
 
 **Saving one.** The editor's Save button is a split button for a
-saved visual; its arrow ("More ways to save") opens a menu whose
-**Save as template…** item asks for a name and a destination folder
-through the same dialog New uses (a draft has no arrow — nothing is
-saved to build a template from). The name box starts
-as "<visual name> template" (templates share the visual namespace, so
-the bare name would always collide) and the folder list starts on the
-visual's own folder. When the open visual was started from a template
-that still exists, the dialog also offers **Update template "<name>"**,
-which hands off to the header's update dialog (below). A "Saved as
-template" / "Template updated" note shows beside the button for a few
-seconds. The template body is built from
+saved visual; its arrow ("More ways to save") opens a menu that starts
+with the template items, grouped above a hairline: **Save as new
+template** always, and **Save changes to this template** when there
+is a template to update (below). A draft has no arrow — nothing is saved
+to build a template from. **Save as new template** asks for a name and
+a destination folder through the same dialog New uses. The name box
+starts as "<visual name> template" (templates share the visual
+namespace, so the bare name would always collide) and the folder list
+starts on the visual's own folder. It always writes a separate template:
+from a visual already tied to a template, that template is left as it
+is (the item's hint says so, by name), and the visual is tied to the new
+one from then on. A "Saved as template" / "Template updated" note shows
+beside the button for a few seconds. The template body is built from
 the SAME draft the autosave reads (`buildTemplateBody`,
 `lib/templates/`), then:
 
@@ -1734,10 +1736,14 @@ by kind: for each surface with a bound field and a non-Auto format, the
 format string is filed under that field's kind. So a template saved from
 a date-x / dollar-y chart knows one date format and one dollar format.
 
-**Updating one.** The header shows **Update template** (before the data
-version chip) whenever the open visual came from, or was last saved as,
-a template that still exists live and the draft has its data set. It
-opens a dialog listing what this visual would change in the template,
+**Updating one.** The Save menu shows **Save changes to this
+template**, under Save as new template, whenever the open visual came
+from, or was last saved as, a template that still exists live and the
+draft has its data set; its hint names the template. Without such a
+template the item is not shown. There is no template button in the
+header: updating a shared template is a deliberate menu pick, never the
+button beside the title. It opens a dialog (titled **Update template
+"<name>"**) listing what this visual would change in the template,
 compared against the template AS IT IS NOW (templates are shared, so
 nothing is snapshotted at start; if the template was saved after this
 visual was started by someone else, a note says some differences may be
@@ -8229,7 +8235,7 @@ and Border subsections, which circles share.)
 small figure — on the chart. The picture is chosen from a file (PNG,
 JPEG, GIF, WebP or SVG) and stored INLINE with the visual as a data
 URL, so it travels everywhere the visual does: exports, embeds,
-bundles, duplicates and templates (a logo survives "Save as template";
+bundles, duplicates and templates (a logo survives "Save as new template";
 value-mode placements are dropped like the shapes'). At import a
 raster is downscaled to 800 px on its longest side and the data URL
 capped near 400 KB — the visual's JSON carries it, and in browser-local
@@ -9126,8 +9132,8 @@ One modal ("Export this visualization", `components/ExportModal.tsx`)
 with two tabs named by what the user wants: **Save image** (a
 file) and **Publish** (a public copy to link from slides, documents
 and web pages). It has two ways in, and each lands on its own tab:
-the editor's **Save** menu has **Save image…** (third item, after
-Save as template… and Download as Zafiro file), and the header's
+the editor's **Save** menu has **Save image…** (last item, after
+the template items and Download as Zafiro file), and the header's
 **Publish** button (the old "Export" button; an icon on phones) opens
 the Publish tab. "Save" in the header always means the visual itself;
 saving a picture of it is one of the other ways to save. Whether the
@@ -9169,7 +9175,7 @@ picture links (see "Linked pictures"), or the `<iframe>` snippet, the
 **Legend as a separate iframe** checkbox under it ("(takes effect on
 republish)"), the legend's own snippet after that once a split publish
 exists, and **Open published page in new tab**. The Zafiro bundle download and
-Save as template live in the editor's **Save** menu, not here: the
+the template items live in the editor's **Save** menu, not here: the
 menu's **Download as Zafiro file (.json)** writes this one
 visualization (with its data set, folder chain and custom theme) as a
 library bundle immediately, the same file the library page's bulk

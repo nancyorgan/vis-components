@@ -14,11 +14,15 @@ import {
 	currentVisualIdAtom,
 	visualsAtom,
 } from "../store/atoms"
-import { UpdateTemplateButton } from "./UpdateTemplateButton"
+import { UpdateTemplateModal } from "./UpdateTemplateModal"
 
-/** Header → "Update template": present only for a live template with data
- *  attached; the dialog lists the changed sections with every box on, a
- *  push sends the chosen sections, and an unchanged visual says so. */
+/** The update dialog behind the Save menu's "Save changes to this
+ *  template": it lists the changed sections with every box on, a push sends
+ *  the chosen sections, and an unchanged visual says so. (When the menu
+ *  offers it is SaveTemplateButton's and EditorActions' tests.) */
+
+const onUpdated = vi.fn<(name: string) => void>()
+const onClose = vi.fn()
 
 const saveTemplate = vi.fn<(args: unknown) => Promise<string>>()
 vi.mock("../store/useSaveTemplate", () => ({
@@ -55,21 +59,22 @@ const TEMPLATE = row("tpl-1", {
 	template: { sourceFields: [], formatMemory: {} },
 })
 
-const renderButton = (
-	visuals: Visual[],
-	templateId: string | null = "tpl-1",
-	datasetId: string | null = "ds-1"
-) =>
+const renderDialog = () =>
 	render(
 		<TestProvider
 			initializeState={(store: TestStore) => {
-				store.set(visualsAtom, visuals)
+				store.set(visualsAtom, [VISUAL, TEMPLATE])
 				store.set(currentVisualIdAtom, "dv-1")
-				store.set(currentDatasetIdAtom, datasetId)
-				store.set(currentTemplateIdAtom, templateId)
+				store.set(currentDatasetIdAtom, "ds-1")
+				store.set(currentTemplateIdAtom, "tpl-1")
 			}}
 		>
-			<UpdateTemplateButton />
+			<UpdateTemplateModal
+				open
+				onClose={onClose}
+				template={TEMPLATE}
+				onUpdated={onUpdated}
+			/>
 		</TestProvider>
 	)
 
@@ -90,27 +95,17 @@ beforeEach(() => {
 	installInMemoryLocalStorage()
 	saveTemplate.mockReset()
 	saveTemplate.mockResolvedValue("tpl-1")
+	onUpdated.mockReset()
+	onClose.mockReset()
 	report.diff = { mapping: {}, sections: [] }
 	report.changedSinceStart = false
 })
 afterEach(cleanup)
 
-describe("Update template (header)", () => {
-	it("renders only for a live template", () => {
-		renderButton([VISUAL])
-		expect(screen.queryByRole("button", { name: "Update template" })).toBeNull()
-		cleanup()
-		renderButton([VISUAL, { ...TEMPLATE, deletedAt: 5 }])
-		expect(screen.queryByRole("button", { name: "Update template" })).toBeNull()
-		cleanup()
-		renderButton([VISUAL, TEMPLATE])
-		expect(screen.getByRole("button", { name: "Update template" })).toBeTruthy()
-	})
-
+describe("Update template dialog", () => {
 	it("lists the changed sections, all selected, and pushes the chosen ones", async () => {
 		report.diff = twoSections()
-		renderButton([VISUAL, TEMPLATE])
-		fireEvent.click(screen.getByRole("button", { name: "Update template" }))
+		renderDialog()
 		const dialog = screen.getByRole("dialog")
 		expect(dialog.textContent).toContain('Update template "Quarterly"')
 		expect(dialog.textContent).toContain(
@@ -122,7 +117,7 @@ describe("Update template (header)", () => {
 		expect(legend.checked).toBe(true)
 
 		fireEvent.click(legend)
-		fireEvent.click(screen.getAllByRole("button", { name: "Update template" })[1])
+		fireEvent.click(screen.getByRole("button", { name: "Update template" }))
 		await waitFor(() => expect(saveTemplate).toHaveBeenCalledTimes(1))
 		const args = saveTemplate.mock.calls[0][0] as {
 			kind: string
@@ -132,39 +127,36 @@ describe("Update template (header)", () => {
 		expect(args.kind).toBe("update")
 		expect(args.templateId).toBe("tpl-1")
 		expect([...args.sections]).toEqual(["yAxis"])
-		await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
-		expect(screen.getByRole("status").textContent).toBe("Template updated")
+		await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1))
+		expect(onUpdated).toHaveBeenCalledWith("Quarterly")
 	})
 
 	it("disables the push with nothing selected", () => {
 		report.diff = twoSections()
-		renderButton([VISUAL, TEMPLATE])
-		fireEvent.click(screen.getByRole("button", { name: "Update template" }))
+		renderDialog()
 		fireEvent.click(screen.getByRole("checkbox", { name: "Y axis" }))
 		fireEvent.click(screen.getByRole("checkbox", { name: "Legend" }))
-		const push = screen.getAllByRole("button", { name: "Update template" })[1]
+		const push = screen.getByRole("button", { name: "Update template" })
 		expect((push as HTMLButtonElement).disabled).toBe(true)
 	})
 
 	it("says so when the visual matches the template", () => {
-		renderButton([VISUAL, TEMPLATE])
-		fireEvent.click(screen.getByRole("button", { name: "Update template" }))
+		renderDialog()
 		expect(screen.getByRole("dialog").textContent).toContain(
 			"matches the template"
 		)
-		expect(screen.getAllByRole("button", { name: "Update template" })).toHaveLength(1)
+		expect(screen.queryByRole("button", { name: "Update template" })).toBeNull()
 		fireEvent.click(screen.getByRole("button", { name: "Close" }))
-		expect(screen.queryByRole("dialog")).toBeNull()
+		expect(onClose).toHaveBeenCalledTimes(1)
 	})
 
 	it("notes a template someone else moved on, and shows a failed push", async () => {
 		report.diff = twoSections()
 		report.changedSinceStart = true
 		saveTemplate.mockRejectedValue(new Error("That template no longer exists."))
-		renderButton([VISUAL, TEMPLATE])
-		fireEvent.click(screen.getByRole("button", { name: "Update template" }))
+		renderDialog()
 		expect(screen.getByRole("note").textContent).toContain("someone else")
-		fireEvent.click(screen.getAllByRole("button", { name: "Update template" })[1])
+		fireEvent.click(screen.getByRole("button", { name: "Update template" }))
 		await waitFor(() =>
 			expect(screen.getByRole("alert").textContent).toBe(
 				"That template no longer exists."

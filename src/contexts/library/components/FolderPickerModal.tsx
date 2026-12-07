@@ -32,9 +32,6 @@ type Props = {
 	onCancel: () => void
 	/** `name` is the trimmed box contents, present only with `nameField`. */
 	onConfirm: (folderId: string | null, name?: string) => void
-	/** A second action beside Cancel that ignores the name and folder (Save
-	 *  as template's "Update template"). Never blocked by a name collision. */
-	secondaryAction?: { label: string; onClick: () => void | Promise<void> }
 	/** A failure from the caller's last confirm, shown above the buttons. */
 	error?: string | null
 	/** The folders to pick among, when they aren't the visuals' — the Data
@@ -54,7 +51,6 @@ export const FolderPickerModal = ({
 	nameField,
 	onCancel,
 	onConfirm,
-	secondaryAction,
 	error = null,
 	folders: foldersProp,
 	rootLabel = "Root (no folder)",
@@ -172,16 +168,6 @@ export const FolderPickerModal = ({
 					<Button compact onClick={onCancel}>
 						Cancel
 					</Button>
-					{secondaryAction && (
-						<Button
-							compact
-							onClick={() => {
-								void secondaryAction.onClick()
-							}}
-						>
-							{secondaryAction.label}
-						</Button>
-					)}
 					<Button compact onClick={confirm} disabled={blocked}>
 						{confirmLabel}
 					</Button>

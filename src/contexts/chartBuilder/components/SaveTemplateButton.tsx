@@ -2,38 +2,52 @@ import { useEffect, useState } from "react"
 import { useAtomValue } from "jotai"
 import { nameCollides } from "../lib/nameUniqueness"
 import { isTemplate, isTrashed } from "../lib/visualTrash"
+import type { Visual } from "../lib/types"
 import {
 	currentTemplateIdAtom,
 	liveVisualsAtom,
+	templatePendingAtom,
 	visualsAtom,
 } from "../store/atoms"
 import { useSaveTemplate, type SaveTemplateArgs } from "../store/useSaveTemplate"
 import { FolderPickerModal } from "../../library/components/FolderPickerModal"
 
-import { Button } from "../../../components/ui/Button"
 import { UpdateTemplateModal } from "./UpdateTemplateModal"
 
 /** How long the "Saved as template" note stays beside the button. */
 const CONFIRMATION_MS = 3000
 
-/** "Save as template" (the editor's Save menu): the name + folder dialog
- *  New uses, plus "Update template "<name>"" when the open visual came from
- *  (or was last saved as) a template that still exists live — that one
- *  hands off to the header's section-by-section update dialog. A short
- *  confirmation shows beside the trigger after a save. `trigger` renders
- *  the control that opens the dialog (a menu item, say); without it a plain
- *  button is rendered. */
+/** What the Save menu needs to draw its two template items. */
+export type SaveTemplateActions = {
+	/** Opens "Save as new template": the name + folder dialog. */
+	openNew: () => void
+	/** Opens the section-by-section update dialog for `template`; null when
+	 *  there is no template to update (the item is then not shown). */
+	openUpdate: (() => void) | null
+	/** The live template the open visual is tied to, if any. */
+	template: Visual | null
+}
+
+/** The editor's Save menu → its two template actions, and their dialogs.
+ *  "Save as new template" asks for a name and a folder through the dialog
+ *  New uses and always writes a separate template. "Save changes to this
+ *  template" exists only while the open visual came from (or was last saved
+ *  as) a template that still exists live and the draft has its data set; it
+ *  opens the section-by-section update dialog. A short confirmation shows
+ *  beside the trigger after either. `trigger` renders the controls (the
+ *  menu items). */
 export const SaveTemplateButton = ({
 	visualId,
 	trigger,
 }: {
 	visualId: string
-	trigger?: (open: () => void) => React.ReactNode
+	trigger: (actions: SaveTemplateActions) => React.ReactNode
 }) => {
 	const visuals = useAtomValue(visualsAtom)
 	// Templates share the visual namespace; a trashed name is free to reuse.
 	const liveVisuals = useAtomValue(liveVisualsAtom)
 	const templateId = useAtomValue(currentTemplateIdAtom)
+	const pending = useAtomValue(templatePendingAtom)
 	const saveTemplate = useSaveTemplate()
 	const [open, setOpen] = useState(false)
 	const [updateOpen, setUpdateOpen] = useState(false)
@@ -49,7 +63,7 @@ export const SaveTemplateButton = ({
 
 	const visual = visuals.find((v) => v.id === visualId)
 	const template =
-		templateId === null
+		templateId === null || pending
 			? undefined
 			: visuals.find(
 					(v) => v.id === templateId && isTemplate(v) && !isTrashed(v)
@@ -77,17 +91,11 @@ export const SaveTemplateButton = ({
 
 	return (
 		<>
-			{trigger ? (
-				trigger(openDialog)
-			) : (
-				<Button
-					compact
-					data-tip="save-template"
-					onClick={openDialog}
-				>
-					Save as template
-				</Button>
-			)}
+			{trigger({
+				openNew: openDialog,
+				openUpdate: template ? () => setUpdateOpen(true) : null,
+				template: template ?? null,
+			})}
 			{confirmation !== null && (
 				<span role="status" className="self-center text-sm vc-muted">
 					{confirmation}
@@ -95,7 +103,7 @@ export const SaveTemplateButton = ({
 			)}
 			<FolderPickerModal
 				open={open}
-				title="Save as template"
+				title="Save as new template"
 				confirmLabel="Save template"
 				initialTarget={visual?.folderId ?? null}
 				nameField={{
@@ -108,17 +116,6 @@ export const SaveTemplateButton = ({
 						blocks: true,
 					},
 				}}
-				secondaryAction={
-					template
-						? {
-								label: `Update template "${template.name}"`,
-								onClick: () => {
-									setOpen(false)
-									setUpdateOpen(true)
-								},
-							}
-						: undefined
-				}
 				error={error}
 				onCancel={() => setOpen(false)}
 				onConfirm={(folderId, name) => {

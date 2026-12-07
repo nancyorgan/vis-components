@@ -13,6 +13,7 @@ import { type Dataset, type EmbedInstance, emptyEncodings, type Visual } from ".
 import {
 	currentDataVersionIdsAtom,
 	currentDatasetIdAtom,
+	currentTemplateIdAtom,
 	currentVisualIdAtom,
 	embedInstancesAtom,
 	keptPublishedPinsAtom,
@@ -137,6 +138,35 @@ describe("SaveBar republish status", () => {
 /** A published link pinned to a version other than the one the visual
  *  draws: the status slot says so, quietly, and opens the Publish tab on
  *  that link. A pin this user chose to keep (Publish tab) stays quiet. */
+/** Updating a template is in the Save menu ("Save changes to this
+ *  template", EditorActions' test): the bar itself carries no template
+ *  button, even for a visual tied to a live template. */
+describe("SaveBar and templates", () => {
+	it("shows no template button for a visual tied to a live template", () => {
+		render(
+			<TestProvider
+				initializeState={(store) => {
+					store.set(visualsAtom, [
+						VISUAL,
+						{
+							...VISUAL,
+							id: "tpl-1",
+							name: "Quarterly",
+							template: { sourceFields: [], formatMemory: {} },
+						},
+					])
+					store.set(currentVisualIdAtom, "dv-1")
+					store.set(currentDatasetIdAtom, "ds-1")
+					store.set(currentTemplateIdAtom, "tpl-1")
+				}}
+			>
+				<SaveBar />
+			</TestProvider>
+		)
+		expect(screen.queryByRole("button", { name: /template/i })).toBeNull()
+	})
+})
+
 describe("SaveBar pinned-copy note", () => {
 	// v1 came with the data set; the visual added v2 and draws it.
 	const DATASET: Dataset = {

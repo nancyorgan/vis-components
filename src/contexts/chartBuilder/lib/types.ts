@@ -615,7 +615,7 @@ export type Visual = {
 	 * `thumbnailAt` / `deletedAt`). */
 	template?: TemplateMeta
 	/** The template this visual was started from (a visual row id), so
-	 * "Save as template" can offer to update it. Informational: a
+	 * the Save menu can offer "Save changes to this template". Informational: a
 	 * template since deleted or trashed just stops being offered. Sparse,
 	 * so no storage version bump. */
 	templateId?: string

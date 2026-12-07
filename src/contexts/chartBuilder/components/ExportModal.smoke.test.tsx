@@ -31,7 +31,7 @@ vi.mock("../store/publishEmbed", async (importOriginal) => ({
 }))
 
 /** The Export modal's two tabs — Save image and Publish — and which
- *  tab an open lands on. Save as template and the Zafiro bundle download
+ *  tab an open lands on. The template items and the Zafiro bundle download
  *  live in the editor's Save menu (EditorActions' test). */
 
 const VISUAL: Visual = {
@@ -100,7 +100,7 @@ describe("Export modal tabs", () => {
 		expect(screen.getByRole("tab", { name: "Publish" })).toBeTruthy()
 		expect(screen.getByLabelText("Width (px)")).toBeTruthy()
 		expect(screen.getByRole("button", { name: "Download PNG" })).toBeTruthy()
-		expect(screen.queryByRole("button", { name: "Save as template" })).toBeNull()
+		expect(screen.queryByRole("button", { name: /Save as (new )?template/ })).toBeNull()
 		expect(screen.queryByRole("button", { name: /Download bundle|Download JSON/ })).toBeNull()
 	})
 })

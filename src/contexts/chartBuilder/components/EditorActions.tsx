@@ -135,8 +135,8 @@ export const EditorActions = ({ compact = false }: { compact?: boolean }) => {
 	// open again on the next visual.
 	useEffect(() => () => setExportModal(null), [setExportModal])
 	// The Save button's arrow segment opens a menu of other ways to save:
-	// as a template (the dialog is SaveTemplateButton's), as a Zafiro file,
-	// as an image.
+	// as a new template or into the template this visual is tied to (the
+	// dialogs are SaveTemplateButton's), as a Zafiro file, as an image.
 	const {
 		open: saveMenuOpen,
 		setOpen: setSaveMenuOpen,
@@ -350,24 +350,45 @@ export const EditorActions = ({ compact = false }: { compact?: boolean }) => {
 				{visualId && (
 					<SaveTemplateButton
 						visualId={visualId}
-						trigger={(openDialog) =>
+						trigger={({ openNew, openUpdate, template }) =>
 							saveMenuOpen ? (
 								<div className={MENU_PANEL} role="menu">
+									{/* The two template items are one group: no hairline
+									    between them, one before the next group. */}
 									<button
 										type="button"
 										role="menuitem"
 										onClick={() => {
 											setSaveMenuOpen(false)
-											openDialog()
+											openNew()
 										}}
 										className={MENU_ITEM}
 										data-tip="save-template"
 									>
-										<div className={MENU_TITLE}>Save as template…</div>
+										<div className={MENU_TITLE}>Save as new template</div>
 										<div className={MENU_HINT}>
-											Keep this design to start new visualizations from, with new data.
+											{template
+												? `Keep this design as a separate template. “${template.name}” stays as it is.`
+												: "Keep this design to start new visualizations from, with new data."}
 										</div>
 									</button>
+									{openUpdate && template && (
+										<button
+											type="button"
+											role="menuitem"
+											onClick={() => {
+												setSaveMenuOpen(false)
+												openUpdate()
+											}}
+											className={MENU_ITEM}
+										>
+											<div className={MENU_TITLE}>Save changes to this template</div>
+											<div className={MENU_HINT}>
+												Review what differs from “{template.name}”, then choose what
+												to bring into it.
+											</div>
+										</button>
+									)}
 									<button
 										type="button"
 										role="menuitem"

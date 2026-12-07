@@ -507,7 +507,7 @@ test("4. visuals from one template on one data set go their own ways; templates 
 			"the color encoding"
 		)
 		await page.getByRole("button", { name: "More ways to save" }).click()
-		await page.getByRole("menuitem", { name: /Save as template/ }).click()
+		await page.getByRole("menuitem", { name: /Save as new template/ }).click()
 		await page.getByLabel("Template name").fill(TEMPLATE)
 		await page.getByRole("button", { name: "Save template" }).click()
 		await expect(page.getByRole("status").filter({ hasText: "Saved as template" })).toBeVisible()
@@ -593,10 +593,11 @@ test("4. visuals from one template on one data set go their own ways; templates 
 		await expectChartDraws(page, A_LABELS, B_LABELS)
 	})
 
-	await test.step("“Update template” from the second carries no data into the template", async () => {
+	await test.step("“Save changes to this template” from the second carries no data into the template", async () => {
 		await openFromLibrary(page, TWO, twoId)
 		await encodings(page).getByLabel("Color", { exact: true }).selectOption("count")
-		await page.getByRole("button", { name: "Update template" }).click()
+		await page.getByRole("button", { name: "More ways to save" }).click()
+		await page.getByRole("menuitem", { name: /Save changes to this template/ }).click()
 		const dialog = page.getByRole("dialog").filter({ hasText: `Update template "${TEMPLATE}"` })
 		await expect(dialog).toBeVisible()
 		await dialog.getByRole("button", { name: "Update template" }).click()
@@ -604,7 +605,7 @@ test("4. visuals from one template on one data set go their own ways; templates 
 		await expect(page.getByRole("status").filter({ hasText: "Template updated" })).toBeVisible()
 		const template = (await storedByName(page, TEMPLATE))!
 		note(
-			"template row after Update template",
+			"template row after Save changes to this template",
 			`datasetId=${JSON.stringify(template.datasetId)} dataVersionIds=${JSON.stringify(template.dataVersionIds)} dataVersionId=${JSON.stringify(template.dataVersionId)}`
 		)
 		expect(template.datasetId ?? null).toBeNull()

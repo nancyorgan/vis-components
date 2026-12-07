@@ -65,7 +65,7 @@ test.describe("templates", () => {
 		await page.goto(`/editor/${SOURCE.visualId}`, { waitUntil: "networkidle" })
 		await waitForChart(page)
 		await page.getByRole("button", { name: "More ways to save" }).click()
-		await page.getByRole("menuitem", { name: /Save as template/ }).click()
+		await page.getByRole("menuitem", { name: /Save as new template/ }).click()
 		const nameBox = page.getByLabel("Template name")
 		await nameBox.fill(TEMPLATE_NAME)
 		await page.getByRole("button", { name: "Save template" }).click()
@@ -129,18 +129,24 @@ test.describe("templates", () => {
 		await expect(page.getByRole("status").filter({ hasText: "Template applied" })).toHaveCount(0)
 		await expect(page).toHaveURL(/\/editor\/vs-/, { timeout: 15_000 })
 
-		// --- Update template (header): a freshly snapped visual matches —
-		// the snap's renames and per-kind formats are not "changes". ---
+		// --- Save menu → "Save changes to this template": a freshly snapped
+		// visual matches — the snap's renames and per-kind formats are not
+		// "changes". Nothing template-related sits in the header itself. ---
 		const updateDialog = () =>
 			page.getByRole("dialog").filter({ hasText: `Update template "${TEMPLATE_NAME}"` })
-		await page.getByRole("button", { name: "Update template" }).click()
+		const openSaveChanges = async () => {
+			await page.getByRole("button", { name: "More ways to save" }).click()
+			await page.getByRole("menuitem", { name: /Save changes to this template/ }).click()
+		}
+		await expect(page.getByRole("button", { name: "Update template" })).toHaveCount(0)
+		await openSaveChanges()
 		await expect(updateDialog().getByText(/matches the template/)).toBeVisible()
 		await updateDialog().getByRole("button", { name: "Close" }).click()
 		await expect(updateDialog()).toHaveCount(0)
 
 		// Recolor by region: the dialog lists Encodings (checked); push it.
 		await enc.getByLabel("Color", { exact: true }).selectOption("region")
-		await page.getByRole("button", { name: "Update template" }).click()
+		await openSaveChanges()
 		await expect(updateDialog().getByRole("checkbox", { name: "Encodings" })).toBeChecked()
 		await updateDialog().getByRole("button", { name: "Update template" }).click()
 		await expect(updateDialog()).toHaveCount(0)

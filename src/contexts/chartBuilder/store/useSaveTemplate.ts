@@ -33,7 +33,7 @@ export type SaveTemplateArgs =
 			sections?: ReadonlySet<TemplateSectionId>
 	  }
 
-/** "Save as template" (Export modal). Builds the template from the SAME
+/** The Save menu's two template actions. Builds the template from the SAME
  * draft a save writes (`assembleDraftVisual`), stripped to its design
  * (`buildTemplateBody`) plus the fields and per-kind formats it was authored
  * against (`buildTemplateMeta`), with the open visual's saved thumbnail.
@@ -46,8 +46,9 @@ export type SaveTemplateArgs =
  *    (`mergeTemplateUpdate`). Throws when the row is no longer a template.
  *
  * Either way the open visual is then linked to the saved template
- * (`currentTemplateIdAtom`, saved with the visual), so a later save offers
- * "Update template". Resolves with the template id once the write lands. */
+ * (`currentTemplateIdAtom`, saved with the visual), so "Save changes to
+ * this template" then means that one. A `new` save from a visual tied to
+ * another template leaves that template untouched. Resolves with the template id once the write lands. */
 export const useSaveTemplate = () =>
 	useAtomCallback(
 		useCallback(async (get, set, args: SaveTemplateArgs): Promise<string> => {

@@ -736,7 +736,7 @@ export const mergeBundleIntoLibrary = (
 		const id = importedIds[i]
 		// The template a visual was started from: follows a re-minted id when
 		// the template came along; otherwise kept as-is (informational — a
-		// link to nothing just stops offering "Update template").
+		// link to nothing just stops offering "Save changes to this template").
 		const templateId = v.templateId
 			? (visualIdMap.get(v.templateId) ?? v.templateId)
 			: undefined
