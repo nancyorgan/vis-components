@@ -92,3 +92,55 @@ describe("LegendPanel — histogram measure (Count/Density)", () => {
 		expect(hasText(container, "Count legend formatting")).toBe(false)
 	})
 })
+
+/** A hexbin's Fill color varies by "Point count" — a measure with no field
+ *  either. Its legend is a gradient like the histogram's, so the panel must
+ *  offer the same controls rather than come up empty. */
+describe("LegendPanel — hexbin measure (Point count)", () => {
+	const seedHexbin = (hue: Record<string, unknown> | undefined) => {
+		const store = installInMemoryLocalStorage()
+		const dataset = buildDatasetFixture({
+			id: DATASET_ID,
+			name: "points",
+			filename: "points.csv",
+			fields: [
+				{ name: "day", inferredType: "quantitative" },
+				{ name: "value", inferredType: "quantitative" },
+			],
+			rows: Array.from({ length: 40 }, (_, i) => ({
+				day: String(i * 10),
+				value: String((i % 7) - 3),
+			})),
+		})
+		/* eslint-disable @vc/use-wrapped-json-functions */
+		store.set("vis-components:datasets", JSON.stringify({ [DATASET_ID]: dataset }))
+		store.set("vis-components:currentDatasetId", JSON.stringify(DATASET_ID))
+		store.set("vis-components:previewVersionId", JSON.stringify(null))
+		store.set(
+			"vis-components:currentEncodings",
+			JSON.stringify({
+				...emptyEncodings(),
+				x: { field: "day" },
+				y: { field: "value" },
+				...(hue ? { hue } : {}),
+			})
+		)
+		store.set("vis-components:currentChannelConfigs", JSON.stringify({}))
+		/* eslint-enable @vc/use-wrapped-json-functions */
+	}
+
+	it("offers the legend's controls for color-by-point-count", () => {
+		seedHexbin({ field: null, measureSource: "hexCount" })
+		const { container } = mount()
+		expect(hasText(container, "Legends shown")).toBe(true)
+		expect(hasText(container, "Gradient legend style")).toBe(true)
+		expect(hasText(container, "Label format")).toBe(true)
+	})
+
+	it("offers none for a plain scatter", () => {
+		seedHexbin(undefined)
+		const { container } = mount()
+		expect(hasText(container, "Gradient legend style")).toBe(false)
+		expect(hasText(container, "Label format")).toBe(false)
+	})
+})

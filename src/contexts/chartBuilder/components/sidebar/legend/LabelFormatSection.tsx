@@ -19,7 +19,6 @@ export const LabelFormatSection = ({ m }: { m: LegendPanelModel }) => {
 		quantChannelGroups,
 		updateChannelGroup,
 		measureFormatGroups,
-		measureLabel,
 		swatchBreakFields,
 	} = m
 	if (!dataset) return null
@@ -28,7 +27,7 @@ export const LabelFormatSection = ({ m }: { m: LegendPanelModel }) => {
 				title="Label format"
 				changed={groupChanged("formatting")}
 			>
-			{measureFormatGroups.map(({ channel, values }) => {
+			{measureFormatGroups.map(({ channel, label, values }) => {
 				const channelCfg: LegendChannelConfig = {
 					...DEFAULT_LEGEND_CHANNEL_CONFIG,
 					...(merged.channels?.[channel] ?? {}),
@@ -36,7 +35,7 @@ export const LabelFormatSection = ({ m }: { m: LegendPanelModel }) => {
 				return (
 					<QuantLegendChannelControls
 						key={`measure-${channel}`}
-						sectionLabel={`${measureLabel} legend formatting`}
+						sectionLabel={`${label} legend formatting`}
 						values={values}
 						fieldType="quantitative"
 						cfg={channelCfg}

@@ -61,7 +61,8 @@ import {
 import { resolveIntervalPlan, type IntervalThicknessTheme } from "./intervals"
 import { INTERVALS_KEY } from "./intervalsVariable"
 import { resolveComputedOverlay } from "./computedOverlay"
-import { isPureDensityCurve, sizeSections, type PartsContext } from "./markParts"
+import { isColorFollowingSlot } from "./colorSlotDefaults"
+import { colorSections, drawnParts, isPureDensityCurve, sizeSections, type PartsContext } from "./markParts"
 import {
 	THICKNESS_LEGEND_KEYS,
 	outlineSwatchRadius,
@@ -720,6 +721,32 @@ export type LegendPlan = {
 	coalescedSlots: LegendChannel[]
 }
 
+/** Something on the chart draws in Color's colors, so Color's legend has
+ *  something to decode — "a legend shows what is drawn". The marks do while
+ *  they draw. Where they don't (intervals drawn as a Box, or alone with
+ *  nothing on the measure axis; the standalone density curve), a drawn part
+ *  that FOLLOWS Color does: one left untouched (no stored color of its own),
+ *  which takes Color's variable and palette or their pale twins. False =
+ *  every drawn part has a color of its own: the planner then keeps Color's
+ *  section only while one of them folds into it (a part stored in Color's
+ *  very colors, which that section decodes); the rest are decoded by their
+ *  own legends (the interval, part and slot legends), and Color's swatches
+ *  would show colors found nowhere on the chart.
+ *  `ctx.configs` are the RENDER configs, `stored` the visual's own. */
+export const colorLegendDrawn = (ctx: PartsContext, stored: ChannelConfigs): boolean => {
+	if (drawnParts(ctx).marks) return true
+	const hueField = ctx.encodings.hue?.field ?? null
+	return colorSections(ctx).some((s) => {
+		if (s.kind !== "slot") return true
+		const key = s.def.key
+		if (!isColorFollowingSlot(key) || stored.colorSlots?.[key]) return false
+		// Its Auto default as the render configs carry it (absent where the
+		// caller folded none in: untouched, so it follows).
+		const auto = ctx.configs.colorSlots?.[key]
+		return auto === undefined || (hueField !== null && auto.field === hueField)
+	})
+}
+
 /** Pure section planning + legend-box sizing for the `Legend` component.
  *  Walks the encodings, colors slots, and synthetic measure sources into the
  *  ordered `SectionInfo[]` the legend renders, then derives the outer/inner
@@ -766,6 +793,24 @@ export const planLegendSections = ({
 	// wedges, cells, packed circles…) the field changes nothing on the
 	// canvas, so a legend of glyphs would describe marks that don't exist.
 	const hideShape = modeDef.canvas.shapeRole !== "glyph"
+	// The chart's parts as the menus see them (what draws, what each is
+	// called), for the Color legend here and the part and thickness legends
+	// below.
+	const partsCtx: PartsContext = {
+		modeDef,
+		encodings: storedEncodings,
+		configs,
+		pureDensityCurve: isPureDensityCurve(modeDef, storedEncodings, configs, typeOfField),
+		interval: intervalPlan,
+		overlay: resolveComputedOverlay(modeDef.canvas, storedEncodings, configs, typeOfField, intervalPlan),
+	}
+	// Color's legend decodes what draws in Color's colors: with the marks
+	// not drawn and every drawn part in a color of its own
+	// (`colorLegendDrawn`), its section stays only while a part's color
+	// is in Color's very colors (`colorMatched` — what folds into it while
+	// legends combine); see the pass that drops it, below.
+	const colorUndrawn = !colorLegendDrawn(partsCtx, storedConfigs ?? configs)
+	let colorMatched = false
 
 	// Flow modes (chord / sankey): hue OR pattern on EITHER endpoint column
 	// means "style by node", and the renderers build those categorical
@@ -1212,6 +1257,25 @@ export const planLegendSections = ({
 						)
 					: []
 			if (carrier && folded.length > 0) noteFolded(carrier, group.members, folded, keyOf)
+			// A part in Color's very colors (combining or not): Color's
+			// section decodes it.
+			if (
+				colorUndrawn &&
+				group.field !== null &&
+				group.field === storedEncodings.hue?.field &&
+				group.members.some(
+					(member) =>
+						member.kind === "color" &&
+						intervalMemberFolds({
+							member,
+							look: pointSectionLook({ channels: ["hue"], values, type, configs }),
+							values,
+							type,
+							configs,
+						})
+				)
+			)
+				colorMatched = true
 			const kept = group.members.filter((m) => !folded.includes(m))
 			if (kept.length === 0) continue
 			// Only the Interval line, on the variable of a section that draws
@@ -1220,8 +1284,11 @@ export const planLegendSections = ({
 			// dash — so one section decodes the points and the intervals, as
 			// an Outline color on Color's variable does. A body can't be drawn
 			// through a point swatch, so a fill keeps a section of its own.
+			// Not where nothing draws in Color's colors: the swatch would be a
+			// point no mark draws.
 			if (
 				combineMarks &&
+				!colorUndrawn &&
 				carrier?.kind === "combined" &&
 				type !== "quantitative" &&
 				type !== "temporal" &&
@@ -1249,17 +1316,6 @@ export const planLegendSections = ({
 				insertAfter(atIndex, section)
 			}
 		}
-	}
-
-	// The chart's parts as the menus see them (what draws, what each is
-	// called), for the part and thickness legends below.
-	const partsCtx: PartsContext = {
-		modeDef,
-		encodings: storedEncodings,
-		configs,
-		pureDensityCurve: isPureDensityCurve(modeDef, storedEncodings, configs, typeOfField),
-		interval: intervalPlan,
-		overlay: resolveComputedOverlay(modeDef.canvas, storedEncodings, configs, typeOfField, intervalPlan),
 	}
 
 	// --- Parts (lib/partLegend) ---
@@ -1549,9 +1605,48 @@ export const planLegendSections = ({
 			if (target.kind === "slot") {
 				target.coalesced = [...(target.coalesced ?? []), s.legendKey]
 			}
+			// Folded into Color's section: it draws in Color's very colors.
+			if (target.kind !== "slot") colorMatched = true
 			coalescedSlots.push(s.legendKey)
 			sections.splice(i, 1)
 			i--
+		}
+	}
+
+	// --- Color's legend where nothing draws in Color's colors ---
+	// The marks aren't drawn and every drawn part has a color of its own
+	// (`colorLegendDrawn`): unless one of them draws in Color's very colors
+	// (an interval part, above; a rug or density curve, here — what folds
+	// into Color's section while legends combine), that section's swatches
+	// would show colors found nowhere on the chart. Color leaves it, and the
+	// section goes with its last channel. A field-backed section only: the
+	// derived and measure Color sections belong to modes that draw their marks.
+	const colorField = storedEncodings.hue?.field ?? null
+	const slotInColors = (slot: Pick<SlotSection, "legendKey" | "slotKey" | "type" | "values">): boolean => {
+		if (!colorField) return false
+		const base = { field: colorField, type: slot.type, values: slot.values }
+		const rows = colorSwatchRows({ kind: "slot", legendKey: slot.legendKey, slotKey: slot.slotKey, ...base }, configs)
+		return rows !== null && rows === colorSwatchRows({ kind: "combined", channels: ["hue"], ...base }, configs)
+	}
+	if (
+		colorUndrawn &&
+		!colorMatched &&
+		!sections.some((s) => s.kind === "slot" && s.field === colorField && slotInColors(s))
+	) {
+		const hueField = encodings.hue?.field ?? null
+		for (let i = sections.length - 1; i >= 0; i--) {
+			const s = sections[i]
+			if (!s || (s.kind !== "single" && s.kind !== "combined")) continue
+			if ((s.highlightField ?? s.field) !== hueField) continue
+			if (s.kind === "single" && s.channel === "hue") sections.splice(i, 1)
+			else if (s.kind === "combined" && s.channels.includes("hue")) {
+				const rest = s.channels.filter((c) => c !== "hue")
+				if (rest.length === 0) sections.splice(i, 1)
+				else {
+					s.channels = rest
+					if (s.titleChannel === "hue") s.titleChannel = rest[0]
+				}
+			}
 		}
 	}
 

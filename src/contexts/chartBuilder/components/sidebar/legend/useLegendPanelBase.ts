@@ -4,6 +4,7 @@ import { withIntervalEndsFields } from "../../../lib/intervalEnds"
 import { useIntervalPlan } from "../../../store/useIntervalPlan"
 import { densityCurveGroupField, densityCurveOn } from "../../../lib/colorSlots"
 import { effectiveType } from "../../../lib/fieldType"
+import { HEXBIN_COUNT_LABEL, hexbinEligible, hexbinSourceOf } from "../../../lib/hexbinMeasure"
 import { resolveHistogramMeasure } from "../../../lib/histogramMeasure"
 import { histogramMeasureColorDomain } from "../../../lib/histogramMeasureColor"
 import {
@@ -18,6 +19,7 @@ import {
 	type QuantitativeLegendChannel,
 } from "../../../lib/labelsConfig"
 import { legendHiddenPatch } from "../../../lib/legendEdits"
+import { colorLegendDrawn } from "../../../lib/legendSections"
 import { isHierarchyModeId, packedSourceOf } from "../../../lib/packedMeasure"
 import { explainLegendCustomization, legendConfigFromTheme, type LegendDotGroup } from "../../../lib/themeConfig"
 import {
@@ -36,6 +38,7 @@ import { useCurrentTheme } from "../../../store/useCurrentTheme"
 import { useIntervalLegend } from "../../../store/useIntervalLegend"
 import { useLegendPlan } from "../../../store/useLegendPlan"
 import { usePartLegend } from "../../../store/usePartLegend"
+import { usePartsContext } from "../../../store/usePartsContext"
 import { useThicknessLegend } from "../../../store/useThicknessLegend"
 
 /** What every Legend subsection reads: the legend config merged over its
@@ -96,7 +99,16 @@ export const useLegendPanelBase = () => {
 			)
 		: null
 	const binMeasure = (source: string | undefined) => source === "count" || source === "density"
-	const hueMeasureActive = !!histMeasure && binMeasure(encodings.hue?.measureSource)
+	const hueBinMeasureActive = !!histMeasure && binMeasure(encodings.hue?.measureSource)
+	// A hexbin's Fill color varies by "Point count" — a measure with no
+	// backing field, like the bins' Count: the same synthetic gradient
+	// section (legendSections), so the same controls. Gated as the section
+	// is, on x and y both quantitative.
+	const hueHexMeasureActive =
+		!!dataset &&
+		hexbinSourceOf(encodings.hue) !== null &&
+		hexbinEligible(encodings, (n) => effectiveType(dataset, n, overrides))
+	const hueMeasureActive = hueBinMeasureActive || hueHexMeasureActive
 	const opacityMeasureActive = !!histMeasure && binMeasure(encodings.opacity?.measureSource)
 	// [0, max] domain for the measure legend, matching the bars + Legend.tsx
 	// (shared seam — faceted charts top out at the largest per-panel bin).
@@ -148,6 +160,34 @@ export const useLegendPanelBase = () => {
 	const setHidden = (channel: LegendChannel, hidden: boolean) =>
 		update(legendHiddenPatch(merged, channel, hidden, modeDef.legend))
 
+	// The legend's sections as the Legend draws them (`useLegendPlan`): the
+	// slot legends folded into another legend on their field (a rug / density
+	// curve colored exactly like the Color legend — mirrored so the panel
+	// doesn't offer swatch controls for a section that isn't drawn), and the
+	// mark legends (interval, thickness, part) — each section of its own gets
+	// a swatch subsection, and one folded into or drawn through another is
+	// named in that one's.
+	const legendPlan = useLegendPlan()
+	const legendSections = legendPlan?.sections ?? []
+	const coalescedSlots: readonly LegendChannel[] = legendPlan?.coalescedSlots ?? []
+
+	// Color's legend draws only while something draws in Color's colors
+	// (`colorLegendDrawn` — the marks, or a part left following Color) or a
+	// part's own color folds into it (the plan then carries its section):
+	// with none, its toggle would switch a legend that doesn't exist. One the
+	// user switched off keeps its toggle, so it can be switched back on.
+	const partsCtx = usePartsContext()
+	const colorDrawn = useMemo(
+		() =>
+			colorLegendDrawn({ ...partsCtx, configs: renderConfigs }, configs) ||
+			(legendPlan?.sections ?? []).some(
+				(s) =>
+					(s.kind === "single" && s.channel === "hue") ||
+					(s.kind === "combined" && s.channels.includes("hue"))
+			),
+		[partsCtx, renderConfigs, configs, legendPlan]
+	)
+
 	// Only surface toggles for channels that are actually mapped AND
 	// meaningful in the current chart mode (e.g. length is hidden in bar
 	// charts because it's the measure axis — surfacing the toggle would
@@ -167,6 +207,7 @@ export const useLegendPanelBase = () => {
 			(ch === "opacity" && opacityMeasureActive) ||
 			derivedMapped
 		if (!encodings[ch]?.field && !measureMapped) return false
+		if (ch === "hue" && !colorDrawn && !effHidden.hue) return false
 		if (ch === "length" && modeDef.legend.hideLengthInThisMode) return false
 		if (ch === "angle" && modeDef.legend.hideAngleInThisMode) return false
 		return true
@@ -187,17 +228,6 @@ export const useLegendPanelBase = () => {
 	// (its categories), with a hide toggle — same pattern as the rug.
 	const densityCurveLegendMapped =
 		!!densityCurveGroupField(renderConfigs) && densityCurveOn(configs)
-
-	// The legend's sections as the Legend draws them (`useLegendPlan`): the
-	// slot legends folded into another legend on their field (a rug / density
-	// curve colored exactly like the Color legend — mirrored so the panel
-	// doesn't offer swatch controls for a section that isn't drawn), and the
-	// mark legends (interval, thickness, part) — each section of its own gets
-	// a swatch subsection, and one folded into or drawn through another is
-	// named in that one's.
-	const legendPlan = useLegendPlan()
-	const legendSections = legendPlan?.sections ?? []
-	const coalescedSlots: readonly LegendChannel[] = legendPlan?.coalescedSlots ?? []
 
 	// The intervals' parts draw a legend while one varies by a variable
 	// (lib/intervalLegend): one "Legends shown" toggle per part, as the rug's.
@@ -272,18 +302,34 @@ export const useLegendPanelBase = () => {
 	// measure section in Legend.tsx reads — so breaks / number format apply.
 	const measureFormatGroups: {
 		channel: "hue" | "opacity"
+		label: string
 		values: unknown[]
 	}[] = []
 	if (measureDomain && measureDomain.max > 0) {
-		if (hueMeasureActive && !effHidden.hue)
+		if (hueBinMeasureActive && !effHidden.hue)
 			measureFormatGroups.push({
 				channel: "hue",
+				label: measureLabel,
 				values: [measureDomain.min, measureDomain.max],
 			})
 		if (opacityMeasureActive && !effHidden.opacity)
 			measureFormatGroups.push({
 				channel: "opacity",
+				label: measureLabel,
 				values: [measureDomain.min, measureDomain.max],
+			})
+	}
+	// The hexbin's Point count: its [0, max] is the drawn section's own (the
+	// plan bins the points exactly as the renderer does).
+	if (hueHexMeasureActive) {
+		const hexSection = legendSections.find(
+			(s) => s.kind === "single" && s.channel === "hue" && s.field === HEXBIN_COUNT_LABEL
+		)
+		if (hexSection?.kind === "single")
+			measureFormatGroups.push({
+				channel: "hue",
+				label: HEXBIN_COUNT_LABEL,
+				values: hexSection.values,
 			})
 	}
 
@@ -322,7 +368,6 @@ export const useLegendPanelBase = () => {
 		quantChannelGroups,
 		updateChannelGroup,
 		measureFormatGroups,
-		measureLabel,
 		hueMeasureActive,
 		opacityMeasureActive,
 		hueDerivedActive,

@@ -232,6 +232,54 @@ describe("the Legend draws the intervals' section", () => {
 	})
 })
 
+/** A box draws no points: only its fill and line can draw in Color's colors. */
+const OWN = (colors: Record<string, string>) => ({
+	field: "division",
+	singleColor: "#000000",
+	hue: { ...DEFAULT_CATEGORICAL_HUE_CONFIG, colors },
+	palette: [...CATEGORICAL_HUE_PALETTE],
+})
+const BOTH_OWN: Partial<ChannelConfigs> = {
+	colorSlots: {
+		intervalFill: OWN({ Medical: "#aaaaaa", Surgical: "#bbbbbb" }),
+		intervalLine: OWN({ Medical: "#111111", Surgical: "#222222" }),
+	},
+}
+
+describe("Color's legend shows only while something draws in Color's colors", () => {
+	it("a box whose fill and line each have colors of their own: the intervals' section alone", () => {
+		const c = mount("legend", { hue: "division", drawAs: "box", configs: BOTH_OWN })
+		expect(titles(c)).toEqual(["division"])
+		expect(labels(c)).toEqual(["Medical", "Surgical"])
+		expect(c.querySelectorAll("[data-interval-swatch]").length).toBe(2)
+	})
+
+	it("its Legends shown list drops Color with it", () => {
+		const q = within(mount("legendPanel", { hue: "division", drawAs: "box", configs: BOTH_OWN }))
+		fireEvent.click(q.getByText("Legends shown"))
+		expect(q.queryByLabelText("Color")).toBeNull()
+		expect(q.getByLabelText("Interval fill")).toBeTruthy()
+		expect(q.getByLabelText("Interval line")).toBeTruthy()
+	})
+
+	it("one part left following Color keeps Color's legend", () => {
+		const c = mount("legend", {
+			hue: "division",
+			drawAs: "box",
+			configs: { colorSlots: { intervalLine: BOTH_OWN.colorSlots!.intervalLine! } },
+		})
+		// Color's section, the line drawn through each of its swatches.
+		expect(titles(c)).toEqual(["division"])
+		expect(c.querySelector("[data-interval-swatch]")).toBeNull()
+		expect(c.querySelector("[data-legend-root] svg line")?.getAttribute("stroke")).toBe("#111111")
+	})
+
+	it("points drawn beside the intervals keep it too", () => {
+		const c = mount("legend", { hue: "division", drawAs: "bars", configs: BOTH_OWN })
+		expect(titles(c)).toEqual(["division", "division"])
+	})
+})
+
 describe("the sidebar lists it like any other legend", () => {
 	it("a Legends shown toggle per part that draws one; unchecking hides the section", () => {
 		const q = within(mount("legendPanel", { configs: LINE_BY_INTERVALS }))
