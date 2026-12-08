@@ -34,7 +34,9 @@ import {
 	orderLegends,
 	type LegendConfig,
 	type LegendSide,
+	type LegendBackground,
 	type LegendPadding,
+	resolveLegendBackground,
 	type LegendSwatchShape,
 	type LegendSwatchThemeDefaults,
 	type MarkSwatchChannel,
@@ -50,6 +52,7 @@ import {
 	type TextFontConfig,
 	titleAlignmentOf,
 } from "./labelsConfig"
+import { backgroundPaint } from "./backgroundFill"
 import { histogramMeasureColorDomain } from "./histogramMeasureColor"
 import { DEFAULT_HEXBIN_BIN_COUNT, resolveHexbinCells } from "./hexbins"
 import { HEXBIN_COUNT_LABEL, hexbinEligible } from "./hexbinMeasure"
@@ -702,6 +705,10 @@ export type PlanLegendSectionsInput = {
 	 *  fallback for each side the visual hasn't set. Optional: absent sides
 	 *  are automatic. */
 	themePadding?: LegendPadding
+	/** The theme's legend box background (`themeLegendBackground`), what a
+	 *  box left on "Theme default" draws, followed live. Optional: absent
+	 *  is transparent. */
+	themeBackground?: LegendBackground
 	/** Optional text measurer (canvas `measureText`, in px) for the widest of
 	 *  `texts` at the given font. The component injects the real one so the
 	 *  legend column is budgeted from RENDERED glyph widths — the 0.55-em
@@ -1854,6 +1861,9 @@ export const planLegendSectionList = ({
 	}
 }
 
+/** The theme background a caller with no theme gets: none. */
+const NO_LEGEND_BACKGROUND: LegendBackground = { color: "#ffffff", opacity: 0 }
+
 /** Sizes and places ONE legend box around `sections` — every legend, or the
  *  one legend a box of its own holds while legends are formatted separately
  *  (then `legendCfg` is that legend's own, `legendOwnConfig`). `grouped`:
@@ -1871,6 +1881,7 @@ export const layoutLegendBox = (
 		insideSize,
 		swatchTheme,
 		themePadding,
+		themeBackground = NO_LEGEND_BACKGROUND,
 		measureText,
 	}: PlanLegendSectionsInput,
 	{ sections, coalescedSlots }: LegendSectionList,
@@ -2786,7 +2797,9 @@ export const layoutLegendBox = (
 		paddingRight: boxPadding.right,
 		paddingBottom: boxPadding.bottom,
 		paddingLeft: boxPadding.left,
-		backgroundColor: legendCfg.backgroundColor ?? "transparent",
+		backgroundColor: backgroundPaint(
+			resolveLegendBackground(legendCfg, themeBackground),
+		),
 		...(legendCfg.showBorder
 			? {
 					border: `1px solid ${legendCfg.borderColor}`,

@@ -150,7 +150,7 @@ export const CHANNEL_CONFIG_SECTIONS: Required<
 	defaultGradientId: "color",
 	defaultGradientColors: "color",
 	patternInkColor: "shapePattern",
-	backgroundColor: "aesthetics",
+	background: "aesthetics",
 	scrollMode: "aesthetics",
 	drawOrder: "aesthetics",
 	axesBehindMarks: "aesthetics",

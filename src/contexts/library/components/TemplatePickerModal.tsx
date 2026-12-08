@@ -1,4 +1,5 @@
 import { isInlineImage } from "../../../lib/storedUrls"
+import { useChartBackgroundOf } from "../../chartBuilder/store/useChartBackgroundOf"
 import { useMemo, useState } from "react"
 import { useAtomValue } from "jotai"
 
@@ -226,6 +227,7 @@ const TemplateCard = ({
 	onPick: () => void
 }) => {
 	const fieldCount = template.template?.sourceFields.length ?? 0
+	const chartBackgroundOf = useChartBackgroundOf()
 	return (
 		<button
 			type="button"
@@ -242,11 +244,7 @@ const TemplateCard = ({
 		>
 			<div
 				className="flex aspect-[4/3] items-center justify-center overflow-hidden bg-stone-50 dark:bg-stone-900"
-				style={
-					template.channelConfigs?.backgroundColor
-						? { backgroundColor: template.channelConfigs.backgroundColor }
-						: undefined
-				}
+				style={chartBackgroundOf(template)}
 			>
 				{isInlineImage(template.thumbnail) ? (
 					<img

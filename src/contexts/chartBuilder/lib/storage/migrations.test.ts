@@ -23,6 +23,11 @@ import {
 	keepNewLegendSectionsHidden,
 	keepNewLegendSectionsHiddenInVisual,
 	legendMigrations,
+	bundleChartBackgrounds,
+	migrateLegacyChartBackground,
+	migrateLegacyChartBackgroundInVisual,
+	migrateLegacyLegendBackground,
+	migrateLegacyLegendBackgroundInVisual,
 	resetVisualFontSizesV1ToV2,
 	themesMigrations,
 	visualsMigrations,
@@ -1166,5 +1171,131 @@ describe("keepNewLegendSectionsHidden (visuals v15 → v16, legend v2 → v3)", 
 		]) as Array<{ legendConfig: unknown }>
 		expect(hiddenOf(visuals[0]!.legendConfig).partMarkOutline).toBe(true)
 		expect(hiddenOf(legendMigrations[2]!({ hidden: { hue: true } })).partMarkOutline).toBe(true)
+	})
+})
+
+describe("migrateLegacyLegendBackground (visuals v17 → v18, legend v3 → v4)", () => {
+	type Cfg = { background?: unknown; perLegend?: Record<string, Record<string, unknown>> }
+	const run = (cfg: unknown) => migrateLegacyLegendBackground(cfg) as Cfg & Record<string, unknown>
+
+	it("a copied-in white or transparent background becomes Theme default (no key)", () => {
+		for (const backgroundColor of ["#ffffff", "#FFFFFF", "#fff", null]) {
+			const out = run({ position: "right", backgroundColor })
+			expect(out, String(backgroundColor)).toEqual({ position: "right" })
+		}
+	})
+
+	it("any other color was picked: an opaque Custom", () => {
+		expect(run({ backgroundColor: "#EFEFEF" })).toEqual({
+			background: { color: "#EFEFEF", opacity: 1 },
+		})
+	})
+
+	it("a legend's own white under a Custom shared box stays Theme default, outright", () => {
+		const out = run({
+			backgroundColor: "#040038",
+			separate: true,
+			perLegend: {
+				hue: { backgroundColor: "#ffffff", showBorder: true },
+				shape: { backgroundColor: "#d1b693" },
+				area: { position: "left" },
+			},
+		})
+		expect(out.background).toEqual({ color: "#040038", opacity: 1 })
+		expect(out.perLegend?.hue).toEqual({ background: null, showBorder: true })
+		expect(out.perLegend?.shape).toEqual({ background: { color: "#d1b693", opacity: 1 } })
+		expect(out.perLegend?.area).toEqual({ position: "left" })
+	})
+
+	it("under a Theme-default shared box, a legend's own white just inherits it", () => {
+		const out = run({ backgroundColor: null, perLegend: { hue: { backgroundColor: "#fff" } } })
+		expect(out.perLegend?.hue).toEqual({})
+	})
+
+	it("is idempotent and leaves new-shape configs alone (same reference)", () => {
+		const current = [
+			{ position: "right" },
+			{ background: { color: "#123456", opacity: 0.5 } },
+			{ perLegend: { hue: { background: null } } },
+			null,
+			"legend",
+		]
+		for (const cfg of current) expect(migrateLegacyLegendBackground(cfg)).toBe(cfg)
+		const once = run({ backgroundColor: "#abcdef" })
+		expect(migrateLegacyLegendBackground(once)).toBe(once)
+	})
+
+	it("runs over a visual's legendConfig, and is the visuals v17 step and the legend v3 step", () => {
+		const v = { id: "v", legendConfig: { backgroundColor: "#ffffff", columns: 2 } }
+		expect(migrateLegacyLegendBackgroundInVisual(v).legendConfig).toEqual({ columns: 2 })
+		const none = { id: "x" }
+		expect(migrateLegacyLegendBackgroundInVisual(none)).toBe(none)
+		const visuals = visualsMigrations[17]!([
+			{ id: "v", legendConfig: { backgroundColor: "#eeeeee" } },
+		]) as Array<{ legendConfig: Cfg }>
+		expect(visuals[0]!.legendConfig.background).toEqual({ color: "#eeeeee", opacity: 1 })
+		expect(legendMigrations[3]!({ backgroundColor: null })).toEqual({})
+	})
+})
+
+describe("migrateLegacyChartBackground (visuals v18 → v19, channel configs v8 → v9)", () => {
+	type Cc = Record<string, unknown> & { background?: unknown }
+	const run = (cc: unknown, themeColor?: string | null) =>
+		migrateLegacyChartBackground(cc, themeColor) as Cc
+
+	it("theme unknown: transparent and System (Dark)'s navy were copies; other colors were picks", () => {
+		expect(run({ defaultRadius: 3, backgroundColor: null })).toEqual({ defaultRadius: 3 })
+		expect(run({ backgroundColor: "#040038" })).toEqual({})
+		expect(run({ backgroundColor: "#FFFFFF" })).toEqual({
+			background: { color: "#FFFFFF", opacity: 1 },
+		})
+		expect(run({ backgroundColor: "#D1B693" })).toEqual({
+			background: { color: "#D1B693", opacity: 1 },
+		})
+	})
+
+	it("theme known: its own color was the copy; anything else, transparent included, was a pick", () => {
+		expect(run({ backgroundColor: "#0a1e33" }, "#0A1E33")).toEqual({})
+		expect(run({ backgroundColor: null }, null)).toEqual({})
+		expect(run({ backgroundColor: null }, "#0A1E33")).toEqual({
+			background: { color: "#ffffff", opacity: 0 },
+		})
+		expect(run({ backgroundColor: "#040038" }, null)).toEqual({
+			background: { color: "#040038", opacity: 1 },
+		})
+	})
+
+	it("knows the system themes by id, and a bundle's themes through bundleChartBackgrounds", () => {
+		const dark = { id: "v", themeId: "system-dark", channelConfigs: { backgroundColor: "#040038" } }
+		expect(migrateLegacyChartBackgroundInVisual(dark).channelConfigs).toEqual({})
+		const lightPick = { id: "w", themeId: "system-light", channelConfigs: { backgroundColor: "#040038" } }
+		expect(migrateLegacyChartBackgroundInVisual(lightPick).channelConfigs).toEqual({
+			background: { color: "#040038", opacity: 1 },
+		})
+		const of = bundleChartBackgrounds([
+			{ id: "th-dark", chartBackgroundColor: "#0A1E33" },
+			{ id: "th-basic" },
+		])
+		const custom = { id: "x", themeId: "th-dark", channelConfigs: { backgroundColor: "#0A1E33" } }
+		expect(migrateLegacyChartBackgroundInVisual(custom, of).channelConfigs).toEqual({})
+		const basic = { id: "y", themeId: "th-basic", channelConfigs: { backgroundColor: null } }
+		expect(migrateLegacyChartBackgroundInVisual(basic, of).channelConfigs).toEqual({})
+	})
+
+	it("is idempotent and leaves new-shape configs alone (same reference)", () => {
+		for (const cc of [{ defaultRadius: 3 }, { background: { color: "#123456", opacity: 0.5 } }, null, "x"])
+			expect(migrateLegacyChartBackground(cc)).toBe(cc)
+		const v = { id: "v", channelConfigs: { defaultRadius: 3 } }
+		expect(migrateLegacyChartBackgroundInVisual(v)).toBe(v)
+	})
+
+	it("is the visuals v18 step and the channel configs v8 step", () => {
+		const visuals = visualsMigrations[18]!([
+			{ id: "v", themeId: "system-light", channelConfigs: { backgroundColor: null } },
+		]) as Array<{ channelConfigs: Cc }>
+		expect(visuals[0]!.channelConfigs).toEqual({})
+		expect(channelConfigsMigrations[8]!({ backgroundColor: "#abcdef" })).toEqual({
+			background: { color: "#abcdef", opacity: 1 },
+		})
 	})
 })

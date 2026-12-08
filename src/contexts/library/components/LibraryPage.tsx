@@ -1,4 +1,5 @@
 import { isInlineImage } from "../../../lib/storedUrls"
+import { useChartBackgroundOf } from "../../chartBuilder/store/useChartBackgroundOf"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { Link, useNavigate, useSearch } from "@tanstack/react-router"
 import { useAtom, useAtomValue } from "jotai"
@@ -80,6 +81,7 @@ export const LibraryPage = () => {
 }
 
 const VisualsLibrary = () => {
+	const chartBackgroundOf = useChartBackgroundOf()
 	// Listed: live visuals only; trashed ones live behind the TrashButton.
 	// Writes go through the FULL collection so a move / duplicate / preview
 	// fill never drops a trashed visual.
@@ -574,14 +576,7 @@ const VisualsLibrary = () => {
 									>
 										<div
 											className="relative flex aspect-[4/3] items-center justify-center overflow-hidden bg-stone-50 dark:bg-stone-900"
-											style={
-												d.visual.channelConfigs?.backgroundColor
-													? {
-															backgroundColor:
-																d.visual.channelConfigs.backgroundColor,
-														}
-													: undefined
-											}
+											style={chartBackgroundOf(d.visual)}
 										>
 											{isInlineImage(d.visual.thumbnail) ? (
 												<img

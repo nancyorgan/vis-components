@@ -1,4 +1,5 @@
 import { combine as c } from "../../../lib/cls"
+import { useChartBackgroundOf } from "../../chartBuilder/store/useChartBackgroundOf"
 import { isInlineImage } from "../../../lib/storedUrls"
 import type { Visual } from "../../chartBuilder/lib/types"
 
@@ -15,10 +16,10 @@ export const VisualThumbnail = ({
 	visual,
 	className,
 }: {
-	visual: Pick<Visual, "thumbnail" | "channelConfigs"> | null
+	visual: Pick<Visual, "thumbnail" | "channelConfigs" | "themeId"> | null
 	className: string
 }) => {
-	const background = visual?.channelConfigs?.backgroundColor
+	const background = useChartBackgroundOf()(visual)
 	return (
 		<div
 			aria-hidden="true"
@@ -26,7 +27,7 @@ export const VisualThumbnail = ({
 				"flex items-center justify-center overflow-hidden border border-stone-200 bg-stone-50 dark:border-stone-700 dark:bg-stone-900",
 				className
 			)}
-			style={background ? { backgroundColor: background } : undefined}
+			style={background}
 		>
 			{visual && isInlineImage(visual.thumbnail) ? (
 				<img

@@ -9,7 +9,9 @@ import {
 	legendAutoPadding,
 	legendStartingPosition,
 	resolveGradientBarStyle,
+	themeLegendBackground,
 	withLegendPadding,
+	type LegendBackground,
 	type LegendOrientation,
 	type LegendPosition,
 	type LegendSide,
@@ -42,18 +44,26 @@ const GRADIENT_STYLE_OPTIONS = [
 	{ value: "swatches", label: "Show swatches" },
 ]
 
-/** Settings → Themes → Legend. Layout / Box / gradient style are SEEDED
+/** Settings → Themes → Legend. Layout / Border / gradient style are SEEDED
  *  into a chart's legend config when it's created or switched onto the
- *  theme (`legendConfigFromTheme`); the box Margins and the gradient-bar
- *  look follow the theme LIVE (`resolveLegendPadding`,
- *  `resolveGradientBarStyle`). An unset field shows the built-in default.
- *  Labels match the sidebar's Legend panel. */
+ *  theme (`legendConfigFromTheme`); the box Background and Margins and the
+ *  gradient-bar look follow the theme LIVE (`resolveLegendBackground`,
+ *  `resolveLegendPadding`, `resolveGradientBarStyle`). An unset field
+ *  shows the built-in default. Labels match the sidebar's Legend panel. */
 export const LegendSection = ({ theme, set, isReadOnly }: ThemeSectionProps) => {
 	const seed = legendConfigFromTheme(theme)
 	const bar = resolveGradientBarStyle(DEFAULT_LEGEND_CONFIG, theme)
 	// The break labels with no alignment set: centered under a horizontal
 	// bar, left beside a vertical one.
 	const autoLabelAlign = seed.orientation === "horizontal" ? "center" : "left"
+	// Background: one color at one opacity. A theme with no color (older
+	// themes' "Transparent") shows white at 0; an edit writes both.
+	const bg = themeLegendBackground(theme)
+	const setBg = (next: Partial<LegendBackground>) => {
+		const v = { ...bg, ...next }
+		set("legendBackgroundColor", v.color)
+		set("legendBackgroundOpacity", v.opacity)
+	}
 	return (
 		<SectionGroup title="Legend" isReadOnly={isReadOnly}>
 			<Section title="Layout">
@@ -75,33 +85,24 @@ export const LegendSection = ({ theme, set, isReadOnly }: ThemeSectionProps) => 
 				/>
 			</Section>
 			<Section title="Box">
-				<div className="flex flex-col gap-1.5">
-					<span className="text-sm vc-text">
-						Legend background
-					</span>
-					<Radio
-						label="Transparent"
-						checked={theme.legendBackgroundColor === null}
-						onChange={() => set("legendBackgroundColor", null)}
-					/>
-					<Radio
-						label="Custom color"
-						checked={theme.legendBackgroundColor !== null}
-						onChange={() =>
-							set(
-								"legendBackgroundColor",
-								theme.legendBackgroundColor ?? "#ffffff"
-							)
-						}
-					/>
-					{theme.legendBackgroundColor !== null && (
-						<ColorInput
-							label="Color"
-							value={theme.legendBackgroundColor}
-							onChange={(v) => set("legendBackgroundColor", v)}
-						/>
-					)}
-				</div>
+				<p className="text-xs vc-muted">
+					The legend box&apos;s background. Every chart whose Legend → Box →
+					Background is &quot;Theme default&quot; follows these. Opacity 0
+					leaves the box transparent.
+				</p>
+				<ColorInput
+					label="Background color"
+					value={bg.color}
+					onChange={(v) => setBg({ color: v })}
+				/>
+				<NumberInput
+					label="Background opacity"
+					value={bg.opacity}
+					min={0}
+					max={1}
+					step={0.05}
+					onChange={(v) => setBg({ opacity: Math.min(Math.max(v, 0), 1) })}
+				/>
 				<Checkbox
 					label="Border"
 					checked={seed.showBorder}

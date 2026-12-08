@@ -625,6 +625,26 @@ describe("mergeBundleIntoLibrary — legends hidden before every Vary by had one
 	})
 })
 
+describe("mergeBundleIntoLibrary — legend background copied from the theme", () => {
+	const legendAfter = (backgroundColor: string | null) => {
+		const v = vis({ id: "a", legendConfig: { backgroundColor, columns: 2 } } as unknown as Partial<Visual> & {
+			id: string
+		})
+		// Any export date: the step is idempotent, so it runs on every import.
+		const out = merge(bundle({ exportedAt: "2026-12-03T02:01:33.137Z", visuals: [v] }), library())
+		return out.visuals[0]!.legendConfig as Record<string, unknown>
+	}
+
+	it("a white or transparent copy becomes Theme default; another color stays Custom", () => {
+		expect(legendAfter("#ffffff")).toEqual({ columns: 2 })
+		expect(legendAfter(null)).toEqual({ columns: 2 })
+		expect(legendAfter("#EFEFEF")).toEqual({
+			columns: 2,
+			background: { color: "#EFEFEF", opacity: 1 },
+		})
+	})
+})
+
 describe("mergeBundleIntoLibrary — data sets", () => {
 	it("dedupes byte-identical data and repoints the visual, versions included", () => {
 		const existing = library({ datasets: { "ds-mine": ds({ id: "ds-mine" }) } })

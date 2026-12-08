@@ -38,8 +38,11 @@ import {
 	idbAvailable,
 } from "./storage/idb"
 import {
+	bundleChartBackgrounds,
 	clearLegacyAutoTickLabelAngle,
 	foldRadarSpineSlotsInVisual,
+	migrateLegacyChartBackgroundInVisual,
+	migrateLegacyLegendBackgroundInVisual,
 	measureFacetGapsFromPlotEdges,
 	rebaseCustomGlyphRefs,
 	resetVisualFontSizesV1ToV2,
@@ -138,18 +141,26 @@ const seedVisualsAtCurrentFontUnit = (seed: SeedBundle): Visual[] => {
 	// Visuals v5→v6 (tickLabelAngle 0 → auto), v6→v7 (joined keys →
 	// structure), v7→v8 (plot-edge facet gaps) and v8→v9 (custom-glyph
 	// refs rebased), v12→v13 (radar spine slots folded into the angle
-	// spine), plus the flow Node-titles fold, apply to EVERY seed: all are
-	// idempotent and there is no cutover stamp to gate on. The v13→v14
+	// spine), v17→v18 / v18→v19 (legend and chart backgrounds copied from
+	// the theme become "Theme default" — the chart's compared with the
+	// seed's own copy of its theme), plus the flow Node-titles fold, apply
+	// to EVERY seed: all are idempotent and there is no cutover stamp to
+	// gate on. The v13→v14
 	// straight-stripe step is not idempotent (its slots are the wave and
 	// zig-zag now), so it runs only for seeds stamped before the change.
 	const exportedBeforeStripesRetired =
 		seed.exportedAt !== null && seed.exportedAt < STRAIGHT_STRIPES_RETIRED_AT
+	const chartBackgroundOf = bundleChartBackgrounds(seed.themes)
 	const visuals = seed.visuals.map((v) => {
+		const backgrounds = migrateLegacyChartBackgroundInVisual(
+			migrateLegacyLegendBackgroundInVisual(v),
+			chartBackgroundOf
+		)
 		const structured = foldFlowNodeTitles(
 			structureVisualKeys(
 				foldRadarSpineSlotsInVisual(
 					rebaseCustomGlyphRefs(
-						measureFacetGapsFromPlotEdges(clearLegacyAutoTickLabelAngle(v))
+						measureFacetGapsFromPlotEdges(clearLegacyAutoTickLabelAngle(backgrounds))
 					)
 				)
 			)

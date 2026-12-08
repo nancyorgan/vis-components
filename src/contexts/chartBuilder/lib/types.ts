@@ -1025,17 +1025,25 @@ export type Theme = {
 	saturationMax: number
 	brightnessMin: number
 	brightnessMax: number
-	/** Default chart-area background color used when a new visualization is
-	 * created. `null` means transparent (host page shows through). */
+	/** The chart background's color and opacity (0 = transparent: the host
+	 * page shows through), followed LIVE by every chart whose Aesthetics →
+	 * Chart background is "Theme default" (`themeChartBackground`). A
+	 * `null` color (older themes' "Transparent") reads as white at
+	 * opacity 0. */
 	chartBackgroundColor: string | null
+	chartBackgroundOpacity: number
 	/** Panel border defaults (Global aesthetics → Panel border), seeded into
 	 * `ChannelConfigs.panelBorder` when a chart is created or re-themed.
 	 * Unset keeps the built-in off / 1px / the theme's x-spine color. */
 	panelBorderEnabled?: boolean
 	panelBorderWidth?: number
 	panelBorderColor?: string
-	/** Default background color for the legend box. `null` means transparent. */
+	/** The legend box's background color and opacity (0 = transparent),
+	 * followed LIVE by every chart whose Legend → Box → Background is
+	 * "Theme default" (`themeLegendBackground`). A `null` color (older
+	 * themes' "Transparent") reads as white at opacity 0. */
 	legendBackgroundColor: string | null
+	legendBackgroundOpacity: number
 	/** Legend layout + box defaults, seeded into `LegendConfig` when a chart
 	 * is created or re-themed. Unset keeps the built-in right / vertical /
 	 * no border (`#e2e8f0`, 6px corners) / gradient "bar". */

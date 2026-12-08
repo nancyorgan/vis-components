@@ -605,7 +605,9 @@ export const serializeEmbedCapture = (
 
 	// The chart's background color lives on a wrapper div (ChartCanvas), not
 	// inside the chart SVG — replicate it as a full-bleed rect so exports
-	// keep the canvas color. Transparent stays transparent (PNG/SVG).
+	// keep the canvas color. Transparent stays transparent (PNG/SVG); a
+	// translucent one splits into a color and a `fill-opacity`, which every
+	// SVG reader takes (an `rgba()` fill isn't).
 	const bgOwner = [root, root.firstElementChild].find(
 		(el) => el && isVisibleColor(view.getComputedStyle(el).backgroundColor)
 	)
@@ -613,7 +615,12 @@ export const serializeEmbedCapture = (
 		const bg = doc.createElementNS(SVG_NS, "rect")
 		bg.setAttribute("width", String(rootRect.width))
 		bg.setAttribute("height", String(rootRect.height))
-		bg.setAttribute("fill", view.getComputedStyle(bgOwner).backgroundColor)
+		const color = view.getComputedStyle(bgOwner).backgroundColor
+		const rgba = /^rgba\(\s*([\d.]+)[\s,]+([\d.]+)[\s,]+([\d.]+)[\s,/]+([\d.]+)\s*\)$/.exec(color)
+		if (rgba && Number(rgba[4]) < 1) {
+			bg.setAttribute("fill", `rgb(${rgba[1]}, ${rgba[2]}, ${rgba[3]})`)
+			bg.setAttribute("fill-opacity", rgba[4])
+		} else bg.setAttribute("fill", color)
 		wrapper.append(bg)
 	}
 

@@ -9,6 +9,7 @@ import {
 	type ReactNode,
 	type RefObject,
 } from "react"
+import { ChartBackgroundPainted, useChartBgStyle } from "./chartBackground"
 import { atom, useAtom, useAtomValue } from "jotai"
 
 import { CSV_BOM } from "../../lib/csvBom"
@@ -279,12 +280,11 @@ const useDataTableLook = (cfg: DataTableConfig) => {
 	const theme = useCurrentTheme()
 	const title = useAtomValue(currentLabelsAtom).title
 	const name = useAtomValue(currentVisualNameAtom)
-	const background = useAtomValue(renderChannelConfigsAtom).backgroundColor
+	// The chart's background, unless an element around the table already
+	// paints it (the image export's root).
+	const background = useChartBgStyle()
 	const look = resolveDataTableStyle(cfg, theme)
-	const style: CSSProperties = {
-		...tableStyle(look),
-		...(background ? { backgroundColor: background } : {}),
-	}
+	const style: CSSProperties = { ...tableStyle(look), ...background }
 	return {
 		look,
 		style,
@@ -744,7 +744,9 @@ export const EXPORT_TABLE_HEIGHT_MESSAGE = "vc-export-table-height"
  *  capture's full-bleed background covers both. */
 export const ExportTableLayout = ({ children }: { children: ReactNode }) => {
 	const cfg = migrateDataTableConfig(useAtomValue(currentDataTableConfigAtom))
-	const background = useAtomValue(renderChannelConfigsAtom).backgroundColor
+	// Painted on the root, once: the chart and the table inside it don't
+	// paint it again (`ChartBackgroundPainted`).
+	const background = useChartBgStyle()
 	const tableRef = useRef<HTMLDivElement>(null)
 	const [tableHeight, setTableHeight] = useState(0)
 	useLayoutEffect(() => {
@@ -769,18 +771,20 @@ export const ExportTableLayout = ({ children }: { children: ReactNode }) => {
 		<div
 			data-export-root
 			className="h-screen w-screen overflow-hidden"
-			style={background ? { backgroundColor: background } : undefined}
+			style={background}
 		>
-			<div style={{ height: `max(0px, calc(100vh - ${tableHeight}px))` }}>
-				{children}
-			</div>
-			<div ref={tableRef}>
-				<EnabledDataTableBlock
-					cfg={{ ...cfg, placement: "below" }}
-					underCanvas={false}
-					forImage
-				/>
-			</div>
+			<ChartBackgroundPainted style={background}>
+				<div style={{ height: `max(0px, calc(100vh - ${tableHeight}px))` }}>
+					{children}
+				</div>
+				<div ref={tableRef}>
+					<EnabledDataTableBlock
+						cfg={{ ...cfg, placement: "below" }}
+						underCanvas={false}
+						forImage
+					/>
+				</div>
+			</ChartBackgroundPainted>
 		</div>
 	)
 }

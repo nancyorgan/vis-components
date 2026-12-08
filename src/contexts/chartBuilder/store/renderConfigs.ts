@@ -1,6 +1,7 @@
 import { atom } from "jotai"
 
 import type { ChannelConfigs, DataLabelsConfig } from "../lib/channelConfig"
+import { resolveChartBackground, type BackgroundFill } from "../lib/backgroundFill"
 import {
 	applyFormatHintsToChannelConfigs,
 	applyFormatHintsToDataLabels,
@@ -57,6 +58,13 @@ export const currentThemeAtom = atom((get): Theme => {
 	const id = get(currentThemeIdAtom)
 	return get(themesAtom).find((t) => t.id === id) ?? get(themeAtom)
 })
+
+/** The background the chart's canvas paints: its Custom (Aesthetics →
+ * Chart background), else its theme's, followed live. */
+export const chartBackgroundAtom = atom(
+	(get): BackgroundFill =>
+		resolveChartBackground(get(currentChannelConfigsAtom), get(currentThemeAtom))
+)
 
 /** RENDER-side channel configs: the stored configs with the format-hint
  * defaults folded in — an axis mapped to a dollar- or percent-hinted field

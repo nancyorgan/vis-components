@@ -1,23 +1,26 @@
+import { useId } from "react"
 import { Checkbox } from "../../../../../components/ui/Checkbox"
 import { CollapsibleSubsection } from "../../../../../components/ui/CollapsibleSubsection"
 import { ColorInput } from "../../../../../components/ui/ColorInput"
 import { LABEL_COL } from "../../../../../components/ui/LabeledField"
 import { NumberInput } from "../../../../../components/ui/NumberInput"
-import { RadioGroup } from "../../../../../components/ui/RadioGroup"
+import { Radio } from "../../../../../components/ui/RadioGroup"
 import { ResetLink } from "../../../../../components/ui/ResetLink"
 import { rowGroup } from "../../../../../components/ui/rowGroup"
 import {
 	LEGEND_SIDES,
 	inheritedLegendPadding,
 	legendPaddingPosition,
+	themeLegendBackground,
+	themeLegendBackgroundPatch,
 	type LegendConfig,
 	type LegendOwnConfig,
 	type LegendSide,
 	withLegendPadding,
 } from "../../../lib/labelsConfig"
+import { withCustomBackground } from "../../../lib/backgroundFill"
+import { ThemeDefaultBackgroundLabel } from "../ThemeDefaultBackgroundLabel"
 import { type LegendPanelModel } from "./useLegendPanelModel"
-
-type BgKind = "transparent" | "themeDefault" | "custom"
 
 const LEGEND_SIDE_LABEL: Record<LegendSide, string> = {
 	top: "Top",
@@ -32,7 +35,7 @@ const ownBoxChanged = (own: LegendOwnConfig): boolean =>
 	own.showBorder !== undefined ||
 	own.borderColor !== undefined ||
 	own.borderRadius !== undefined ||
-	own.backgroundColor !== undefined ||
+	own.background !== undefined ||
 	Object.keys(own.padding ?? {}).length > 0
 
 /** "Box" — the legend box's fill, border and per-side margins. While legends
@@ -54,6 +57,7 @@ export const LegendBoxSection = ({ m }: { m: LegendPanelModel }) => {
 							update={box.update}
 							theme={theme}
 							themeLegend={themeLegend}
+							shared={merged}
 						/>
 					</CollapsibleSubsection>
 				))
@@ -69,77 +73,72 @@ export const LegendBoxSection = ({ m }: { m: LegendPanelModel }) => {
 	)
 }
 
-/** The controls for one legend box: the shared one, or one legend's own. */
+/** The controls for one legend box: the shared one, or one legend's own
+ *  (then `shared` is the shared config its unset settings come from). */
 const LegendBoxControls = ({
 	merged,
 	update,
 	theme,
 	themeLegend,
+	shared,
 }: {
 	merged: LegendConfig
 	update: (next: Partial<LegendConfig>) => void
 	theme: LegendPanelModel["theme"]
 	themeLegend: LegendPanelModel["themeLegend"]
+	shared?: LegendConfig
 }) => {
+	const bgName = useId()
 	// Box "Margins": blank = inherit — the theme's margin, else automatic for
 	// the current position (shown as the placeholder); a cleared side drops
 	// out of the sparse record.
 	const setPadding = (side: LegendSide, px: number | null) =>
 		update({ padding: withLegendPadding(merged.padding, side, px) })
-	const bgKind: BgKind =
-		merged.backgroundColor === null
-			? "transparent"
-			: merged.backgroundColor === theme.legendBackgroundColor
-				? "themeDefault"
-				: "custom"
-	const setBgKind = (kind: BgKind) => {
-		if (kind === "transparent") update({ backgroundColor: null })
-		else if (kind === "themeDefault")
-			update({ backgroundColor: theme.legendBackgroundColor ?? "#ffffff" })
-		else update({ backgroundColor: merged.backgroundColor ?? "#ffffff" })
-	}
+	// Background: "Theme default" follows Settings → Themes → Legend → Box
+	// live (no stored value); "Custom" stores this chart's color + opacity.
+	const themeBg = themeLegendBackground(theme)
+	const custom = merged.background ?? null
+	const setCustom = (next: Partial<NonNullable<LegendConfig["background"]>>) =>
+		update({ background: withCustomBackground(custom, next, themeBg) })
 
 	return (
 		<>
-			<div className="flex flex-col gap-2">
-				<RadioGroup
-					legend="Background"
-					value={bgKind}
-					options={[
-						{ value: "transparent", label: "Transparent" },
-						{
-							value: "themeDefault",
-							label: "Theme default",
-							trailing: theme.legendBackgroundColor ? (
-								<span
-									className="ml-1 inline-block h-6 w-10 rounded border border-stone-300 dark:border-stone-700"
-									style={{ backgroundColor: theme.legendBackgroundColor }}
-								/>
-							) : null,
-						},
-						{
-							value: "custom",
-							label: "Custom",
-							// Render the inline color picker on the custom row so
-							// the swatch is visible whether or not "custom" is
-							// currently selected.
-							trailing: (
-								<ColorInput
-									label="Custom legend background color"
-									labelClassName="sr-only"
-									value={merged.backgroundColor ?? "#ffffff"}
-									onChange={(backgroundColor) =>
-										update({ backgroundColor })
-									}
-									disabled={bgKind !== "custom"}
-									showHexInput={false}
-								/>
-							),
-						},
-					]}
-					onChange={setBgKind}
+			<fieldset className="flex flex-col gap-1 text-sm">
+				<legend className="mb-1 vc-text">Background</legend>
+				<Radio
+					name={bgName}
+					label={<ThemeDefaultBackgroundLabel fill={themeBg} />}
+					checked={custom === null}
+					onChange={() => update(themeLegendBackgroundPatch(shared ?? {}, !!shared))}
 				/>
-			</div>
+				<Radio
+					name={bgName}
+					label="Custom"
+					checked={custom !== null}
+					onChange={() => setCustom({})}
+				/>
+			</fieldset>
+			{custom && (
+				<>
+					<ColorInput
+						label="Color"
+						labelClassName={LABEL_COL}
+						value={custom.color}
+						onChange={(color) => setCustom({ color })}
+					/>
+					<NumberInput
+						label="Opacity"
+						labelClassName={LABEL_COL}
+						value={custom.opacity}
+						min={0}
+						max={1}
+						step={0.05}
+						clamp
+						onChange={(opacity) => setCustom({ opacity: Math.min(Math.max(opacity, 0), 1) })}
+						inputClassName="w-16"
+					/>
+				</>
+			)}
 
 			{/* Border alone is one row and joins the Background rows; its
 			 *  radius, thickness and color make it a group of its own. */}

@@ -8139,8 +8139,18 @@ measures both after each render while the Legend panel is open. Typing
 a smaller number is still allowed.
 
 **Box** (its own subsection right after Position and arrangement) styles the
-legend box: **Background** (Transparent / Theme default / Custom with
-an inline swatch), then the **Border** toggle (`showBorder`; a 1px
+legend box: **Background** — **Theme default** (with a swatch of the
+theme's color, or "(transparent)") or **Custom**, which shows **Color**
+and **Opacity** (0–1; 0 = transparent) beneath it. Theme default stores
+nothing and follows Settings → Themes → Legend → Box LIVE, so a theme
+edit (or a theme switch) restyles every chart left on it; Custom stores
+`legendConfig.background` `{ color, opacity }` and starts from the
+theme's look (opaque, when the theme's is transparent). There is no
+separate Transparent choice: a transparent box is opacity 0, in the
+theme or in Custom. While legends are formatted separately each legend
+picks its own; one that picks Theme default under a Custom shared box
+stores `background: null` so it doesn't inherit the shared pick. Then
+the **Border** toggle (`showBorder`; a 1px
 solid border), and — only while Border is on, since the radius rounds
 the border — **Corner radius** and **Border color**. Last comes
 **Margins** (its own headed group): **Top / Right / Bottom / Left**, the
@@ -9849,7 +9859,7 @@ All three redraw live as fields are edited.
 **Switching the theme of a visual** (the Theme panel, or an API edit
 naming a `themeId`) changes the visual's defaults, never a setting the
 user made. Only theme-driven fields are touched at all (fonts, palettes,
-default fill / shape / size / opacity, chart background, panel border,
+default fill / shape / size / opacity, panel border,
 legend placement and border, hover look, data-label and caption text,
 data-table flags, map no-data colors), and each of those follows the
 new theme only while it still sits at the outgoing theme's value: a
@@ -9858,7 +9868,9 @@ as its changed dot (§4.6) says it would, and its reset link then
 restores the NEW theme's value. Titles, alignments, per-category
 overrides, hue configurations, annotations and every other user-driven
 field are never touched. An API edit that supplies no outgoing theme
-re-seeds every theme-driven field.
+re-seeds every theme-driven field. The chart and legend backgrounds need
+no step: on "Theme default" they store nothing and draw whatever theme
+the chart is on, and a Custom one stays.
 Theme settings:
 
 - **Categorical palettes** — list of named palettes, each with colors
@@ -9870,6 +9882,14 @@ Theme settings:
 - **Linear and diverging gradients** — for quantitative hue.
 - **Defaults** — default fill, default shape, default radius, default
   opacity, fonts (separate for titles and text).
+- **Global aesthetics** — **Backgrounds**: the chart's **Background
+  color** and **Background opacity** (0 = transparent, the host page
+  shows through), read LIVE: every chart whose Aesthetics → Chart
+  background is "Theme default" draws them, so editing them restyles
+  those charts. A theme saved with no chart background (the old
+  "Transparent") reads as white at opacity 0, and an edit to either
+  control writes both. **Panel border** is copied into a chart when
+  it's created or switched to the theme.
 - **Gridlines** — separate X and Y gridline color/thickness defaults.
 - **Spines** — separate X, Y, and Polar spine color/thickness
   defaults. The polar spine covers radar spokes / perimeter and the
@@ -9939,11 +9959,15 @@ Theme settings:
   saved before these fields existed fall back to the built-in seeds
   (yellow 20% fill, invisible border, slate line, 13pt centered
   text).
-- **Legend** — **Layout** (Position, Orientation) and **Box**
-  (background, Border on / off, border color, corner radius) are
-  copied into a chart when it's created or switched to the theme, like
-  the background always was; editing the theme doesn't move existing
-  charts. **Gradient legend**: the style (bar / discrete) is copied the
+- **Legend** — **Layout** (Position, Orientation) and the **Box**
+  border (Border on / off, border color, corner radius) are copied into
+  a chart when it's created or switched to the theme; editing the theme
+  doesn't move existing charts. The Box **Background color** and
+  **Background opacity** (0 = transparent) are read LIVE instead: every
+  chart whose Legend → Box → Background is "Theme default" draws them,
+  so editing them restyles those charts. A theme saved with no legend
+  background (the old "Transparent") reads as white at opacity 0, and
+  an edit to either control writes both. **Gradient legend**: the style (bar / discrete) is copied the
   same way, but the bar's look — length (blank = auto), thickness,
   corner radius, border thickness / color, tick length / thickness /
   color, and break-label alignment — follows the theme LIVE: a chart's
@@ -10069,11 +10093,27 @@ charts immediately.
 
 A small catch-all panel:
 
-- **Chart background color** — transparent, theme default, or custom.
-  Fresh charts start on the theme default (transparent when the theme
-  declares no background), and switching themes in the editor re-seeds
-  it from the new theme when it is still on the old theme's value — a
-  custom pick stays (§12) — like the legend background.
+- **Chart background** — **Theme default** (with a swatch of the
+  theme's color, or "(transparent)") or **Custom**, which shows
+  **Color** and **Opacity** (0–1; 0 = transparent, the host page shows
+  through) beneath it — the same two choices as the legend's Box
+  background (§8). Theme default stores nothing and follows Settings →
+  Themes → Global aesthetics → Backgrounds LIVE, so a theme edit or a
+  theme switch restyles every chart left on it; Custom stores
+  `channelConfigs.background` `{ color, opacity }` and starts from the
+  theme's look (opaque, when the theme's is transparent). The canvas
+  paints it ONCE, on its outermost element (the fixed canvas's frame,
+  else the legend layout, else the chart body or plot an embed part
+  starts at), so a translucent background never stacks on itself; the
+  data table and the image export's root take part in the same rule.
+  Library cards paint it behind the (transparent) thumbnail, looked up
+  through the visual's own theme. Data labels' default text-background
+  fill and contrast read it composited over white. Charts saved before
+  this (visuals v19) converted: a stored copy of the chart's theme's
+  background became Theme default — compared with the theme itself
+  where it is known (the system themes, a theme carried in a bundle or
+  the stock examples), else transparent and System (Dark)'s navy count
+  as copies — and any other color stayed as a Custom.
 - **Canvas size** — a "Set canvas size" checkbox that, when on, draws
   the chart inside a fixed Width × Height rectangle (starting at the
   theme's Exporting ▸ Canvas size, else 1000 × 600, and in the theme's

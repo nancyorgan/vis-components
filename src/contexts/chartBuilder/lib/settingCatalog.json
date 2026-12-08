@@ -1255,12 +1255,21 @@
 				"boolean"
 			]
 		},
-		"channelConfigs.backgroundColor": {
-			"color": true,
-			"doc": "Per-visual chart background color. `null` (or absent) means transparent — host page / iframe shows through.",
+		"channelConfigs.background": {
+			"doc": "The chart's background (Aesthetics → Chart background): absent = \"Theme default\" (the theme's color and opacity, followed LIVE); an object = \"Custom\", this chart's color and opacity (0 = transparent: the host page / iframe shows through). Read through `resolveChartBackground`.",
 			"kinds": [
-				"null",
+				"object"
+			]
+		},
+		"channelConfigs.background.color": {
+			"color": true,
+			"kinds": [
 				"string"
+			]
+		},
+		"channelConfigs.background.opacity": {
+			"kinds": [
+				"number"
 			]
 		},
 		"channelConfigs.brightness": {
@@ -20634,12 +20643,22 @@
 				"number"
 			]
 		},
-		"legendConfig.backgroundColor": {
-			"color": true,
-			"doc": "Background color for the legend box. `null` means transparent — useful for inside legends that should let the chart show through.",
+		"legendConfig.background": {
+			"doc": "The legend box's background: absent or `null` = \"Theme default\" (the theme's color and opacity, followed LIVE); an object = \"Custom\", this chart's color and opacity (0 = transparent).",
 			"kinds": [
 				"null",
+				"object"
+			]
+		},
+		"legendConfig.background.color": {
+			"color": true,
+			"kinds": [
 				"string"
+			]
+		},
+		"legendConfig.background.opacity": {
+			"kinds": [
+				"number"
 			]
 		},
 		"legendConfig.borderColor": {
@@ -21311,12 +21330,22 @@
 				"object"
 			]
 		},
-		"legendConfig.perLegend.*.backgroundColor": {
-			"color": true,
-			"doc": "Background color for the legend box. `null` means transparent — useful for inside legends that should let the chart show through.",
+		"legendConfig.perLegend.*.background": {
+			"doc": "The legend box's background: absent or `null` = \"Theme default\" (the theme's color and opacity, followed LIVE); an object = \"Custom\", this chart's color and opacity (0 = transparent).",
 			"kinds": [
 				"null",
+				"object"
+			]
+		},
+		"legendConfig.perLegend.*.background.color": {
+			"color": true,
+			"kinds": [
 				"string"
+			]
+		},
+		"legendConfig.perLegend.*.background.opacity": {
+			"kinds": [
+				"number"
 			]
 		},
 		"legendConfig.perLegend.*.borderColor": {

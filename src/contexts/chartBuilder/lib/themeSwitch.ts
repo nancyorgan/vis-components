@@ -73,13 +73,7 @@ const CHANNEL_THEME_KEYS: ReadonlyArray<keyof ChannelConfigs> = [
 	"defaultGradientColors",
 	"patternInkColor",
 	"defaultPatternInk",
-	// Chart background follows the theme like the legend background
-	// does: a theme that declares a background should not leave the
-	// chart transparent after a switch (Aesthetics ▸ Chart background
-	// reads the theme as its baseline, so this also keeps its "changed"
-	// dot honest).
-	"backgroundColor",
-	// The panel border is a theme look too (like the background).
+	// The panel border is a theme look too.
 	"panelBorder",
 ]
 
@@ -169,7 +163,6 @@ export const rethemeLabels = (
 }
 
 const LEGEND_THEME_KEYS: ReadonlyArray<keyof LegendConfig> = [
-	"backgroundColor",
 	"position",
 	"orientation",
 	"showBorder",
@@ -178,8 +171,10 @@ const LEGEND_THEME_KEYS: ReadonlyArray<keyof LegendConfig> = [
 	"gradientLegendStyle",
 ]
 
-/** The theme's legend defaults flow through: background, position,
- * orientation, border and gradient style. Columns, size, inside placement,
+/** The theme's legend defaults flow through: position, orientation,
+ * border and gradient style. (The box background needs no step: left on
+ * "Theme default" it follows whatever theme the chart is on, and a Custom
+ * pick stays.) Columns, size, inside placement,
  * hidden sections and per-section swatch / gradient-bar edits are
  * user-driven and stay. */
 export const rethemeLegend = (

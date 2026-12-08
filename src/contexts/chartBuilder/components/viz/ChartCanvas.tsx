@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
+import { ChartBackgroundPainted, useChartBgStyle } from "./chartBackground"
 import useMeasure from "react-use-measure"
 import { useAtomValue, useSetAtom, useStore } from "jotai"
 import type { CanvasMargins } from "../../lib/channelConfig"
@@ -101,13 +102,10 @@ export const ChartBody = ({
 } = {}) => {
 	const dataset = useCurrentDatasetView()
 	const status = useCurrentDatasetStatus()
-	const channelConfigs = useAtomValue(renderChannelConfigsAtom)
 	const encodings = useAtomValue(currentEncodingsAtom)
 	const inEditor = useInEditorCanvas()
-	const bgStyle: React.CSSProperties | undefined =
-		channelConfigs.backgroundColor
-			? { backgroundColor: channelConfigs.backgroundColor }
-			: undefined
+	// Painted here only when nothing above already does (`useChartBgStyle`).
+	const bgStyle = useChartBgStyle()
 	if (!dataset) {
 		return (
 			<div
@@ -179,7 +177,9 @@ export const ChartBody = ({
 			className={showHint ? "relative h-full w-full" : "h-full w-full"}
 			style={bgStyle}
 		>
-			<PlotCanvas titleOverhang={titleOverhang} />
+			<ChartBackgroundPainted style={bgStyle}>
+				<PlotCanvas titleOverhang={titleOverhang} />
+			</ChartBackgroundPainted>
 			{showHint && (
 				<div className="pointer-events-none absolute inset-0 flex items-center justify-center p-6 text-center text-sm vc-muted">
 					Assign variables to visual elements in the Encodings section, or
@@ -194,10 +194,10 @@ export const ChartCanvas = () => {
 	const dataset = useCurrentDatasetView()
 	const channelConfigs = useAtomValue(renderChannelConfigsAtom)
 	const theme = useCurrentTheme()
-	const bgStyle: React.CSSProperties | undefined =
-		channelConfigs.backgroundColor
-			? { backgroundColor: channelConfigs.backgroundColor }
-			: undefined
+	// The chart background is painted ONCE, on the outermost element — the
+	// fixed canvas's frame, else the legend layout — and nothing below
+	// paints it again (a translucent one would stack).
+	const bgStyle = useChartBgStyle()
 
 	if (!dataset) {
 		return <ChartBody />
@@ -207,17 +207,23 @@ export const ChartCanvas = () => {
 	// body element is created here, so the frame's own re-renders (every
 	// layout pass) never re-render the chart tree underneath.
 	const canvasSize = channelConfigs.canvasSize
-	const body = <ChartCanvasBody bgStyle={bgStyle} />
-	if (!canvasSize?.enabled) return body
+	const framed = canvasSize?.enabled === true
+	const body = <ChartCanvasBody bgStyle={framed ? undefined : bgStyle} />
 	// Sides the visual leaves blank inherit the theme's Exporting defaults
 	// (live — the theme is the current `themesAtom` entry, not a snapshot).
 	return (
-		<CanvasMarginFrame
-			margins={resolveCanvasMargins(theme, canvasSize.margins)}
-			bgStyle={bgStyle}
-		>
-			{body}
-		</CanvasMarginFrame>
+		<ChartBackgroundPainted style={bgStyle}>
+			{framed ? (
+				<CanvasMarginFrame
+					margins={resolveCanvasMargins(theme, canvasSize.margins)}
+					bgStyle={bgStyle}
+				>
+					{body}
+				</CanvasMarginFrame>
+			) : (
+				body
+			)}
+		</ChartBackgroundPainted>
 	)
 }
 

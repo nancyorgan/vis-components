@@ -1,3 +1,4 @@
+import { resolveBackgroundFill, themeBackgroundFill, type BackgroundFill } from "./backgroundFill"
 import { ptToPx } from "./fontUnit"
 import type { DisplayUnit } from "./displayUnits"
 import type { Theme } from "./types"
@@ -652,9 +653,13 @@ export type LegendConfig = {
 	borderColor: string
 	/** Border-box corner radius in pixels. */
 	borderRadius: number
-	/** Background color for the legend box. `null` means transparent — useful
-	 * for inside legends that should let the chart show through. */
-	backgroundColor: string | null
+	/** The legend box's background: absent or `null` = "Theme default" (the
+	 * theme's color and opacity, followed LIVE); an object = "Custom", this
+	 * chart's color and opacity (0 = transparent). Only a legend formatted
+	 * separately stores `null`, to beat a Custom shared box it would
+	 * otherwise inherit (`legendOwnConfig`). Read through
+	 * `resolveLegendBackground`. */
+	background?: LegendBackground | null
 	/** Space (px) between the legend box's edge and its contents, per side —
 	 * the Box subsection's "Margins". Sparse: an absent side follows the
 	 * theme's `legendPadding` live, else is automatic (`LEGEND_AUTO_PADDING`:
@@ -888,7 +893,7 @@ export const LEGEND_OWN_FIELDS = [
 	"showBorder",
 	"borderColor",
 	"borderRadius",
-	"backgroundColor",
+	"background",
 	"padding",
 	"textAlign",
 	"gradientBarLabelAlign",
@@ -967,7 +972,6 @@ export const DEFAULT_LEGEND_CONFIG: LegendConfig = {
 	showBorder: false,
 	borderColor: "#e2e8f0",
 	borderRadius: 6,
-	backgroundColor: "#ffffff",
 	gradientLegendStyle: "bar",
 	gradientBarLength: null,
 	gradientBarThickness: null,
@@ -1050,6 +1054,43 @@ export const resolveLegendPadding = (
 		inheritedLegendPadding(legendPaddingPosition(cfg), themePadding, s)
 	return { top: side("top"), right: side("right"), bottom: side("bottom"), left: side("left") }
 }
+
+/** A legend box background: one color at one opacity (0 = transparent).
+ * The helpers that paint, seed and complete one are shared with the chart
+ * background (`backgroundFill.ts`). */
+export type LegendBackground = BackgroundFill
+
+/** The theme fields the legend background falls back to. */
+export type LegendBackgroundThemeDefaults = Pick<
+	Theme,
+	"legendBackgroundColor" | "legendBackgroundOpacity"
+>
+
+/** The theme's legend background as the controls show it and charts draw
+ * it. A theme with no color (`null`, the transparent box older themes
+ * store) reads as white at opacity 0. */
+export const themeLegendBackground = (
+	theme: LegendBackgroundThemeDefaults,
+): LegendBackground =>
+	themeBackgroundFill(theme.legendBackgroundColor, theme.legendBackgroundOpacity)
+
+/** The background a legend box draws with: the chart's Custom pick, else
+ * the theme's (absent or `null` — "Theme default"). Same chain in the
+ * renderer and the Legend panel. */
+export const resolveLegendBackground = (
+	cfg: Pick<LegendConfig, "background">,
+	theme: LegendBackground,
+): LegendBackground => resolveBackgroundFill(cfg.background, theme)
+
+/** The patch "Theme default" writes. The shared box drops its pick. A
+ * legend formatted separately drops its own too, unless the shared box it
+ * would then inherit is Custom: that takes an explicit `null`. */
+export const themeLegendBackgroundPatch = (
+	shared: Pick<LegendConfig, "background">,
+	own: boolean,
+): Pick<LegendConfig, "background"> => ({
+	background: own && shared.background ? null : undefined,
+})
 
 /** Set or clear one side of the legend padding, keeping the record sparse:
  * a cleared side is DELETED (automatic survives a JSON round trip as

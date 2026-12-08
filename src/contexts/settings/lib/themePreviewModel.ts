@@ -3,10 +3,12 @@ import {
 	resolveTextFont,
 	resolveTitleFont,
 	resolveTooltipBox,
+	themeLegendBackground,
 	type FontConfig,
 	type ResolvedTooltipBox,
 	type TextFontConfig,
 } from "../../chartBuilder/lib/labelsConfig"
+import { backgroundPaint, themeChartBackground } from "../../chartBuilder/lib/backgroundFill"
 import type {
 	BoxAnnotationStyle,
 	LineAnnotationStyle,
@@ -54,7 +56,9 @@ import type {
  *  live from the theme's own fields. */
 export type ThemePreviewModel = {
 	background: string | null
-	legendBackground: string | null
+	/** The legend box's background, as `themeLegendBackground` reads it;
+	 *  `null` when it is transparent (opacity 0). */
+	legendBackground: { color: string; opacity: number } | null
 	/** Default categorical palette, in order. Never empty. The card draws
 	 *  its first six colors as bars. */
 	palette: string[]
@@ -130,11 +134,18 @@ export const gradientStopsFor = (theme: Theme): GradientStop[] => {
 	return presetGradientStops(theme.defaultGradientPalette)
 }
 
+/** The theme's chart background as one paint (an `rgba()` when
+ *  translucent), or `null` when it paints nothing. */
+const chartPaintOf = (theme: Theme): string | null => {
+	const bg = themeChartBackground(theme)
+	return bg.opacity > 0 ? backgroundPaint(bg) : null
+}
+
 export const buildThemePreviewModel = (theme: Theme): ThemePreviewModel => {
 	const base = labelsFromTheme(theme).baseFont
 	return {
-		background: theme.chartBackgroundColor,
-		legendBackground: theme.legendBackgroundColor,
+		background: chartPaintOf(theme),
+		legendBackground: ((bg) => (bg.opacity > 0 ? bg : null))(themeLegendBackground(theme)),
 		palette: resolveCategoricalPalette(theme).colors,
 		fonts: {
 			title: resolveTitleFont(base, "primary", undefined),
@@ -309,7 +320,7 @@ export const buildThemeSamplerModel = (theme: Theme): ThemeSamplerModel => {
 			buildThemeInkFallback(theme)
 		) ?? ink
 	return {
-		background: theme.chartBackgroundColor,
+		background: chartPaintOf(theme),
 		categoricalPalettes: orderedPalettes(
 			theme.categoricalPalettes,
 			theme.defaultCategoricalPaletteId,

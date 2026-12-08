@@ -66,10 +66,7 @@ const THEMED: Theme = {
 
 describe("theme-seeded builders", () => {
 	it("keep the built-in defaults for a theme without the new fields", () => {
-		expect(legendConfigFromTheme(LIGHT_THEME_BASE)).toEqual({
-			...DEFAULT_LEGEND_CONFIG,
-			backgroundColor: LIGHT_THEME_BASE.legendBackgroundColor,
-		})
+		expect(legendConfigFromTheme(LIGHT_THEME_BASE)).toEqual(DEFAULT_LEGEND_CONFIG)
 		expect(tooltipConfigFromTheme(LIGHT_THEME_BASE)).toEqual(DEFAULT_TOOLTIP_CONFIG)
 		expect(dataTableConfigFromTheme(LIGHT_THEME_BASE)).toEqual(DEFAULT_DATA_TABLE_CONFIG)
 		expect(mapConfigFromTheme(LIGHT_THEME_BASE)).toEqual(DEFAULT_MAP_CONFIG)
@@ -130,6 +127,11 @@ describe("theme-seeded builders", () => {
 			null
 		)
 		expect(dataTableConfigFromTheme({ ...LIGHT_THEME_BASE, dataTableMaxRows: 25 }).maxRows).toBe(25)
+	})
+
+	it("leave the legend background unset (it follows the theme live)", () => {
+		const t = { ...THEMED, legendBackgroundColor: "#010203", legendBackgroundOpacity: 0.5 }
+		expect("background" in legendConfigFromTheme(t)).toBe(false)
 	})
 
 	it("leave the tooltip box sparse (it follows the theme live)", () => {
@@ -238,12 +240,15 @@ describe("retheme keeps the user's picks", () => {
 	it("keeps a custom chart background and a custom outline, follows the rest", () => {
 		const prev = {
 			...seeded,
-			backgroundColor: "#fffbe6",
+			background: { color: "#fffbe6", opacity: 0.5 },
 			shape: { ...seeded.shape!, outlineWidth: 5 },
 		}
 		const to = { ...THEMED, chartBackgroundColor: "#000000", outlineColor: "#ff00ff", outlineWidth: 2 }
 		const next = rethemeChannelConfigs(prev, to, FROM)
-		expect(next.backgroundColor).toBe("#fffbe6")
+		expect(next.background).toEqual({ color: "#fffbe6", opacity: 0.5 })
+		// Theme default stores nothing, before a switch or after it.
+		expect("background" in seeded).toBe(false)
+		expect("background" in rethemeChannelConfigs(seeded, to, FROM)).toBe(false)
 		expect(next.shape).toMatchObject({ outlineWidth: 5, outlineColor: "#ff00ff" })
 	})
 
@@ -251,6 +256,13 @@ describe("retheme keeps the user's picks", () => {
 		const prev = { ...legendConfigFromTheme(FROM), position: "left" as const }
 		const next = rethemeLegend(prev, THEMED, FROM)
 		expect(next).toMatchObject({ position: "left", showBorder: true, borderColor: "#123456" })
+	})
+
+	it("leaves the legend background alone: Theme default stays unset, Custom stays", () => {
+		const to = { ...THEMED, legendBackgroundColor: "#000000" }
+		expect("background" in rethemeLegend(legendConfigFromTheme(FROM), to, FROM)).toBe(false)
+		const custom = { ...legendConfigFromTheme(FROM), background: { color: "#ff0000", opacity: 0.4 } }
+		expect(rethemeLegend(custom, to, FROM).background).toEqual({ color: "#ff0000", opacity: 0.4 })
 	})
 
 	it("keeps one base-font knob and follows its siblings", () => {

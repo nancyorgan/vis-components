@@ -32,6 +32,9 @@ import {
 	followMarkFillForLegacyThemePatternBackground,
 	keepNewLegendSectionsHiddenInVisual,
 	measureFacetGapsFromPlotEdges,
+	bundleChartBackgrounds,
+	migrateLegacyChartBackgroundInVisual,
+	migrateLegacyLegendBackgroundInVisual,
 	rebaseCustomGlyphRefs,
 	retireStraightStripesInVisual,
 	STRAIGHT_STRIPES_RETIRED_AT,
@@ -732,6 +735,9 @@ export const mergeBundleIntoLibrary = (
 		if (!visualIdMap.has(v.id)) visualIdMap.set(v.id, importedIds[i])
 	})
 	const imported: Visual[] = []
+	// A visual's legacy chart background is compared with the bundle's own
+	// copy of its theme (`migrateLegacyChartBackgroundInVisual`).
+	const chartBackgroundOf = bundleChartBackgrounds(bundle.themes)
 	for (const [i, v] of bundle.visuals.entries()) {
 		const id = importedIds[i]
 		// The template a visual was started from: follows a re-minted id when
@@ -790,8 +796,11 @@ export const mergeBundleIntoLibrary = (
 		// cell-edge facet gaps, a pre-v9 one custom-glyph shape indices at
 		// the old base, a pre-v12 one the theme-seeded gray pattern tile /
 		// ink in place of "follow the mark", and a flow chart from before
-		// 2026-10-19 its Node-titles styling, and a pre-v13 one the radar
-		// spine's Color / Opacity slots. All seven steps are idempotent;
+		// 2026-10-19 its Node-titles styling, a pre-v13 one the radar
+		// spine's Color / Opacity slots, and a pre-v18 / pre-v19 one the
+		// legend and chart backgrounds copied from its theme (the chart's
+		// compared with the bundle's own copy of that theme). All nine
+		// steps are idempotent;
 		// apply them to every import. The pre-v14 straight-stripe step is
 		// NOT (slots 2 and 3 mean the wave and zig-zag now), so it runs only
 		// for exports stamped before the slots changed hands. Nor is the
@@ -813,7 +822,12 @@ export const mergeBundleIntoLibrary = (
 					followMarkFillForLegacyPatternDefaultsInVisual(
 						rebaseCustomGlyphRefs(
 							measureFacetGapsFromPlotEdges(
-								clearLegacyAutoTickLabelAngle(incoming)
+								clearLegacyAutoTickLabelAngle(
+									migrateLegacyChartBackgroundInVisual(
+										migrateLegacyLegendBackgroundInVisual(incoming),
+										chartBackgroundOf
+									)
+								)
 							)
 						)
 					)

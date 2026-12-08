@@ -1,4 +1,6 @@
 import { useAtom, useAtomValue } from "jotai"
+import { backgroundOverWhite } from "../../../lib/backgroundFill"
+import { chartBackgroundAtom } from "../../../store/renderConfigs"
 import { useMemo } from "react"
 import {
 	DEFAULT_DATA_LABELS_CONFIG,
@@ -110,10 +112,11 @@ export const useDataLabelsPanelModel = () => {
 	const overrides = useAtomValue(currentFieldOverridesAtom)
 	const levelOrders = useAtomValue(currentFieldLevelOrdersAtom)
 	const chartConfigs = useAtomValue(currentChannelConfigsAtom)
-	// The visualization's own background (null = transparent canvas → white)
-	// is the default fill for the text-background rect, so labels mask the
-	// gridlines they sit over by blending into the chart surface.
-	const vizBackground = chartConfigs.backgroundColor ?? "#ffffff"
+	// The visualization's own background (its Custom, else its theme's; a
+	// transparent canvas reads as white) is the default fill for the
+	// text-background rect, so labels mask the gridlines they sit over by
+	// blending into the chart surface.
+	const vizBackground = backgroundOverWhite(useAtomValue(chartBackgroundAtom))
 	const dataset = useCurrentDatasetView()
 	const hueField = encodings.hue.field
 	// Hierarchy-derived label sources (tree layouts): Color can vary by

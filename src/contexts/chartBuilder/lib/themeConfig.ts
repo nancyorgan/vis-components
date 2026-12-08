@@ -606,7 +606,8 @@ export const configsFromTheme = (t: Theme): ChannelConfigs => ({
 	saturation: { min: t.saturationMin, max: t.saturationMax },
 	brightness: { min: t.brightnessMin, max: t.brightnessMax },
 	connection: connectionConfigFromTheme(t),
-	backgroundColor: t.chartBackgroundColor,
+	// No `background`: the chart background follows the theme live
+	// (`resolveChartBackground`) until the chart picks a Custom one.
 	panelBorder: panelBorderFromTheme(t),
 	x: axisConfigFromTheme(t, "x"),
 	y: axisConfigFromTheme(t, "y"),
@@ -615,10 +616,10 @@ export const configsFromTheme = (t: Theme): ChannelConfigs => ({
 
 /** Build initial legendConfig from the user's theme. The gradient-bar
  * fields stay null here — they follow the theme live through
- * `resolveGradientBarStyle`. */
+ * `resolveGradientBarStyle` — and so does the box background (no
+ * `background` = the theme's, `resolveLegendBackground`). */
 export const legendConfigFromTheme = (t: Theme): LegendConfig => ({
 	...DEFAULT_LEGEND_CONFIG,
-	backgroundColor: t.legendBackgroundColor,
 	position: t.legendPosition ?? DEFAULT_LEGEND_CONFIG.position,
 	orientation: t.legendOrientation ?? DEFAULT_LEGEND_CONFIG.orientation,
 	showBorder: t.legendShowBorder ?? DEFAULT_LEGEND_CONFIG.showBorder,
@@ -1604,7 +1605,7 @@ export const explainLegendCustomization = (
 								own.showBorder !== undefined ||
 								own.borderColor !== undefined ||
 								own.borderRadius !== undefined ||
-								own.backgroundColor !== undefined ||
+								own.background !== undefined ||
 								Object.keys(own.padding ?? {}).length > 0,
 						},
 						{
@@ -1628,10 +1629,8 @@ export const explainLegendCustomization = (
 		{ group: "box", changed: differs(cfg.showBorder, base.showBorder) },
 		{ group: "box", changed: differs(cfg.borderColor, base.borderColor) },
 		{ group: "box", changed: differs(cfg.borderRadius, base.borderRadius) },
-		{
-			group: "box",
-			changed: differs(cfg.backgroundColor, base.backgroundColor),
-		},
+		// The background follows the theme live: only a Custom pick dots.
+		{ group: "box", changed: cfg.background != null },
 		// Margins are sparse and inherit the theme live, so a set side dots
 		// only when it differs from what it would inherit.
 		...LEGEND_SIDES.map((side) => {

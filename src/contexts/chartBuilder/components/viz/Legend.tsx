@@ -6,7 +6,7 @@ import { isFlowModeId } from "../../lib/packedMeasure"
 import { resolveStackMode, stackHiddenByGrouping } from "../../lib/stackMode"
 import { useChartModeDef } from "../../store/useChartModeDef"
 import { resolveSegmentPatternContext } from "../../lib/segmentPattern"
-import { DEFAULT_TOOLTIP_CONFIG } from "../../lib/labelsConfig"
+import { DEFAULT_TOOLTIP_CONFIG, themeLegendBackground } from "../../lib/labelsConfig"
 import {
 	DEFAULT_LEGEND_CONFIG,
 	legendFontKey,
@@ -272,6 +272,7 @@ export const useLegendContext = () => {
 		swatchTheme: theme,
 		intervalTheme: theme,
 		themePadding: theme.legendPadding,
+		themeBackground: themeLegendBackground(theme),
 		measureText: measureMaxLabelWidth,
 		dataLabels: { cfg: dataLabelsCfg, encodings: dataLabelsEncodings },
 	}

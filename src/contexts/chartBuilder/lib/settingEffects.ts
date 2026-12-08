@@ -85,15 +85,18 @@ import {
 	titlePlacementPatch,
 	titleWrapPatch,
 	titleVerticalAlignmentPatch,
+	themeLegendBackground,
 	tooltipBoxPatch,
 	TOOLTIP_BOX_KEYS,
 	type EncodingLegendChannel,
+	type LegendBackground,
 	type LabelFontKey,
 	type TitlePlacement,
 	type LegendChannel,
 	type SwatchShapeChannel,
 	type TooltipBoxKey,
 } from "./labelsConfig"
+import { themeChartBackground, withCustomBackground, type BackgroundFill } from "./backgroundFill"
 import {
 	legendCoordinatePatch,
 	legendHiddenPatch,
@@ -327,7 +330,9 @@ const CLAMPS: Record<string, (n: number) => number> = {
 	"channelConfigs.canvasSize.margins.*": (n) => Math.max(0, n),
 	"channelConfigs.aspectRatio.length": (n) => Math.max(0.1, n),
 	"channelConfigs.aspectRatio.width": (n) => Math.max(0.1, n),
+	"channelConfigs.background.opacity": (n) => clamp(n, 0, 1),
 	"legendConfig.columns": (n) => clamp(Math.round(n), 1, 6),
+	"legendConfig.background.opacity": (n) => clamp(n, 0, 1),
 	"legendConfig.columnGap": (n) => clamp(n, -48, 96),
 	"legendConfig.width": (n) => Math.max(0, n),
 	"legendConfig.height": (n) => Math.max(0, n),
@@ -965,6 +970,39 @@ export const applySettingEffects = (
 			setConfigs(removeCustomPattern(configs(), slot))
 			if (v.mapConfig) v.mapConfig = removeCustomPatternFromMap(v.mapConfig, slot)
 		}
+
+	// A legend box's Custom background that names only its color or only
+	// its opacity takes the other where the panel's Custom starts: the
+	// theme's look (`withCustomBackground`).
+	if (theme && v.legendConfig && has(patch, "legendConfig")) {
+		const themeBg = themeLegendBackground(theme)
+		const complete = (bg: unknown) =>
+			isObj(bg) ? withCustomBackground(null, bg as Partial<LegendBackground>, themeBg) : bg
+		const lc = v.legendConfig
+		let next = lc
+		if (has(patch, "legendConfig", "background") && isObj(lc.background))
+			next = { ...next, background: complete(lc.background) as LegendBackground }
+		const per = lc.perLegend
+		if (per && isObj(sent(patch, "legendConfig", "perLegend"))) {
+			const nextPer = { ...per }
+			for (const [key, own] of Object.entries(per))
+				if (has(patch, "legendConfig", "perLegend", key, "background") && isObj(own.background))
+					nextPer[key] = { ...own, background: complete(own.background) as LegendBackground }
+			next = { ...next, perLegend: nextPer }
+		}
+		if (next !== lc) v.legendConfig = next
+	}
+	// The chart background's Custom, the same way (Aesthetics → Chart
+	// background).
+	if (theme && has(patch, "channelConfigs", "background") && isObj(configs().background))
+		setConfigs({
+			...configs(),
+			background: withCustomBackground(
+				null,
+				configs().background as Partial<BackgroundFill>,
+				themeChartBackground(theme)
+			),
+		})
 
 	// ---- Gates -----------------------------------------------------------
 

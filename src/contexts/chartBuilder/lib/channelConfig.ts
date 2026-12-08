@@ -1,6 +1,7 @@
 // Per-channel configuration for each encoding. Configs are SPARSE — if a channel
 // isn't in the map, defaults are used. Each channel's shape is independent.
 
+import type { BackgroundFill } from "./backgroundFill"
 import type { GradientInterpolation } from "./colorInterpolate"
 import type { DisplayUnit } from "./displayUnits"
 import type { DrawOrderConfig } from "./drawOrder"
@@ -2272,9 +2273,12 @@ export type ChannelConfigs = Partial<{
 	defaultGradientId: string // preset name like "viridis", or ID of saved gradient
 	defaultGradientColors: { low: string; mid?: string; high: string } | null // resolved
 	patternInkColor: string // default pattern ink
-	/** Per-visual chart background color. `null` (or absent) means transparent
-	 * — host page / iframe shows through. */
-	backgroundColor: string | null
+	/** The chart's background (Aesthetics → Chart background): absent =
+	 * "Theme default" (the theme's color and opacity, followed LIVE); an
+	 * object = "Custom", this chart's color and opacity (0 = transparent:
+	 * the host page / iframe shows through). Read through
+	 * `resolveChartBackground`. */
+	background: BackgroundFill
 	/** Global chart-canvas behavior when natural content would exceed the
 	 * available container:
 	 *   "fit" (default): canvas matches container; panels / inner rects

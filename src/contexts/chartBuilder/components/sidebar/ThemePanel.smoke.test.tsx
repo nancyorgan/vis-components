@@ -16,6 +16,7 @@ import {
 	themesAtom,
 	userDefaultThemeIdAtom,
 } from "../../store/atoms"
+import { chartBackgroundAtom } from "../../store/renderConfigs"
 
 import { ThemePanel } from "./ThemePanel"
 
@@ -96,33 +97,25 @@ describe("ThemePanel default theme link", () => {
 })
 
 describe("ThemePanel applyTheme chart background", () => {
-	it("carries the new theme's chart background into the live configs", () => {
+	it("a Theme-default chart stores nothing and draws the new theme's background", () => {
 		const { store } = mount(SYSTEM_LIGHT_THEME.id)
-		// Light theme is transparent; switching to the dark theme (which
-		// declares a background) must not leave the chart transparent.
-		store.set(currentChannelConfigsAtom, {
-			...store.get(currentChannelConfigsAtom),
-			backgroundColor: null,
-		})
+		expect(store.get(chartBackgroundAtom).opacity).toBe(0)
 		fireEvent.change(screen.getByRole("combobox", { name: "Theme" }), {
 			target: { value: SYSTEM_DARK_THEME.id },
 		})
-		expect(store.get(currentChannelConfigsAtom).backgroundColor).toBe(
-			SYSTEM_DARK_THEME.chartBackgroundColor
-		)
-		expect(SYSTEM_DARK_THEME.chartBackgroundColor).not.toBeNull()
+		expect(store.get(currentChannelConfigsAtom).background).toBeUndefined()
+		expect(store.get(chartBackgroundAtom)).toEqual({
+			color: SYSTEM_DARK_THEME.chartBackgroundColor,
+			opacity: 1,
+		})
 	})
 
-	it("switching to a transparent theme clears the background", () => {
+	it("switching to a transparent theme leaves it transparent", () => {
 		const { store } = mount(SYSTEM_DARK_THEME.id)
-		store.set(currentChannelConfigsAtom, {
-			...store.get(currentChannelConfigsAtom),
-			backgroundColor: SYSTEM_DARK_THEME.chartBackgroundColor,
-		})
 		fireEvent.change(screen.getByRole("combobox", { name: "Theme" }), {
 			target: { value: SYSTEM_LIGHT_THEME.id },
 		})
-		expect(store.get(currentChannelConfigsAtom).backgroundColor).toBeNull()
+		expect(store.get(chartBackgroundAtom).opacity).toBe(0)
 	})
 })
 
@@ -135,7 +128,7 @@ describe("ThemePanel applyTheme keeps user picks", () => {
 		store.set(currentChannelConfigsAtom, {
 			...store.get(currentChannelConfigsAtom),
 			defaultRadius: SYSTEM_LIGHT_THEME.defaultRadius + 5,
-			backgroundColor: "#fffbe6",
+			background: { color: "#fffbe6", opacity: 1 },
 			defaultFill: SYSTEM_LIGHT_THEME.defaultFill,
 		})
 		fireEvent.change(screen.getByRole("combobox", { name: "Theme" }), {
@@ -143,7 +136,7 @@ describe("ThemePanel applyTheme keeps user picks", () => {
 		})
 		const next = store.get(currentChannelConfigsAtom)
 		expect(next.defaultRadius).toBe(SYSTEM_LIGHT_THEME.defaultRadius + 5)
-		expect(next.backgroundColor).toBe("#fffbe6")
+		expect(next.background).toEqual({ color: "#fffbe6", opacity: 1 })
 		expect(next.defaultFill).toBe("#123456")
 	})
 

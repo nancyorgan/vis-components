@@ -245,7 +245,8 @@ export const ThemePreview = ({
 					width={LEGEND_X1 - LEGEND_X0 + 16}
 					height={legendBottom - PLOT_Y0 + 4}
 					rx={4}
-					fill={m.legendBackground}
+					fill={m.legendBackground.color}
+					fillOpacity={m.legendBackground.opacity}
 				/>
 			)}
 			<text

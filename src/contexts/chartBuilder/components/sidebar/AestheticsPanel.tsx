@@ -1,3 +1,4 @@
+import { useId } from "react"
 import { useAtom, useAtomValue } from "jotai"
 import { Checkbox } from "../../../../components/ui/Checkbox"
 import { CollapsibleSubsection } from "../../../../components/ui/CollapsibleSubsection"
@@ -14,6 +15,12 @@ import {
 	type PanelBorderConfig,
 } from "../../lib/channelConfig"
 import { panelBorderFromTheme } from "../../lib/themeConfig"
+import {
+	themeChartBackground,
+	withCustomBackground,
+	type BackgroundFill,
+} from "../../lib/backgroundFill"
+import { ThemeDefaultBackgroundLabel } from "./ThemeDefaultBackgroundLabel"
 import {
 	pxToUnit,
 	unitToPx,
@@ -51,8 +58,11 @@ export const AestheticsPanel = () => {
 	const [configs, setConfigs] = useAtom(currentChannelConfigsAtom)
 	const theme = useCurrentTheme()
 	const dataset = useCurrentDatasetView()
-	const current = configs.backgroundColor ?? null
-	const themeDefault = theme.chartBackgroundColor ?? null
+	// Chart background: "Theme default" stores nothing and follows the
+	// theme live; "Custom" stores this chart's color + opacity.
+	const themeBg = themeChartBackground(theme)
+	const custom = configs.background ?? null
+	const bgName = useId()
 	// The theme's panel border is the baseline: charts saved before the
 	// setting existed read as the theme's (off by default) until edited.
 	const themePanelBorder = panelBorderFromTheme(theme)
@@ -66,8 +76,16 @@ export const AestheticsPanel = () => {
 	const drawOrder = configs.drawOrder ?? null
 	const fields = dataset?.fields ?? []
 
-	const setBg = (next: string | null) =>
-		setConfigs((prev) => ({ ...prev, backgroundColor: next }))
+	const setCustomBg = (sent: Partial<BackgroundFill>) =>
+		setConfigs((prev) => ({
+			...prev,
+			background: withCustomBackground(prev.background, sent, themeBg),
+		}))
+	const setThemeBg = () =>
+		setConfigs((prev) => {
+			const { background: _dropped, ...rest } = prev
+			return rest
+		})
 
 	const setScrollMode = (next: "fit" | "scroll") =>
 		setConfigs((prev) => ({ ...prev, scrollMode: next }))
@@ -104,13 +122,13 @@ export const AestheticsPanel = () => {
 			}
 		})
 
-	// Subsection "changed" dots. Fresh charts seed backgroundColor from the
-	// theme (channelConfigsFromTheme), so the theme is the background's
-	// baseline; the rest have fixed defaults (fit / no ratio / dataset order).
+	// Subsection "changed" dots. The background dots only for a Custom pick
+	// (Theme default stores nothing); the rest have fixed defaults (fit / no
+	// ratio / dataset order).
 	// Aspect length/width are gated behind the enable toggle, so the toggle
 	// alone decides that dot.
 	const backgroundChanged =
-		current !== themeDefault ||
+		custom !== null ||
 		panelBorder.enabled !== themePanelBorder.enabled ||
 		panelBorder.width !== themePanelBorder.width ||
 		panelBorder.color.toLowerCase() !== themePanelBorder.color.toLowerCase()
@@ -124,30 +142,43 @@ export const AestheticsPanel = () => {
 		<>
 			<CollapsibleSubsection title="Chart background" changed={backgroundChanged}>
 				<div className="flex flex-col gap-2">
-					<Radio
-						label="Transparent (host page shows through)"
-						checked={current === null}
-						onChange={() => setBg(null)}
-					/>
-					{themeDefault !== null && (
+					<fieldset className="flex flex-col gap-1 text-sm">
+						<legend className="sr-only">Chart background</legend>
 						<Radio
-							label={<>Theme default ({themeDefault})</>}
-							checked={current === themeDefault}
-							onChange={() => setBg(themeDefault)}
+							name={bgName}
+							label={<ThemeDefaultBackgroundLabel fill={themeBg} />}
+							checked={custom === null}
+							onChange={setThemeBg}
 						/>
-					)}
-					<Radio
-						label="Custom"
-						checked={current !== null && current !== themeDefault}
-						onChange={() => setBg(current ?? "#ffffff")}
-					/>
-					{current !== null && current !== themeDefault && (
-						<ColorInput
-							label="Color"
-							labelClassName={LABEL_COL}
-							value={current}
-							onChange={setBg}
+						<Radio
+							name={bgName}
+							label="Custom"
+							checked={custom !== null}
+							onChange={() => setCustomBg({})}
 						/>
+					</fieldset>
+					{custom && (
+						<>
+							<ColorInput
+								label="Color"
+								labelClassName={LABEL_COL}
+								value={custom.color}
+								onChange={(color) => setCustomBg({ color })}
+							/>
+							<NumberInput
+								label="Opacity"
+								labelClassName={LABEL_COL}
+								value={custom.opacity}
+								min={0}
+								max={1}
+								step={0.05}
+								clamp
+								onChange={(opacity) =>
+									setCustomBg({ opacity: Math.min(Math.max(opacity, 0), 1) })
+								}
+								inputClassName="w-16"
+							/>
+						</>
 					)}
 					<Checkbox
 						label="Draw panel border"

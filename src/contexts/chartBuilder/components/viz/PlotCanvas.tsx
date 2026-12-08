@@ -1,4 +1,5 @@
 import { applyMirrorSign, resolveMirrorDirection } from "../../lib/mirrorAxis"
+import { useChartBgStyle } from "./chartBackground"
 import { useEffect, useId, useMemo } from "react"
 import useMeasure from "react-use-measure"
 import { useAtomValue, useSetAtom } from "jotai"
@@ -306,9 +307,9 @@ export const PlotCanvas = ({
 	} = facetTitles
 	const tickFont = resolveTextFont(labels.baseFont)
 
-	const bgStyle: React.CSSProperties | undefined = channelConfigs.backgroundColor
-		? { backgroundColor: channelConfigs.backgroundColor }
-		: undefined
+	// Painted here only when no element above it already does (an embed's
+	// chart part starts at the plot).
+	const bgStyle = useChartBgStyle()
 
 	const facetField = encodings.facet?.field ?? null
 	// "Faceted" means any multi-panel mode: wrap (`facet`), or grid

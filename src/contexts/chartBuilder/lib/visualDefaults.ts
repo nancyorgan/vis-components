@@ -20,6 +20,10 @@ import { DEFAULT_DERIVED_VARIABLES_CONFIG } from "./derivedVariables"
 import { DEFAULT_MAP_CONFIG } from "./mapConfig"
 import { DEFAULT_RESHAPE_CONFIG } from "./reshape"
 import {
+	migrateLegacyChartBackgroundInVisual,
+	migrateLegacyLegendBackground,
+} from "./storage/migrations"
+import {
 	configsFromTheme,
 	captionConfigFromTheme,
 	dataLabelsConfigFromTheme,
@@ -101,16 +105,22 @@ export const hydrateVisual = (visual: Visual): VisualDraft => ({
 		...visual.encodings,
 	},
 	fieldTypeOverrides: visual.fieldTypeOverrides,
-	channelConfigs: visual.channelConfigs ?? EMPTY_CHANNEL_CONFIGS,
+	// A chart background stored before it followed the theme converts on
+	// the way in, like the legend's below.
+	channelConfigs:
+		migrateLegacyChartBackgroundInVisual(visual).channelConfigs ?? EMPTY_CHANNEL_CONFIGS,
 	// Back-compat: migrate older visuals whose labelsConfig predates the
 	// Titles/Text base-font split (or lacks legendTitles altogether).
 	labelsConfig: migrateLabelsConfig(visual.labelsConfig),
 	// Back-compat: legend / tooltip configs were added later; older
 	// visuals don't carry them. Default-merge so missing fields don't
 	// blow up the renderer.
+	// A legend background stored before it followed the theme converts on
+	// the way in (idempotent: storage migrates it already, but a program's
+	// copy or an older draft may not have been).
 	legendConfig: {
 		...DEFAULT_LEGEND_CONFIG,
-		...visual.legendConfig,
+		...(migrateLegacyLegendBackground(visual.legendConfig) as Visual["legendConfig"]),
 	},
 	tooltipConfig: {
 		...DEFAULT_TOOLTIP_CONFIG,

@@ -67,7 +67,7 @@ const ROOT_NAMES: Partial<Record<RootKey, string | null>> = {
 	outlineOrdinalPalette: "Outline ordinal palette",
 	defaultGradientId: "Gradient",
 	defaultGradientColors: "Gradient",
-	backgroundColor: "Chart background",
+	background: "Chart background",
 	scrollMode: "Allow scrolling for tall/wide charts",
 	drawOrder: "Draw order",
 	axesBehindMarks: "Draw axes behind marks",

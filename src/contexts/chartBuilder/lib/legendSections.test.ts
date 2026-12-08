@@ -19,6 +19,7 @@ import {
 	DEFAULT_LEGEND_CONFIG,
 	type LabelsConfig,
 	type LegendConfig,
+	legendOwnConfig,
 } from "./labelsConfig"
 import {
 	chunkColumns,
@@ -1088,16 +1089,50 @@ describe("planLegendSections — layout plan", () => {
 				showBorder: true,
 				borderColor: "#123456",
 				borderRadius: 3,
-				backgroundColor: null,
+				background: { color: "#123456", opacity: 0.5 },
 				textFont: { family: "Georgia", color: "#abcdef" },
 			}),
 		})
 		expect(p?.innerStyle.border).toBe("1px solid #123456")
 		expect(p?.innerStyle.borderRadius).toBe("3px")
-		expect(p?.innerStyle.backgroundColor).toBe("transparent")
+		expect(p?.innerStyle.backgroundColor).toBe("rgba(18, 52, 86, 0.5)")
 		expect(p?.textFont.family).toBe("Georgia")
 		expect(p?.innerStyle.fontFamily).toBe("Georgia")
 		expect(p?.innerStyle.color).toBe("#abcdef")
+	})
+
+	it("a box on Theme default draws the theme's background, live; Custom wins", () => {
+		const themeBackground = { color: "#fafafa", opacity: 0.8 }
+		const themed = plan({
+			encodings: enc({ hue: "region" }),
+			legendCfg: legendCfg({}),
+			themeBackground,
+		})
+		expect(themed?.innerStyle.backgroundColor).toBe("rgba(250, 250, 250, 0.8)")
+		// No theme handed in (pure callers): nothing painted.
+		const bare = plan({ encodings: enc({ hue: "region" }), legendCfg: legendCfg({}) })
+		expect(bare?.innerStyle.backgroundColor).toBe("transparent")
+		const custom = plan({
+			encodings: enc({ hue: "region" }),
+			legendCfg: legendCfg({ background: { color: "#00ff00", opacity: 1 } }),
+			themeBackground,
+		})
+		expect(custom?.innerStyle.backgroundColor).toBe("#00ff00")
+		// A separately formatted legend's explicit `null` is Theme default,
+		// even under a Custom shared box.
+		const own = plan({
+			encodings: enc({ hue: "region" }),
+			legendCfg: legendOwnConfig(
+				legendCfg({
+					separate: true,
+					background: { color: "#00ff00", opacity: 1 },
+					perLegend: { hue: { background: null } },
+				}),
+				"hue",
+			),
+			themeBackground,
+		})
+		expect(own?.innerStyle.backgroundColor).toBe("rgba(250, 250, 250, 0.8)")
 	})
 })
 

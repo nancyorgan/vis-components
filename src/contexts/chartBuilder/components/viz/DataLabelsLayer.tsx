@@ -1,4 +1,6 @@
 import { max } from "d3-array"
+import { backgroundOverWhite } from "../../lib/backgroundFill"
+import { chartBackgroundAtom } from "../../store/renderConfigs"
 import { useAtomValue } from "jotai"
 import {
 	DEFAULT_DATA_LABELS_CONFIG,
@@ -867,7 +869,7 @@ const useDataLabels = (
 	// Text-background fill: an explicit override wins, else inherit the
 	// visualization's own background (white when that's transparent) so the
 	// rect masks gridlines by blending into the chart canvas.
-	const vizBackground = chartChannelConfigs.backgroundColor ?? "#ffffff"
+	const vizBackground = backgroundOverWhite(useAtomValue(chartBackgroundAtom))
 	const layerBg = resolveLayerBackground(cfg, vizBackground)
 
 	const xField = positionFields ? positionFields.x : encodings.x.field

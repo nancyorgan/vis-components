@@ -270,9 +270,35 @@ describe("editVisual", () => {
 		expect(problems).toEqual([])
 		expect(visual.themeId).toBe("t-2")
 		expect(visual.channelConfigs.defaultFill).toBe("#abcdef")
-		expect(visual.legendConfig?.backgroundColor).toBe("#010203")
+		// The legend background follows the theme live: nothing is copied in.
+		expect(visual.legendConfig?.background).toBeUndefined()
 		expect(visual.labelsConfig.title).toBe("Kept")
 		expect(visual.channelConfigs.hue).toMatchObject({ colors: { North: "#ff0000" } })
+	})
+
+	it("a Custom legend background that names only its opacity starts from the theme's color, as the panel's does", () => {
+		const theme = { ...LIGHT_THEME_BASE, legendBackgroundColor: "#fafafa", legendBackgroundOpacity: 1 }
+		const { visual, problems } = editVisual(
+			base(),
+			{ settings: { legendConfig: { background: { opacity: 2 } } } },
+			{ ...deps, theme }
+		)
+		expect(problems).toEqual([])
+		// Clamped like the panel's Opacity input.
+		expect(visual.legendConfig?.background).toEqual({ color: "#fafafa", opacity: 1 })
+	})
+
+	it("a Custom chart background that names only its color keeps the theme's opacity, as the panel's does", () => {
+		const theme = { ...LIGHT_THEME_BASE, chartBackgroundColor: "#0a1e33", chartBackgroundOpacity: 0.5 }
+		const { visual, problems } = editVisual(
+			base(),
+			{ settings: { channelConfigs: { background: { color: "#ff0000" } } } },
+			{ ...deps, theme }
+		)
+		expect(problems).toEqual([])
+		expect(visual.channelConfigs.background).toEqual({ color: "#ff0000", opacity: 0.5 })
+		// A theme switch stores nothing for a chart on Theme default.
+		expect("background" in editVisual(base(), { themeId: "t-2" }, { ...deps, theme }).visual.channelConfigs).toBe(false)
 	})
 
 	it("with the stored theme as baseline, a themeId keeps the user's picks", () => {

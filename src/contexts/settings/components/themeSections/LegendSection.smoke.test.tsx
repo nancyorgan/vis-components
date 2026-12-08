@@ -48,8 +48,7 @@ describe("LegendSection — legend swatch defaults", () => {
 	it("outline color: Automatic hides the picker, Custom seeds one", () => {
 		const set = mount()
 		expect(screen.queryByLabelText("Color")).toBeNull()
-		// The first "Custom color" radio is the legend background's.
-		fireEvent.click(screen.getAllByLabelText("Custom color")[1]!)
+		fireEvent.click(screen.getByLabelText("Custom color"))
 		expect(set).toHaveBeenCalledWith("legendSwatchOutlineColor", "#cccccc")
 
 		cleanup()
@@ -90,6 +89,22 @@ describe("LegendSection — layout, box, gradient defaults", () => {
 		fireEvent.change(radius, { target: { value: "3" } })
 		expect(on).toHaveBeenCalledWith("legendBorderRadius", 3)
 		expect(screen.getAllByLabelText("Border color").length).toBeGreaterThan(0)
+	})
+
+	it("Box background: a color and an opacity; a transparent theme reads as white at 0", () => {
+		const set = mount()
+		const opacity = screen.getByLabelText("Background opacity") as HTMLInputElement
+		expect(opacity.value).toBe("0")
+		fireEvent.change(opacity, { target: { value: "0.5" } })
+		// Both keys are written, so the color the controls showed is kept.
+		expect(set).toHaveBeenCalledWith("legendBackgroundColor", "#ffffff")
+		expect(set).toHaveBeenCalledWith("legendBackgroundOpacity", 0.5)
+		// No Transparent / Custom radios any more: opacity 0 is transparent.
+		expect(screen.queryByLabelText("Transparent")).toBeNull()
+
+		cleanup()
+		mount({ ...THEME, legendBackgroundColor: "#123456", legendBackgroundOpacity: 0.8 })
+		expect((screen.getByLabelText("Background opacity") as HTMLInputElement).value).toBe("0.8")
 	})
 
 	it("Box margins: blank = auto; a side writes a sparse legendPadding, clearing removes it", () => {
