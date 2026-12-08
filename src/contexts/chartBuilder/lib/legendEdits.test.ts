@@ -239,6 +239,34 @@ describe("legends formatted separately", () => {
 		expect(legendOwnConfig(cfg, "shape").padding).toEqual({ top: 20 })
 	})
 
+	it("a legend's text font lays its own fields over the shared font", () => {
+		const styled: LegendConfig = {
+			...shared,
+			textFont: { size: 14, color: "#222222" },
+			textAlign: "center",
+		}
+		const cfg = {
+			...styled,
+			...legendOwnPatch(styled, "hue", { textFont: { size: 18 }, textAlign: null }),
+		}
+		expect(legendOwnConfig(cfg, "hue").textFont).toEqual({ size: 18, color: "#222222" })
+		// An explicit left (null) beats the shared center.
+		expect(legendOwnConfig(cfg, "hue").textAlign).toBeNull()
+		expect(legendOwnConfig(cfg, "shape")).toMatchObject({
+			textFont: { size: 14, color: "#222222" },
+			textAlign: "center",
+		})
+	})
+
+	it("a legend's font keeps only set fields, and drops once none are", () => {
+		const styled: LegendConfig = { ...shared, textFont: { size: 14 } }
+		const patch = legendOwnPatch(styled, "hue", { textFont: { size: undefined, italic: true } })
+		expect(patch.perLegend?.hue).toEqual({ textFont: { italic: true } })
+		const cleared = legendOwnPatch({ ...styled, ...patch }, "hue", { textFont: {} })
+		expect(cleared.perLegend?.hue).toEqual({})
+		expect(legendOwnConfig({ ...styled, ...cleared }, "hue").textFont).toEqual({ size: 14 })
+	})
+
 	it("only a legend's own settings are stored for it", () => {
 		const patch = legendOwnPatch(shared, "hue", { position: "left", combineSameVariable: false })
 		expect(patch.perLegend?.hue).toEqual({ position: "left" })

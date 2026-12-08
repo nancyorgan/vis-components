@@ -6,6 +6,7 @@ import {
 	LEGEND_OWN_FIELDS,
 	legendChannelHiddenByDefault,
 	type LegendChannel,
+	type FontConfig,
 	type LegendConfig,
 	type LegendOwnConfig,
 	type LegendDefaultTraits,
@@ -195,11 +196,13 @@ export const legendOrderPatch = (
 	return { order: automatic ? undefined : next }
 }
 
-/** A change to ONE legend's own position, arrangement or box while legends
- * are formatted separately: merged into that legend's entry
+/** A change to ONE legend's own position, arrangement, box or text while
+ * legends are formatted separately: merged into that legend's entry
  * (`LegendConfig.perLegend`), only the fields a legend can own. A cleared
  * margins record is kept as an empty one — the legend's margins are then
- * automatic, not the shared ones. */
+ * automatic, not the shared ones. A text font is the legend's own fields
+ * (`legendOwnConfig` lays them over the shared font): sent with none, it
+ * drops, and the legend follows the shared font. */
 export const legendOwnPatch = (
 	cfg: Pick<LegendConfig, "perLegend">,
 	key: LegendChannel,
@@ -210,6 +213,15 @@ export const legendOwnPatch = (
 	for (const f of LEGEND_OWN_FIELDS) {
 		if (!(f in patch)) continue
 		if (f === "padding") own.padding = patch.padding ?? {}
+		else if (f === "textFont") {
+			// Only set fields: one written as `undefined` would hide the
+			// shared font's value under it.
+			const font = Object.fromEntries(
+				Object.entries(patch.textFont ?? {}).filter(([, v]) => v !== undefined),
+			) as Partial<FontConfig>
+			if (Object.keys(font).length > 0) own.textFont = font
+			else delete own.textFont
+		}
 		else if (sent[f] === undefined) delete own[f]
 		else (own as Record<string, unknown>)[f] = sent[f]
 	}

@@ -860,7 +860,7 @@ export type LegendConfig = {
 	 * placed and framed by its own entry in `perLegend`. Off (default) = one
 	 * box holds every legend. */
 	separate?: boolean
-	/** Per-legend position, arrangement and box settings, read only while
+	/** Per-legend position, arrangement, box and text settings, read only while
 	 * `separate` is on. Keyed by the legend's LEAD key (`sectionLeadKey`),
 	 * a `LegendChannel`; an open map so the settings catalog lists one entry
 	 * for all of them. Sparse: a field a legend hasn't set follows the
@@ -870,7 +870,8 @@ export type LegendConfig = {
 }
 
 /** The settings one legend can have to itself while legends are formatted
- * separately: the "Position and arrangement" and "Box" subsections. */
+ * separately: the "Position and arrangement", "Box" and "Legend text"
+ * subsections. */
 export const LEGEND_OWN_FIELDS = [
 	"position",
 	"insideX",
@@ -889,6 +890,9 @@ export const LEGEND_OWN_FIELDS = [
 	"borderRadius",
 	"backgroundColor",
 	"padding",
+	"textAlign",
+	"gradientBarLabelAlign",
+	"textFont",
 ] as const satisfies ReadonlyArray<keyof LegendConfig>
 export type LegendOwnField = (typeof LEGEND_OWN_FIELDS)[number]
 export type LegendOwnConfig = Partial<Pick<LegendConfig, LegendOwnField>>
@@ -897,7 +901,8 @@ export type LegendOwnConfig = Partial<Pick<LegendConfig, LegendOwnField>>
  * config with that legend's own entry laid over it. With `separate` off (or
  * no key: the one shared box) it is the config itself. An own field that is
  * present wins even when it is `null` (an explicit "auto"); one stored as
- * `undefined` reads as not set. */
+ * `undefined` reads as not set. The text font goes field by field: a font
+ * field the legend hasn't set follows the shared one. */
 export const legendOwnConfig = (cfg: LegendConfig, key: LegendChannel | null): LegendConfig => {
 	if (!cfg.separate || key === null) return cfg
 	const own = cfg.perLegend?.[key] ?? {}
@@ -918,6 +923,7 @@ export const legendOwnConfig = (cfg: LegendConfig, key: LegendChannel | null): L
 	for (const f of LEGEND_OWN_FIELDS) {
 		if (own[f] !== undefined) (next as Record<string, unknown>)[f] = own[f]
 	}
+	if (own.textFont) next.textFont = { ...cfg.textFont, ...own.textFont }
 	return next
 }
 

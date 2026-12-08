@@ -1607,6 +1607,13 @@ export const explainLegendCustomization = (
 								own.backgroundColor !== undefined ||
 								Object.keys(own.padding ?? {}).length > 0,
 						},
+						{
+							group: "text",
+							changed:
+								Object.keys(own.textFont ?? {}).length > 0 ||
+								own.textAlign !== undefined ||
+								own.gradientBarLabelAlign !== undefined,
+						},
 					]
 				)
 			: []),

@@ -9,7 +9,7 @@ import {
 	type LabelsConfig,
 	type LegendConfig,
 } from "../../lib/labelsConfig"
-import { emptyEncodings, type Dataset } from "../../lib/types"
+import { emptyEncodings, type Dataset, type Encodings } from "../../lib/types"
 import { currentLabelsAtom, currentLegendConfigAtom } from "../../store/atoms"
 
 import { LegendPanel } from "./LegendPanel"
@@ -26,8 +26,14 @@ const buildDataset = (): Dataset =>
 		id: DATASET_ID,
 		name: "tiers",
 		filename: "tiers.csv",
-		fields: [{ name: "Tier", inferredType: "categorical" }],
-		rows: [{ Tier: "A" }, { Tier: "B" }],
+		fields: [
+			{ name: "Tier", inferredType: "categorical" },
+			{ name: "Score", inferredType: "quantitative" },
+		],
+		rows: [
+			{ Tier: "A", Score: "0" },
+			{ Tier: "B", Score: "7" },
+		],
 	})
 
 /** A theme whose legend-text slot differs from the shared body text, so the
@@ -53,10 +59,11 @@ afterEach(cleanup)
 
 const mount = (
 	legend: Partial<LegendConfig> = {},
-	text: Partial<LabelsConfig["baseFont"]["text"]> = {}
+	text: Partial<LabelsConfig["baseFont"]["text"]> = {},
+	mapped: Partial<Encodings> = { hue: { field: "Tier" } }
 ) => {
 	const store = installInMemoryLocalStorage()
-	const encodings = { ...emptyEncodings(), hue: { field: "Tier" } }
+	const encodings = { ...emptyEncodings(), ...mapped }
 	const legendCfg: LegendConfig = { ...DEFAULT_LEGEND_CONFIG, ...legend }
 	const base = labelsWithLegendText()
 	const labels: LabelsConfig = {
@@ -168,6 +175,32 @@ describe("LegendPanel — Legend text", () => {
 		// Left IS the historical layout, so it clears rather than storing.
 		fireEvent.click(utils.getByLabelText("Align left"))
 		expect(utils.cfg()?.textAlign).toBeNull()
+	})
+
+	it("formatted separately: a sub-heading per legend, each writing its own text over the shared", () => {
+		const utils = mount(
+			{ separate: true, textFont: { size: 14 }, textAlign: "center" },
+			{},
+			{ hue: { field: "Tier" }, pattern: { field: "Score" } }
+		)
+		// The shared controls give way to a closed sub-heading per legend.
+		expect(utils.queryByLabelText("Size")).toBeNull()
+		expect(utils.getByText("Color")).toBeTruthy()
+		fireEvent.click(utils.getByText("Pattern"))
+		// The legend's blank fields show the shared font it follows.
+		const size = utils.getByLabelText("Size") as HTMLInputElement
+		expect(size.value).toBe("")
+		expect(size.placeholder).toBe("14")
+		fireEvent.change(size, { target: { value: "18" } })
+		fireEvent.click(utils.getByLabelText("Align right"))
+		expect(utils.cfg()?.perLegend?.pattern).toEqual({
+			textFont: { size: 18 },
+			textAlign: "right",
+		})
+		// The shared settings and the other legend are untouched.
+		expect(utils.cfg()?.textFont).toEqual({ size: 14 })
+		expect(utils.cfg()?.textAlign).toBe("center")
+		expect(utils.cfg()?.perLegend?.hue).toBeUndefined()
 	})
 
 	it("Style toggles show the theme's legend italic / underline, and a click overrides it", () => {

@@ -262,10 +262,16 @@ export const planLegendSwatches = (base: LegendPanelBase) => {
 		update({ gradientLegendStyles: next })
 	}
 	const rampBarChannels = rampChannels.filter((ch) => rampStyleOf(ch) === "bar")
-	// Any legend drawing a gradient bar → the shared bar settings apply.
-	const anyGradientBar =
-		(showGradientLegendStyle && (merged.gradientLegendStyle ?? "bar") === "bar") ||
-		rampBarChannels.length > 0
+	// The legends drawing a gradient bar, by lead key — where "Align break
+	// labels" shows under each legend while legends are formatted
+	// separately. Any → the shared bar settings apply.
+	const gradientBarKeys: LegendChannel[] = [
+		...(showGradientLegendStyle && (merged.gradientLegendStyle ?? "bar") === "bar"
+			? (["hue"] as const)
+			: []),
+		...rampBarChannels,
+	]
+	const anyGradientBar = gradientBarKeys.length > 0
 	// The shape channel never emits a swatch-shape section (its glyphs ARE the
 	// encoding) — it gets its own "Shape swatch" subsection below instead.
 	const swatchShapeSections: Exclude<SwatchShapeChannel, "shape">[] = [
@@ -535,6 +541,7 @@ export const planLegendSwatches = (base: LegendPanelBase) => {
 		rampStyleOf,
 		setRampStyle,
 		rampBarChannels,
+		gradientBarKeys,
 		anyGradientBar,
 		swatchShapeSections,
 		setSwatchSize,

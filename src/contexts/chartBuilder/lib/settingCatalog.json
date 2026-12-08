@@ -21301,7 +21301,7 @@
 			]
 		},
 		"legendConfig.perLegend": {
-			"doc": "Per-legend position, arrangement and box settings, read only while `separate` is on. Keyed by the legend's LEAD key (`sectionLeadKey`), a `LegendChannel`; an open map so the settings catalog lists one entry for all of them. Sparse: a field a legend hasn't set follows the shared one above.",
+			"doc": "Per-legend position, arrangement, box and text settings, read only while `separate` is on. Keyed by the legend's LEAD key (`sectionLeadKey`), a `LegendChannel`; an open map so the settings catalog lists one entry for all of them. Sparse: a field a legend hasn't set follows the shared one above.",
 			"kinds": [
 				"object"
 			]
@@ -21342,6 +21342,18 @@
 			"doc": "How many columns the legend arranges its SECTIONS in — the sole control over that arrangement (`orientation` only governs how entries flow inside one section). `1` (default) always means a single column: the sections stack, whatever the position or orientation. With ≥2 legends mapped (e.g.",
 			"kinds": [
 				"number"
+			]
+		},
+		"legendConfig.perLegend.*.gradientBarLabelAlign": {
+			"doc": "How the gradient bar's break labels align. Horizontal bar: each label anchors its left edge / center / right edge at its break position. Vertical bar: text alignment within the label column beside the bar.",
+			"kinds": [
+				"null",
+				"string"
+			],
+			"values": [
+				"center",
+				"left",
+				"right"
 			]
 		},
 		"legendConfig.perLegend.*.height": {
@@ -21454,6 +21466,55 @@
 			"doc": "Wrap the legend in a border box.",
 			"kinds": [
 				"boolean"
+			]
+		},
+		"legendConfig.perLegend.*.textAlign": {
+			"doc": "How each entry's label text aligns within its row. `null` / absent = the historical layout: the label cell hugs its text right beside the swatch, so there is nothing to align within.",
+			"kinds": [
+				"null",
+				"string"
+			],
+			"values": [
+				"center",
+				"left",
+				"right"
+			]
+		},
+		"legendConfig.perLegend.*.textFont": {
+			"doc": "Per-visual styling for the legend ENTRY labels (the Legend panel's \"Legend text\" subsection). Sparse: every unset field falls through to the theme's legend-text defaults (`baseFont.text.legend*`, themselves falling back to the shared body-text font) — see `resolveLegendTextFont`.",
+			"kinds": [
+				"object"
+			]
+		},
+		"legendConfig.perLegend.*.textFont.color": {
+			"color": true,
+			"kinds": [
+				"string"
+			]
+		},
+		"legendConfig.perLegend.*.textFont.family": {
+			"kinds": [
+				"string"
+			]
+		},
+		"legendConfig.perLegend.*.textFont.italic": {
+			"kinds": [
+				"boolean"
+			]
+		},
+		"legendConfig.perLegend.*.textFont.size": {
+			"kinds": [
+				"number"
+			]
+		},
+		"legendConfig.perLegend.*.textFont.underline": {
+			"kinds": [
+				"boolean"
+			]
+		},
+		"legendConfig.perLegend.*.textFont.weight": {
+			"kinds": [
+				"number"
 			]
 		},
 		"legendConfig.perLegend.*.width": {

@@ -7949,15 +7949,21 @@ when that shows). Offered with more than one row; off by default
 
 - Every legend draws as a **box of its own** instead of one box holding
   them all.
-- **Position and arrangement** and **Box** each show one collapsible
-  sub-heading per legend (named as its "Legends shown" rows are, e.g.
-  "Color · Shape"), holding the same controls for that legend alone, as
-  the Data labels panel does per label variable.
+- **Position and arrangement**, **Box** and **Legend text** each show
+  one collapsible sub-heading per legend (named as its "Legends shown"
+  rows are, e.g. "Color · Shape"), holding the same controls for that
+  legend alone, as the Data labels panel does per label variable. Under
+  Legend text, **Align break labels** shows only under a legend that
+  draws a gradient bar, and the **Edit legend titles →** link stays
+  one link for the whole subsection.
 - A legend's own settings are stored sparse under its lead key in
   `legendConfig.perLegend` (`LEGEND_OWN_FIELDS`; read through
   `legendOwnConfig`, written through `legendOwnPatch`). A setting it has
   not set follows the shared one, so checking the box changes nothing but
-  the boxes. Two shared settings are not followed, because they fit one
+  the boxes. The text font goes field by field: a font field the legend
+  has not set follows the shared font's, which its control shows as the
+  inherited value, and a legend whose font fields are all cleared stores
+  none. Two shared settings are not followed, because they fit one
   box only: a shared floating X / Y (each legend starts at the side the
   shared box floated from) and a shared fixed height.
 - Legends at the same side share it in the legends' order: stacked at the
@@ -8583,6 +8589,9 @@ names or previews what it inherits — the family and weight dropdowns in
 their leading "(…)" entry, Size as the placeholder, Color in the swatch.
 This is the per-visual layer on top of the theme; the section TITLES above
 the entries are styled separately, in the Labels panel's "Legend titles".
+While legends are formatted separately, the subsection holds one
+sub-heading per legend with these controls for that legend's labels
+(see "Format legends separately").
 The subsection's first item is a right-aligned **Edit legend titles →**
 text link that jumps there: it opens the Titles section and its Legend
 titles subsection and scrolls it into view (if that subsection isn't
