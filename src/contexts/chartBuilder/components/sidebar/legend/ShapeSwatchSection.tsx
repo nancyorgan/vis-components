@@ -1,4 +1,3 @@
-import { CollapsibleSubsection } from "../../../../../components/ui/CollapsibleSubsection"
 import { ColorInput } from "../../../../../components/ui/ColorInput"
 import { LABEL_COL } from "../../../../../components/ui/LabeledField"
 import { NumberInput } from "../../../../../components/ui/NumberInput"
@@ -7,12 +6,13 @@ import { DEFAULT_FILL } from "../../../lib/channelConfig"
 import { resolveLegendNeutralStroke, resolveLegendSwatchSize } from "../../../lib/labelsConfig"
 import { type SwatchMember } from "../../../lib/legendSwatchControls"
 import { DEFAULT_SWATCH_STROKE } from "./legendSwatchPlan"
+import { type SwatchEntry } from "./LegendSwatchSection"
 import { PatternFillRows } from "./PatternFillRows"
 import { type LegendPanelModel } from "./useLegendPanelModel"
 
-/** The Shape legend's swatch subsection ("Shape swatch", or "Size · Shape
- *  swatch" when a same-field channel folded in). */
-export const ShapeSwatchSection = ({ m }: { m: LegendPanelModel }) => {
+/** The Shape legend's entry under "Swatch" ("Shape", or "Size · Shape"
+ *  when a same-field channel folded in). */
+export const shapeSwatchEntry = (m: LegendPanelModel): SwatchEntry => {
 	const {
 		merged,
 		update,
@@ -27,13 +27,12 @@ export const ShapeSwatchSection = ({ m }: { m: LegendPanelModel }) => {
 		resolvedAuxSwatchColor,
 		shapeSwatchHeader,
 	} = m
-	return (
-		<CollapsibleSubsection
-				title={`${shapeSwatchHeader} swatch`}
-				changed={
-					groupChanged("shapeSwatch") || groupChanged("swatch:shape")
-				}
-			>
+	return {
+		key: "shape",
+		title: shapeSwatchHeader,
+		changed: groupChanged("shapeSwatch") || groupChanged("swatch:shape"),
+		legendKeys: ["shape", ...shapeMembers],
+		body: (
 			<div className="flex flex-col gap-2">
 			{/* Fill per legendSwatchControls: Color owns it; a Pattern
 			 *  member tiles it (Background + Pattern color); else the
@@ -153,6 +152,6 @@ export const ShapeSwatchSection = ({ m }: { m: LegendPanelModel }) => {
 				</div>
 			)}
 			</div>
-		</CollapsibleSubsection>
-	)
+		),
+	}
 }

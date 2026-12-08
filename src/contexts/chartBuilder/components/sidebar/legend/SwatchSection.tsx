@@ -1,4 +1,3 @@
-import { CollapsibleSubsection } from "../../../../../components/ui/CollapsibleSubsection"
 import { ColorInput } from "../../../../../components/ui/ColorInput"
 import { LABEL_COL } from "../../../../../components/ui/LabeledField"
 import { NumberInput } from "../../../../../components/ui/NumberInput"
@@ -25,22 +24,19 @@ import { partLineWidth } from "../../../lib/partLegend"
 import { SwatchShapePicker } from "../SwatchShapePicker"
 import { SwatchBreaksRows } from "./LegendBreaksRows"
 import { type SwatchGroupChannel } from "./legendSwatchPlan"
+import { type SwatchEntry } from "./LegendSwatchSection"
 import { PatternFillRows } from "./PatternFillRows"
 import { type LegendPanelModel } from "./useLegendPanelModel"
 
-/** One swatch-drawing legend section's subsection ("Color swatch",
- *  "Brightness · Pattern swatch", "Rug swatch", "Line thickness swatch", …),
- *  keyed by the channel that leads the section — or a mark legend's lead key
- *  (an interval's, a thickness's, a part's section of its own), whose
- *  swatch starts from its mark's own form. Renders nothing when the section
- *  has nothing to choose. */
-export const SwatchSection = ({
-	m,
-	ch,
-}: {
-	m: LegendPanelModel
+/** One swatch-drawing legend section's entry under "Swatch" ("Color",
+ *  "Brightness · Pattern", "Rug", "Line thickness", …), keyed by the channel
+ *  that leads the section — or a mark legend's lead key (an interval's, a
+ *  thickness's, a part's section of its own), whose swatch starts from its
+ *  mark's own form. None when the section has nothing to choose. */
+export const swatchSectionEntry = (
+	m: LegendPanelModel,
 	ch: Exclude<SwatchShapeChannel, "shape">
-}) => {
+): SwatchEntry | null => {
 	const {
 		merged,
 		update,
@@ -135,9 +131,8 @@ export const SwatchSection = ({
 		!breaksHere
 	)
 		return null
-	// Each swatch-drawing legend section gets its OWN collapsible
-	// subsection, titled by the channels it represents — matching
-	// the standalone "Shape swatch" / "Size swatch" subsections.
+	// Each swatch-drawing legend section gets its OWN entry, titled by the
+	// channels it represents — matching the Shape and Size entries.
 	const sectionName = mark
 		? mark.names.map(legendNameOf).join(" · ")
 		: ch === "rug"
@@ -154,12 +149,12 @@ export const SwatchSection = ({
 			? groupChanged("swatch:rug")
 			: members.some((m) => groupChanged(`swatch:${m}`)) ||
 				(breaksHere && breaksSet(sectionField))
-	return (
-		<CollapsibleSubsection
-			key={ch}
-			title={`${sectionName} swatch`}
-			changed={sectionChanged}
-		>
+	return {
+		key: ch,
+		title: sectionName,
+		changed: sectionChanged,
+		legendKeys: [ch, ...swatchMembers],
+		body: (
 		<div className="flex flex-col gap-1 text-sm">
 			{controls.shape && (
 				<div className="flex items-start gap-2">
@@ -331,6 +326,6 @@ export const SwatchSection = ({
 				<SwatchBreaksRows m={m} field={sectionField} countLabel="Swatches" />
 			)}
 		</div>
-		</CollapsibleSubsection>
-	)
+		),
+	}
 }

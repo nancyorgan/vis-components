@@ -18,12 +18,13 @@ const buildDataset = (): Dataset =>
 		filename: "scores.csv",
 		fields: [
 			{ name: "Tier", inferredType: "categorical" },
+			{ name: "Kind", inferredType: "categorical" },
 			{ name: "Score", inferredType: "quantitative" },
 		],
 		rows: [
-			{ Tier: "A", Score: "0" },
-			{ Tier: "B", Score: "7" },
-			{ Tier: "C", Score: "14" },
+			{ Tier: "A", Kind: "x", Score: "0" },
+			{ Tier: "B", Kind: "y", Score: "7" },
+			{ Tier: "C", Kind: "x", Score: "14" },
 		],
 	})
 
@@ -68,12 +69,41 @@ const mount = (
 		}
 		throw new Error("no reset link beside the control")
 	}
-	return { ...utils, cfg, input, openSection, resetBeside }
+	/** The sub-headings inside the open "Swatch" subsection, in order
+	 *  (untitled entries are the swatch shape pickers' own disclosures). */
+	const swatchHeadings = (): string[] => {
+		const swatch = utils.getByText("Swatch").closest(".vc-jump-target") as HTMLElement
+		return [...swatch.querySelectorAll("button[aria-expanded]")]
+			.slice(1)
+			.map((b) => b.textContent?.trim() ?? "")
+			.filter((t) => t !== "")
+	}
+	return { ...utils, cfg, input, openSection, resetBeside, swatchHeadings }
 }
 
 describe("LegendPanel — swatch subsections", () => {
-	it("a categorical Color legend gets a Color swatch subsection; size is sparse against the theme", () => {
-		const { input, cfg, resetBeside } = mount({ hue: { field: "Tier" } }, "Color swatch")
+	it("one legend: Swatch opens straight onto its rows, with no sub-heading", () => {
+		const { input, swatchHeadings } = mount({ hue: { field: "Tier" } }, "Swatch")
+		expect(swatchHeadings()).toEqual([])
+		expect(input("Swatch size")).toBeTruthy()
+	})
+
+	it("several legends: one sub-heading each under Swatch, in the legends' order", () => {
+		const mapped = { hue: { field: "Tier" }, pattern: { field: "Kind" } }
+		const { swatchHeadings, queryByLabelText, openSection, input, unmount } = mount(mapped, "Swatch")
+		expect(swatchHeadings()).toEqual(["Color", "Pattern"])
+		// Closed until opened, as Box's per-legend sub-headings are.
+		expect(queryByLabelText("Swatch size")).toBeNull()
+		openSection("Pattern")
+		expect(input("Swatch size")).toBeTruthy()
+		unmount()
+		// The "Legends shown" arrows' order is the sub-headings' order too.
+		const moved = mount(mapped, "Swatch", { order: ["pattern", "hue"] })
+		expect(moved.swatchHeadings()).toEqual(["Pattern", "Color"])
+	})
+
+	it("a categorical Color legend gets the Color swatch rows; size is sparse against the theme", () => {
+		const { input, cfg, resetBeside } = mount({ hue: { field: "Tier" } }, "Swatch")
 		const themeSize = Number(input("Swatch size").value)
 		fireEvent.change(input("Swatch size"), { target: { value: String(themeSize + 4) } })
 		expect(cfg()?.swatchSizes?.hue).toBe(themeSize + 4)
@@ -82,7 +112,7 @@ describe("LegendPanel — swatch subsections", () => {
 	})
 
 	it("Outline thickness on a Color swatch stores per section and resets", () => {
-		const { input, resetBeside } = mount({ hue: { field: "Tier" } }, "Color swatch")
+		const { input, resetBeside } = mount({ hue: { field: "Tier" } }, "Swatch")
 		const auto = input("Outline thickness").value
 		fireEvent.change(input("Outline thickness"), { target: { value: "3" } })
 		expect(input("Outline thickness").value).toBe("3")
@@ -90,19 +120,18 @@ describe("LegendPanel — swatch subsections", () => {
 		expect(input("Outline thickness").value).toBe(auto)
 	})
 
-	it("channels sharing a variable fold into one subsection named for both", () => {
-		const { queryByText } = mount(
-			{ hue: { field: "Tier" }, pattern: { field: "Tier" } },
-			null
+	it("channels sharing a variable fold into one sub-heading named for both", () => {
+		const { swatchHeadings } = mount(
+			{ hue: { field: "Tier" }, pattern: { field: "Tier" }, shape: { field: "Kind" } },
+			"Swatch"
 		)
-		expect(queryByText("Color · Pattern swatch")).toBeTruthy()
-		expect(queryByText("Pattern swatch")).toBeNull()
+		expect(swatchHeadings()).toEqual(["Color · Pattern", "Shape"])
 	})
 
 	it("a standalone Pattern legend offers the tile Background and Pattern color, each resettable", () => {
 		const { getByText, cfg, getAllByText, resetBeside } = mount(
 			{ pattern: { field: "Tier" } },
-			"Pattern swatch",
+			"Swatch",
 			{ patternLegendBgColor: "#123456", patternLegendInkColor: "#654321" }
 		)
 		expect(getByText("Background")).toBeTruthy()
@@ -115,10 +144,10 @@ describe("LegendPanel — swatch subsections", () => {
 		expect(getAllByText("Background")).toHaveLength(1)
 	})
 
-	it("a quantitative Size legend gets a Size swatch subsection with its outline and break rows", () => {
+	it("a quantitative Size legend gets the Size swatch rows with its outline and break rows", () => {
 		const { input, getByText, cfg, resetBeside } = mount(
 			{ area: { field: "Score" } },
-			"Size swatch",
+			"Swatch",
 			// Size starts hidden in some chart modes; show it explicitly.
 			{ hidden: { area: false } }
 		)
@@ -137,16 +166,15 @@ describe("LegendPanel — swatch subsections", () => {
 	it("Length alone is a line swatch: a color, but no shape or outline rows", () => {
 		const { getByText, queryByText, queryByLabelText } = mount(
 			{ length: { field: "Score" } },
-			null
+			"Swatch"
 		)
-		fireEvent.click(getByText("Length swatch"))
 		expect(getByText("Swatch color")).toBeTruthy()
 		expect(queryByText("Swatch shape")).toBeNull()
 		expect(queryByLabelText("Outline thickness")).toBeNull()
 	})
 
-	it("the Shape legend gets its own subsection; outline thickness stores and resets", () => {
-		const { input, cfg, resetBeside } = mount({ shape: { field: "Tier" } }, "Shape swatch")
+	it("the Shape legend gets its own swatch rows; outline thickness stores and resets", () => {
+		const { input, cfg, resetBeside } = mount({ shape: { field: "Tier" } }, "Swatch")
 		expect(input("Outline thickness").value).toBe("1")
 		fireEvent.change(input("Outline thickness"), { target: { value: "2.5" } })
 		expect(cfg()?.shapeLegendStrokeWidth).toBe(2.5)
@@ -156,14 +184,17 @@ describe("LegendPanel — swatch subsections", () => {
 		expect(cfg()?.swatchSizes?.shape).toBe(11)
 	})
 
-	it("Size on the Shape variable folds into one Shape · Size subsection, which drops the swatch size", () => {
-		const { queryByText, getByText, queryByLabelText } = mount(
-			{ shape: { field: "Tier" }, area: { field: "Tier" } },
-			null,
+	it("Size on the Shape variable folds into one Shape · Size sub-heading, which drops the swatch size", () => {
+		const { swatchHeadings, openSection, queryByLabelText } = mount(
+			{ shape: { field: "Tier" }, area: { field: "Tier" }, pattern: { field: "Kind" } },
+			"Swatch",
 			{ hidden: { area: false } }
 		)
-		expect(queryByText("Size swatch")).toBeNull()
-		fireEvent.click(getByText("Shape · Size swatch"))
+		expect(swatchHeadings()).toContain("Shape · Size")
+		expect(swatchHeadings()).not.toContain("Size")
+		openSection("Shape · Size")
+		// The pattern sub-heading is still closed, so any Swatch size row
+		// would be the Shape · Size one.
 		expect(queryByLabelText("Swatch size")).toBeNull()
 	})
 })

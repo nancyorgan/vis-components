@@ -146,7 +146,12 @@ describe("combined or not, each mark legend is offered separately", () => {
 		expect((within(panel).getByLabelText("Color · Line color") as HTMLInputElement).checked).toBe(true)
 		fireEvent.click(within(panel).getByLabelText("Parts of Color · Line color"))
 		expect((within(panel).getByLabelText("Line color") as HTMLInputElement).checked).toBe(true)
-		expect(subsections(panel)).toContain("Color · Line color swatch")
+		// The one legend's swatch rows: Swatch opens straight onto them, with
+		// no sub-heading of its own (and none for the Line color part).
+		fireEvent.click(within(panel).getByText("Swatch"))
+		expect(within(panel).getByText("Swatch shape")).toBeTruthy()
+		for (const name of ["Color", "Line color", "Color · Line color"])
+			expect(subsections(panel)).not.toContain(name)
 		cleanup()
 		const labels = mount("labels", LINE_THROUGH)
 		fireEvent.click(within(labels).getByText("Legend titles"))
@@ -164,7 +169,8 @@ describe("combined or not, each mark legend is offered separately", () => {
 		expect(titles(mount("legend", off))).toEqual(["region", "region"])
 		cleanup()
 		const panel = mount("legendPanel", off)
-		expect(subsections(panel)).toEqual(expect.arrayContaining(["Color swatch", "Line color swatch"]))
+		fireEvent.click(within(panel).getByText("Swatch"))
+		expect(subsections(panel)).toEqual(expect.arrayContaining(["Color", "Line color"]))
 		cleanup()
 		const labels = mount("labels", off)
 		fireEvent.click(within(labels).getByText("Legend titles"))
@@ -189,7 +195,7 @@ describe("the ordinary swatch settings apply", () => {
 	it("a thickness legend: starts as the line, the mark's own form; a square outlines at each level's thickness", () => {
 		const opts = { encodings: LINE, configs: thickness("region", { North: 2, South: 30 }) }
 		const panel = mount("legendPanel", opts)
-		fireEvent.click(within(panel).getByText("Line thickness swatch"))
+		fireEvent.click(within(panel).getByText("Swatch"))
 		const line = within(panel).getByLabelText("Line segment (as the mark)")
 		expect(line.getAttribute("aria-pressed")).toBe("true")
 		fireEvent.click(within(panel).getByLabelText("Square"))
@@ -215,7 +221,8 @@ describe("the ordinary swatch settings apply", () => {
 		cleanup()
 		// The row shows that default as its placeholder, and is unchanged.
 		const panel = mount("legendPanel", opts)
-		fireEvent.click(within(panel).getByText("Line thickness swatch"))
+		fireEvent.click(within(panel).getByText("Swatch"))
+		fireEvent.click(within(panel).getByText("Line thickness"))
 		const row = within(panel).getByLabelText("Swatch color").closest("div")
 		const hex = row?.parentElement?.querySelector("input[type=text]") as HTMLInputElement | null
 		expect(hex?.value).toBe("")
@@ -247,7 +254,7 @@ describe("the ordinary swatch settings apply", () => {
 			dataLabels: { encodings: { value: { field: "value" }, hue: { field: "tier" } } },
 		}
 		const panel = mount("legendPanel", opts)
-		fireEvent.click(within(panel).getByText("Data labels color swatch"))
+		fireEvent.click(within(panel).getByText("Swatch"))
 		expect(within(panel).getByLabelText("Text (as the mark)").getAttribute("aria-pressed")).toBe("true")
 		fireEvent.click(within(panel).getByLabelText("Rectangle"))
 		expect(snap?.get(currentLegendConfigAtom).swatchShapes).toMatchObject({ dataLabelColor: "rect" })

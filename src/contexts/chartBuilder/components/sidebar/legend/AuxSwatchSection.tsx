@@ -1,4 +1,3 @@
-import { CollapsibleSubsection } from "../../../../../components/ui/CollapsibleSubsection"
 import { ColorInput } from "../../../../../components/ui/ColorInput"
 import { LABEL_COL } from "../../../../../components/ui/LabeledField"
 import { NumberInput } from "../../../../../components/ui/NumberInput"
@@ -6,12 +5,13 @@ import { ResetLink } from "../../../../../components/ui/ResetLink"
 import { LEGEND_FRIENDLY_NAME } from "../../../lib/labelsConfig"
 import { SwatchShapePicker } from "../SwatchShapePicker"
 import { SwatchBreaksRows } from "./LegendBreaksRows"
+import { type SwatchEntry } from "./LegendSwatchSection"
 import { type LegendPanelModel } from "./useLegendPanelModel"
 
-/** The shared Length / Angle / Size (and Count / Density opacity) swatch
- *  subsection: the color those swatches paint with, plus the Size glyph's
- *  shape and outline. */
-export const AuxSwatchSection = ({ m }: { m: LegendPanelModel }) => {
+/** The shared Length / Angle / Size (and Count / Density opacity) entry
+ *  under "Swatch": the color those swatches paint with, plus the Size
+ *  glyph's shape and outline. */
+export const auxSwatchEntry = (m: LegendPanelModel): SwatchEntry => {
 	const {
 		merged,
 		update,
@@ -26,13 +26,13 @@ export const AuxSwatchSection = ({ m }: { m: LegendPanelModel }) => {
 		showAuxSwatchStroke,
 		resolvedAuxSwatchStroke,
 	} = m
-	return (
-		<CollapsibleSubsection
-				title={`${auxSwatchHeader} swatch`}
-				changed={
-					groupChanged("auxSwatch") || auxBreakFields.some(breaksSet)
-				}
-			>
+	return {
+		key: "aux",
+		title: auxSwatchHeader,
+		changed: groupChanged("auxSwatch") || auxBreakFields.some(breaksSet),
+		legendKeys: auxSwatchDisplayChannels,
+		body: (
+		<>
 			<div className="flex flex-wrap items-center gap-2">
 				<ColorInput
 					label="Swatch color"
@@ -131,6 +131,7 @@ export const AuxSwatchSection = ({ m }: { m: LegendPanelModel }) => {
 					/>
 				)
 			})}
-		</CollapsibleSubsection>
-	)
+		</>
+		),
+	}
 }

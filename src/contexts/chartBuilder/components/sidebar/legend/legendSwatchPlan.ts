@@ -275,7 +275,7 @@ export const planLegendSwatches = (base: LegendPanelBase) => {
 	]
 	const anyGradientBar = gradientBarKeys.length > 0
 	// The shape channel never emits a swatch-shape section (its glyphs ARE the
-	// encoding) — it gets its own "Shape swatch" subsection below instead.
+	// encoding) — it gets its own Shape entry under Swatch instead.
 	const swatchShapeSections: Exclude<SwatchShapeChannel, "shape">[] = [
 		...(hueRendersSwatches && leadsSwatchSection("hue")
 			? (["hue"] as const)
@@ -351,7 +351,7 @@ export const planLegendSwatches = (base: LegendPanelBase) => {
 	})
 	// "Combine legends with same variables": when on (the default), an aux
 	// channel that shares the SHAPE channel's field folds into a single
-	// "Size · Shape swatch" subsection whose fill / stroke (the shape
+	// "Size · Shape" entry under Swatch whose fill / stroke (the shape
 	// channel's — it wins in the combined glyph) governs the merged swatch.
 	// Those channels drop out of the standalone aux-swatch header so the user
 	// isn't offered a second, no-effect color picker for the same swatch.

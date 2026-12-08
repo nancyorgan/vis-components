@@ -146,7 +146,7 @@ type CombinedGroupLegendProps = ReversibleLegendProps & {
 	 *  when hue shares the section; per-category ink overrides still win. */
 	patternLegendBgColor?: string | null
 	patternLegendInkColor?: string | null
-	/** Shape-swatch fill/stroke from the Legend "Shape swatch" submenu
+	/** Shape-swatch fill/stroke from the Legend panel's Swatch → Shape rows
 	 *  (`shapeLegendFillColor` / `shapeLegendStrokeColor`). Used for the shape
 	 *  glyph fill/stroke when shape shares the combined section and there's NO
 	 *  hue color to inherit — mirroring the standalone `ShapeLegend`. Takes

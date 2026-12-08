@@ -1,12 +1,10 @@
-import { AuxSwatchSection } from "./legend/AuxSwatchSection"
 import { GradientStyleSection } from "./legend/GradientStyleSection"
 import { LabelFormatSection } from "./legend/LabelFormatSection"
 import { LegendBoxSection } from "./legend/LegendBoxSection"
 import { LegendPropertiesSection } from "./legend/LegendPropertiesSection"
 import { LegendsShownSection } from "./legend/LegendsShownSection"
+import { LegendSwatchSection } from "./legend/LegendSwatchSection"
 import { LegendTextSection } from "./legend/LegendTextSection"
-import { ShapeSwatchSection } from "./legend/ShapeSwatchSection"
-import { SwatchSection } from "./legend/SwatchSection"
 import { useLegendPanelModel } from "./legend/useLegendPanelModel"
 
 /** The Legend sidebar panel. Each subsection lives in `./legend/`; this file
@@ -48,21 +46,10 @@ export const LegendPanel = () => {
 				<GradientStyleSection m={m} />
 			)}
 
-			{m.showAuxSwatchColor && <AuxSwatchSection m={m} />}
-
-			{m.swatchShapeSections.map((ch) => (
-				<SwatchSection key={ch} m={m} ch={ch} />
-			))}
-
-			{m.showShapeSwatch && <ShapeSwatchSection m={m} />}
-
-			{/* The mark legends drawn as sections of their own — an
-			 *  interval's, a thickness's, a part's look — each take the
-			 *  same swatch subsection as any legend, starting from the
-			 *  mark's own form. */}
-			{m.markSwatchSections.map((sec) => (
-				<SwatchSection key={sec.key} m={m} ch={sec.key} />
-			))}
+			{/* Swatch — one sub-heading per legend with swatch settings
+			 *  (or that legend's rows straight away when it is the only
+			 *  one), in the legends' order. */}
+			<LegendSwatchSection m={m} />
 		</div>
 	)
 }
