@@ -46,6 +46,7 @@ import { DataPreviewModal } from "./DataPreviewModal"
 import { FolderPickerModal } from "./FolderPickerModal"
 import { KindToggle } from "./KindToggle"
 import { LibraryRailLayout } from "./LibraryRailLayout"
+import { LibraryTabsRow } from "./LibraryTabsRow"
 
 const formatDate = (ts: number): string =>
 	new Date(ts).toLocaleDateString(undefined, {
@@ -378,8 +379,16 @@ export const DataLibrary = () => {
 				)}
 			>
 				<div className="mx-auto max-w-6xl px-4 py-6 pl-10 sm:px-6 sm:py-10 sm:pl-10">
-					<div className="mb-3 flex flex-wrap items-center gap-3">
-						<h1 className="mr-auto text-xl vc-heading">{title}</h1>
+					<h1 className="mb-3 text-xl vc-heading">{title}</h1>
+					<LibraryTabsRow tabs={<KindToggle kind="data" onChange={setKind} />}>
+						<SearchInput
+							value={query}
+							onChange={(e) => setQuery(e.target.value)}
+							placeholder="Search data sets…"
+							aria-label="Search data sets"
+							className="w-full sm:w-64"
+						/>
+						{/* Far right, where the other tabs keep Grid | Table. */}
 						<UploadDatasetButton
 							folders={ownFolders}
 							// Starts on the folder being looked at, when it is one of
@@ -392,17 +401,7 @@ export const DataLibrary = () => {
 							listed={datasets}
 							onNotices={setUploadNotices}
 						/>
-						<SearchInput
-							value={query}
-							onChange={(e) => setQuery(e.target.value)}
-							placeholder="Search data sets…"
-							aria-label="Search data sets"
-							className="w-full sm:w-64"
-						/>
-					</div>
-					<div className="mb-6 flex flex-wrap items-end gap-3 border-b border-stone-200 dark:border-stone-700">
-						<KindToggle kind="data" onChange={setKind} />
-					</div>
+					</LibraryTabsRow>
 					{uploadNotices.length > 0 && (
 						<div className="mb-4 flex items-start gap-3" role="status">
 							<div className="flex flex-1 flex-col gap-1">

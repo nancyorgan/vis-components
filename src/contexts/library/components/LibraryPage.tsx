@@ -53,6 +53,7 @@ import { FolderTree } from "./FolderTree"
 import { DataLibrary } from "./DataLibrary"
 import { KindToggle } from "./KindToggle"
 import { LibraryRailLayout } from "./LibraryRailLayout"
+import { LibraryTabsRow } from "./LibraryTabsRow"
 import { MoveToFolderButton } from "./MoveToFolderButton"
 import { OpenVisualLink, TemplateChip } from "./OpenVisualLink"
 import {
@@ -425,10 +426,24 @@ const VisualsLibrary = () => {
 				 *  (the divider when open, the page edge when collapsed), so the
 				 *  title keeps clear of it. */}
 				<div className="mx-auto max-w-6xl px-4 py-6 pl-10 sm:px-6 sm:py-10 sm:pl-10">
-					<div className="mb-3 flex flex-wrap items-center gap-3">
-						<h1 className="mr-auto text-xl vc-heading">
-							{selectedFolderName}
-						</h1>
+					<h1 className="mb-3 text-xl vc-heading">{selectedFolderName}</h1>
+					<LibraryTabsRow tabs={<KindToggle kind={kind} onChange={setKind} />}>
+						{(missingPreviewCount > 0 || backfillProgress !== null) && (
+							<Button
+								compact
+								disabled={backfillProgress !== null}
+								onClick={onRegeneratePreviews}
+							>
+								{backfillProgress
+									? `Regenerating ${Math.min(
+											backfillProgress.done + 1,
+											backfillProgress.total
+										)}/${backfillProgress.total}…`
+									: `Regenerate ${missingPreviewCount} preview${
+											missingPreviewCount === 1 ? "" : "s"
+										}`}
+							</Button>
+						)}
 						<SearchInput
 							value={query}
 							onChange={(e) => setQuery(e.target.value)}
@@ -450,29 +465,8 @@ const VisualsLibrary = () => {
 								</option>
 							))}
 						</Select>
-					</div>
-					{/* The tabs' underline lies over this row's hairline. */}
-					<div className="mb-6 flex flex-wrap items-end gap-3 border-b border-stone-200 dark:border-stone-700">
-						<KindToggle kind={kind} onChange={setKind} />
-						{(missingPreviewCount > 0 || backfillProgress !== null) && (
-							<Button
-								compact
-								className="mb-1.5"
-								disabled={backfillProgress !== null}
-								onClick={onRegeneratePreviews}
-							>
-								{backfillProgress
-									? `Regenerating ${Math.min(
-											backfillProgress.done + 1,
-											backfillProgress.total
-										)}/${backfillProgress.total}…`
-									: `Regenerate ${missingPreviewCount} preview${
-											missingPreviewCount === 1 ? "" : "s"
-										}`}
-							</Button>
-						)}
 						<ViewToggle view={view} onChange={setView} />
-					</div>
+					</LibraryTabsRow>
 					{backfillNote && (
 						<p className="mb-4 text-sm vc-muted">
 							{backfillNote}
@@ -753,7 +747,7 @@ const ViewToggle = ({
 		role="radiogroup"
 		aria-label="Library view"
 		data-tip="library-view"
-		className="mb-1.5 flex gap-0.5 rounded-control bg-stone-100 p-0.5 dark:bg-stone-800"
+		className="flex gap-0.5 rounded-control bg-stone-100 p-0.5 dark:bg-stone-800"
 	>
 		{VIEW_OPTIONS.map((o) => {
 			const active = view === o.key

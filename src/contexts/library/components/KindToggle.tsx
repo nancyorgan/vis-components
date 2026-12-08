@@ -10,7 +10,7 @@ export const KindToggle = ({
 	onChange: (next: LibraryKind | undefined) => void
 }) => (
 	<UnderlineTabs
-		// Pushes whatever shares the row (Grid / Table) to the right edge.
+		// Pushes the tab's controls (search, filter, Grid / Table) to the right.
 		className="mr-auto"
 		ariaLabel="Show visualizations, templates, or data sets"
 		tipAnchor="library-kind"
