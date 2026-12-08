@@ -28,7 +28,7 @@ import { VisualThumbnail } from "./VisualThumbnail"
 
 const LINK = "underline hover:text-stone-900 dark:hover:text-white"
 
-/** A quiet action that shows a word — the preview's Download CSV and More,
+/** A quiet action that shows a word — the preview's More,
  *  the "+N more" here: brand-purple text, no fill. The one filled button in
  *  the preview's header is New visualization. */
 export const TEXT_ACTION =

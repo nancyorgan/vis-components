@@ -448,8 +448,8 @@ whole content match an existing data set is reused without a question,
 as before; the offer below covers every other copy.) The bound data set's name
 in the summary line is a click-to-edit rename control (a pencil
 appears on hover; `components/DatasetNameEditor.tsx`), and so is the
-name heading the Data tab's preview (§2.4a), whose More → Rename… opens
-the same box (neither for a stock data set): Enter
+name heading the Data tab's preview (§2.4a), where the pencil always
+shows beside the name (neither for a stock data set): Enter
 or blur commits, Escape or an emptied box cancels (in the preview the
 Escape stops at the box, so the dialog stays open), and a colliding
 draft shows the same warning inline without blocking. The rename
@@ -1491,11 +1491,9 @@ finding a visual that happens to use it.
   section, §2.1 "Data set names") — except a stock data set's, which is
   the app's and stays plain text — and the dialog's accessible name is
   the name alone. Beside it, muted, the version shown's facts: "1,204
-  rows × 6 columns · 88 KB". Then the actions: **Download CSV** (the
-  version shown, once its rows have loaded, named as "download data"
-  names it, §2.1) and **More** as quiet text buttons — brand-purple
-  text, no fill (`TEXT_ACTION`, `VersionUsage.tsx`) — with **New
-  visualization** the one filled button, and the close ×. Narrow, the
+  rows × 6 columns · 88 KB". Then the actions: **New visualization**, the one filled
+  button; **More**, a quiet text button — brand-purple text, no fill
+  (`TEXT_ACTION`, `VersionUsage.tsx`); and the close ×. Narrow, the
   header wraps: the name, facts and × on the first line, the actions on
   the next.
   **New visualization** is a split button in the app header's look. Its
@@ -1521,27 +1519,28 @@ finding a visual that happens to use it.
   picker (the header's doesn't either). While one of the two is up
   Escape closes that dialog only.
   **More** drops a menu in the split-button menus' look (`menuStyles`,
-  `useSplitMenu`; Escape closes the menu, not the dialog): **Rename…**,
-  which opens the same rename box as the name, then, after a hairline,
-  the destructive items in the danger color — **Delete this version…**,
+  `useSplitMenu`; Escape closes the menu, not the dialog): **Download CSV** (the
+  version shown, named as "download data" names it, §2.1; disabled with
+  "Still loading the data." until its rows have loaded, or "The data
+  couldn't be loaded."), then, after a hairline, the destructive items
+  in the danger color — **Delete this version…**,
   **Delete unused versions (3)…** or **Delete all but the latest…**
   ("Deleting stored versions", below) and **Move data set to trash**
   (the Data trash, below). An item that can't run now stays listed,
   disabled (`aria-disabled`, still focusable so its reason can be read),
   its title dimmed and the reason as a second line under it. An item
-  that never applies isn't listed: no Rename… for a stock data set, no
-  version deletes for a data set with one version.
+  that never applies isn't listed: no version deletes for a data set
+  with one version. Renaming is not in the menu: the name itself is the
+  rename control, with its pencil beside it.
   Under the header, in one row when any of them applies: **Version**, a
   picker of the data set's versions, newest first ("v2 · from “budget”
   · latest": number, what made it, `describeVersionOrigin`, else the
   file name, and "latest" last — `lib/versionLabel.ts`, as the rail and
-  the library picker write a version), when it has more than one;
-  **Folder**, a
-  picker of "Not in a folder" and the user's data folders in tree order,
-  indented by depth, which files the data set at once — shown when the
-  user has a data folder and the data set isn't on the stock shelf; and
+  the library picker write a version), when it has more than one; and
   "Made from <name>" for a data set forked from another in the past, the
-  name opening that one's preview. Then who uses the version shown
+  name opening that one's preview. The window has no folder picker: a
+  data set is filed from the Data tab (Move…, or a drag onto a folder).
+  Then who uses the version shown
   (below), then the grid.
   The body is the Edit-data grid (§2.1) on the version shown, so it
   scrolls, sorts and filters, and a changed cell saves a new version of
@@ -1710,8 +1709,7 @@ finding a visual that happens to use it.
   it (Move then counts the rest: "Move 2…", and says beside it in muted
   text "1 stock data set stays on its shelf." / "2 stock data sets stay on
   their shelf."; when every checked data set is a stock one, Move is off
-  with the same line), and the preview offers no folder
-  picker for it — so sorting one's own data never empties the shelf.
+  with the same line) — so sorting one's own data never empties the shelf.
 - **Versions in the rail.** A data set with more than one version lists
   them under it ("v1 · sales.csv", "v2 · edited by hand",
   "v3 · from “Survey 2025”" — the origin from `describeVersionOrigin`,

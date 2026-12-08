@@ -1,11 +1,12 @@
-import { forwardRef, useId, useImperativeHandle, useState } from "react"
+import { useId, useState } from "react"
 import { useAtomValue, useSetAtom } from "jotai"
 import { withFreshContentHash } from "../lib/datasetDedupe"
 import { nameCollides } from "../lib/nameUniqueness"
 import { datasetIndexAtom, mutateDatasetBodyAtom } from "../store/atoms"
 
-/** Click-to-edit rename control for a data set — the same hover-pencil
- *  affordance the Fields panel gives a column. Enter/blur commits, Escape
+/** Click-to-edit rename control for a data set — the same pencil
+ *  affordance the Fields panel gives a column (shown on hover; always
+ *  shown beside the name in the preview's header, `heading`). Enter/blur commits, Escape
  *  cancels, and an emptied box cancels too (a data set always has a name).
  *  Same-named data sets are allowed — the id is the identity — so a name
  *  another data set already carries only warns while typing. The rename
@@ -18,21 +19,19 @@ import { datasetIndexAtom, mutateDatasetBodyAtom } from "../store/atoms"
  *
  *  Used by the editor's Upload data panel (the bound data set) and by the
  *  Data tab's preview, where it is the name in the preview's own header
- *  (`heading`: the heading ink, and no extra height in that header's row).
+ *  (`heading`: the heading ink, the pencil always shown, and no extra
+ *  height in that header's row).
  *  Escape stops at the box, so it cancels the rename without closing a
- *  dialog around it. A ref
- *  (`DatasetNameEditorHandle`) opens the box from elsewhere — the preview's
- *  More menu → Rename…. */
-export type DatasetNameEditorHandle = { startEditing: () => void }
-
-export const DatasetNameEditor = forwardRef<
-	DatasetNameEditorHandle,
-	{
-		id: string
-		name: string
-		heading?: boolean
-	}
->(function DatasetNameEditor({ id, name, heading = false }, ref) {
+ *  dialog around it. */
+export const DatasetNameEditor = ({
+	id,
+	name,
+	heading = false,
+}: {
+	id: string
+	name: string
+	heading?: boolean
+}) => {
 	const mutateDatasetBody = useSetAtom(mutateDatasetBodyAtom)
 	const datasetIndex = useAtomValue(datasetIndexAtom)
 	const [editing, setEditing] = useState(false)
@@ -48,7 +47,6 @@ export const DatasetNameEditor = forwardRef<
 		setError(null)
 		setEditing(true)
 	}
-	useImperativeHandle(ref, () => ({ startEditing }))
 
 	const cancel = () => {
 		setDraft(name)
@@ -93,7 +91,9 @@ export const DatasetNameEditor = forwardRef<
 					width={11}
 					height={11}
 					aria-hidden
-					className="flex-shrink-0 opacity-0 group-hover:opacity-100 vc-muted"
+					className={`flex-shrink-0 vc-muted ${
+						heading ? "" : "opacity-0 group-hover:opacity-100"
+					}`}
 				>
 					<path
 						d="M11.7 1.6l2.7 2.7-9.2 9.2-3.4.7.7-3.4 9.2-9.2z"
@@ -141,4 +141,4 @@ export const DatasetNameEditor = forwardRef<
 			</div>
 		</div>
 	)
-})
+}

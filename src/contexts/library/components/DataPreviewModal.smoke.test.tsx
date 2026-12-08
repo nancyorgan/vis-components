@@ -41,10 +41,10 @@ vi.mock("../../chartBuilder/components/drawer/EditDataModal", () => ({
 	EditDataBody: () => <div role="grid" />,
 }))
 
-/** The Data tab's preview: its header (name, facts, Download CSV, New
+/** The Data tab's preview: its header (name, facts, New
  *  visualization, More, close), the More menu and its disabled reasons; the
- *  data set's name renames it (the editor's own control and rules) from the
- *  header or More → Rename…, except a stock data set's; the version picker
+ *  data set's name renames it (the editor's own control and rules, a pencil
+ *  beside it) from the header, except a stock data set's; the version picker
  *  names a version copied from another data set. */
 
 const STOCK_FOLDER = "fl-stock-test"
@@ -205,25 +205,14 @@ describe("renaming a data set from the Data tab's preview", () => {
 		})
 		expect(within(dialog).queryByRole("button", { name: /rename data set/i })).toBeNull()
 		expect(within(dialog).getByText("sales")).toBeTruthy()
-		// Nor in the menu.
-		fireEvent.click(within(dialog).getByRole("button", { name: "More" }))
-		expect(within(dialog).queryByRole("menuitem", { name: "Rename…" })).toBeNull()
-		// As for the folder picker: a stock data set stays where it is.
-		expect(within(dialog).queryByRole("combobox", { name: "Folder" })).toBeNull()
 	})
 
-	it("More → Rename… opens the same box", async () => {
+	it("shows the pencil beside the name without a hover, and More has no Rename…", () => {
 		const dialog = mount()
+		const name = within(dialog).getByRole("button", { name: /rename data set/i })
+		expect(name.querySelector("svg")!.getAttribute("class")).not.toContain("opacity-0")
 		fireEvent.click(within(dialog).getByRole("button", { name: "More" }))
-		fireEvent.click(within(dialog).getByRole("menuitem", { name: "Rename…" }))
-		expect(within(dialog).queryByRole("menu")).toBeNull()
-		const input = within(dialog).getByLabelText("New data set name") as HTMLInputElement
-		expect(input.value).toBe("sales")
-		fireEvent.change(input, { target: { value: "Sales by city" } })
-		fireEvent.keyDown(input, { key: "Enter" })
-		await waitFor(() =>
-			expect(store!.get(loadedDatasetsAtom).ds!.name).toBe("Sales by city")
-		)
+		expect(within(dialog).queryByRole("menuitem", { name: "Rename…" })).toBeNull()
 	})
 })
 
@@ -241,16 +230,14 @@ describe("the preview's header and More menu", () => {
 		// The dialog is named for the data set (no title bar of its own).
 		expect(screen.getByRole("dialog", { name: "sales" })).toBe(dialog)
 		expect(dialog.textContent).toContain("1 rows × 2 columns")
-		expect(within(dialog).getByRole("button", { name: "Download CSV" })).toBeTruthy()
+		// Download CSV lives in the More menu.
+		expect(within(dialog).queryByRole("button", { name: "Download CSV" })).toBeNull()
 		expect(within(dialog).getByRole("button", { name: "New visualization" })).toBeTruthy()
 		const more = within(dialog).getByRole("button", { name: "More" })
 		expect(more.getAttribute("aria-haspopup")).toBe("menu")
 		expect(more.getAttribute("aria-expanded")).toBe("false")
 		// The quiet ones aren't filled buttons; New visualization is.
 		expect(more.className).not.toContain("bg-brand-text-aa")
-		expect(
-			within(dialog).getByRole("button", { name: "Download CSV" }).className
-		).not.toContain("bg-brand-text-aa")
 		expect(
 			within(dialog).getByRole("button", { name: "New visualization" }).className
 		).toContain("bg-brand-text-aa")
@@ -264,11 +251,11 @@ describe("the preview's header and More menu", () => {
 		expect(onClose).toHaveBeenCalled()
 	})
 
-	it("lists Rename… apart from the destructive items, which read in the danger color", () => {
+	it("lists Download CSV apart from the destructive items, which read in the danger color", () => {
 		const dialog = mount({ datasets: [sales([version("v1"), version("v2")])] })
 		const items = within(menu(dialog)).getAllByRole("menuitem")
 		expect(items.map((i) => i.firstElementChild!.textContent)).toEqual([
-			"Rename…",
+			"Download CSV",
 			"Delete this version…",
 			"Delete all but the latest…",
 			"Move data set to trash",
@@ -358,7 +345,7 @@ describe("the preview's header and More menu", () => {
 		expect(store!.get(dataFoldersAtom).some((f) => f.datasetIds?.includes("ds"))).toBe(true)
 	})
 
-	it("labels the version and folder pickers", () => {
+	it("labels the version picker, and offers no folder picker", () => {
 		const dialog = mount({
 			datasets: [sales([version("v1"), version("v2")])],
 			setup: (s) =>
@@ -369,9 +356,8 @@ describe("the preview's header and More menu", () => {
 		const versionPicker = within(dialog).getByLabelText("Version")
 		expect(versionPicker.tagName).toBe("SELECT")
 		expect(within(dialog).getByText("Version").tagName).toBe("LABEL")
-		const folderPicker = within(dialog).getByLabelText("Folder") as HTMLSelectElement
-		expect(folderPicker.value).toBe("")
-		expect(within(dialog).getByText("Folder").tagName).toBe("LABEL")
+		// Filing a data set is the Data tab's job (Move…, drag onto a folder).
+		expect(within(dialog).queryByLabelText("Folder")).toBeNull()
 	})
 
 	it("a single-version data set has no version picker", () => {

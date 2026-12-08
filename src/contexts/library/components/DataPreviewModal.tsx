@@ -1,6 +1,6 @@
-import { useEffect, useId, useMemo, useRef, useState } from "react"
+import { useEffect, useId, useMemo, useState } from "react"
 import { Link, useNavigate } from "@tanstack/react-router"
-import { useAtom, useAtomValue } from "jotai"
+import { useAtomValue } from "jotai"
 import { Button } from "../../../components/ui/Button"
 import { DisclosureChevron } from "../../../components/ui/Chevron"
 import { GatedMenuItem, NO_TEMPLATES_REASON } from "../../../components/ui/GatedMenuItem"
@@ -19,10 +19,7 @@ import { Modal } from "../../../components/ui/Modal"
 import { Select } from "../../../components/ui/Select"
 import { useSplitMenu } from "../../../components/ui/useSplitMenu"
 import { combine as c } from "../../../lib/cls"
-import {
-	DatasetNameEditor,
-	type DatasetNameEditorHandle,
-} from "../../chartBuilder/components/DatasetNameEditor"
+import { DatasetNameEditor } from "../../chartBuilder/components/DatasetNameEditor"
 import { EditDataBody } from "../../chartBuilder/components/drawer/EditDataModal"
 import { downloadDatasetCsv } from "../../chartBuilder/lib/downloadDataset"
 import { gridFromView } from "../../chartBuilder/lib/editGrid"
@@ -39,7 +36,6 @@ import type { DatasetMeta, DatasetView, Visual } from "../../chartBuilder/lib/ty
 import { versionLabel } from "../../chartBuilder/lib/versionLabel"
 import { isTemplate, isTrashed } from "../../chartBuilder/lib/visualTrash"
 import {
-	dataFoldersAtom,
 	datasetIndexAtom,
 	liveVisualsAtom,
 	loadedDatasetsAtom,
@@ -48,12 +44,9 @@ import {
 import {
 	folderByDataset,
 	formatBytes,
-	moveDatasetsToFolder,
 	sourceIds,
 } from "../lib/dataLineage"
-import { folderTreeOrder } from "../lib/folderOrder"
 import { isStockDataFolder } from "../lib/stockDataFolder"
-import { isDataTrashFolder } from "../lib/dataTrash"
 import { editorDraftDatasetId } from "../lib/editorDraftUse"
 import { useMoveDatasetsToTrash } from "../hooks/useDatasetActions"
 import { useDataFoldersView, useDatasetUseCounts } from "../hooks/useDataFoldersView"
@@ -75,16 +68,16 @@ import {
  *  Laid out to stay quiet until asked:
  *   - the header: the name (click to rename — `DatasetNameEditor`, as in the
  *     editor's Upload data panel — except a stock data set's, which is the
- *     app's) with its size beside it; Download CSV, New visualization (the
+ *     app's) with its size beside it; New visualization (the
  *     one filled button — a split button whose arrow offers "Combine with
  *     a template": the template picker, then the header's name-and-folder
  *     step, each laid over this window),
- *     More, and close. More holds Rename… and the
+ *     More, and close. More holds Download CSV and, after a hairline, the
  *     destructive actions — deleting versions nothing holds
  *     (`VersionUsage`), and Move data set to trash once nothing draws from
  *     it — each disabled with its reason when it can't run;
  *   - a delete's question, under the header;
- *   - the version shown, the folder and what the data set was made from,
+ *   - the version shown and what the data set was made from,
  *     then who uses the version (thumbnail cards);
  *   - the grid, whose Undo / Redo, change summary and Save appear with the
  *     first change (`quietUntilEdited`). */
@@ -430,10 +423,6 @@ const DataPreview = ({
 	const datasets = useAtomValue(datasetIndexAtom)
 	const visuals = useAtomValue(visualsAtom)
 	const editorDraft = useAtomValue(editorDraftRefAtom)
-	// The picker offers the user's folders; the stock shelf is where a stock
-	// data set sits until it is filed in one of them.
-	const [storedFolders, setFolders] = useAtom(dataFoldersAtom)
-	const folders = storedFolders.filter((f) => !isDataTrashFolder(f))
 	const onStockShelf = useOnStockShelf(meta.id)
 	const [pickedVersionId, setVersionId] = useState(
 		initialVersionId ?? meta.latestVersionId
@@ -450,6 +439,13 @@ const DataPreview = ({
 		? pickedVersionId
 		: meta.latestVersionId
 	const { view, failed } = useVersionView(meta, versionId)
+	// While another version's rows load, the grid already on screen stays
+	// (held still, not editable) instead of collapsing to "Loading data…"
+	// and springing back, which made the whole window jump.
+	const [lastView, setLastView] = useState(view)
+	if (view && view !== lastView) setLastView(view)
+	const shownView = view ?? (failed ? undefined : lastView)
+	const stale = shownView !== undefined && view === undefined
 
 	const version = meta.versions.find((v) => v.id === versionId)
 	// A version copied from another data set reads `from “<its name>”`, as
@@ -460,7 +456,6 @@ const DataPreview = ({
 		[datasets, meta.id]
 	)
 	const source = sourceId ? datasets[sourceId] : undefined
-	const folderId = folderByDataset(folders).get(meta.id)?.id ?? null
 	// Who holds each version — named for the version shown — and what may be
 	// deleted for good (`lib/versionUsage.ts`).
 	const { usage, ready: usageReady } = useDatasetVersionUsage(meta)
@@ -485,9 +480,7 @@ const DataPreview = ({
 		usage,
 		ready: usageReady,
 	})
-	const nameEditor = useRef<DatasetNameEditorHandle>(null)
 	const versionSelectId = useId()
-	const folderSelectId = useId()
 	// "New visualization" starts on the version shown, with or without a
 	// template: the data set and that version ride the route
 	// (`newVisualSearch`, which leaves the version off when a new visual
@@ -534,18 +527,20 @@ const DataPreview = ({
 	}
 
 	const menuGroups: MoreMenuEntry[][] = [
-		// A stock data set keeps its name.
-		onStockShelf
-			? []
-			: [
-					{
-						key: "rename",
-						label: "Rename…",
-						reason: null,
-						danger: false,
-						onSelect: () => nameEditor.current?.startEditing(),
-					},
-				],
+		[
+			{
+				key: "download",
+				label: "Download CSV",
+				reason: view ? null : failed ? "The data couldn't be loaded." : "Still loading the data.",
+				danger: false,
+				onSelect: () => {
+					if (!view) return
+					void downloadDatasetCsv(view, {
+						imported: version?.editedFrom === undefined,
+					})
+				},
+			},
+		],
 		[
 			...cleanup.actions.map((a) => ({ ...a, danger: true })),
 			// Only a data set no visualization draws from can be trashed.
@@ -561,7 +556,6 @@ const DataPreview = ({
 
 	const showVersionPicker = meta.versions.length > 1
 	// A stock data set stays on its shelf: nothing to pick.
-	const showFolderPicker = folders.length > 0 && !onStockShelf
 
 	return (
 		<div className="flex min-w-0 flex-col gap-3">
@@ -575,30 +569,12 @@ const DataPreview = ({
 						{onStockShelf ? (
 							<span className="font-medium vc-heading">{meta.name}</span>
 						) : (
-							<DatasetNameEditor
-								ref={nameEditor}
-								id={meta.id}
-								name={meta.name}
-								heading
-							/>
+							<DatasetNameEditor id={meta.id} name={meta.name} heading />
 						)}
 					</div>
 					{facts.length > 0 && <span className="vc-muted">{facts.join(" · ")}</span>}
 				</div>
 				<div className="order-3 ml-auto flex flex-wrap items-center justify-end gap-2 sm:order-2">
-					{view && (
-						<button
-							type="button"
-							className={TEXT_ACTION}
-							onClick={() =>
-								void downloadDatasetCsv(view, {
-									imported: version?.editedFrom === undefined,
-								})
-							}
-						>
-							Download CSV
-						</button>
-					)}
 					<NewVisualizationButton
 						search={startSearch}
 						hasTemplates={hasTemplates}
@@ -650,7 +626,7 @@ const DataPreview = ({
 				onConfirm={onTemplateStart}
 			/>
 			<VersionCleanupNotice cleanup={cleanup} />
-			{(showVersionPicker || showFolderPicker || source) && (
+			{(showVersionPicker || source) && (
 				<div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm">
 					{showVersionPicker && (
 						<div className="flex max-w-full min-w-0 items-center gap-2">
@@ -678,31 +654,6 @@ const DataPreview = ({
 							</Select>
 						</div>
 					)}
-					{showFolderPicker && (
-						<div className="flex max-w-full min-w-0 items-center gap-2">
-							<label htmlFor={folderSelectId} className="shrink-0 vc-text">
-								Folder
-							</label>
-							<Select
-								id={folderSelectId}
-								value={folderId ?? ""}
-								onChange={(e) =>
-									void setFolders((prev) =>
-										moveDatasetsToFolder(prev, [meta.id], e.target.value || null)
-									)
-								}
-								className="w-48"
-							>
-								<option value="">Not in a folder</option>
-								{folderTreeOrder(folders).map(({ folder, depth }) => (
-									<option key={folder.id} value={folder.id}>
-										{"  ".repeat(depth)}
-										{folder.name}
-									</option>
-								))}
-							</Select>
-						</div>
-					)}
 					{source && (
 						<span className="vc-muted">
 							Made from{" "}
@@ -718,8 +669,20 @@ const DataPreview = ({
 				</div>
 			)}
 			<VersionUsageLines usage={usage} versionId={versionId} ready={usageReady} />
-			{view ? (
-				<PreviewGrid key={view.versionId} view={view} onClose={onClose} />
+			{shownView ? (
+				<div
+					className="contents"
+					aria-busy={stale}
+					ref={(el) => {
+						el?.toggleAttribute("inert", stale)
+					}}
+				>
+					<PreviewGrid
+						key={shownView.versionId}
+						view={shownView}
+						onClose={onClose}
+					/>
+				</div>
 			) : (
 				<div className="py-16 text-center text-sm vc-muted">
 					{failed
