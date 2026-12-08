@@ -130,6 +130,67 @@ describe("LegendPanel — Legends shown", () => {
 		expect(cfg()?.order).toBeUndefined()
 	})
 
+	it("lists a combined legend as one row whose box shows or hides the whole legend", () => {
+		const { getByLabelText, queryByLabelText, cfg } = mount(
+			{ hue: { field: "Tier" }, shape: { field: "Tier" } },
+			"Legends shown"
+		)
+		const row = getByLabelText("Color · Shape") as HTMLInputElement
+		expect(row.checked).toBe(true)
+		expect(queryByLabelText("Color")).toBeNull()
+		expect(queryByLabelText("Shape")).toBeNull()
+		fireEvent.click(row)
+		expect(cfg()?.hidden).toMatchObject({ hue: true, shape: true })
+		fireEvent.click(getByLabelText("Color · Shape"))
+		expect(cfg()?.hidden?.hue).toBeUndefined()
+		expect(cfg()?.hidden?.shape).toBeUndefined()
+	})
+
+	it("opens a combined legend to a checkbox per part; one switched off shows a dash and is struck through", () => {
+		const { getByLabelText, queryByLabelText, container, cfg } = mount(
+			{ hue: { field: "Tier" }, shape: { field: "Tier" } },
+			"Legends shown"
+		)
+		const chevron = getByLabelText("Parts of Color · Shape")
+		expect(chevron.getAttribute("aria-expanded")).toBe("false")
+		fireEvent.click(chevron)
+		expect(chevron.getAttribute("aria-expanded")).toBe("true")
+		fireEvent.click(getByLabelText("Shape"))
+		expect(cfg()?.hidden?.shape).toBe(true)
+		expect(cfg()?.hidden?.hue).toBeUndefined()
+		const row = getByLabelText("Color · Shape") as HTMLInputElement
+		expect(row.checked).toBe(false)
+		expect(row.indeterminate).toBe(true)
+		const struck = container.querySelector('[data-legend-shown-row="hue"] s')
+		expect(struck?.textContent).toBe("Shape")
+		// From the dash, the legend's box shows every part again.
+		fireEvent.click(row)
+		expect(cfg()?.hidden?.shape).toBeUndefined()
+		expect((getByLabelText("Color · Shape") as HTMLInputElement).indeterminate).toBe(false)
+		// Closed again: the parts' boxes go.
+		fireEvent.click(chevron)
+		expect(queryByLabelText("Shape")).toBeNull()
+	})
+
+	it("moves a combined legend whole; without combining, each encoding is its own row again", () => {
+		const { getByLabelText, container, cfg } = mount(
+			{ hue: { field: "Tier" }, shape: { field: "Tier" }, pattern: { field: "Score" } },
+			"Legends shown"
+		)
+		const rows = () =>
+			[...container.querySelectorAll("[data-legend-shown-row]")].map((el) =>
+				el.getAttribute("data-legend-shown-row")
+			)
+		expect(rows()).toEqual(["hue", "pattern"])
+		fireEvent.click(getByLabelText("Move Pattern up"))
+		expect(cfg()?.order).toEqual(["pattern", "hue", "shape"])
+		expect(rows()).toEqual(["pattern", "hue"])
+		// Not combining: a row per encoding, the parts where their legend was.
+		fireEvent.click(getByLabelText("Combine legends with same variables"))
+		expect(rows()).toEqual(["pattern", "hue", "shape"])
+		expect(getByLabelText("Move Shape up")).toBeTruthy()
+	})
+
 	it("formats legends separately: one sub-heading per legend under Position and arrangement and Box", () => {
 		const alone = mount({ hue: { field: "Tier" } }, "Legends shown")
 		expect(alone.queryByLabelText("Format legends separately")).toBeNull()

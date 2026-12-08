@@ -7910,12 +7910,35 @@ The Legend panel's subsection for where the legend sits, its size and how
 its entries run is **Position and arrangement** (once "Legend
 properties").
 
+**Legends shown.** One row per legend, in the order the legends draw.
+A combined legend (see "Combine legends with same variables" below) is
+ONE row, named by its parts ("Color · Shape · Size"):
+
+- Its box shows or hides the whole legend. While some parts are off it
+  shows a dash, and clicking it from the dash shows every part again.
+- The chevron after its name opens a box per part, on a hairline under
+  the name (open or closed is not saved). Unticking a part drops it from
+  the legend: the swatches stop varying by it, and the other parts keep
+  the legend.
+- While some parts show, the closed row strikes through the ones that
+  are off.
+
+The rows come from the legends as planned with nothing hidden
+(`useLegendAutomaticGroups`), so a legend or a part switched off keeps
+its row and its place. With "Combine legends with same variables" off,
+each encoding is a row of its own again. Nothing new is stored: each part
+is still its own key in `legendConfig.hidden`. (Chosen from three
+sketches on 2026-12-08, over toggles in the row and over a separate
+"Legend order" subsection.)
+
 **Legend order.** With more than one row under "Legends shown", each row
 has an up and a down arrow (as the levels of a variable do in Fields).
-They set the order the legends draw in. The rows are stored first to last
-as `legendConfig.order` (legend keys); a legend takes the earliest place
-any of its keys holds (a combined legend answers to every channel it
-shows), and a key not listed follows the listed ones in the automatic
+They set the order the legends draw in; a combined legend's arrows move
+it whole. The rows' keys are stored first to last as
+`legendConfig.order`, a combined legend's parts side by side, so they
+stay together when legends stop combining. A legend takes the earliest
+place any of its keys holds (a combined legend answers to every channel
+it shows), and a key not listed follows the listed ones in the automatic
 order. Moving the rows back to the automatic order stores nothing
 (`legendOrderPatch`, applied by `orderLegends` in the planner).
 
@@ -8525,7 +8548,8 @@ map mark highlights its category when a CATEGORICAL color is mapped
 hovering a flow node — or a link, which reports its source node —
 highlights that node's series.
 
-Per-channel visibility lives in the "Legends shown" toggles. A channel
+Per-channel visibility lives in the "Legends shown" toggles (a combined
+legend's parts inside its row; see "Legends shown" above). A channel
 counts as mapped when it has a field OR a derived source that renders a
 legend (histogram Count/Density, the tree modes' Top-level group /
 Nesting depth on Fill color, Opacity, Saturation, Brightness or

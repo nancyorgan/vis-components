@@ -92,11 +92,12 @@ export const useLegendPlan = (): LegendPlan | null => {
 	return useMemo(() => (input ? planLegendSections(input) : null), [input])
 }
 
-/** Every legend key in the AUTOMATIC order its legend draws in — no user
- *  order, nothing hidden — so the "Legends shown" rows list the legends as
- *  they stack before any arrow is used, and a row keeps its place when its
- *  legend is switched off. */
-export const useLegendAutomaticKeys = (): LegendChannel[] => {
+/** The legends in the AUTOMATIC order they draw in — no user order, nothing
+ *  hidden — each as the legend keys it shows (a combined legend's several,
+ *  else one), so the "Legends shown" rows list the legends as they stack
+ *  before any arrow is used, one row per legend, and a row (or one part of
+ *  a combined legend) keeps its place when it is switched off. */
+export const useLegendAutomaticGroups = (): LegendChannel[][] => {
 	const input = useLegendPlanInput()
 	return useMemo(() => {
 		if (!input) return []
@@ -104,6 +105,6 @@ export const useLegendAutomaticKeys = (): LegendChannel[] => {
 			...input,
 			legendCfg: { ...input.legendCfg, hidden: {}, order: undefined },
 		})
-		return list ? list.sections.flatMap(sectionLegendKeys) : []
+		return list ? list.sections.map(sectionLegendKeys) : []
 	}, [input])
 }

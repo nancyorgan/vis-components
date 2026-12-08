@@ -39,10 +39,21 @@ import { useChartModeDef } from "../../../store/useChartModeDef"
 import { useCurrentDatasetView } from "../../../store/useCurrentDatasetView"
 import { useCurrentTheme } from "../../../store/useCurrentTheme"
 import { useIntervalLegend } from "../../../store/useIntervalLegend"
-import { useLegendAutomaticKeys, useLegendPlan } from "../../../store/useLegendPlan"
+import { useLegendAutomaticGroups, useLegendPlan } from "../../../store/useLegendPlan"
 import { usePartLegend } from "../../../store/usePartLegend"
 import { usePartsContext } from "../../../store/usePartsContext"
 import { useThicknessLegend } from "../../../store/useThicknessLegend"
+
+/** One "Legends shown" row: a legend as the chart draws it with nothing
+ *  hidden, and the legend keys it shows. */
+export type ShownRow = {
+	/** The row's lead key: its first part. */
+	key: LegendChannel
+	/** The parts' names, "·"-joined ("Color · Shape"). */
+	label: string
+	/** A combined legend's several parts, else one. */
+	parts: { key: LegendChannel; label: string }[]
+}
 
 /** What every Legend subsection reads: the legend config merged over its
  *  defaults, the theme baselines the reset links return to, and which legend
@@ -162,6 +173,12 @@ export const useLegendPanelBase = () => {
 
 	const setHidden = (channel: LegendChannel, hidden: boolean) =>
 		update(legendHiddenPatch(merged, channel, hidden, modeDef.legend))
+	// A combined legend's own box: every part it shows, in one write.
+	const setPartsHidden = (channels: readonly LegendChannel[], hidden: boolean) => {
+		let next: Pick<LegendConfig, "hidden"> = merged
+		for (const ch of channels) next = legendHiddenPatch(next, ch, hidden, modeDef.legend)
+		update(next)
+	}
 
 	// The legend's sections as the Legend draws them (`useLegendPlan`): the
 	// slot legends folded into another legend on their field (a rug / density
@@ -171,7 +188,7 @@ export const useLegendPanelBase = () => {
 	// a swatch subsection, and one folded into or drawn through another is
 	// named in that one's.
 	const legendPlan = useLegendPlan()
-	const automaticKeys = useLegendAutomaticKeys()
+	const automaticGroups = useLegendAutomaticGroups()
 	const legendSections = legendPlan?.sections ?? []
 	const coalescedSlots: readonly LegendChannel[] = legendPlan?.coalescedSlots ?? []
 
@@ -257,9 +274,12 @@ export const useLegendPanelBase = () => {
 		thicknessLegend.sections.length > 0 ||
 		partLegend.mapped.some(({ key }) => !effHidden[key])
 
-	// The "Legends shown" rows — one per legend key the chart maps — in the
-	// order the legends draw: the automatic one (`automaticKeys`, which a
-	// switched-off legend keeps its place in), or the arrows' (`order`).
+	// The "Legends shown" rows — one per legend the chart draws, holding the
+	// legend keys it shows (`parts`: a combined legend's several, else one)
+	// — in the order the legends draw: the automatic one
+	// (`automaticGroups`, planned with nothing hidden, so a switched-off
+	// legend or part keeps its row and place), or the arrows' (`order`). A
+	// listed key no legend groups follows as a row of its own.
 	const listedRows: { key: LegendChannel; label: string }[] = [
 		...mappedLegendChannels.map((key) => ({ key, label: LEGEND_FRIENDLY_NAME[key] })),
 		...(rugLegendMapped ? [{ key: "rug" as const, label: LEGEND_FRIENDLY_NAME.rug }] : []),
@@ -270,20 +290,35 @@ export const useLegendPanelBase = () => {
 		...thicknessLegend.mapped,
 		...partLegend.mapped,
 	]
-	const automaticRank = (key: LegendChannel): number => {
-		const i = automaticKeys.indexOf(key)
-		return i < 0 ? Infinity : i
+	const rowLabels = new Map(listedRows.map((r) => [r.key, r.label]))
+	const naturalShownRows: ShownRow[] = []
+	{
+		const claimed = new Set<LegendChannel>()
+		const addRow = (keys: readonly LegendChannel[]) => {
+			const parts = keys.flatMap((key) => {
+				const label = rowLabels.get(key)
+				if (label === undefined || claimed.has(key)) return []
+				claimed.add(key)
+				return [{ key, label }]
+			})
+			const lead = parts[0]
+			if (!lead) return
+			naturalShownRows.push({
+				key: lead.key,
+				label: parts.map((p) => p.label).join(" · "),
+				parts,
+			})
+		}
+		for (const keys of automaticGroups) addRow(keys)
+		for (const r of listedRows) addRow([r.key])
 	}
-	const naturalShownRows = listedRows
-		.map((row, i) => ({ row, i, rank: automaticRank(row.key) }))
-		.sort((a, b) => (a.rank === b.rank ? a.i - b.i : a.rank - b.rank))
-		.map((x) => x.row)
-	const shownRows = orderLegends(naturalShownRows, merged.order, (r) => [r.key])
+	const rowKeys = (r: ShownRow) => r.parts.map((p) => p.key)
+	const shownRows = orderLegends(naturalShownRows, merged.order, rowKeys)
 	const moveShownRow = (index: number, dir: -1 | 1) =>
 		update(
 			legendOrderPatch(
-				shownRows.map((r) => r.key),
-				naturalShownRows.map((r) => r.key),
+				shownRows.map(rowKeys),
+				naturalShownRows.flatMap(rowKeys),
 				index,
 				dir
 			)
@@ -294,7 +329,6 @@ export const useLegendPanelBase = () => {
 	// shared ones laid under its entry (`legendOwnConfig`). Named as its
 	// "Legends shown" rows are.
 	const separate = merged.separate === true
-	const rowLabels = new Map(naturalShownRows.map((r) => [r.key, r.label]))
 	const legendBoxes = legendSections.map((s) => {
 		const key = sectionLeadKey(s)
 		const names = sectionLegendKeys(s)
@@ -408,6 +442,7 @@ export const useLegendPanelBase = () => {
 		modeDef,
 		effHidden,
 		setHidden,
+		setPartsHidden,
 		shownRows,
 		moveShownRow,
 		separate,

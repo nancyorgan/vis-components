@@ -258,6 +258,10 @@ describe("Color's legend shows only while something draws in Color's colors", ()
 		const q = within(mount("legendPanel", { hue: "division", drawAs: "box", configs: BOTH_OWN }))
 		fireEvent.click(q.getByText("Legends shown"))
 		expect(q.queryByLabelText("Color")).toBeNull()
+		// The fill and the line on one variable are one legend: one row,
+		// opening to a box per part.
+		expect(q.getByLabelText("Interval fill · Interval line")).toBeTruthy()
+		fireEvent.click(q.getByLabelText("Parts of Interval fill · Interval line"))
 		expect(q.getByLabelText("Interval fill")).toBeTruthy()
 		expect(q.getByLabelText("Interval line")).toBeTruthy()
 	})

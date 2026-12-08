@@ -170,23 +170,27 @@ export const legendCoordinateResetPatch = (
 }
 
 /** A "Legends shown" arrow: move the legend at `index` of `shown` (the rows
- * as listed now, first to last) one place up (`-1`) or down (`1`). The whole
- * list is stored, so every listed legend keeps the place it shows; landing
- * back on the automatic order (`natural`) stores nothing. */
+ * as listed now, first to last, each the legend keys its row holds — a
+ * combined legend's parts move together) one place up (`-1`) or down (`1`).
+ * Every listed key is stored in its row's new place, so every listed legend
+ * keeps the place it shows and the parts of a combined legend stay side by
+ * side when legends stop combining; landing back on the automatic order
+ * (`natural`, the keys first to last) stores nothing. */
 export const legendOrderPatch = (
-	shown: readonly LegendChannel[],
+	shown: readonly (readonly LegendChannel[])[],
 	natural: readonly LegendChannel[],
 	index: number,
 	dir: -1 | 1,
 ): Pick<LegendConfig, "order"> => {
 	const to = index + dir
 	if (index < 0 || index >= shown.length || to < 0 || to >= shown.length) return {}
-	const next = shown.slice()
-	const moved = next[index]
-	const other = next[to]
+	const rows = shown.slice()
+	const moved = rows[index]
+	const other = rows[to]
 	if (moved === undefined || other === undefined) return {}
-	next[index] = other
-	next[to] = moved
+	rows[index] = other
+	rows[to] = moved
+	const next = rows.flatMap((keys) => keys.slice())
 	const automatic = next.length === natural.length && next.every((k, i) => k === natural[i])
 	return { order: automatic ? undefined : next }
 }

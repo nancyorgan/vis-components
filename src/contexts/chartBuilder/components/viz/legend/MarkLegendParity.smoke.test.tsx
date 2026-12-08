@@ -142,6 +142,9 @@ describe("combined or not, each mark legend is offered separately", () => {
 		cleanup()
 		const panel = mount("legendPanel", LINE_THROUGH)
 		fireEvent.click(within(panel).getByText("Legends shown"))
+		// One row for the one legend; the Line color is one of its parts.
+		expect((within(panel).getByLabelText("Color · Line color") as HTMLInputElement).checked).toBe(true)
+		fireEvent.click(within(panel).getByLabelText("Parts of Color · Line color"))
 		expect((within(panel).getByLabelText("Line color") as HTMLInputElement).checked).toBe(true)
 		expect(subsections(panel)).toContain("Color · Line color swatch")
 		cleanup()
@@ -176,6 +179,8 @@ describe("combined or not, each mark legend is offered separately", () => {
 		}
 		const panel = mount("legendPanel", folded)
 		fireEvent.click(within(panel).getByText("Legends shown"))
+		// A part of the legend it folds into: inside that legend's row.
+		fireEvent.click(within(panel).getByLabelText(/^Parts of .*Line opacity/))
 		expect(within(panel).getByLabelText("Line opacity")).toBeTruthy()
 	})
 })

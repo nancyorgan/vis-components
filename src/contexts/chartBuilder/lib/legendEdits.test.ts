@@ -131,18 +131,34 @@ describe("legend X / Y from a preset", () => {
 describe("legend order", () => {
 	const natural: LegendChannel[] = ["hue", "shape", "area"]
 
+	const rows = (keys: readonly LegendChannel[]) => keys.map((k) => [k])
+
 	it("an arrow swaps the row with its neighbor and stores the whole list", () => {
-		expect(legendOrderPatch(natural, natural, 2, -1)).toEqual({ order: ["hue", "area", "shape"] })
-		expect(legendOrderPatch(natural, natural, 0, 1)).toEqual({ order: ["shape", "hue", "area"] })
+		expect(legendOrderPatch(rows(natural), natural, 2, -1)).toEqual({ order: ["hue", "area", "shape"] })
+		expect(legendOrderPatch(rows(natural), natural, 0, 1)).toEqual({ order: ["shape", "hue", "area"] })
 	})
 
 	it("moving back to the automatic order stores nothing", () => {
-		expect(legendOrderPatch(["hue", "area", "shape"], natural, 1, 1)).toEqual({ order: undefined })
+		expect(legendOrderPatch(rows(["hue", "area", "shape"]), natural, 1, 1)).toEqual({ order: undefined })
 	})
 
 	it("the first row cannot go up, nor the last down", () => {
-		expect(legendOrderPatch(natural, natural, 0, -1)).toEqual({})
-		expect(legendOrderPatch(natural, natural, 2, 1)).toEqual({})
+		expect(legendOrderPatch(rows(natural), natural, 0, -1)).toEqual({})
+		expect(legendOrderPatch(rows(natural), natural, 2, 1)).toEqual({})
+	})
+
+	it("a combined legend's row moves its parts together, kept side by side", () => {
+		const combined: LegendChannel[][] = [["hue", "shape", "area"], ["opacity", "brightness"], ["outlineHue"]]
+		const automatic = combined.flat()
+		expect(legendOrderPatch(combined, automatic, 1, -1)).toEqual({
+			order: ["opacity", "brightness", "hue", "shape", "area", "outlineHue"],
+		})
+		expect(legendOrderPatch(combined, automatic, 0, 1)).toEqual({
+			order: ["opacity", "brightness", "hue", "shape", "area", "outlineHue"],
+		})
+		// Moved back: the automatic order again, nothing stored.
+		const moved: LegendChannel[][] = [["opacity", "brightness"], ["hue", "shape", "area"], ["outlineHue"]]
+		expect(legendOrderPatch(moved, automatic, 1, -1)).toEqual({ order: undefined })
 	})
 
 	it("a legend takes the earliest place any of its keys holds; unlisted ones follow as they came", () => {

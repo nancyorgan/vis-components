@@ -15,6 +15,7 @@ export const Checkbox = ({
 	disabled,
 	className,
 	changed,
+	indeterminate,
 }: {
 	id?: string
 	label: ReactNode
@@ -24,6 +25,9 @@ export const Checkbox = ({
 	className?: string
 	/** Shows the per-line "changed" dot in front of the toggle. */
 	changed?: boolean
+	/** The box shows a dash: some of what it stands for is on, some off
+	 *  (a combined legend with some parts hidden). Clicking it checks it. */
+	indeterminate?: boolean
 }) => {
 	const generatedId = useId()
 	const inputId = id ?? generatedId
@@ -31,6 +35,9 @@ export const Checkbox = ({
 		<div className={c("flex items-center gap-2 text-sm", className)}>
 			<input
 				id={inputId}
+				ref={(el) => {
+					if (el) el.indeterminate = indeterminate === true
+				}}
 				type="checkbox"
 				checked={checked}
 				onChange={(e) => onChange(e.target.checked)}

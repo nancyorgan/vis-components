@@ -381,6 +381,8 @@ describe("the sidebar lists part legends like any other", () => {
 		)
 		fireEvent.click(q.getByText("Legends shown"))
 		expect(q.getByLabelText("Combine legends with same variables")).toBeTruthy()
+		// Combined, the part is one of Color's legend's parts.
+		fireEvent.click(q.getByLabelText("Parts of Color · Line color"))
 		expect(q.getByLabelText("Line color")).toBeTruthy()
 	})
 
