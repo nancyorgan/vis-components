@@ -1,4 +1,5 @@
 import { densityCurveGroupField } from "../../../lib/colorSlots"
+import { isLayered } from "../../../lib/markParts"
 import { effectiveType } from "../../../lib/fieldType"
 import {
 	LEGEND_FRIENDLY_NAME,
@@ -201,6 +202,7 @@ export const planLegendSwatches = (base: LegendPanelBase) => {
 	const swatchCtx = {
 		connection:
 			!modeDef.legend.hideConnectionInThisMode && !!encodings.connection?.field,
+		areaEdge: isLayered(modeDef),
 	}
 	const isQuantField = (field: string | null | undefined): boolean => {
 		if (!field || !dataset) return false

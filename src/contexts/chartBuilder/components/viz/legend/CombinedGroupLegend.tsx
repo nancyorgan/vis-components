@@ -165,6 +165,10 @@ type CombinedGroupLegendProps = ReversibleLegendProps & {
 	 *  bordered in its line color (resolved per category via the same chain as
 	 *  the renderer: per-value override → line palette → global stroke), so the
 	 *  legend reflects "filled with X, outlined with Y". `null` = no border. */
+	/** An area chart: the Line borders each swatch (its color where it is
+	 *  drawn through, its level's thickness where that varies by this
+	 *  variable) instead of running across it. */
+	areaEdge?: boolean
 	splitOutline?: {
 		linePalette: ReadonlyArray<string> | null
 		lineColors: Record<string, string>
@@ -202,7 +206,9 @@ type CombinedGroupLegendProps = ReversibleLegendProps & {
 	 *  it. */
 	partLooksFor?: (value: string) => {
 		line?: { stroke: string; opacity: number }
-		outline?: { stroke: string }
+		outline?: { stroke: string; width?: number; edge?: boolean }
+		/** The points' own fill (a Shape section's glyphs are the points). */
+		point?: { fill: string; opacity: number }
 	}
 }
 
@@ -235,6 +241,7 @@ export const CombinedGroupLegend = ({
 	shapeLegendStrokeWidth = null,
 	defaultSwatchOpacity = 1,
 	splitOutline = null,
+	areaEdge: areaChart = false,
 	swatchOutline = null,
 	entryColumns,
 	highlightField,
@@ -587,10 +594,15 @@ export const CombinedGroupLegend = ({
 				}
 			}
 		}
+		// The parts drawn through this swatch (lib/partLegend). An area chart's
+		// Line is the swatch's border (`edge`), not a line across it.
+		const partLooks = partLooksFor?.(v)
+		const areaEdge = areaChart || partLooks?.outline?.edge === true
 		// The line's thickness varying by this variable: the line across the
-		// swatch at its level's thickness (the dash route), in its dash.
+		// swatch at its level's thickness (the dash route), in its dash — on
+		// an area chart, the border's thickness instead (below).
 		const lineWidth = foldWidth("line", v)
-		if (lineWidth !== null)
+		if (lineWidth !== null && !areaEdge)
 			dash = dash
 				? { ...dash, strokeWidth: lineWidth }
 				: {
@@ -614,7 +626,10 @@ export const CombinedGroupLegend = ({
 		// The Line varying by this variable with a look of its own: drawn
 		// across the swatch (the dash route) in its level's color / opacity —
 		// over the dash, thickness or Interval line already there.
-		const partLooks = partLooksFor?.(v)
+		// The points' own fill in the glyph (a per-category Shape fill pick
+		// still wins, as on the marks).
+		if (partLooks?.point && shape && shapeFillOverrides[v] === undefined)
+			shape = { ...shape, fill: partLooks.point.fill, fillOpacity: partLooks.point.opacity }
 		if (partLooks?.line)
 			dash = dash
 				? { ...dash, stroke: partLooks.line.stroke, strokeOpacity: partLooks.line.opacity }
@@ -721,7 +736,9 @@ export const CombinedGroupLegend = ({
 		const thicknessOutline = foldWidth("outline", v)
 		if (thicknessOutline !== null && shape && areaR === null)
 			shape = { ...shape, size: outlineSwatchRadius(shape.size ?? 5, outlineFoldWidest) }
-		const splitStroke = shape ? null : splitOutlineStrokeFor(v, color)
+		// The Line drawn through the swatch (across it, or as its border on an
+		// area chart) already shows the edge's color.
+		const splitStroke = shape || partLooks?.line || partLooks?.outline ? null : splitOutlineStrokeFor(v, color)
 		const outlineStroke =
 			thicknessOutline !== null && !shape
 				? (outlineRuleColor ?? outlineScaleColor ?? shapeOutlineColor)
@@ -731,8 +748,28 @@ export const CombinedGroupLegend = ({
 		// (its opacity, saturation, brightness): the glyph or the rectangle
 		// outlined in it, at least 1 px so it shows.
 		let partOutlineStroke: string | null = null
-		if (partLooks?.outline) {
-			const width = Math.max(1, thicknessOutline ?? configs.shape?.outlineWidth ?? 1)
+		if (areaEdge && !partLooks?.outline && lineWidth !== null) {
+			// The line's thickness alone varies here (its color follows the
+			// layer): the border in the line's color at its level's thickness.
+			const stroke = splitOutlineStrokeFor(v, color) ?? color
+			if (shape) shape = { ...shape, stroke, strokeWidth: lineWidth }
+			else {
+				partOutlineStroke = stroke
+				outlineWidth = lineWidth
+			}
+		} else if (partLooks?.outline && areaEdge) {
+			// An area chart's Line: the border, at its level's thickness where
+			// that varies by this variable, else the section's Outline
+			// thickness — which starts at the line's own (`sectionOutlineWidthAuto`),
+			// so the legend draws what the chart does and the row says so.
+			const width = lineWidth ?? swatchOutline?.width ?? 0
+			if (shape) shape = { ...shape, stroke: partLooks.outline.stroke, strokeWidth: width }
+			else {
+				partOutlineStroke = width > 0 ? partLooks.outline.stroke : null
+				outlineWidth = width
+			}
+		} else if (partLooks?.outline) {
+			const width = Math.max(1, partLooks.outline.width ?? thicknessOutline ?? configs.shape?.outlineWidth ?? 1)
 			if (shape) shape = { ...shape, stroke: partLooks.outline.stroke, strokeWidth: shape.strokeWidth ?? width }
 			else {
 				partOutlineStroke = partLooks.outline.stroke

@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest"
 
+import { AreasXMode } from "./chartModes/areasX"
 import { BarsXMode } from "./chartModes/barsX"
+import { ComboXMode } from "./chartModes/comboX"
 import { ScatterMode } from "./chartModes/scatter"
 import {
 	DEFAULT_CATEGORICAL_HUE_CONFIG,
@@ -18,6 +20,8 @@ import { planLegendSections, type SectionInfo } from "./legendSections"
 import { linkColorConfigs } from "./linkedHueColors"
 import { lineSlotFollowingHue } from "./lineFollowsColor"
 import {
+	areaLineColorAt,
+	partColorSlotKey,
 	partColorSource,
 	partLegendLabel,
 	partLineWidth,
@@ -255,6 +259,219 @@ describe("the Line's color", () => {
 			},
 		})
 		expect(plan(c).map(describeSection)).toEqual(["part:priority[line.color]+width"])
+	})
+})
+
+describe("a combo's points on the line", () => {
+	/** Bars by region (Length), a line per priority (Connection) over them. */
+	const combo = (colorSlots: ChannelConfigs["colorSlots"], hue?: string): Chart => ({
+		encodings: enc({ x: "month", y: "value", length: "score", connection: "priority", ...(hue ? { hue } : {}) }),
+		stored: baseConfigs({ colorSlots }),
+		modeDef: ComboXMode,
+	})
+
+	it("Point fill on Auto takes the line's color: the point joins the Line's section", () => {
+		const sections = plan(combo({ line: slot("priority") }, "region"))
+		expect(sections.map(describeSection)).toEqual(["combined:region", "part:priority[line.color,pointFill.color]"])
+		expect(sections[1]).toMatchObject({ legendKey: "partLine", legendKeys: ["partLine", "partPointFill"] })
+	})
+
+	it("the Auto point reads its color from the Line's slot", () => {
+		const configs = baseConfigs({ colorSlots: { line: slot("priority") } })
+		const args = { configs, encodings: enc({ hue: "region" }) }
+		expect(partColorSlotKey("comboPointFill", configs)).toBe("line")
+		expect(partColorSource("comboPointFill", { ...args, field: "priority" })).toBe("slot")
+		expect(partColorSource("comboPointFill", { ...args, field: "region" })).toBe("neutral")
+	})
+
+	it("Point fill picked to vary by the Line's variable: the same one section", () => {
+		const sections = plan(combo({ line: slot("priority"), comboPointFill: slot("priority", { palette: OTHER_PALETTE }) }))
+		expect(sections.map(describeSection)).toEqual(["part:priority[line.color,pointFill.color]"])
+	})
+
+	it("Point fill one color of its own: it follows nothing, the Line's section stays a line", () => {
+		const own: ColorSlotConfig = { ...slot("priority"), field: null }
+		const sections = plan(combo({ line: slot("priority"), comboPointFill: own }))
+		expect(sections.map(describeSection)).toEqual(["part:priority[line.color]"])
+	})
+
+	it("Point fill's legend turned off: the Line's section stays a line", () => {
+		const sections = plan(combo({ line: slot("priority") }), { hidden: { partPointFill: true } })
+		expect(sections.map(describeSection)).toEqual(["part:priority[line.color]"])
+	})
+
+	it("a line of one color: nothing to decode, no section", () => {
+		expect(plan(combo(undefined)).map(describeSection)).toEqual([])
+	})
+
+	/** The same combo with Shape on the Connection variable. */
+	const shaped = (colorSlots: ChannelConfigs["colorSlots"], hue?: string): Chart => {
+		const c = combo(colorSlots, hue)
+		return { ...c, encodings: { ...c.encodings, shape: { field: "priority" } } }
+	}
+
+	it("Shape on the Line's variable: ONE Shape section, the line and its points drawn through the glyphs", () => {
+		const sections = plan(shaped({ line: slot("priority") }))
+		expect(sections.map(describeSection)).toEqual(["combined:priority+line.color,pointFill.color"])
+		expect(sections[0]).toMatchObject({ kind: "combined", channels: ["shape"], field: "priority" })
+	})
+
+	it("Shape there with Color on another variable: still one Shape section after Color's", () => {
+		const sections = plan(shaped({ line: slot("priority") }, "region"))
+		expect(sections.map(describeSection)).toEqual([
+			"combined:region",
+			"combined:priority+line.color,pointFill.color",
+		])
+	})
+
+	it("Shape there but the line one color: the Shape section stays as it was", () => {
+		const sections = plan(shaped(undefined))
+		expect(sections).toHaveLength(1)
+		expect(sections[0]).toMatchObject({ kind: "single", channel: "shape" })
+	})
+
+	it("Combine off: nothing combines — the Shape, the Line and the points each a section", () => {
+		const sections = plan(shaped({ line: slot("priority") }), { combineSameVariable: false })
+		expect(sections.map(describeSection)).toEqual([
+			"single:priority",
+			"part:priority[line.color]",
+			"part:priority[pointFill.color]",
+		])
+	})
+
+	it("a title of its own keeps the line's section apart from the Shape section", () => {
+		const sections = plan(shaped({ line: slot("priority") }), {}, { partLine: "Line", partPointFill: "Line" })
+		expect(sections.map(describeSection)).toEqual(["single:priority", "part:priority[line.color,pointFill.color]"])
+	})
+})
+
+describe("an area chart's Line", () => {
+	/** Layers by region (Color), points on (Connection). */
+	const area = (configs: Partial<ChannelConfigs> = {}, points = true): Chart => ({
+		encodings: enc({ x: "month", length: "value", hue: "region", ...(points ? { connection: "region" } : {}) }),
+		stored: baseConfigs(configs),
+		modeDef: AreasXMode,
+	})
+	const linePalette = { linePaletteId: "other", linePalette: OTHER_PALETTE } as never
+
+	it("untouched: each edge is its layer's color, so Color's legend says it all", () => {
+		expect(plan(area()).map(describeSection)).toEqual(["combined:region"])
+	})
+
+	it("a line palette of its own: the Line runs across the area's swatch, its points get a section", () => {
+		const sections = plan(area({ connection: linePalette }))
+		expect(sections.map(describeSection)).toEqual(["combined:region+line.color", "part:region[pointFill.color]"])
+	})
+
+	it("one level's line recolored counts too", () => {
+		const sections = plan(area({ connection: { lineColors: { North: "#123456" } } as never }, false))
+		expect(sections.map(describeSection)).toEqual(["combined:region+line.color"])
+	})
+
+	it("Point fill varied by the same variable: the points' own section", () => {
+		const sections = plan(
+			area({ connection: linePalette, colorSlots: { areaPointFill: slot("region", { palette: ["#aa0000", "#00aa00"] }) } })
+		)
+		expect(sections.map(describeSection)).toEqual(["combined:region+line.color", "part:region[pointFill.color]"])
+	})
+
+	it("Legends shown off for the Line: the points keep theirs", () => {
+		const sections = plan(area({ connection: linePalette }), { hidden: { partLine: true } })
+		expect(sections.map(describeSection)).toEqual(["combined:region", "part:region[pointFill.color]"])
+	})
+
+	it("a Line item kept from a line chart still colors the edges, so the legend reads it", () => {
+		// Its own palette, not Color's: the lines differ from the areas.
+		const sections = plan(area({ colorSlots: { line: slot("region", { palette: OTHER_PALETTE }) } }))
+		expect(sections.map(describeSection)).toEqual(["combined:region+line.color", "part:region[pointFill.color]"])
+	})
+
+	it("Area fill, Line, Point fill and Point outline all by one variable: each decoded once", () => {
+		// The chart in the report: pale areas, their own lines, points in a
+		// third palette ringed in a fourth.
+		const c = area({
+			colorSlots: {
+				line: slot("region", { palette: OTHER_PALETTE }),
+				areaPointFill: slot("region", { palette: ["#aa0000", "#00aa00"] }),
+			},
+			outlineHue: { ...DEFAULT_CATEGORICAL_HUE_CONFIG, colors: { North: "#000011", South: "#000022" } },
+		})
+		c.encodings = { ...c.encodings, outlineHue: { field: "region" } }
+		const sections = plan(c)
+		// The ring is the POINTS' outline: on the point, never around the area.
+		expect(sections.map(describeSection)).toEqual([
+			"combined:region+line.color",
+			"part:region[pointFill.color,pointOutline.color]",
+		])
+		const color = sections[0]
+		expect(color?.kind === "combined" && color.channels).toEqual(["hue"])
+	})
+
+	it("Size sizes the points, never the areas: it sizes the points' own section", () => {
+		const c = area({ colorSlots: { areaPointFill: slot("region", { palette: ["#aa0000", "#00aa00"] }) } })
+		c.encodings = { ...c.encodings, area: { field: "region" } }
+		const sections = plan(c)
+		expect(sections.map(describeSection)).toEqual(["combined:region", "part:region[pointFill.color]"])
+		const color = sections[0]
+		expect(color?.kind === "combined" && color.channels).toEqual(["hue"])
+		expect(sections[1]).toMatchObject({ kind: "part", pointSizes: true })
+	})
+
+	it("Size with no points' section of its own: a Size legend, still not on the areas", () => {
+		const c = area()
+		c.encodings = { ...c.encodings, area: { field: "region" } }
+		expect(plan(c).map(describeSection)).toEqual(["combined:region", "single:region"])
+	})
+
+	it("Shape shapes the points, never the areas: it shapes the points' own section", () => {
+		const c = area({ colorSlots: { areaPointFill: slot("region", { palette: ["#aa0000", "#00aa00"] }) } })
+		c.encodings = { ...c.encodings, shape: { field: "region" }, area: { field: "region" } }
+		const sections = plan(c)
+		expect(sections.map(describeSection)).toEqual(["combined:region", "part:region[pointFill.color]"])
+		const color = sections[0]
+		expect(color?.kind === "combined" && color.channels).toEqual(["hue"])
+		expect(sections[1]).toMatchObject({ kind: "part", pointShapes: true, pointSizes: true })
+	})
+
+	it("Shape and Size with no points' section: one legend of their own, apart from the areas", () => {
+		const c = area()
+		c.encodings = { ...c.encodings, shape: { field: "region" }, area: { field: "region" } }
+		const sections = plan(c)
+		expect(sections.map(describeSection)).toEqual(["combined:region", "combined:region"])
+		const [color, points] = sections
+		expect(color?.kind === "combined" && color.channels).toEqual(["hue"])
+		expect(points?.kind === "combined" && [...points.channels].sort()).toEqual(["area", "shape"])
+	})
+
+	it("the line's thickness by Color's variable: drawn in the areas' swatches", () => {
+		const c = area({ connection: { thicknessField: "region", thicknessByValue: { North: 1, South: 5 } } as never })
+		expect(plan(c).map(describeSection)).toEqual(["combined:region+width"])
+	})
+
+	it("the Outline color with no points to ring: no legend", () => {
+		const c = area({ outlineHue: { ...DEFAULT_CATEGORICAL_HUE_CONFIG, colors: { North: "#000011" } } }, false)
+		c.encodings = { ...c.encodings, outlineHue: { field: "region" } }
+		expect(plan(c).map(describeSection)).toEqual(["combined:region"])
+	})
+
+	it("the line's color: the level's pick, the palette at its place, the one line color, the layer's", () => {
+		const order = ["North", "South"]
+		const at = (connection: object, value: string) =>
+			areaLineColorAt({ configs: baseConfigs({ connection: connection as never }), order, value, fallback: "#fill" })
+		expect(at({ linePalette: OTHER_PALETTE, lineColors: { South: "#123456" } }, "South")).toBe("#123456")
+		expect(at({ linePalette: OTHER_PALETTE }, "South")).toBe("#222222")
+		expect(at({ strokeColor: "#abcdef" }, "South")).toBe("#abcdef")
+		expect(at({}, "South")).toBe("#fill")
+	})
+
+	it("the swatch reads the line's color on Color's variable, neutral on another", () => {
+		const configs = baseConfigs({ connection: linePalette })
+		const args = { configs, encodings: enc({ hue: "region" }), areaLine: true }
+		expect(partColorSource("line", { ...args, field: "region" })).toBe("areaLine")
+		expect(partColorSource("line", { ...args, field: "priority" })).toBe("neutral")
+		// Its points on Auto take the line's color.
+		expect(partColorSlotKey("areaPointFill", configs)).toBe("line")
+		expect(partColorSource("areaPointFill", { ...args, field: "region" })).toBe("areaLine")
 	})
 })
 

@@ -97,7 +97,7 @@ type ThicknessModel = {
 	reset?: () => void
 	/** Present where the stroke's storage can hold one value per level of a
 	 *  variable. Whether "Vary by" is OFFERED is the section's
-	 *  (`SizeSection.varyBy`): a line can vary, an area chart's cannot. */
+	 *  (`SizeSection.varyBy`): a line can vary, an area chart's edge too. */
 	varyBy?: {
 		/** The variable in effect (null = one thickness). */
 		field: string | null

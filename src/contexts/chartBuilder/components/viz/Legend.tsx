@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef } from "react"
+import { isLayered } from "../../lib/markParts"
 import { useAtomValue, useSetAtom } from "jotai"
 import { DEFAULT_FILL, DEFAULT_OPACITY, DEFAULT_SHAPE } from "../../lib/channelConfig"
 import { isFlowModeId } from "../../lib/packedMeasure"
@@ -46,6 +47,7 @@ import {
 	resolveSectionSwatchShape,
 	sectionOutlineWidthAuto,
 } from "../../lib/legendSwatchControls"
+import { partLineWidth } from "../../lib/partLegend"
 import type { MarkSwatchSettings } from "../../lib/markSwatch"
 import {
 	currentChannelConfigsAtom,
@@ -639,6 +641,7 @@ export const LegendBox = ({
 								neutralStroke={themeNeutralStroke}
 								patternLegendBgColor={legendCfg.patternLegendBgColor ?? null}
 								patternLegendInkColor={legendCfg.patternLegendInkColor ?? null}
+								areaEdges={isLayered(modeDef)}
 								splitOutlineEligible={
 									modeDef.id === "areas-x" ||
 									modeDef.id === "areas-y" ||
@@ -680,6 +683,7 @@ export const LegendBox = ({
 												{
 													connection:
 														!hideConnection && !!encodings.connection?.field,
+													areaEdge: isLayered(modeDef),
 												}
 											)
 								}
@@ -729,7 +733,9 @@ export const LegendBox = ({
 										sectionOutlineWidthAuto(
 											swatchMembers,
 											s.type === "quantitative" || s.type === "temporal",
-											configs.shape?.outlineWidth
+											configs.shape?.outlineWidth,
+											// An area chart's Line borders the swatch at its thickness.
+											isLayered(modeDef) ? partLineWidth("line", configs) : null
 										)
 									)
 									const auxPainted =

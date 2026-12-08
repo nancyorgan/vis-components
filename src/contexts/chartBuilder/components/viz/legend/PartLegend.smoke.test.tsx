@@ -9,6 +9,7 @@ import {
 	DEFAULT_CATEGORICAL_HUE_CONFIG,
 	DEFAULT_DATA_LABELS_CONFIG,
 	DEFAULT_DISTRIBUTION_OVERLAY_CONFIG,
+	DEFAULT_LENGTH_CONFIG,
 	DEFAULT_REGRESSION_CONFIG,
 	DEFAULT_SHAPE_CONFIG,
 	EMPTY_CHANNEL_CONFIGS,
@@ -166,6 +167,40 @@ describe("the Legend draws a part's Vary by", () => {
 		expect(labels(c)).toEqual(["North", "South", "Gold", "Silver"])
 		const lines = [...c.querySelectorAll("[data-part-entry] [data-part-swatch] line")]
 		expect(lines.map((l) => l.getAttribute("stroke"))).toEqual(["#111111", "#222222"])
+	})
+
+	it("a combo's points on Auto: each line sample carries its point, in the line's color", () => {
+		const c = mount("legend", {
+			encodings: { x: { field: "day" }, y: { field: "value" }, length: { field: "value" }, connection: { field: "tier" } },
+			configs: { length: { ...DEFAULT_LENGTH_CONFIG, render: "bars" }, colorSlots: { line: slot("tier") } },
+		})
+		expect(titles(c)).toEqual(["tier"])
+		// A combo lists its levels top-down as they stack.
+		expect(labels(c)).toEqual(["Silver", "Gold"])
+		const swatches = [...c.querySelectorAll("[data-part-entry] [data-part-swatch]")]
+		expect(swatches.map((s) => s.querySelector("line")?.getAttribute("stroke"))).toEqual(["#222222", "#111111"])
+		expect(swatches.map((s) => s.querySelector("path")?.getAttribute("fill"))).toEqual(["#222222", "#111111"])
+	})
+
+	it("a combo with Shape on the line's variable: ONE legend, each glyph filled in its line's color, the line across it", () => {
+		const c = mount("legend", {
+			encodings: {
+				x: { field: "day" },
+				y: { field: "value" },
+				length: { field: "value" },
+				connection: { field: "tier" },
+				shape: { field: "tier" },
+			},
+			configs: { length: { ...DEFAULT_LENGTH_CONFIG, render: "bars" }, colorSlots: { line: slot("tier") } },
+		})
+		expect(titles(c)).toEqual(["tier"])
+		expect(partSwatches(c)).toHaveLength(0)
+		const svgs = ["Silver", "Gold"].map((l) => entryOf(c, l)?.querySelector("svg") ?? null)
+		expect(svgs.map((s) => s?.querySelector("line")?.getAttribute("stroke"))).toEqual(["#222222", "#111111"])
+		expect(svgs.map((s) => s?.querySelector("path")?.getAttribute("fill"))).toEqual(["#222222", "#111111"])
+		// Each level keeps its own glyph.
+		const glyphs = svgs.map((s) => s?.querySelector("path")?.getAttribute("d"))
+		expect(glyphs[0]).not.toEqual(glyphs[1])
 	})
 
 	it("the Line following Color in Color's colors (as a line chart stores it) adds nothing", () => {

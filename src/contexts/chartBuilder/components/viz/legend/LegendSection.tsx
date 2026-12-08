@@ -103,6 +103,9 @@ export type LegendSectionProps = {
 	 *  Computed by the parent, where the chart mode is resolved (modeDef is
 	 *  not in scope inside this component). */
 	splitOutlineEligible?: boolean
+	/** An area chart: its Line is the layers' edge, so a Color section's
+	 *  swatches are areas bordered by it (its color and thickness). */
+	areaEdges?: boolean
 	/** Hierarchy modes: the size (area) legend renders swatch radii in the
 	 *  chart's TRUE proportions — value^exponent, zero-anchored — instead
 	 *  of the min→max px range mapping. `0.5` = area-true; `1` = packed
@@ -192,6 +195,7 @@ export const LegendSection = ({
 	patternLegendBgColor = null,
 	patternLegendInkColor = null,
 	splitOutlineEligible = false,
+	areaEdges = false,
 	proportionalSizeExponent,
 	hueSwatchShape,
 	rampStyle = null,
@@ -359,6 +363,7 @@ export const LegendSection = ({
 							partLooksFor?: Parameters<typeof CombinedGroupLegend>[0]["partLooksFor"]
 						) => (
 							<CombinedGroupLegend
+								areaEdge={areaEdges}
 								intervalLineFor={intervalLineFor}
 								partLooksFor={partLooksFor}
 								thickness={section.thickness}
@@ -405,8 +410,10 @@ export const LegendSection = ({
 								// Area / radar: the fill (hue) and the line/outline use the
 								// same field but separate palettes, so outline each swatch in
 								// its line color. Same chain the renderer uses.
+								// A Line item (one kept from a line chart) owns the edges
+								// instead: the part legend draws it (lib/partLegend).
 								splitOutline={
-									splitOutlineEligible
+									splitOutlineEligible && !configs.colorSlots?.line
 										? {
 												linePalette: configs.connection?.linePalette ?? null,
 												lineColors: configs.connection?.lineColors ?? {},
@@ -465,7 +472,7 @@ export const LegendSection = ({
 						// matching stroke color so the user sees "filled with
 						// X, outlined with Y" in the legend.
 						splitOutline={
-							splitOutlineEligible
+							splitOutlineEligible && !configs.colorSlots?.line
 								? {
 										linePalette: configs.connection?.linePalette ?? null,
 										lineColors:

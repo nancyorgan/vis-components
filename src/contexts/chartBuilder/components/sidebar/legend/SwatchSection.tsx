@@ -21,6 +21,7 @@ import {
 	sectionOutlineWidthAuto,
 	type SwatchMember,
 } from "../../../lib/legendSwatchControls"
+import { partLineWidth } from "../../../lib/partLegend"
 import { SwatchShapePicker } from "../SwatchShapePicker"
 import { SwatchBreaksRows } from "./LegendBreaksRows"
 import { type SwatchGroupChannel } from "./legendSwatchPlan"
@@ -98,7 +99,9 @@ export const SwatchSection = ({
 	const outlineAuto = sectionOutlineWidthAuto(
 		swatchMembers,
 		isQuantField(sectionField),
-		configs.shape?.outlineWidth
+		configs.shape?.outlineWidth,
+		// An area chart's Line borders the swatch: it starts at its thickness.
+		swatchCtx.areaEdge ? partLineWidth("line", configs) : null
 	)
 	const outlineWidth = resolveSectionOutlineWidth(
 		merged,

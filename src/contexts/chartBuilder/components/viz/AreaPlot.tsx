@@ -1107,10 +1107,32 @@ const buildAreas = ({
 			st.slices.flatMap((sl) => (sl.key === layerKey ? (sl.rows ?? []) : []))
 		)
 		const mh = layerHighlight(groupValues, layerRows[0])
+		// Layers are not split by the Outline variable (the ring around the
+		// points), so its value is read off the layer: the group value of a
+		// channel on the same variable (Color's, the usual case), else the
+		// layer's first row.
+		const outlineFieldName = aestheticScales.outlineHue?.field?.name ?? null
+		const outlineChannel = outlineFieldName
+			? (["hue", "pattern", "opacity", "saturation", "brightness"] as const).find(
+					(ch) =>
+						aestheticScales[ch]?.field?.name === outlineFieldName &&
+						groupValues[ch] !== undefined
+				)
+			: undefined
+		const outlineRaw = outlineChannel
+			? groupValues[outlineChannel]
+			: outlineFieldName
+				? layerRows[0]?.[outlineFieldName]
+				: undefined
+		const outlineValue =
+			outlineRaw === undefined || outlineRaw === null ? undefined : String(outlineRaw)
 		const layerResolved = resolveLayerColor({
-			groupValues: groupValues as Partial<
+			groupValues: {
+				...groupValues,
+				...(outlineValue !== undefined ? { outlineHue: outlineValue } : {}),
+			} as Partial<
 				Record<
-					"hue" | "saturation" | "brightness" | "pattern" | "opacity",
+					"hue" | "outlineHue" | "saturation" | "brightness" | "pattern" | "opacity",
 					string
 				>
 			>,
@@ -1175,11 +1197,17 @@ const buildAreas = ({
 				: layerIdx
 		// Build a row from the mapped group channels so a slot mapped to the
 		// hue field (the common case) resolves per layer.
+		// Only a channel the layers are grouped by carries a value: the
+		// Outline variable is not one, and written as `undefined` it used to
+		// blank Color's value when both were on one variable — the Line and
+		// the Point fill then lost their per-series color.
 		const slotRow: Record<string, unknown> = {}
-		for (const ch of ["hue", "outlineHue", "pattern", "opacity"] as const) {
+		for (const ch of ["hue", "pattern", "opacity"] as const) {
 			const f = aestheticScales[ch]?.field?.name
-			if (f) slotRow[f] = groupValues[ch]
+			if (f && groupValues[ch] !== undefined) slotRow[f] = groupValues[ch]
 		}
+		if (outlineFieldName && outlineValue !== undefined && !(outlineFieldName in slotRow))
+			slotRow[outlineFieldName] = outlineValue
 		const layerStroke = resolveConnectionStroke({
 			groupKey: hueValue,
 			lineColors: perValueLineColors,
@@ -1232,7 +1260,9 @@ const buildAreas = ({
 			thickness,
 			byValue: channelConfigs.connection?.thicknessByValue,
 			field: channelConfigs.connection?.thicknessField ?? null,
-			row: slotRow,
+			// A variable the layers aren't grouped by reads off the layer's
+			// first row (one layer = one series), as the point parts do.
+			row: repRow,
 		})
 		const effThickness = mh.outline
 			? Math.max(layerThickness, mh.outlineWidth)

@@ -136,6 +136,9 @@ export type SwatchContext = {
 	/** Line-chart context: a Pattern member draws the dash overlay through a
 	 *  point glyph. */
 	connection?: boolean
+	/** An area chart: its Line is the layers' edge, drawn as the swatch's
+	 *  BORDER (any shape, the rectangle included), in the Line's color. */
+	areaEdge?: boolean
 }
 
 export type SwatchControls = {
@@ -169,7 +172,9 @@ export const legendSwatchControls = (
 	// Folded into another section: a segment IS the swatch (like Length); a
 	// line drawn through the glyph takes the dash route (a glyph or a line).
 	const lines = has("length") || forms.includes("segment")
-	const lineThrough = forms.includes("line")
+	// An area chart's Line borders the swatch instead (`ctx.areaEdge`).
+	const lineThrough = forms.includes("line") && !ctx.areaEdge
+	const lineBorder = forms.includes("line") && !!ctx.areaEdge
 	return {
 		shape: !has("shape") && !lines,
 		shapeOptions: isGlyphSection(members)
@@ -178,8 +183,10 @@ export const legendSwatchControls = (
 				? "noRect"
 				: "all",
 		size: !has("area") && !lines,
+		// The points' own fill drawn through a Shape section's glyphs fills
+		// them, as Color does.
 		fill:
-			has("hue") || has("rug")
+			has("hue") || has("rug") || forms.includes("point")
 				? "encoded"
 				: has("pattern")
 					? "pattern"
@@ -193,8 +200,11 @@ export const legendSwatchControls = (
 			!has("outlineHue") &&
 			!lines &&
 			!(has("outlineWidth") && !has("shape")) &&
-			!has("partMarkOutline"),
-		outlineWidth: !lines && !has("outlineWidth"),
+			!has("partMarkOutline") &&
+			!lineBorder,
+		// The line's thickness varying by the section's variable draws each
+		// border at its level's (an area chart): no one width to set.
+		outlineWidth: !lines && !has("outlineWidth") && !(lineBorder && has("lineWidth")),
 	}
 }
 
@@ -250,12 +260,17 @@ export const isGlyphSection = (members: ReadonlyArray<SwatchMember>): boolean =>
 /** Outline width a section starts from when the visual sets none: an
  *  Outline-color section must draw its encoded stroke (1px, the glyph's
  *  historical width); a quantitative glyph section mirrors the marks'
- *  outline width; everything else follows the theme (`null`). */
+ *  outline width; an area chart's Color section bordered by its Line
+ *  (`areaEdgeWidth`: the line's thickness, `partLineWidth` — its base
+ *  thickness where it varies) starts at the line's; everything else
+ *  follows the theme (`null`). */
 export const sectionOutlineWidthAuto = (
 	members: ReadonlyArray<SwatchMember>,
 	quantitative: boolean,
-	marksOutlineWidth: number | null | undefined
+	marksOutlineWidth: number | null | undefined,
+	areaEdgeWidth: number | null = null
 ): number | null => {
+	if (areaEdgeWidth !== null && members.includes("partLine")) return areaEdgeWidth
 	if (members.includes("outlineHue")) return 1
 	if (quantitative && isGlyphSection(members)) return marksOutlineWidth ?? 1
 	// A mark legend draws its mark as it is, unoutlined, whatever the

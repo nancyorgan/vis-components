@@ -21,7 +21,16 @@
  *    Color's palette positions): the planner drops it like the untouched
  *    default it is, whatever the combine toggle says. The intervals' parts are
  *    the interval legend's (`lib/intervalLegend`); the Rug's and the density
- *    curve's COLOR are the slot legends' (`legendSections`).
+ *    curve's COLOR are the slot legends' (`legendSections`). One untouched
+ *    part does count: a combo's Point fill left on Auto takes its LINE's
+ *    color, so while the Line's color is a member the points are one too, on
+ *    the Line's variable (`followsLine`) — the swatch draws the point on its
+ *    line, as the chart does, the same swatch a Point fill picked to vary
+ *    by that variable draws. And an area chart's LINE, which keeps no slot:
+ *    its layers' edges are colored per level of the Color variable through
+ *    the linked line palette and per-level picks (`areaLine`,
+ *    `areaLineColorAt`), so it is a member on Color's variable — dropped,
+ *    like any color that follows Color, while each edge is its layer's color.
  *  - **When it shows** (`partMemberVaries`): once two of its levels draw
  *    differently — two different resolved colors, opacities, saturation or
  *    brightness levels (a gradient's: two of its legend breaks). A "Vary by"
@@ -36,8 +45,11 @@
  *    where the part is drawn through the mark (the Line across a line
  *    chart's point glyph, the marks' Outline around the swatch — as the
  *    Outline color and the Interval line compose), else it keeps a section
- *    of its own right after that one. "Combine legends with same variables"
- *    off: nothing folds or composes.
+ *    of its own right after that one. A Shape section with no Color in it
+ *    draws the POINTS: the points on a combo's or an area chart's lines
+ *    fill its glyphs and their Line runs across them (`POINTS_ON_LINE`), so
+ *    one section decodes the shapes, the line and the points. "Combine
+ *    legends with same variables" off: nothing folds or composes.
  *
  * Pure: no store, no React. */
 
@@ -73,6 +85,7 @@ import {
 	makeHueScale,
 	makeOpacityScale,
 	makeSaturationScale,
+	outlinePaletteForHueType,
 } from "./scales"
 import { resolveRuleColor } from "./textColorRules"
 import { thicknessPaintNeutral, type NeutralPaints } from "./thicknessLegend"
@@ -275,6 +288,50 @@ export type PartLegendMember = {
 	/** The part as the menus title it on this chart ("Line", "Point outline",
 	 *  "Bar outline", "Polygon fill"). */
 	title: string
+	/** An untouched Point fill that takes its line's color (a combo's, on
+	 *  Auto): it has no stored slot, and resolves through the Line's. */
+	followsLine?: true
+	/** An area chart's Line (and its points on Auto, with `followsLine`): no
+	 *  slot — each layer's edge takes its level's color from the linked line
+	 *  palette and per-level picks (`areaLineColorAt`), on the Color variable. */
+	areaLine?: true
+}
+
+/** The color of an area chart's Line (a layer's edge) at a level of the
+ *  Color variable, by the chain the layers draw with
+ *  (`resolveConnectionStroke`): the level's own pick, the line palette at
+ *  the level's place in Color's order (`order`), the one line color, else
+ *  the layer's own color (`fallback`). */
+export const areaLineColorAt = (args: {
+	configs: ChannelConfigs
+	/** Color's levels in its scale's order (the palette positions). */
+	order: readonly string[]
+	value: unknown
+	/** The layer's own color at the level. */
+	fallback: string | null
+}): string | null => {
+	const { configs, order, value, fallback } = args
+	const connection = configs.connection
+	const key = String(value)
+	const palette = connection?.linePalette
+	const at = order.indexOf(key)
+	return (
+		connection?.lineColors?.[key] ??
+		(palette && palette.length > 0 && at >= 0 ? (palette[at % palette.length] ?? null) : null) ??
+		connection?.strokeColor ??
+		fallback
+	)
+}
+
+/** The color slot a part's color is read from: its own — but a combo's or
+ *  an area chart's Point fill with none (Auto) takes its line's color, so
+ *  the Line's (`comboPointFillResolver`, AreaPlot). Null = the part keeps
+ *  no color slot. */
+export const partColorSlotKey = (family: PartFamily, configs: ChannelConfigs): ColorSlotKey | null => {
+	const key = PART_FAMILY_SLOTS[family].color
+	if ((family === "comboPointFill" || family === "areaPointFill") && key && !configs.colorSlots?.[key])
+		return "line"
+	return key
 }
 
 /** The families the menus' slot keys belong to (the marks' own outline under
@@ -374,6 +431,76 @@ export const partLegendMembers = (args: {
 		const field = varyBy === undefined ? (ctx.encodings.pattern?.field ?? null) : varyBy
 		const title = violin.kind === "slot" ? violin.def.label : "Violin / box fill"
 		if (field) push("violinFill", violin.part, title, "pattern", { field })
+	}
+	// A combo's points on Auto take their line's color: where the Line's color
+	// is a member, so are they, on its variable.
+	const lineColor = out.find((m) => m.family === "line" && m.kind === "color")
+	const points = colorSections(ctx).find((s) => s.kind === "slot" && s.def.key === "comboPointFill")
+	if (lineColor && points?.kind === "slot" && !stored.colorSlots?.comboPointFill) {
+		const part = partOf("comboPointFill", points.part)
+		if (part)
+			out.push({
+				family: "comboPointFill",
+				part,
+				kind: "color",
+				slot: "comboPointFill",
+				field: lineColor.field,
+				title: points.def.label,
+				followsLine: true,
+			})
+	}
+	// An area chart's Line: each layer's edge in its level's color, on the
+	// Color variable (a level list: the palette goes by position).
+	const areaLine = colorSections(ctx).find((s) => s.kind === "areaLine")
+	// The ring around an area chart's points: the marks' Outline color
+	// ("Vary by" = the Outline variable), which there is the POINTS' — so it
+	// is decoded on the point, not around the area's swatch.
+	const ring = areaLine
+		? colorSections(ctx).find((s) => s.kind === "outline" && s.part === "pointOutline")
+		: undefined
+	const outlineField = ctx.encodings.outlineHue?.field ?? null
+	if (ring?.kind === "outline" && outlineField && hasField(outlineField))
+		out.push({
+			family: "areaPointOutline",
+			part: "pointOutline",
+			kind: "color",
+			slot: "areaPointOutline",
+			field: outlineField,
+			title: ring.title,
+		})
+	// Its variable: a Line item's own (one kept from a line chart, which
+	// the layers still draw with), else Color's.
+	const lineSlotField = ctx.configs.colorSlots?.line?.field ?? null
+	const lineField =
+		lineSlotField && hasField(lineSlotField) ? lineSlotField : (ctx.encodings.hue?.field ?? null)
+	if (areaLine?.kind === "areaLine" && lineField && hasField(lineField)) {
+		const part = partOf("line", areaLine.part)
+		if (part)
+			out.push({
+				family: "line",
+				part,
+				kind: "color",
+				slot: "line",
+				field: lineField,
+				title: areaLine.title,
+				areaLine: true,
+			})
+		// Its points on Auto take the line's color, as a combo's do.
+		const areaPoints = colorSections(ctx).find((s) => s.kind === "slot" && s.def.key === "areaPointFill")
+		if (part && areaPoints?.kind === "slot" && !stored.colorSlots?.areaPointFill) {
+			const pointPart = partOf("areaPointFill", areaPoints.part)
+			if (pointPart)
+				out.push({
+					family: "areaPointFill",
+					part: pointPart,
+					kind: "color",
+					slot: "areaPointFill",
+					field: lineField,
+					title: areaPoints.def.label,
+					followsLine: true,
+					areaLine: true,
+				})
+		}
 	}
 	const rank = (m: PartLegendMember) => PART_LEGEND_ORDER.indexOf(m.part)
 	const kindRank = (m: PartLegendMember) => KIND_ORDER.indexOf(m.kind)
@@ -493,7 +620,37 @@ export const partMemberResolver = (
 	if (member.family === "dataLabels") return dataLabelColorAt(member, ctx)
 	switch (member.kind) {
 		case "color": {
-			const slot = configs.colorSlots?.[member.slot as ColorSlotKey]
+			if (member.areaLine) {
+				// The edge of each layer, as the layers draw it
+				// (`resolveConnectionStroke`): a Line item, where one is kept, owns
+				// it; else the line palette at the level's place in Color's order,
+				// else the layer's own color (Color's).
+				const lineSlot = configs.colorSlots?.line
+				if (lineSlot) {
+					const scale = lineSlot.field
+						? makeHueScale(domain, type, lineSlot.hue, lineSlot.palette ?? undefined)
+						: null
+					return (v) =>
+						resolveRuleColor(lineSlot.colorRules, v) ??
+						(scale ? applyHueScale(scale, v, type) : null) ??
+						lineSlot.singleColor
+				}
+				const hue = makeHueScale(domain, type, configs.hue, huePaletteOf(configs, type))
+				const order = hue.kind === "categorical" ? hue.scale.domain() : []
+				return (v) =>
+					areaLineColorAt({
+						configs,
+						order,
+						value: v,
+						fallback: resolveRuleColor(configs.fillColorRules, v) ?? applyHueScale(hue, v, type),
+					})
+			}
+			if (member.family === "areaPointOutline") {
+				// The ring: the Outline variable's scale, its rules on top.
+				const scale = makeHueScale(domain, type, configs.outlineHue, outlinePaletteForHueType(type, configs))
+				return (v) => resolveRuleColor(configs.shape?.outlineColorRules, v) ?? applyHueScale(scale, v, type)
+			}
+			const slot = configs.colorSlots?.[member.followsLine ? "line" : (member.slot as ColorSlotKey)]
 			if (!slot) return () => null
 			const scale = makeHueScale(domain, type, slot.hue, slot.palette ?? undefined)
 			const rules: readonly TextColorRule[] | undefined = slot.colorRules
@@ -638,17 +795,33 @@ const labelPaletteOf = (member: PartLegendMember, ctx: PartLookContext): readonl
 /** Where a part's color comes from in a swatch of a section on `field`:
  *  its one color (`single`), its slot's scale or rules on the section's
  *  variable (`slot`), Color's scale or Outline color's on it (`hue`,
- *  `outlineHue`), the marks' one outline color (`marksOutline`), its
- *  theme / legacy color (`theme`) — or NEUTRAL: it varies by another
+ *  `outlineHue`), an area chart's Line in its layer's line color
+ *  (`areaLine`, on Color's variable), the marks' one outline color
+ *  (`marksOutline`), its theme / legacy color (`theme`) — or NEUTRAL: it varies by another
  *  variable (or follows Color's, a different one), so a color there would
  *  claim a meaning it doesn't have, and the swatch draws it in the legend's
  *  swatch color. `configs` are the RENDER configs. The one rule the
  *  swatches (`partPainter`) and the sidebar's "Swatch color" row read. */
-export type PartColorSource = "single" | "slot" | "hue" | "outlineHue" | "marksOutline" | "theme" | "neutral"
+export type PartColorSource =
+	| "single"
+	| "slot"
+	| "hue"
+	| "outlineHue"
+	| "areaLine"
+	| "marksOutline"
+	| "theme"
+	| "neutral"
 
 export const partColorSource = (
 	family: PartFamily,
-	args: { configs: ChannelConfigs; encodings: Pick<Encodings, "hue" | "outlineHue">; field: string }
+	args: {
+		configs: ChannelConfigs
+		encodings: Pick<Encodings, "hue" | "outlineHue">
+		field: string
+		/** The chart is an area chart: its Line keeps no slot and takes each
+		 *  layer's line color (`areaLineColorAt`). */
+		areaLine?: boolean
+	}
 ): PartColorSource => {
 	const { configs, encodings, field } = args
 	// The labels' color is the member's own, resolved by its member.
@@ -659,8 +832,13 @@ export const partColorSource = (
 		const uniform = !outlineField && (configs.shape?.outlineColorRules?.length ?? 0) === 0
 		return uniform ? "marksOutline" : "neutral"
 	}
-	const key = PART_FAMILY_SLOTS[family].color
+	// A combo's point on Auto: its line's color, from the Line's source.
+	const key = partColorSlotKey(family, configs)
 	if (!key) return "neutral"
+	// An area chart's Line with no Line item: the linked line palette and
+	// picks, on Color's variable. (A kept Line item owns it, as below.)
+	if (key === "line" && args.areaLine && !configs.colorSlots?.line)
+		return encodings.hue?.field && encodings.hue.field === field ? "areaLine" : "neutral"
 	const slot = configs.colorSlots?.[key]
 	if (slot) {
 		const varies = !!slot.field || !!slot.measureSource
@@ -711,17 +889,41 @@ export const partSectionPaintsNeutral = (args: Parameters<typeof partSectionNeut
 	return n.fill || n.stroke
 }
 
+/** On an area chart the Outline color ("Vary by" = the Outline variable)
+ *  is the ring around the POINTS, not around the layers: the part legend
+ *  decodes it on the point (`areaPointOutline`), so it draws no Outline
+ *  color section of its own and never rings the area's swatches. */
+export const outlineRingsPoints = (canvas: { connectionRole?: string | null }): boolean =>
+	canvas.connectionRole === "layer"
+
+/** The points that sit on the chart's lines (a combo's marks, an area
+ *  chart's points): on a Shape section their own fill fills its glyphs. */
+export const POINTS_ON_LINE: ReadonlySet<PartFamily> = new Set(["comboPointFill", "areaPointFill"])
+
 /** Members drawn THROUGH a section's swatches when they differ from it: the
  *  connecting Line of a line chart or a combo (the line across the point
  *  glyph, the swatch's dash route) and the marks' own Outline (around the
- *  glyph or rectangle). Every other part — a body, a point on another part,
- *  an overlay — can't be drawn through a mark's swatch and keeps a section
- *  of its own. */
+ *  glyph or rectangle). On a section whose swatches ARE the points — a
+ *  Shape section with no Color in it (`host.points`) — the points' own fill
+ *  too (it fills each glyph), and the Line wherever points sit on it
+ *  (`host.pointsOnLine`: an area chart's edge as well). Every other part —
+ *  a body, an overlay — can't be drawn through a mark's swatch and keeps a
+ *  section of its own. */
 export const partComposes = (
 	member: PartLegendMember,
-	canvas: { connectionRole?: string | null }
-): boolean =>
-	member.family === "ownOutline" || (member.family === "line" && canvas.connectionRole === "line")
+	canvas: { connectionRole?: string | null },
+	host: { points: boolean; pointsOnLine: boolean } = { points: false, pointsOnLine: false }
+): boolean => {
+	if (member.family === "ownOutline") return true
+	// An area chart's Line is its layers' edge: across the area's own swatch.
+	if (member.family === "line")
+		return (
+			canvas.connectionRole === "line" ||
+			(canvas.connectionRole === "layer" && member.kind === "color" && !host.points) ||
+			(host.points && host.pointsOnLine)
+		)
+	return host.points && POINTS_ON_LINE.has(member.family)
+}
 
 /** The level an opacity member's part draws at with none of its own, for the
  *  chart at hand (`opacityDefaultLevel`). */

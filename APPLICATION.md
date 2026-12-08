@@ -4418,12 +4418,12 @@ as; its reset goes back to the default.
 
 Every section is the same control. Where strokes can differ from mark to
 mark — the marks' own outline, lines grouped by the Connection variable
-(a line chart's, a radar's), line segments and the Interval line (each
-interval mark is one row) — it leads with **Vary
+(a line chart's, a radar's, and an area chart's edges: each layer reads
+the variable off its first row, as its points do), line segments and the
+Interval line (each interval mark is one row) — it leads with **Vary
 by**: "— none —" is one thickness; a categorical or ordinal variable
-swaps it for one thickness per level, seeded at the single value. (An
-area chart's layers are grouped by Color and take one thickness, and so
-do the other overlays' strokes.) The Interval line's levels are seeded
+swaps it for one thickness per level, seeded at the single value. (The
+other overlays' strokes take one thickness.) The Interval line's levels are seeded
 at the thickness its section shows — its own, else its Draw as's
 default — and each interval mark takes its row's level's thickness
 through one resolver (`intervalLineWidthResolver`,
@@ -4934,7 +4934,19 @@ An area chart names four parts in the Color, Opacity, Saturation and
 Brightness menus, in this order: **Line** (the layer edge: the linked
 outline editor in Color, the Border slot in Opacity, the Line slot in
 Saturation / Brightness), **Area fill** (the body — plain **Fill**
-while the area is unfilled), **Point fill** and **Point outline**. The point parts show only while the chart draws points
+while the area is unfilled), **Point fill** and **Point outline**.
+The Line's rows (a palette, a color per level, or one color) show what
+the edges DRAW. A Line item kept from a line chart (`colorSlots.line`,
+which a line chart stores when Color is mapped and which survives a
+switch to an area chart) still owns the edges, so its colors show in the
+rows, each with a reset. The first edit to a row (a color or a reset)
+adopts it (`adoptKeptAreaLine`): its colors become the rows' own picks,
+the item goes, and the edit applies — nothing else changes, and a reset
+then goes back to the line palette's color. Picking a palette or one
+color drops the item (`dropKeptAreaLine`). The settings API does the
+same (`settingEffects`: `connection.lineColors` adopts; `linePalette`,
+`linePaletteId`, `strokeColor` drop), unless the patch sets the item
+itself. The point parts show only while the chart draws points
 (`areaPointsOn`: a Connection field mapped and Show points not `none`).
 Point fill is a slot (`areaPointFill`, in `colorSlots` / `opacitySlots`
 / `saturationSlots` / `brightnessSlots`); untouched, a point takes its
@@ -4946,14 +4958,25 @@ ring's width is Size → Point outline (0 = no ring), and only its
 opacity / saturation / brightness are slots (`areaPointOutline`), since
 the Border slot is the area's Line. A variable mapped to a point slot
 resolves off the layer's representative row (one layer = one series).
+So does the Point outline's "Vary by": the layers are NOT split by the
+outline variable, so each layer's ring reads it off the layer — Color's
+value when both are on one variable, else the layer's first row — and
+never touches what the Line and the Point fill read.
 The points no longer follow the Line's opacity. Their size is the
 marks' default size (Size menu → Point → **Size**, `defaultRadius`,
 theme-seeded), as for a scatter or line-chart point. A variable mapped
 to Size sizes them through the Size panel's scale (Scale by, Min /
-Max), with the usual size legend: each point reads the rows aggregated
-into it (one layer at one category) — their total for a numeric
-variable, as the measure is totalled, else the first row's level — and
-a point with no rows keeps the default size.
+Max): each point reads the rows aggregated into it (one layer at one
+category) — their total for a numeric variable, as the measure is
+totalled, else the first row's level — and a point with no rows keeps
+the default size. Size and Shape style only the POINTS, so in the
+legend neither joins the layers' section (whose swatches are areas);
+on one variable they group with each other instead. Where the points
+have a section of their own on that variable (their fill or outline
+varies by it), that section draws each point at its level's size and in
+its level's glyph (`PartSection.pointSizes` / `pointShapes`) and Size /
+Shape draw none; otherwise — or Size on a number — they keep their own
+legend (one, together, on a shared variable).
 
 **The points are glyphs, like a line chart's.** They take the Shape row's
 **Default shape** (custom glyphs included), a **Shape variable** — read
@@ -8374,7 +8397,44 @@ variable's) own color. The intervals' parts stay the intervals' legend.
   what a line chart stores for its Line when Color is mapped, and labels
   on Color's variable in any palette at Color's palette POSITIONS (the
   default text palette): it follows Color and adds nothing, whatever the
-  combine toggle or Color's own "Legends shown" box says.
+  combine toggle or Color's own "Legends shown" box says. One untouched
+  part does count: a bar + line combo's **Point fill** on Auto takes its
+  line's color, so wherever the Line's color draws a legend the points
+  join it on the Line's variable — each swatch is the line with its point
+  on it, in the line's color, exactly what a Point fill picked to vary by
+  that variable draws. It answers to the Point fill's own "Legends shown"
+  box; a Point fill given one color of its own follows nothing and stays
+  out. So does an **area chart's Line**: its layers' edges take each
+  level's color as the layers draw them — a Line item where one is kept
+  (a line chart stores one when Color is mapped, and it survives a switch
+  to an area chart), else the Color menu's Line palette and per-level
+  picks (`areaLineColorAt`). It is a member on that item's variable, or
+  Color's — dropped, like any color that follows Color, while each edge is
+  its layer's color. On Color's variable it is the BORDER of the Area fill
+  swatches (`partComposes`, `PartLooks.outline` with `edge`): an area
+  swatch outlined by its line, not a line across a glyph. So that section
+  offers every swatch shape, the rectangle included — picking one apart
+  from the points' glyph tells area from point — and no swatch outline
+  color (the Line's color is the border; `SwatchContext.areaEdge`). Its
+  **Outline thickness** row is the border's width and starts at the
+  line's own thickness (Size → Line, `partLineWidth`, via
+  `sectionOutlineWidthAuto`), so the row and the legend both say what the
+  chart draws; a value typed there draws as typed (0 = no border). A
+  line thickness varying by the section's variable (Size → Line → Vary
+  by) draws each border at its level's width instead, and the row goes
+  (`areaEdge` on `CombinedGroupLegend`, whether or not the Line's color
+  is drawn there); on another variable the border starts at the line's
+  base thickness and the thickness keeps its own legend.
+  The old "ring the swatch in the line color" border goes wherever the
+  Line is drawn there or a Line item is kept (it read only the palette).
+  The area chart's **points** are decoded on a point: their Point fill
+  (on Auto it takes the line's color) and their **Point outline** color —
+  the Outline color "Vary by", which on an area chart rings the points
+  and nothing else (`outlineRingsPoints`), so it draws no Outline color
+  section of its own, never rings the area's swatches, and has no
+  "Outline color" row under "Legends shown" (its row is "Point outline
+  color"). With all four on one variable the legend is two sections: the
+  areas bordered by their lines, and the points with their rings.
 - **When it shows**: once two of its levels draw differently — two
   different resolved colors (rules and per-value picks included),
   opacities, saturation or brightness levels, or patterns; a number's or
@@ -8389,7 +8449,13 @@ variable's) own color. The intervals' parts stay the intervals' legend.
   route, with the point glyph where points are drawn), the marks' Outline
   around each glyph or rectangle in its level's outline color, opacity
   and shading (`CombinedSection.parts`) — as the Outline color and the
-  Interval line compose. Any other part (a body, a point on another part,
+  Interval line compose. A **Shape** section with no Color in it draws
+  the points themselves, so the points on a combo's or an area chart's
+  lines draw through it too: their Point fill fills each level's glyph
+  (a per-level Shape fill pick still wins) and the Line they sit on runs
+  across it — one section decodes the shapes, the line and the points
+  (a lone Shape section takes them by turning combined, Shape alone, in
+  its place). Any other part (a body, a point on another part,
   an overlay, the labels) keeps a section of its own, right after the
   section on its variable, else after the rest: one per variable,
   whatever parts and menus vary by it. "Combine legends with same

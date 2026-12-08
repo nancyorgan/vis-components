@@ -591,7 +591,9 @@ export const sizeSections = (ctx: PartsContext): SizeSection[] => {
 			part: "line",
 			kind: "line",
 			title: titles.line,
-			varyBy: !!encodings.connection?.field && (role === "line" || role === "polygon"),
+			// An area chart's Line too: each layer's edge reads the variable off
+			// the layer (AreaPlot), as its points do.
+			varyBy: !!encodings.connection?.field && (role === "line" || role === "polygon" || role === "layer"),
 		})
 	}
 	if (parts.stems)

@@ -84,6 +84,7 @@ import {
 import { orderedLevels } from "../../../lib/smartSort"
 import { uniqueFieldValues } from "../../../lib/uniqueFieldValues"
 import { linkedCategoryColors } from "../../../lib/linkedHueColors"
+import { adoptKeptAreaLine, dropKeptAreaLine, keptAreaLineColors } from "../../../lib/areaLineEdits"
 import { useColorLink } from "../../../store/useColorLink"
 import { useCurrentDatasetView } from "../../../store/useCurrentDatasetView"
 import { useCurrentTheme } from "../../../store/useCurrentTheme"
@@ -848,23 +849,28 @@ export const AreaRadarOutlinePanel = () => {
 		: "categorical"
 	const levelOrders = useAtomValue(currentFieldLevelOrdersAtom)
 	const levelOrder = hueFieldName ? levelOrders[hueFieldName] : undefined
+	// One line color says what the lines are: a Line item kept from a line
+	// chart (`areaLineEdits`) goes.
 	const setStrokeColor = (strokeColor: string | null) =>
-		setConfigs((prev) => ({
-			...prev,
-			connection: {
-				...(prev.connection ?? DEFAULT_CONNECTION_CONFIG),
-				strokeColor,
-				// Per-layer outline overrides (a separate line palette / per-value
-				// colors) out-rank `strokeColor` in the renderer. Without a
-				// categorical hue they're vestigial — left over from a hue that was
-				// mapped, given an outline palette, then unmapped — so a single
-				// color set here would silently do nothing. Clear them so the
-				// single color is authoritative.
-				linePaletteId: null,
-				linePalette: null,
-				lineColors: {},
-			},
-		}))
+		setConfigs((prevConfigs) => {
+			const prev = dropKeptAreaLine(prevConfigs)
+			return {
+				...prev,
+				connection: {
+					...(prev.connection ?? DEFAULT_CONNECTION_CONFIG),
+					strokeColor,
+					// Per-layer outline overrides (a separate line palette / per-value
+					// colors) out-rank `strokeColor` in the renderer. Without a
+					// categorical hue they're vestigial — left over from a hue that was
+					// mapped, given an outline palette, then unmapped — so a single
+					// color set here would silently do nothing. Clear them so the
+					// single color is authoritative.
+					linePaletteId: null,
+					linePalette: null,
+					lineColors: {},
+				},
+			}
+		})
 
 	// Per-value outline colors only make sense over discrete categories — same
 	// gate as the fill swatch grid. Without a discrete hue field (no field, or a
@@ -915,16 +921,27 @@ export const AreaRadarOutlinePanel = () => {
 		CATEGORICAL_HUE_PALETTE
 
 	const lineColors = configs.connection?.lineColors ?? {}
+	// A Line item kept from a line chart still colors the edges
+	// (`areaLineEdits`): the rows show what it draws, and the first edit
+	// turns it into the rows' own picks, so every row stays editable.
+	const keptOf = (c: typeof configs) =>
+		keptAreaLineColors({ configs: c, encodings, hueType: type, rows: dataset.rows })
+	const kept = keptOf(configs)
+	const adopt = (c: typeof configs) => adoptKeptAreaLine(c, keptOf(c))
 	const setLineColor = (value: string, color: string) =>
-		setConfigs((prev) => ({
-			...prev,
-			connection: {
-				...(prev.connection ?? DEFAULT_CONNECTION_CONFIG),
-				lineColors: { ...(prev.connection?.lineColors ?? {}), [value]: color },
-			},
-		}))
+		setConfigs((prevConfigs) => {
+			const prev = adopt(prevConfigs)
+			return {
+				...prev,
+				connection: {
+					...(prev.connection ?? DEFAULT_CONNECTION_CONFIG),
+					lineColors: { ...(prev.connection?.lineColors ?? {}), [value]: color },
+				},
+			}
+		})
 	const resetLineColor = (value: string) =>
-		setConfigs((prev) => {
+		setConfigs((prevConfigs) => {
+			const prev = adopt(prevConfigs)
 			const current = prev.connection?.lineColors ?? {}
 			const { [value]: _removed, ...rest } = current
 			return {
@@ -966,8 +983,11 @@ export const AreaRadarOutlinePanel = () => {
 	// a palette pick would silently override the single color — and the
 	// per-value rows are hidden while in this mode.
 	const singleColorSeed = configs.defaultFill ?? theme.defaultFill
+	// A palette (or one color) picked says what the lines are: a kept Line
+	// item goes.
 	const changeLinePalette = (id: string) =>
-		setConfigs((prev) => {
+		setConfigs((prevConfigs) => {
+			const prev = dropKeptAreaLine(prevConfigs)
 			const single = id === SINGLE_OUTLINE_COLOR
 			const pal =
 				id && !single
@@ -987,13 +1007,16 @@ export const AreaRadarOutlinePanel = () => {
 			}
 		})
 	const setSingleColor = (color: string) =>
-		setConfigs((prev) => ({
-			...prev,
-			connection: {
-				...(prev.connection ?? DEFAULT_CONNECTION_CONFIG),
-				strokeColor: color,
-			},
-		}))
+		setConfigs((prevConfigs) => {
+			const prev = dropKeptAreaLine(prevConfigs)
+			return {
+				...prev,
+				connection: {
+					...(prev.connection ?? DEFAULT_CONNECTION_CONFIG),
+					strokeColor: color,
+				},
+			}
+		})
 
 	return (
 		<div className="flex flex-col gap-1.5">
@@ -1036,8 +1059,10 @@ export const AreaRadarOutlinePanel = () => {
 						null)
 					: null
 				const fillDefault = cfg.colors[v] ?? scheme[i % scheme.length]
-				const lineColor = lineColors[v] ?? paletteLineColor ?? fillDefault
-				const isOverridden = lineColors[v] !== undefined
+				// A kept Line item's color is what the chart draws: shown, and
+				// resettable to the line palette's.
+				const lineColor = kept?.[v] ?? lineColors[v] ?? paletteLineColor ?? fillDefault
+				const isOverridden = kept?.[v] !== undefined || lineColors[v] !== undefined
 				return (
 					<div key={v} className="flex items-center gap-2 text-sm">
 						{/* Category name is the row's label column, same as the Fill

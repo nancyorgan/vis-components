@@ -206,6 +206,7 @@ exports[`options matrix — what each mark-styling panel offers, per chart type 
       "Point · Diameter — exaggerates differences [radio]",
       "Point · Min [number]",
       "Point · Max [number]",
+      "Line · Vary by [select]",
       "Line · Thickness [number]",
       "Point outline · Vary by [select]",
       "Point outline · Thickness [number]",
@@ -381,6 +382,7 @@ exports[`options matrix — what each mark-styling panel offers, per chart type 
   "Size": {
     "controls": [
       "Point · Size [number]",
+      "Line · Vary by [select]",
       "Line · Thickness [number]",
       "Point outline · Vary by [select]",
       "Point outline · Thickness [number]",

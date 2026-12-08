@@ -24,6 +24,7 @@ import {
 import { legendHiddenPatch, legendOrderPatch, legendOwnPatch } from "../../../lib/legendEdits"
 import { colorLegendDrawn, sectionLeadKey, sectionLegendKeys } from "../../../lib/legendSections"
 import { isHierarchyModeId, packedSourceOf } from "../../../lib/packedMeasure"
+import { outlineRingsPoints } from "../../../lib/partLegend"
 import { explainLegendCustomization, legendConfigFromTheme, type LegendDotGroup } from "../../../lib/themeConfig"
 import {
 	currentChannelConfigsAtom,
@@ -231,6 +232,9 @@ export const useLegendPanelBase = () => {
 		if (ch === "hue" && !colorDrawn && !effHidden.hue) return false
 		if (ch === "length" && modeDef.legend.hideLengthInThisMode) return false
 		if (ch === "angle" && modeDef.legend.hideAngleInThisMode) return false
+		// An area chart's Outline color rings its points: its legend is the
+		// Point outline's (a part legend), so its own toggle would do nothing.
+		if (ch === "outlineHue" && outlineRingsPoints(modeDef.canvas)) return false
 		return true
 	})
 

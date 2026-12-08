@@ -30,6 +30,9 @@ import {
 	PART_FAMILY_SLOTS,
 	PART_STROKE_FORMS,
 	PART_SWATCH_FORM,
+	POINTS_ON_LINE,
+	areaLineColorAt,
+	partColorSlotKey,
 	partColorSource,
 	partLineWidth,
 	partMemberResolver,
@@ -42,7 +45,8 @@ import {
 	resolveViolinPatternDef,
 	slotModulationUnitsResolver,
 } from "../../../lib/resolveLayerColor"
-import { applyHueScale, modulateColor } from "../../../lib/scales"
+import { pointStyleResolver } from "../../../lib/pointStyle"
+import { applyAreaScale, applyHueScale, modulateColor } from "../../../lib/scales"
 import type { ThicknessSwatchPaint } from "../../../lib/thicknessLegend"
 import type { Encodings, FieldType } from "../../../lib/types"
 import { uniqueValues } from "../../../lib/uniqueFieldValues"
@@ -103,6 +107,9 @@ export const partPainter = (args: {
 	themeColorOf: (key: ColorSlotKey) => string
 	/** Interval ends' levels and the plan, for an Outline varying by them. */
 	interval: Parameters<typeof intervalEndView>[0]["plan"]
+	/** The chart is an area chart: its Line draws each layer's line color,
+	 *  at the Border opacity (the layers' own outline). */
+	areaLine?: boolean
 }): { paintOf: (family: PartFamily, row: Record<string, unknown>) => PartPaint } => {
 	const { encodings, field, neutral, paint, themeColorOf } = args
 	// An Outline varying by Interval ends reads its slots through the ends'
@@ -121,7 +128,13 @@ export const partPainter = (args: {
 	const hueField = encodings.hue?.field ?? null
 	// Where each part's color comes from here: the one rule the sidebar's
 	// "Swatch color" row reads too (`partColorSource`).
-	const sourceOf = (family: PartFamily) => partColorSource(family, { configs, encodings, field })
+	const sourceOf = (family: PartFamily) =>
+		partColorSource(family, { configs, encodings, field, areaLine: args.areaLine })
+	// Color at a level, and its levels in the scale's order (an area chart's
+	// line palette goes by that position).
+	const hueAt = (row: Record<string, unknown>): string | null =>
+		hueField && scales.hue ? applyHueScale(scales.hue.scale, row[hueField], scales.hue.field.type) : null
+	const hueOrder = scales.hue?.scale.kind === "categorical" ? scales.hue.scale.scale.domain() : []
 	const slotColor = (
 		family: PartFamily,
 		key: ColorSlotKey,
@@ -135,9 +148,16 @@ export const partPainter = (args: {
 			case "slot":
 				return slot ? resolveSlotColor(scales.colorSlots[key], slot, row, slot.singleColor) : neutral
 			case "hue":
-				return (hueField && scales.hue
-					? applyHueScale(scales.hue.scale, row[hueField], scales.hue.field.type)
-					: null) ?? neutral
+				return hueAt(row) ?? neutral
+			case "areaLine":
+				return (
+					areaLineColorAt({
+						configs,
+						order: hueOrder,
+						value: hueField ? row[hueField] : undefined,
+						fallback: hueAt(row),
+					}) ?? neutral
+				)
 			case "theme":
 				return legacySlotColor(key, configs) ?? themeColorOf(key)
 			default:
@@ -166,22 +186,27 @@ export const partPainter = (args: {
 		paintOf: (family, row) => {
 			const keys = PART_FAMILY_SLOTS[family]
 			const neutralOf = PART_STROKE_FORMS.has(PART_SWATCH_FORM[family]) ? paint.neutralStroke : neutral
+			// The slot its color reads: its own, or — a combo's point on Auto —
+			// its line's.
+			const colorKey = partColorSlotKey(family, configs)
 			const base =
 				family === "ownOutline" || family === "areaPointOutline"
 					? outlineColor(family, row, neutralOf)
-					: keys.color
-						? slotColor(family, keys.color, row, neutralOf)
+					: colorKey
+						? slotColor(family, colorKey, row, neutralOf)
 						: neutralOf
 			const u = keys.modulation ? (unitsOf(keys.modulation)?.(row) ?? null) : null
 			const sat = u?.sat ?? null
 			const bri = u?.bri ?? null
 			const color = sat === null && bri === null ? base : modulateColor(base, sat, bri)
-			const opacity = keys.opacity
+			// An area chart's Line is the layers' own outline: the Border opacity.
+			const opacityKey = family === "line" && args.areaLine ? "border" : keys.opacity
+			const opacity = opacityKey
 				? resolveSlotOpacity(
-						scales.opacitySlots[keys.opacity],
-						configs.opacitySlots?.[keys.opacity],
+						scales.opacitySlots[opacityKey],
+						configs.opacitySlots?.[opacityKey],
 						row,
-						OPACITY_SLOT_DEFS[keys.opacity as OpacitySlotKey]?.defaultLevel ?? 1
+						OPACITY_SLOT_DEFS[opacityKey as OpacitySlotKey]?.defaultLevel ?? 1
 					)
 				: 1
 			return { color, base, sat, bri, opacity }
@@ -244,12 +269,15 @@ export const partSwatchSpec = (args: {
 	/** Each folded thickness's width at the level (null = uniform). */
 	widthOf: (stroke: ThicknessFold["stroke"]) => number | null
 	labelColor: string | null
+	/** The point's glyph at the level (Shape on this variable), else the
+	 *  marks' default shape. */
+	glyphIdx?: number
 }): PartSwatchSpec => {
 	const { families, paintOf, row, configs, ctx, radius, widthOf, labelColor } = args
 	const spec: PartSwatchSpec = { size: radius }
 	const has = (form: string) => families.some((f) => PART_SWATCH_FORM[f] === form)
 	const first = (form: string) => families.find((f) => PART_SWATCH_FORM[f] === form)
-	const glyphIdx = configs.defaultShape ?? 0
+	const glyphIdx = args.glyphIdx ?? configs.defaultShape ?? 0
 	const glyph = resolveGlyph(glyphIdx, configs.shape?.customGlyphs)
 	const outlineWidth = widthOf("outline") ?? Math.max(1, configs.shape?.outlineWidth ?? 1)
 	// A body, outlined by the violin / box outline.
@@ -313,7 +341,12 @@ export const partSwatchSpec = (args: {
 type Entry = { key: string; label: string; spec: PartSwatchSpec }
 
 /** The painter for a section on `field`, from the store. */
-const usePartPainter = (args: { configs: ChannelConfigs; field: string; ctx: PartSwatchContext }) => {
+const usePartPainter = (args: {
+	configs: ChannelConfigs
+	field: string
+	ctx: PartSwatchContext
+	areaLine?: boolean
+}) => {
 	const scales = useAestheticScales()
 	const encodings = useAtomValue(currentEncodingsAtom)
 	const theme = useCurrentTheme()
@@ -327,6 +360,7 @@ const usePartPainter = (args: { configs: ChannelConfigs; field: string; ctx: Par
 		paint: args.ctx.paint,
 		themeColorOf: (key) => COLOR_SLOT_DEFS[key].themeColor(theme),
 		interval: plan,
+		areaLine: args.areaLine,
 	})
 }
 
@@ -372,7 +406,12 @@ export const PartLegend = ({
 	 *  menu's legend style. */
 	rampStyle?: "bar" | "swatches" | null
 }) => {
-	const painter = usePartPainter({ configs, field: section.highlightField, ctx })
+	const painter = usePartPainter({
+		configs,
+		field: section.highlightField,
+		ctx,
+		areaLine: section.members.some((m) => m.areaLine),
+	})
 	const dataLabelsCfg = useAtomValue(renderDataLabelsConfigAtom)
 	const encodings = useAtomValue(currentEncodingsAtom)
 	const scales = useAestheticScales()
@@ -399,6 +438,19 @@ export const PartLegend = ({
 		: () => null
 	const widths = section.thickness ?? []
 	const radius = swatch?.size ?? swatchSize ?? 5
+	// Size on this variable sizes the points (an area chart's): each swatch's
+	// point at its level's size, through the scale the points draw with.
+	const sizeScale = section.pointSizes ? scales.area : null
+	const radiusOf = (raw: unknown): number => {
+		if (!sizeScale) return radius
+		const r = applyAreaScale(sizeScale.scale, raw, sizeScale.field.type)
+		return r !== null && Number.isFinite(r) ? r : radius
+	}
+	// Shape on this variable shapes them: each point in its level's glyph,
+	// through the resolver the points draw with.
+	const shapeOf = section.pointShapes
+		? (raw: unknown) => pointStyleResolver(configs, scales).shapeIndex({ [section.highlightField]: raw })
+		: null
 	const glyphOf = (idx: number) => resolveGlyph(idx, configs.shape?.customGlyphs)
 	// The Violin / box fill's pattern varying by this variable: each body
 	// tiled as the bodies are (`overlayPatternDef`'s scales and resolver).
@@ -415,7 +467,8 @@ export const PartLegend = ({
 			row,
 			configs,
 			ctx,
-			radius,
+			radius: radiusOf(raw),
+			...(shapeOf ? { glyphIdx: shapeOf(raw) } : {}),
 			widthOf: (stroke) => widths.find((f) => f.stroke === stroke)?.widths[key] ?? null,
 			labelColor: labelColorOf(raw),
 		})
@@ -536,10 +589,14 @@ const renderEntries = (
 
 /** What a combined section's swatches draw through them for one level
  *  (`CombinedSection.parts`): the Line's color and opacity across it, the
- *  marks' Outline's around it. */
+ *  marks' Outline's around it, and — on a Shape section — the points' own
+ *  fill in its glyph. */
 export type PartLooks = {
 	line?: { stroke: string; opacity: number }
-	outline?: { stroke: string }
+	/** `edge`: an area chart's Line, the swatch's border (`width`: the
+	 *  line's own thickness). */
+	outline?: { stroke: string; width?: number; edge?: boolean }
+	point?: { fill: string; opacity: number }
 }
 
 /** The parts drawn through a combined section's swatches, resolved through
@@ -556,10 +613,19 @@ export const WithPartLooks = ({
 	ctx: PartSwatchContext
 	render: (lookFor: (value: string) => PartLooks) => React.ReactNode
 }) => {
-	const painter = usePartPainter({ configs, field: section.highlightField ?? section.field, ctx })
 	const parts: readonly PartLegendMember[] = section.parts ?? []
-	const line = parts.some((m) => m.family === "line")
+	const painter = usePartPainter({
+		configs,
+		field: section.highlightField ?? section.field,
+		ctx,
+		areaLine: parts.some((m) => m.areaLine),
+	})
+	// An area chart's Line is its layers' edge: it borders the area's
+	// swatch (whatever shape the section draws), not a line across it.
+	const areaEdge = parts.some((m) => m.family === "line" && m.areaLine)
+	const line = !areaEdge && parts.some((m) => m.family === "line")
 	const outline = parts.some((m) => m.family === "ownOutline")
+	const point = parts.find((m) => POINTS_ON_LINE.has(m.family))?.family ?? null
 	const key = section.highlightField ?? section.field
 	return (
 		<>
@@ -573,6 +639,18 @@ export const WithPartLooks = ({
 				if (outline) {
 					const p = painter.paintOf("ownOutline", row)
 					out.outline = { stroke: withAlpha(p.color, p.opacity) }
+				}
+				if (areaEdge) {
+					const p = painter.paintOf("line", row)
+					out.outline = {
+						stroke: withAlpha(p.color, p.opacity),
+						width: partLineWidth("line", configs) ?? 1,
+						edge: true,
+					}
+				}
+				if (point) {
+					const p = painter.paintOf(point, row)
+					out.point = { fill: p.color, opacity: p.opacity }
 				}
 				return out
 			})}

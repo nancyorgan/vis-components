@@ -565,8 +565,8 @@ describe("mark parts — the Size menu's thickness sections", () => {
 			sizeSections(contextFor(chart(id))).find((s) => s.kind === kind)?.varyBy
 		expect(varies("line", "line")).toBe(true)
 		expect(varies("radar-polygon", "line")).toBe(true)
-		// An area chart's layers are grouped by Color and take one thickness.
-		expect(varies("area-stacked", "line")).toBe(false)
+		// An area chart's edges too: each reads the variable off its layer.
+		expect(varies("area-stacked", "line")).toBe(true)
 		expect(varies("vector-field", "segment")).toBe(true)
 		// Every mark's own outline can: each mark takes its level's thickness.
 		expect(varies("bars-grouped", "outline")).toBe(true)

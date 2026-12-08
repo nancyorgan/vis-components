@@ -10,6 +10,7 @@ import {
 	axisFlipped,
 	DATA_LABELS_SINGLE_COLOR_ID,
 	DEFAULT_CATEGORICAL_HUE_CONFIG,
+	DEFAULT_CONNECTION_CONFIG,
 	DEFAULT_HISTOGRAM_CONFIG,
 	DEFAULT_LENGTH_CONFIG,
 	DEFAULT_OPACITY_CATEGORICAL,
@@ -102,7 +103,8 @@ import {
 	swatchSizePatch,
 } from "./legendEdits"
 import { naturalSwatchShape } from "./legendSwatchControls"
-import { partPaletteKind } from "./markParts"
+import { adoptKeptAreaLine, dropKeptAreaLine, keptAreaLineColors } from "./areaLineEdits"
+import { isLayered, partPaletteKind } from "./markParts"
 import { MODULATION_SLOT_REGISTRY, MODULATION_SLOTS_KEY } from "./modulationSlots"
 import { UNTITLED_VISUAL_NAME } from "./nameUniqueness"
 import {
@@ -203,6 +205,8 @@ const keepSentOwn = (
 export const SETTINGS_READING_ROWS = [
 	"fieldLevelOrderSpecs",
 	"channelConfigs.connection.thicknessField",
+	// An area chart's Line picks over a kept Line item adopt its colors.
+	"channelConfigs.connection.lineColors",
 	"channelConfigs.length.segmentThicknessField",
 	"channelConfigs.shape.outlineWidthField",
 	"channelConfigs.shape.intervalLineWidthField",
@@ -559,6 +563,32 @@ export const applySettingEffects = (
 					? withConnectionConfig(configs(), theme, stemmed)
 					: { ...configs(), connection: { ...connection, ...stemmed } }
 			)
+		}
+		// An area chart's Line rows over a Line item kept from a line chart
+		// (`areaLineEdits`): a palette or one line color drops the item; picks
+		// for levels adopt it first (its drawn colors under the picks sent).
+		const keptLine = prev.channelConfigs?.colorSlots?.line
+		if (isLayered(mode) && keptLine && !has(patch, "channelConfigs", "colorSlots", "line")) {
+			const linePick = (key: string) => has(patch, "channelConfigs", "connection", key)
+			if (linePick("linePalette") || linePick("linePaletteId") || linePick("strokeColor"))
+				setConfigs(dropKeptAreaLine(configs()))
+			else if (linePick("lineColors")) {
+				const hueField = v.encodings.hue?.field ?? null
+				const hueType = hueField ? typeOf(hueField) : undefined
+				const drawn =
+					deps.rows && hueType
+						? keptAreaLineColors({ configs: prev.channelConfigs, encodings: v.encodings, hueType, rows: deps.rows })
+						: null
+				const picks = sent(patch, "channelConfigs", "connection", "lineColors")
+				const adopted = adoptKeptAreaLine(configs(), drawn ?? {})
+				setConfigs({
+					...adopted,
+					connection: {
+						...(adopted.connection ?? DEFAULT_CONNECTION_CONFIG),
+						lineColors: { ...drawn, ...(isObj(picks) ? (picks as Record<string, string>) : {}) },
+					},
+				})
+			}
 		}
 		const c = configs().connection
 		if (

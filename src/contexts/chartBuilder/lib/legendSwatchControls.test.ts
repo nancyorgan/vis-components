@@ -145,3 +145,26 @@ describe("mark legends (interval, thickness, part) take the same controls", () =
 		).toBe("line")
 	})
 })
+
+describe("an area chart's Line borders the Color swatch", () => {
+	it("a line through the swatch: glyphs only; an area chart's border: any shape", () => {
+		expect(legendSwatchControls(["hue", "partLine"]).shapeOptions).toBe("noRect")
+		expect(legendSwatchControls(["hue", "partLine"], { areaEdge: true }).shapeOptions).toBe("all")
+	})
+
+	it("the border starts at the line's thickness", () => {
+		expect(sectionOutlineWidthAuto(["hue", "partLine"], false, 1, 2)).toBe(2)
+		// No Line in the section: the theme's, as before.
+		expect(sectionOutlineWidthAuto(["hue"], false, 1, 2)).toBeNull()
+	})
+
+	it("the line's thickness varying by the section's variable: each border at its level's, no one width row", () => {
+		expect(legendSwatchControls(["hue", "partLine", "lineWidth"], { areaEdge: true }).outlineWidth).toBe(false)
+		expect(legendSwatchControls(["hue", "partLine"], { areaEdge: true }).outlineWidth).toBe(true)
+	})
+
+	it("the Line's color is the border, so the swatch outline color row goes", () => {
+		expect(legendSwatchControls(["hue", "partLine"], { areaEdge: true }).outlineColor).toBe(false)
+		expect(legendSwatchControls(["hue"], { areaEdge: true }).outlineColor).toBe(true)
+	})
+})

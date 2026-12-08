@@ -569,6 +569,8 @@ export type ComposedSwatchProps = {
 		 * `idx`. */
 		glyph?: ResolvedGlyph
 		fill: string // "none" or a color
+		/** The fill's opacity (1 when absent; "none" draws none). */
+		fillOpacity?: number
 		stroke: string
 		/** Glyph outline width (px). Defaults to 1. */
 		strokeWidth?: number
@@ -827,7 +829,7 @@ export const ComposedSwatch = (props: ComposedSwatchProps) => {
 							glyph={stripNudge(pointGlyph)}
 							r={r}
 							fill={shapeFill}
-							fillOpacity={shape?.fill === "none" && !pattern ? 0 : 1}
+							fillOpacity={shape?.fill === "none" && !pattern ? 0 : (shape?.fillOpacity ?? 1)}
 							stroke={shapeStroke}
 							strokeWidth={shapeStrokeWidth}
 						/>
@@ -884,7 +886,7 @@ export const ComposedSwatch = (props: ComposedSwatchProps) => {
 						)}
 						r={r}
 						fill={patId ? `url(#${patId})` : shape.fill}
-						fillOpacity={shape.fill === "none" ? 0 : 1}
+						fillOpacity={shape.fill === "none" ? 0 : (shape.fillOpacity ?? 1)}
 						stroke={shape.stroke}
 						strokeWidth={thicknessOutline ?? shape.strokeWidth ?? 1}
 					/>
