@@ -28,7 +28,7 @@ import type { Migration } from "./versioning"
  *   v0 = pre-versioning (unwrapped JSON; no `_v` field). Existing user
  *        data lives here, so the v0→v1 migration must be tolerant of
  *        the existing on-disk shape. */
-export const VISUALS_VERSION = 16
+export const VISUALS_VERSION = 17
 export const DATASETS_VERSION = 1
 export const CHANNEL_CONFIGS_VERSION = 8
 export const LABELS_VERSION = 1
@@ -465,6 +465,14 @@ export const visualsMigrations: Migration[] = [
 		if (!Array.isArray(raw)) return raw
 		return raw.map((v) => keepNewLegendSectionsHiddenInVisual(v))
 	},
+	// v16 -> v17: nothing to reshape. Each visual now holds its own list of
+	// data versions (`dataVersionIds`, `dataVersionId`), both optional. The
+	// bump is for what it does on a shared server: a tab still running the
+	// build before those fields rebuilds a visual without them on save, and
+	// draws a data set's latest version, which can now be another chart's
+	// own. With the stamp at 17 that tab's saves are refused until it
+	// reloads (`staleBuild.ts`).
+	(raw) => raw,
 ]
 
 /** The legend keys added with the "every Vary by gets a legend" work

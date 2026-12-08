@@ -1322,7 +1322,10 @@ therefore run twice, so it works from the data set it is handed and
 gives a version it adds the same id each time (`DatasetMutation`). A
 write that sends no `If-Match` (a program, an older build) is
 last-write-wins as before. Browser-local mode has one writer and does
-none of this.
+none of this. Visuals went to content version 17 with this, with
+nothing to migrate: it stops a tab still on the build before per-chart
+versions from saving (it would drop a chart's version list) until it
+reloads.
 
 **New data is offered to the other visualizations.** New data in one
 visual is that visual's alone, but the app then OFFERS it to the
