@@ -332,11 +332,20 @@ export const upsertDatasetRow = (
 	id: string,
 	byteSize: number
 ): void => {
+	// The stamp is the body's entity tag (`datasetStamp`), which conditional
+	// saves compare, so no two body writes of one dataset may share it: a
+	// write landing in the same millisecond as the one before it is stamped
+	// one millisecond later.
+	const previous = datasetStamp(db, id)?.updated_at
+	let now = new Date().toISOString()
+	if (previous !== undefined && now <= previous) {
+		now = new Date(Date.parse(previous) + 1).toISOString()
+	}
 	db.prepare(
 		`INSERT INTO datasets (id, byte_size, updated_at, meta) VALUES (?, ?, ?, NULL)
 		 ON CONFLICT(id) DO UPDATE SET byte_size=excluded.byte_size,
 		   updated_at=excluded.updated_at, meta=NULL`
-	).run(id, byteSize, new Date().toISOString())
+	).run(id, byteSize, now)
 }
 
 /** Store one dataset's metadata. Only ever called with client-derived JSON —

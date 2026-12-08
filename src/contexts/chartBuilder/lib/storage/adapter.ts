@@ -110,6 +110,26 @@ export interface StorageContentAdapter {
 	 *  the store and inferring deletions from what's missing would destroy
 	 *  every dataset the session simply hadn't opened. */
 	saveDatasets(datasets: Record<string, Dataset>): Promise<void>
+	/** On a shared store: the stored copy of a data set this session holds
+	 *  in memory, when it is newer than `local` — someone else (or another
+	 *  tab) saved it since. The result is what the adapter now considers
+	 *  stored, so putting it in memory sends nothing. Returns `local` itself
+	 *  when the stored copy is the one `local` came from, when `local`
+	 *  carries a change not saved yet (replacing it would drop work), or
+	 *  when the read fails; never rejects.
+	 *
+	 *  `force` is for after a `DatasetConflictError`: `local` was refused,
+	 *  so the stored copy is read whatever `local` holds, no save of `local`
+	 *  is sent any more, and a failed read rejects. The caller makes its
+	 *  unsaved changes again on the result.
+	 *
+	 *  Optional, with `isDatasetSaved`: an adapter without them is the only
+	 *  writer of its store (browser-local), where the in-memory copy is
+	 *  never behind. */
+	refreshDataset?(local: Dataset, options?: { force?: boolean }): Promise<Dataset>
+	/** Whether the store holds exactly this copy of the data set: its last
+	 *  save landed, or it is as it was read. */
+	isDatasetSaved?(dataset: Dataset): boolean
 	/** Remove datasets outright. The only path that deletes them. */
 	deleteDatasets(ids: readonly string[]): Promise<void>
 

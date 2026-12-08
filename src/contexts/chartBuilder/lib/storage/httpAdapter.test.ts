@@ -1307,3 +1307,191 @@ describe("writes from a build behind the server's content schema", () => {
 		expect(mock).toHaveBeenCalled()
 	})
 })
+
+// A data set is shared by every chart drawn from it, so its saves are
+// conditional on the stored body this session's copy came from.
+describe("conditional data set saves", () => {
+	const withEtag = (body: unknown, etag: string, status = 200) =>
+		({
+			ok: status >= 200 && status < 300,
+			status,
+			headers: new Headers({ etag }),
+			json: async () => body,
+			text: async () => stringifyJsonDangerous(body as never),
+		}) as unknown as Response
+	const refused = () => ({ ok: false, status: 412 }) as unknown as Response
+	const ifMatch = (mock: ReturnType<typeof vi.fn>, call: string): string | undefined => {
+		const found = mock.mock.calls.find(
+			([path, init]) => `${(init as RequestInit | undefined)?.method ?? "GET"} ${path}` === call
+		)
+		return ((found?.[1] as RequestInit | undefined)?.headers as Record<string, string>)?.[
+			"if-match"
+		]
+	}
+	const v1 = { id: "dv-1", filename: "a.csv", createdAt: 0, rows: [{ a: "1" }] }
+	const v2 = { id: "dv-2", filename: "b.csv", createdAt: 1, rows: [{ a: "2" }] }
+	const ds = (versions: unknown[], name = "One") => ({ id: "ds-1", name, versions })
+
+	it("names the tag of the body it read, then the tag each save returns", async () => {
+		let tag = 1
+		const mock = stubFetch((path, init) => {
+			if (path !== "/api/datasets/ds-1") return okEmpty()
+			if (init?.method === "PUT") return withEtag(null, `"t${++tag}"`, 204)
+			return withEtag(ds([v1]), `"t${tag}"`)
+		})
+		const adapter = createHttpStorageAdapter()
+		const loaded = await adapter.loadDataset("ds-1")
+
+		mock.mockClear()
+		await adapter.saveDatasets({ "ds-1": { ...loaded, versions: [v1, v2] } } as never)
+		// The body lands only over the body that was read; the meta only
+		// while the body just written is still the stored one.
+		expect(ifMatch(mock, "PUT /api/datasets/ds-1")).toBe('"t1"')
+		expect(ifMatch(mock, "PUT /api/datasets/ds-1/meta")).toBe('"t2"')
+
+		mock.mockClear()
+		await adapter.saveDatasets({ "ds-1": { ...loaded, versions: [v1, v2], name: "Two" } } as never)
+		expect(ifMatch(mock, "PUT /api/datasets/ds-1")).toBe('"t2"')
+		expect(ifMatch(mock, "PUT /api/datasets/ds-1/meta")).toBe('"t3"')
+	})
+
+	it("names a tag a proxy marked weak in its strong form", async () => {
+		const mock = stubFetch((path, init) => {
+			if (path !== "/api/datasets/ds-1") return okEmpty()
+			return init?.method === "PUT" ? withEtag(null, 'W/"t2"', 204) : withEtag(ds([v1]), 'W/"t1"')
+		})
+		const adapter = createHttpStorageAdapter()
+		const loaded = await adapter.loadDataset("ds-1")
+		await adapter.saveDatasets({ "ds-1": { ...loaded, versions: [v1, v2] } } as never)
+		expect(ifMatch(mock, "PUT /api/datasets/ds-1")).toBe('"t1"')
+		expect(ifMatch(mock, "PUT /api/datasets/ds-1/meta")).toBe('"t2"')
+	})
+
+	it("saves a data set it has no tag for without a condition", async () => {
+		const mock = stubFetch(() => okEmpty())
+		const adapter = createHttpStorageAdapter()
+		await adapter.saveDatasets({ "ds-1": ds([v1]) } as never)
+		expect(ifMatch(mock, "PUT /api/datasets/ds-1")).toBeUndefined()
+		expect(ifMatch(mock, "PUT /api/datasets/ds-1/meta")).toBeUndefined()
+	})
+
+	it("reports a refused save as a conflict and keeps it out of the baseline", async () => {
+		const mock = stubFetch((path, init) => {
+			if (path !== "/api/datasets/ds-1") return okEmpty()
+			return init?.method === "PUT" ? refused() : withEtag(ds([v1]), '"t1"')
+		})
+		const adapter = createHttpStorageAdapter()
+		const loaded = (await adapter.loadDataset("ds-1")) as never as Record<string, unknown>
+		const edited = { ...loaded, versions: [v1, v2] }
+
+		await expect(adapter.saveDatasets({ "ds-1": edited } as never)).rejects.toMatchObject({
+			name: "DatasetConflictError",
+			datasetIds: ["ds-1"],
+		})
+		// Refused at the first write: no version rows, no meta.
+		expect(calls(mock).filter((c) => c.startsWith("PUT"))).toEqual(["PUT /api/datasets/ds-1"])
+		expect(adapter.isDatasetSaved?.(edited as never)).toBe(false)
+		expect(isStaleBuild()).toBe(false)
+	})
+
+	it("hydrates metadata only for the body it read", async () => {
+		const mock = stubFetch((path) => {
+			if (path === "/api/datasets?view=index") return okJson({ "ds-1": null })
+			if (path === "/api/datasets/ds-1") return withEtag(ds([v1]), '"t7"')
+			return okEmpty()
+		})
+		const adapter = createHttpStorageAdapter()
+		await adapter.loadDatasetIndex()
+		expect(ifMatch(mock, "PUT /api/datasets/ds-1/meta")).toBe('"t7"')
+	})
+
+	describe("refreshDataset", () => {
+		/** A server holding `held.body` at `held.tag`, answering 304 to a
+		 *  read that names that tag. */
+		const serve = (held: { body: unknown; tag: string }) =>
+			stubFetch((path, init) => {
+				if (path !== "/api/datasets/ds-1") return okEmpty()
+				if (init?.method === "PUT") return withEtag(null, held.tag, 204)
+				const asked = (init?.headers as Record<string, string> | undefined)?.["if-none-match"]
+				return asked === held.tag
+					? ({ ok: false, status: 304, headers: new Headers() } as unknown as Response)
+					: withEtag(held.body, held.tag)
+			})
+
+		it("keeps the local copy when the server still holds the body it came from", async () => {
+			const held = { body: ds([v1]), tag: '"t1"' }
+			const mock = serve(held)
+			const adapter = createHttpStorageAdapter()
+			const local = (await adapter.loadDataset("ds-1")) as never
+			mock.mockClear()
+			expect(await adapter.refreshDataset?.(local)).toBe(local)
+			expect(calls(mock)).toEqual(["GET /api/datasets/ds-1"])
+		})
+
+		it("answers the server's copy when it is newer, as what is now stored", async () => {
+			const held = { body: ds([v1]) as unknown, tag: '"t1"' }
+			const mock = serve(held)
+			const adapter = createHttpStorageAdapter()
+			const local = (await adapter.loadDataset("ds-1")) as never
+			held.body = ds([v1, v2])
+			held.tag = '"t2"'
+
+			const fresh = await adapter.refreshDataset?.(local)
+			expect(fresh).toEqual(ds([v1, v2]))
+			expect(adapter.isDatasetSaved?.(fresh as never)).toBe(true)
+
+			// Putting it in memory sends nothing, and the copy it replaced is
+			// never sent again, even by a save asked for before the refresh.
+			mock.mockClear()
+			await adapter.saveDatasets({ "ds-1": fresh } as never)
+			await adapter.saveDatasets({ "ds-1": local } as never)
+			expect(calls(mock)).toEqual([])
+
+			// A change to it is conditional on the newer body.
+			await adapter.saveDatasets({ "ds-1": { ...(fresh as object), name: "Two" } } as never)
+			expect(ifMatch(mock, "PUT /api/datasets/ds-1")).toBe('"t2"')
+		})
+
+		it("keeps a local copy with a change not saved yet", async () => {
+			const held = { body: ds([v1]) as unknown, tag: '"t1"' }
+			const mock = serve(held)
+			const adapter = createHttpStorageAdapter()
+			const loaded = (await adapter.loadDataset("ds-1")) as never as Record<string, unknown>
+			const edited = { ...loaded, name: "Edited here" } as never
+			held.body = ds([v1, v2])
+			held.tag = '"t2"'
+			mock.mockClear()
+			expect(await adapter.refreshDataset?.(edited)).toBe(edited)
+			expect(calls(mock)).toEqual([])
+		})
+
+		it("keeps the local copy when the read fails, and rejects when forced", async () => {
+			let down = false
+			stubFetch((path) => {
+				if (path !== "/api/datasets/ds-1") return okEmpty()
+				return down ? failed() : withEtag(ds([v1]), '"t1"')
+			})
+			const adapter = createHttpStorageAdapter()
+			const local = (await adapter.loadDataset("ds-1")) as never
+			down = true
+			expect(await adapter.refreshDataset?.(local)).toBe(local)
+			await expect(adapter.refreshDataset?.(local, { force: true })).rejects.toThrow(/500/)
+		})
+
+		it("forced, reads the server's copy over an unsaved one and stops sending that one", async () => {
+			const held = { body: ds([v1]) as unknown, tag: '"t1"' }
+			const mock = serve(held)
+			const adapter = createHttpStorageAdapter()
+			const loaded = (await adapter.loadDataset("ds-1")) as never as Record<string, unknown>
+			const edited = { ...loaded, name: "Edited here" } as never
+			held.body = ds([v1, v2])
+			held.tag = '"t2"'
+
+			const fresh = await adapter.refreshDataset?.(edited, { force: true })
+			expect(fresh).toEqual(ds([v1, v2]))
+			mock.mockClear()
+			await adapter.saveDatasets({ "ds-1": edited } as never)
+			expect(calls(mock)).toEqual([])
+		})
+	})
+})

@@ -197,6 +197,11 @@ export const acceptDataOffer = async (
 		for (const id of plans.keys()) added.set(id, [versionId])
 	} else {
 		let applied: boolean
+		// The ids of the versions each replay makes, by replay and step. The
+		// change below can run again on a newer copy of the data set (see
+		// `DatasetMutation`), and the visuals are handed these ids after its
+		// first run, so every run must make the same ones.
+		const replayIds = new Map<string, string[]>()
 		try {
 			applied = await set(mutateDatasetBodyAtom, datasetId, (d) => {
 				added.clear()
@@ -221,7 +226,9 @@ export const acceptDataOffer = async (
 					const ids: string[] = []
 					const skipped: string[] = []
 					let prevId = versionId
-					for (const step of plan.replay) {
+					const stepIds = replayIds.get(key) ?? []
+					replayIds.set(key, stepIds)
+					for (const [stepIndex, step] of plan.replay.entries()) {
 						if (!step.transform) continue
 						// The table as the previous version shows it: renamed
 						// fields remapped to their current names, as every bake
@@ -238,7 +245,7 @@ export const acceptDataOffer = async (
 						if (!result.applied) continue
 						made += 1
 						const version: DatasetVersion = {
-							id: newDatasetVersionId(),
+							id: (stepIds[stepIndex] ??= newDatasetVersionId()),
 							filename: step.filename,
 							rows: result.table.rows,
 							createdAt: now + made,

@@ -138,6 +138,7 @@ import {
 } from "../lib/exampleOverlay"
 import type { UserFont } from "../lib/fontLibrary"
 import type { StorageContentAdapter } from "../lib/storage/adapter"
+import { DatasetConflictError } from "../lib/storage/datasetConflict"
 import { getStorageAdapter } from "../lib/storage/registry"
 import {
 	LIGHT_THEME_BASE,
@@ -602,23 +603,199 @@ export const getDatasetBody = (
 	return inMemory ? Promise.resolve(inMemory) : getStorageAdapter().loadDataset(id)
 }
 
+/** A change to one data set's body. It may be run AGAIN, on a newer copy of
+ * the data set than the first time: when the server refuses the save because
+ * someone else saved the data set meanwhile, the change is made anew on what
+ * the server holds (see `mutateDatasetBodyAtom`). So it must work from the
+ * data set it is handed, never from one read earlier, and a version it adds
+ * must get the same id on every run — mint ids outside it, or remember them
+ * across runs. */
+export type DatasetMutation = (d: Dataset) => Dataset
+
+/** One data set's changes on a shared store. */
+type DatasetChanges = {
+	/** The end of the queue of turns (`inDatasetTurn`). Never rejects. */
+	tail: Promise<void>
+	/** The changes made in memory whose save has not landed, oldest first:
+	 * what a catch-up makes again on the server's copy. */
+	unsaved: DatasetMutation[]
+	/** Counts catch-ups. A save refused in an earlier round was already
+	 * answered by the catch-up that followed it. */
+	round: number
+	/** Catch-ups since the user's last change that ended refused again. */
+	refusals: number
+}
+
+/** Per store, by data set id. A holder, not state: nothing renders from it. */
+const datasetChangesAtom = atom(() => new Map<string, DatasetChanges>())
+
+const datasetChangesFor = (get: Getter, id: string): DatasetChanges => {
+	const all = get(datasetChangesAtom)
+	let changes = all.get(id)
+	if (!changes) {
+		changes = { tail: Promise.resolve(), unsaved: [], round: 0, refusals: 0 }
+		all.set(id, changes)
+	}
+	return changes
+}
+
+/** Run `work` after every earlier turn of this data set. A turn is short —
+ * read what the server holds, change the copy in memory, START the save —
+ * and never waits for an upload, so changes still apply at once; what turns
+ * rule out is a change being made on a copy that a catch-up is replacing. */
+const inDatasetTurn = <T>(
+	changes: DatasetChanges,
+	work: () => Promise<T>
+): Promise<T> => {
+	const run = changes.tail.then(work)
+	changes.tail = run.then(
+		() => undefined,
+		() => undefined
+	)
+	return run
+}
+
+/** How many times in a row a change is made again after a refused save
+ * before giving up. Each one means somebody else saved the same data set in
+ * the seconds between this session's read and its write. */
+const MAX_DATASET_CATCH_UPS = 3
+
+/** Put `next` in memory as data set `id`, save it, and follow the save: once
+ * the store holds it, the changes through `through` are no longer unsaved;
+ * if the store refused it as made from an older copy, catch up. */
+const saveDatasetChange = (
+	get: Getter,
+	set: Setter,
+	id: string,
+	changes: DatasetChanges,
+	next: (held: Dataset | undefined) => Dataset,
+	through: DatasetMutation | undefined
+): void => {
+	const adapter = getStorageAdapter()
+	// The save covers every data set in memory, so a refusal can name
+	// others; each is judged against its own round as of now.
+	const rounds = new Map(
+		[...get(datasetChangesAtom)].map(([other, c]) => [other, c.round] as const)
+	)
+	const saving = set(loadedDatasetsAtom, (prev) => ({ ...prev, [id]: next(prev[id]) }))
+	const applied = get(loadedDatasetsAtom)[id]
+	void saving
+		.then(
+			() => null,
+			(error: unknown) => error
+		)
+		.then((error) => {
+			if (applied && adapter.isDatasetSaved?.(applied)) {
+				const at = through ? changes.unsaved.indexOf(through) : -1
+				changes.unsaved.splice(0, at + 1)
+				changes.refusals = 0
+			}
+			if (error === null) return
+			if (!(error instanceof DatasetConflictError)) {
+				// eslint-disable-next-line no-console
+				console.error(`[vis-components] data set ${id} failed to save:`, error)
+				return
+			}
+			for (const refused of error.datasetIds) {
+				catchUpDataset(get, set, refused, rounds.get(refused) ?? 0)
+			}
+		})
+}
+
+/** The store refused this session's save of data set `id` because someone
+ * else saved it first. Read what the store holds now and make this
+ * session's unsaved changes again on that copy, so both people's work is
+ * kept: for a data set that is two charts each adding their own version. */
+const catchUpDataset = (
+	get: Getter,
+	set: Setter,
+	id: string,
+	refusedInRound: number
+): void => {
+	const changes = datasetChangesFor(get, id)
+	if (refusedInRound < changes.round) return
+	// Claimed before the turn starts: every other save of this round that
+	// comes back refused is answered by this one catch-up.
+	changes.round += 1
+	void inDatasetTurn(changes, async () => {
+		const adapter = getStorageAdapter()
+		const held = get(loadedDatasetsAtom)[id]
+		if (!held || !adapter.refreshDataset || adapter.isDatasetSaved?.(held)) return
+		if (changes.refusals >= MAX_DATASET_CATCH_UPS) {
+			// eslint-disable-next-line no-console
+			console.error(
+				`[vis-components] data set ${id} kept changing on the server; ` +
+					`this session's changes to it are not saved`
+			)
+			return
+		}
+		changes.refusals += 1
+		const current = await adapter.refreshDataset(held, { force: true })
+		const again = [...changes.unsaved]
+		saveDatasetChange(
+			get,
+			set,
+			id,
+			changes,
+			() => again.reduce((d, change) => change(d), current),
+			again.at(-1)
+		)
+	}).catch((error: unknown) => {
+		// eslint-disable-next-line no-console
+		console.error(`[vis-components] could not catch data set ${id} up:`, error)
+	})
+}
+
 /** Apply `mutate` to a dataset's full body, loading it first when this
  * session holds only the lazy per-version rows. The freshly-read body is only
  * the fallback: `prev` wins inside the write, because a concurrent edit that
  * landed during the await is newer than our read. Resolves false when the
- * dataset can't be found; rejects when the load fails. */
+ * dataset can't be found; rejects when the load fails.
+ *
+ * On a shared store (an adapter with `refreshDataset`) the copy in memory can
+ * be hours behind what other people have saved, and a data set is shared by
+ * every chart drawn from it. So the change is made on the store's current
+ * copy: it is read again first when it has moved on, and if someone else's
+ * save still lands between that read and this save, the store refuses ours
+ * and the change is made again on theirs (`catchUpDataset`). `mutate` can
+ * therefore run more than once — see `DatasetMutation`. Resolves once the
+ * change is in memory, as before; the save and any catch-up follow. */
 export const mutateDatasetBodyAtom = atom(
 	null,
-	async (
-		get,
-		set,
-		id: string,
-		mutate: (d: Dataset) => Dataset
-	): Promise<boolean> => {
-		const body = await getDatasetBody(get, id)
-		if (!body) return false
-		set(loadedDatasetsAtom, (prev) => ({ ...prev, [id]: mutate(prev[id] ?? body) }))
-		return true
+	async (get, set, id: string, mutate: DatasetMutation): Promise<boolean> => {
+		const adapter = getStorageAdapter()
+		const refresh = adapter.refreshDataset?.bind(adapter)
+		if (!refresh) {
+			const body = await getDatasetBody(get, id)
+			if (!body) return false
+			set(loadedDatasetsAtom, (prev) => ({ ...prev, [id]: mutate(prev[id] ?? body) }))
+			return true
+		}
+		const changes = datasetChangesFor(get, id)
+		return inDatasetTurn(changes, async () => {
+			const held = get(loadedDatasetsAtom)[id]
+			let body: Dataset | null
+			if (held) {
+				body = await refresh(held)
+				const current = body
+				if (current !== held) {
+					// What the store holds now. Straight into the base atom:
+					// it is already saved, so there is nothing to send.
+					set(loadedDatasetsBaseAtom, (prev) => ({ ...prev, [id]: current }))
+				}
+			} else {
+				body = await getDatasetBody(get, id)
+			}
+			if (!body) return false
+			const base = body
+			if (adapter.isDatasetSaved?.(get(loadedDatasetsAtom)[id] ?? base)) {
+				changes.unsaved.length = 0
+			}
+			changes.refusals = 0
+			changes.unsaved.push(mutate)
+			saveDatasetChange(get, set, id, changes, (prev) => mutate(prev ?? base), mutate)
+			return true
+		})
 	}
 )
 

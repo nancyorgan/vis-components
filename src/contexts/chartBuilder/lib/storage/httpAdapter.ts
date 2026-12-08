@@ -18,6 +18,16 @@
  *  residual, accepted for v1: if another user deletes an item this session
  *  still holds and this session then edits it, the PUT resurrects it.
  *
+ *  DATASETS ARE THE EXCEPTION to last-write-wins. A data set is shared by
+ *  every chart drawn from it and each chart adds versions to it, so a save
+ *  made from an older copy would drop the versions other sessions added
+ *  since. Every data set save is therefore conditional on the stored body
+ *  this session's copy came from (`datasetTags`, sent as `If-Match`); the
+ *  server refuses a save from an older copy whole (412), and `saveDatasets`
+ *  reports it as a `DatasetConflictError`. `refreshDataset` is how the
+ *  atoms get the newer copy: before a change, and again after a refusal,
+ *  when the change is made anew on what the server holds.
+ *
  *  All requests are same-origin relative — the server that served the page
  *  is the API; the configured base URL is never used for reaching it.
  *
@@ -70,6 +80,7 @@ import type {
 	Visual,
 } from "../types"
 import type { StorageContentAdapter } from "./adapter"
+import { DatasetConflictError } from "./datasetConflict"
 import {
 	putDatasetMeta,
 	syncDatasetVersionsVia,
@@ -104,13 +115,26 @@ const serialize = (value: unknown): string =>
 const apiFetch = async (input: string, init?: RequestInit): Promise<Response> =>
 	noteSignIn(await fetch(input, init))
 
+/** A conditional write the server refused (412): what it holds is no longer
+ *  what the `If-Match` tag named. Only data set saves are conditional, and
+ *  `saveDatasets` reports this as a `DatasetConflictError`. */
+class PreconditionFailedError extends Error {}
+
+/** A response's entity tag, null when it carries none. Without a `W/`
+ *  prefix: a proxy that re-compresses a response marks its tag weak, and the
+ *  server matches `If-Match` and `If-None-Match` against the strong form
+ *  only, so a tag sent back as received would never match again. */
+const etagOf = (response: Response): string | null =>
+	(response.headers as Headers | undefined)?.get("etag")?.replace(/^W\//, "") ?? null
+
+/** Resolves the response's `ETag`, null when it has none. */
 const request = async (
 	method: "PUT" | "DELETE",
 	collection: string,
 	id: string,
 	body?: BodyInit,
 	headers?: Record<string, string>
-): Promise<void> => {
+): Promise<string | null> => {
 	const what = `${method} /api/${collection}/${id}`
 	assertNotStale(what)
 	const response = await apiFetch(
@@ -118,8 +142,12 @@ const request = async (
 		{ method, body, headers: { ...contentVersionHeader(collection), ...headers } }
 	)
 	if (!response.ok) {
+		if (response.status === 412) {
+			throw new PreconditionFailedError(`${what} refused: the stored copy changed`)
+		}
 		throw staleBuildErrorFrom(response, what) ?? new Error(`${what} failed: ${response.status}`)
 	}
+	return etagOf(response)
 }
 
 const loadCollection = async <T>(collection: string): Promise<T> => {
@@ -361,10 +389,25 @@ export const createHttpStorageAdapter = (): StorageContentAdapter => {
 	 *  the shared `syncDatasetVersions`. */
 	const writtenVersions = new Map<string, WeakRef<object>>()
 
-	const putJson = (collection: string) => (id: string, serialized: string) =>
-		request("PUT", collection, id, serialized, JSON_HEADERS)
-	const deleteFrom = (collection: string) => (id: string) =>
-		request("DELETE", collection, id)
+	/** The entity tag of the stored body each data set's baseline is: from
+	 *  the read that fetched it, or from this session's last save of it. A
+	 *  save names it in `If-Match`, so it lands only over that body. Always
+	 *  moved together with `baselines.datasets`. No entry (a data set never
+	 *  read one at a time or saved here, or a server that names no tags)
+	 *  means the save is unconditional. */
+	const datasetTags = new Map<string, string>()
+	/** In-memory data set copies that `refreshDataset` replaced with the
+	 *  server's. A whole-record save asked for before the replacement still
+	 *  holds the old copy; sent now it would go out under the NEW tag and
+	 *  overwrite exactly what the refresh fetched, so it is skipped. */
+	const supersededDatasets = new WeakSet<Dataset>()
+
+	const putJson = (collection: string) => async (id: string, serialized: string) => {
+		await request("PUT", collection, id, serialized, JSON_HEADERS)
+	}
+	const deleteFrom = (collection: string) => async (id: string) => {
+		await request("DELETE", collection, id)
+	}
 
 	/** The thumbnail data URL the server is known to hold per visual, from
 	 *  the last load and every upload since. A visual's thumbnail is not in
@@ -530,10 +573,20 @@ export const createHttpStorageAdapter = (): StorageContentAdapter => {
 		// object (a second full traversal of a possibly-hundreds-of-MB body, on
 		// the interactive open path) only reproduced it. Seeding the cache keeps
 		// serializeCached agreeing with the baseline.
+		return adoptDatasetBody(id, response)
+	}
+
+	/** Take a `GET /api/datasets/<id>` answer as what the server holds: the
+	 *  parsed body, with its text as the diff baseline and its tag as what
+	 *  the next save of this data set is conditional on. */
+	const adoptDatasetBody = async (id: string, response: Response): Promise<Dataset> => {
+		const tag = etagOf(response)
 		const text = await response.text()
 		const dataset = JSON.parse(text) as Dataset
 		serializedCache.set(dataset, text)
 		baselines.datasets.set(id, text)
+		if (tag) datasetTags.set(id, tag)
+		else datasetTags.delete(id)
 		return dataset
 	}
 
@@ -557,8 +610,20 @@ export const createHttpStorageAdapter = (): StorageContentAdapter => {
 	 *  repaired on the next boot, never as fresh-meta-over-stale-versions.
 	 *  The ordering is load-bearing; both the normal save and the migration
 	 *  write-back go through here so it can't drift. */
-	const putDatasetTriplet = (dataset: Dataset, serialized: string): Promise<void> =>
-		writeDatasetTriplet(request, dataset, serialized, splitDatasetVersions)
+	/** Conditional on the stored body this session's copy came from, when
+	 *  that is known (`datasetTags`); the caller moves the baseline, and this
+	 *  moves the tag with it. */
+	const putDatasetTriplet = async (dataset: Dataset, serialized: string): Promise<void> => {
+		const tag = await writeDatasetTriplet(
+			request,
+			dataset,
+			serialized,
+			splitDatasetVersions,
+			datasetTags.get(dataset.id)
+		)
+		if (tag) datasetTags.set(dataset.id, tag)
+		else datasetTags.delete(dataset.id)
+	}
 
 	const splitDatasetVersions = async (dataset: Dataset): Promise<void> => {
 		await syncDatasetVersionsVia(
@@ -602,7 +667,9 @@ export const createHttpStorageAdapter = (): StorageContentAdapter => {
 		const meta = datasetMetaFrom(whole)
 		try {
 			await splitDatasetVersions(whole)
-			await putDatasetMeta(request, id, meta)
+			// Only while the body just read is still the stored one: metadata
+			// derived from a body someone has since replaced must not land.
+			await putDatasetMeta(request, id, meta, datasetTags.get(id))
 		} catch (error) {
 			// eslint-disable-next-line no-console
 			console.warn(
@@ -1008,15 +1075,27 @@ export const createHttpStorageAdapter = (): StorageContentAdapter => {
 			// the server reads as "these are all the versions" and deletes the
 			// newer version's rows. The diff is taken when a save's turn comes,
 			// against what the save before it left on the server.
+			//
+			// A save the server refuses because the stored copy changed since
+			// this session read it (412) writes nothing and moves no baseline;
+			// every such data set is named in the one `DatasetConflictError`
+			// this rejects with.
 			const ops: Promise<void>[] = []
-			for (const [id, serialized] of recordToMap(own)) {
-				const dataset = own[id]
-				if (!dataset) continue
+			const conflicted: string[] = []
+			for (const [id, dataset] of Object.entries(own)) {
+				if (supersededDatasets.has(dataset)) continue
+				const serialized = serializeCached(dataset)
 				const pending = datasetWriteTails.get(id)
 				if (!pending && baselines.datasets.get(id) === serialized) continue
 				const write = async (): Promise<void> => {
+					if (supersededDatasets.has(dataset)) return
 					if (baselines.datasets.get(id) === serialized) return
-					await putDatasetTriplet(dataset, serialized)
+					try {
+						await putDatasetTriplet(dataset, serialized)
+					} catch (error) {
+						if (error instanceof PreconditionFailedError) conflicted.push(id)
+						throw error
+					}
 					baselines.datasets.set(id, serialized)
 				}
 				const run = (pending ?? Promise.resolve()).then(write)
@@ -1031,8 +1110,70 @@ export const createHttpStorageAdapter = (): StorageContentAdapter => {
 				ops.push(run)
 			}
 			const results = await Promise.allSettled(ops)
+			if (conflicted.length > 0) throw new DatasetConflictError(conflicted)
 			const failure = results.find((r) => r.status === "rejected")
 			if (failure) throw (failure as PromiseRejectedResult).reason
+		},
+
+		isDatasetSaved: (dataset) =>
+			isEphemeralSeedId(dataset.id) ||
+			baselines.datasets.get(dataset.id) === serializeCached(dataset),
+
+		// A conditional GET: a 304 when the server still holds the body this
+		// session's copy came from, the newer body otherwise.
+		refreshDataset: async (local, { force = false } = {}) => {
+			const id = local.id
+			if (isEphemeralSeedId(id)) return local
+			if (force) {
+				// `local` was refused and is being given up for the server's
+				// copy. Marked before anything is awaited, so no save of it
+				// still queued (or asked for meanwhile) can go out under the tag
+				// this read is about to record.
+				supersededDatasets.add(local)
+				for (let tail = datasetWriteTails.get(id); tail; tail = datasetWriteTails.get(id)) {
+					await tail
+				}
+			} else if (
+				datasetWriteTails.has(id) ||
+				baselines.datasets.get(id) !== serializeCached(local)
+			) {
+				// A save in flight, or an edit not saved yet: replacing it would
+				// drop work. The conditional save still guards the write.
+				return local
+			}
+			const tag = datasetTags.get(id)
+			// No tag to ask with: the only question left is the whole body,
+			// which is too much to download before every change.
+			if (!force && !tag) return local
+			let fresh: Dataset
+			try {
+				const response = await apiFetch(`/api/datasets/${encodeURIComponent(id)}`, {
+					cache: "no-store",
+					headers: !force && tag ? { "if-none-match": tag } : {},
+				})
+				if (response.status === 304) return local
+				if (!response.ok) {
+					throw new Error(`GET /api/datasets/${id} failed: ${response.status}`)
+				}
+				// A save of `local` begun during the read moved the baseline; the
+				// body just read may predate it, so the local copy stands.
+				if (!force && baselines.datasets.get(id) !== serializeCached(local)) return local
+				fresh = await adoptDatasetBody(id, response)
+			} catch (error) {
+				if (force) throw error
+				return local
+			}
+			if (fresh === null || typeof fresh !== "object" || fresh.id !== id) {
+				if (force) throw new Error(`GET /api/datasets/${id} answered no data set`)
+				return local
+			}
+			// The server holds every version of the body it just served, so a
+			// later save may delete the ones this session then removes.
+			const known = knownVersionIds.get(id) ?? new Set<string>()
+			for (const v of fresh.versions ?? []) known.add(v.id)
+			knownVersionIds.set(id, known)
+			supersededDatasets.add(local)
+			return fresh
 		},
 
 		deleteDatasets: async (ids) => {
@@ -1050,6 +1191,7 @@ export const createHttpStorageAdapter = (): StorageContentAdapter => {
 						// would see a baseline entry with no current value and
 						// issue a second, redundant DELETE.
 						baselines.datasets.delete(id)
+						datasetTags.delete(id)
 					})
 				)
 			)

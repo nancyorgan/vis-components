@@ -1882,3 +1882,152 @@ describe("VIS_AUTH_MODE=header: proxy headers name the user, bare requests get 4
 		expect(await res.text()).toContain("<title>spa</title>")
 	})
 })
+
+// A session that holds an older copy of a data set must not be able to
+// overwrite a newer one: its body would drop the versions it never saw, and
+// its meta would have the server delete their rows.
+describe("conditional data set saves", () => {
+	const json = { "content-type": "application/json" }
+	const version = (id: string) => ({ id, rows: [{ a: id }] })
+	const body = (id: string, versionIds: string[]) => ({
+		id,
+		versions: versionIds.map(version),
+	})
+
+	const putBody = (id: string, versionIds: string[], ifMatch?: string) =>
+		fetch(`${base}/api/datasets/${id}`, {
+			method: "PUT",
+			headers: {
+				...json,
+				"x-vis-versions-managed": "1",
+				...(ifMatch === undefined ? {} : { "if-match": ifMatch }),
+			},
+			body: JSON.stringify(body(id, versionIds)),
+		})
+	const putVersion = (id: string, versionId: string) =>
+		fetch(`${base}/api/datasets/${id}/versions/${versionId}`, {
+			method: "PUT",
+			headers: json,
+			body: JSON.stringify(version(versionId)),
+		})
+	const putMeta = (id: string, versionIds: string[], ifMatch?: string) =>
+		fetch(`${base}/api/datasets/${id}/meta`, {
+			method: "PUT",
+			headers: { ...json, ...(ifMatch === undefined ? {} : { "if-match": ifMatch }) },
+			body: JSON.stringify({ id, versions: versionIds.map((v) => ({ id: v })) }),
+		})
+	const read = async (id: string) => {
+		const res = await fetch(`${base}/api/datasets/${id}`)
+		return {
+			tag: res.headers.get("etag") ?? "",
+			versionIds: ((await res.json()) as { versions: { id: string }[] }).versions.map(
+				(v) => v.id
+			),
+		}
+	}
+	/** A whole save as the client issues it: body, version rows, meta last. */
+	const save = async (id: string, versionIds: string[], ifMatch?: string) => {
+		const put = await putBody(id, versionIds, ifMatch)
+		if (put.status !== 204) return put.status
+		const tag = put.headers.get("etag") ?? undefined
+		for (const v of versionIds) await putVersion(id, v)
+		return (await putMeta(id, versionIds, tag)).status
+	}
+	const storedVersion = async (id: string, versionId: string) =>
+		(await fetch(`${base}/api/datasets/${id}/versions/${versionId}`)).status
+	const listedVersions = async (id: string) => {
+		const index = (await (await fetch(`${base}/api/datasets?view=index`)).json()) as Record<
+			string,
+			{ versions: { id: string }[] } | null
+		>
+		return index[id]?.versions.map((v) => v.id) ?? null
+	}
+
+	it("answers a body PUT with the tag a read of that body carries", async () => {
+		const put = await putBody("ds-tag", ["v1"])
+		expect(put.status).toBe(204)
+		expect(put.headers.get("etag")).toBeTruthy()
+		expect((await read("ds-tag")).tag).toBe(put.headers.get("etag"))
+	})
+
+	it("gives every body write its own tag, even an identical one", async () => {
+		const tags = new Set<string>()
+		for (let i = 0; i < 5; i++) {
+			tags.add((await putBody("ds-distinct", ["v1"])).headers.get("etag") ?? "")
+		}
+		expect(tags.size).toBe(5)
+	})
+
+	it("two clients each add a version from the same copy, and both survive", async () => {
+		expect(await save("ds-two", ["v1"])).toBe(204)
+		// Both read the data set while it holds only v1.
+		const a = await read("ds-two")
+		const b = await read("ds-two")
+		expect(a.tag).toBe(b.tag)
+
+		// A adds vA.
+		expect(await save("ds-two", [...a.versionIds, "vA"], a.tag)).toBe(204)
+
+		// B adds vB to the copy it read, and is refused with nothing written.
+		expect(await save("ds-two", [...b.versionIds, "vB"], b.tag)).toBe(412)
+		expect((await read("ds-two")).versionIds).toEqual(["v1", "vA"])
+		expect(await storedVersion("ds-two", "vA")).toBe(200)
+
+		// B reads again and adds its version to what it finds.
+		const again = await read("ds-two")
+		expect(await save("ds-two", [...again.versionIds, "vB"], again.tag)).toBe(204)
+
+		expect((await read("ds-two")).versionIds).toEqual(["v1", "vA", "vB"])
+		expect(await listedVersions("ds-two")).toEqual(["v1", "vA", "vB"])
+		for (const v of ["v1", "vA", "vB"]) {
+			expect(await storedVersion("ds-two", v)).toBe(200)
+		}
+	})
+
+	it("of two saves sent at once from one tag, exactly one lands", async () => {
+		expect(await save("ds-race", ["v1"])).toBe(204)
+		const { tag } = await read("ds-race")
+		const statuses = await Promise.all([
+			putBody("ds-race", ["v1", "vA"], tag).then((r) => r.status),
+			putBody("ds-race", ["v1", "vB"], tag).then((r) => r.status),
+		])
+		expect([...statuses].sort()).toEqual([204, 412])
+	})
+
+	it("refuses metadata derived from a body that has since been replaced", async () => {
+		// A's body lands, then B's lands over it before A's meta goes out.
+		const first = await putBody("ds-latemeta", ["v1", "vA"])
+		const tagA = first.headers.get("etag") ?? ""
+		await putVersion("ds-latemeta", "v1")
+		await putVersion("ds-latemeta", "vA")
+		expect(await save("ds-latemeta", ["v1", "vA", "vB"], tagA)).toBe(204)
+
+		// A's meta lists only what A knew. It must not land, or the purge
+		// would delete vB's rows.
+		expect((await putMeta("ds-latemeta", ["v1", "vA"], tagA)).status).toBe(412)
+		expect(await listedVersions("ds-latemeta")).toEqual(["v1", "vA", "vB"])
+		expect(await storedVersion("ds-latemeta", "vB")).toBe(200)
+	})
+
+	it("refuses a conditional save of a data set that is not stored", async () => {
+		expect((await putBody("ds-absent", ["v1"], '"nothing"')).status).toBe(412)
+		expect((await fetch(`${base}/api/datasets/ds-absent`)).status).toBe(404)
+		expect((await putMeta("ds-absent", ["v1"], '"nothing"')).status).toBe(412)
+	})
+
+	it("matches neither * nor a weak tag", async () => {
+		expect(await save("ds-strong", ["v1"])).toBe(204)
+		const { tag } = await read("ds-strong")
+		expect((await putBody("ds-strong", ["v1", "v2"], "*")).status).toBe(412)
+		expect((await putBody("ds-strong", ["v1", "v2"], `W/${tag}`)).status).toBe(412)
+		expect((await putBody("ds-strong", ["v1", "v2"], `"other", ${tag}`)).status).toBe(204)
+	})
+
+	it("keeps saves without If-Match last-write-wins", async () => {
+		expect(await save("ds-plain", ["v1"])).toBe(204)
+		expect(await save("ds-plain", ["v1", "v2"])).toBe(204)
+		expect(await save("ds-plain", ["v2"])).toBe(204)
+		expect((await read("ds-plain")).versionIds).toEqual(["v2"])
+		expect(await storedVersion("ds-plain", "v1")).toBe(404)
+	})
+})

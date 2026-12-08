@@ -179,6 +179,10 @@ export const appendImportVersion = async (
 	// Appending needs the FULL body — the new versions join the existing
 	// ones. `mutateDatasetBodyAtom` loads it lazily and applies the change to
 	// the freshest body, so nothing that landed during the await is lost.
+	// The ids of the versions the replay makes, by step: the change can run
+	// again on a newer copy of the data set (see `DatasetMutation`), and the
+	// visual lists these ids after its first run.
+	const stepIds: string[] = []
 	const applied = await set(mutateDatasetBodyAtom, datasetId, (d) => {
 		skipped = []
 		const made: DatasetVersion[] = []
@@ -187,7 +191,7 @@ export const appendImportVersion = async (
 		let ds: Dataset = withNextFields(d, preview.rawFields)
 		ds = { ...ds, versions: [...ds.versions, imported], latestVersionId: imported.id }
 		let prevId = imported.id
-		for (const step of preview.steps) {
+		for (const [stepIndex, step] of preview.steps.entries()) {
 			if (!step.transform) continue
 			// The table as the previous version shows it: renamed fields
 			// remapped to their current names, as every bake reads them.
@@ -202,7 +206,7 @@ export const appendImportVersion = async (
 			for (const part of result.skipped) skipped.push(part.name)
 			if (!result.applied) continue
 			const version: DatasetVersion = {
-				id: newDatasetVersionId(),
+				id: (stepIds[stepIndex] ??= newDatasetVersionId()),
 				filename: step.filename,
 				rows: result.table.rows,
 				createdAt: now + made.length + 1,

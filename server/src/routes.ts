@@ -19,6 +19,17 @@
  *     lands. A PUT without If-Match is last-write-wins, as for every other
  *     item. Every landed visual PUT answers 204 with the new body's ETag.
  *     Other items keep item-level last-write-wins with no ETags.
+ *   - a dataset can be saved conditionally too, so a session holding an
+ *     older copy cannot overwrite a newer one (and so delete the versions
+ *     it never saw). GET /api/datasets/:id answers the body with a strong
+ *     ETag that every body write changes. `PUT /api/datasets/:id` with
+ *     `If-Match: "<tag>"` lands only over the body at that tag, and answers
+ *     204 with the new body's ETag; `PUT /api/datasets/:id/meta` with
+ *     `If-Match: "<tag>"` lands only while the stored body is still the one
+ *     that tag names, i.e. the one this metadata was derived from. Anything
+ *     else is a 412 with nothing written or deleted. One dataset's body and
+ *     meta writes run one at a time, so of two saves at one tag exactly one
+ *     lands. Without If-Match both stay last-write-wins.
  *   - a visual's thumbnail travels as a multipart PNG file
  *     (PUT /api/visuals/:id/thumbnail), never as base64 inside the JSON —
  *     the base64 run trips the WAF's SQL-injection rules in front of the
@@ -126,13 +137,72 @@ export type HandlerDeps = {
 	bodyGate?: BodyGate
 }
 
-type ApiDeps = HandlerDeps & { presence: PresenceTracker; gate: BodyGate }
+type ApiDeps = HandlerDeps & {
+	presence: PresenceTracker
+	gate: BodyGate
+	datasetTurns: DatasetTurns
+}
+
+/** The end of each dataset's queue of body and meta writes. An entry is
+ *  dropped once its queue drains. */
+type DatasetTurns = Map<string, Promise<void>>
+
+/** Run `work` once every earlier body or meta write of dataset `id` has
+ *  finished. A body write is a compare, a file write and an index write with
+ *  awaits between them; taking turns is what makes the three one step, so a
+ *  conditional save compares against the write before it and never against
+ *  one half applied. This server is the only writer of its data dir (one
+ *  replica), so an in-process queue is enough. */
+const inDatasetTurn = <T>(
+	turns: DatasetTurns,
+	id: string,
+	work: () => Promise<T>
+): Promise<T> => {
+	const run = (turns.get(id) ?? Promise.resolve()).then(work)
+	const tail = run.then(
+		() => undefined,
+		() => undefined
+	)
+	turns.set(id, tail)
+	void tail.then(() => {
+		if (turns.get(id) === tail) turns.delete(id)
+	})
+	return run
+}
+
+/** A stored gzip file's strong ETag, quoted, from its index stamp. For a
+ *  dataset body this is also the tag conditional saves compare
+ *  (`assertDatasetAt`); `upsertDatasetRow` keeps it distinct per write. */
+const stampTag = (stamp: { updated_at: string; byte_size: number }): string =>
+	`"${stamp.updated_at}-${stamp.byte_size}"`
+
+/** 412 unless an If-Match header names the dataset's stored body: one
+ *  STRONG tag in its comma-separated list must equal the body's. `*` and a
+ *  weak tag (`W/"…"`) never match here, because the point is to name the
+ *  exact body the caller read. No header: nothing to check. Synchronous, so
+ *  inside a dataset's turn nothing can land between this and the write. */
+const assertDatasetAt = (req: IncomingMessage, db: DatabaseSync, id: string): void => {
+	const ifMatch = req.headers["if-match"]
+	if (ifMatch === undefined) return
+	const stamp = datasetStamp(db, id)
+	const current = stamp === null ? null : stampTag(stamp)
+	if (current !== null && ifMatch.split(",").some((entry) => entry.trim() === current)) {
+		return
+	}
+	throw new HttpError(
+		412,
+		stamp === null
+			? "No such data set is stored; the save was not applied."
+			: "The data set changed since this copy was read; the save was not applied."
+	)
+}
 
 export const createHandler = (deps: HandlerDeps) => {
 	const { config } = deps
 	const apiDeps: ApiDeps = {
 		...deps,
 		presence: createPresenceTracker(),
+		datasetTurns: new Map(),
 		gate:
 			deps.bodyGate ??
 			createBodyGate({
@@ -187,7 +257,7 @@ export const createHandler = (deps: HandlerDeps) => {
 const handleApi = async (
 	req: IncomingMessage,
 	res: ServerResponse,
-	{ config, db, distDir, identify, presence, gate }: ApiDeps
+	{ config, db, distDir, identify, presence, gate, datasetTurns }: ApiDeps
 ): Promise<void> => {
 	const method = req.method ?? "GET"
 	const [rawPath, rawQuery] = (req.url ?? "/").split("?")
@@ -237,27 +307,35 @@ const handleApi = async (
 				if (method !== "PUT") throw new HttpError(405, "Method not allowed")
 				const raw = (await readBody(req, res, JSON_BODY_CAP_BYTES)).toString("utf-8")
 				const listedVersionIds = assertDatasetMetaJson(raw, id)
-				upsertDatasetMeta(db, id, raw)
-				// The meta PUT is the LAST write of a client's sync, so its version
-				// list is authoritative: any stored version it does not list was
-				// removed — possibly by a session whose DELETE never landed, which
-				// a later hydration (it re-splits the whole body without knowing
-				// the prior version set) can never repair. Purge those here or the
-				// server serves the deleted rows forever.
-				if (listedVersionIds !== null) {
-					const listed = new Set(listedVersionIds)
-					const stale = listDatasetVersionIds(db, id).filter(
-						(versionId) => !listed.has(versionId)
-					)
-					for (const versionId of stale) {
-						deleteDatasetVersionRow(db, id, versionId)
-					}
-					await Promise.all(
-						stale.map((versionId) =>
-							deleteDatasetVersionFile(config.dataDir, id, versionId)
+				await inDatasetTurn(datasetTurns, id, async () => {
+					// With If-Match, only while the stored body is still the one
+					// this metadata describes. Metadata derived from a body that
+					// has since been replaced lists that older body's versions,
+					// and the purge below would delete the versions the newer
+					// body added.
+					assertDatasetAt(req, db, id)
+					upsertDatasetMeta(db, id, raw)
+					// The meta PUT is the LAST write of a client's sync, so its
+					// version list is authoritative: any stored version it does not
+					// list was removed — possibly by a session whose DELETE never
+					// landed, which a later hydration (it re-splits the whole body
+					// without knowing the prior version set) can never repair. Purge
+					// those here or the server serves the deleted rows forever.
+					if (listedVersionIds !== null) {
+						const listed = new Set(listedVersionIds)
+						const stale = listDatasetVersionIds(db, id).filter(
+							(versionId) => !listed.has(versionId)
 						)
-					)
-				}
+						for (const versionId of stale) {
+							deleteDatasetVersionRow(db, id, versionId)
+						}
+						await Promise.all(
+							stale.map((versionId) =>
+								deleteDatasetVersionFile(config.dataDir, id, versionId)
+							)
+						)
+					}
+				})
 				return sendEmpty(res, 204)
 			}
 			if (rest.length === 2 && rest[0] === "versions") {
@@ -281,26 +359,36 @@ const handleApi = async (
 		if (method === "GET") return await getDataset(req, res, db, config.dataDir, id)
 		if (method === "PUT") {
 			const gzipped = await readGzippedDatasetBody(req, res, gate)
-			await writeDatasetFile(config.dataDir, id, gzipped)
-			upsertDatasetRow(db, id, gzipped.length)
-			// A body write from a client that does NOT manage the per-version
-			// bodies (no x-vis-versions-managed header — the previous bundle
-			// during a rolling deploy) leaves the stored per-version rows
-			// describing the PREVIOUS body, including versions that write may
-			// have removed. They are derived caches, so purge them: readers
-			// fall back to the whole body and the next hydration re-splits.
-			// A managed client issues its own version PUTs/DELETEs right after
-			// this request instead.
-			if (!req.headers["x-vis-versions-managed"]) {
-				const stale = listDatasetVersionIds(db, id)
-				clearDatasetVersionRows(db, id)
-				await Promise.all(
-					stale.map((versionId) =>
-						deleteDatasetVersionFile(config.dataDir, id, versionId)
+			const written = await inDatasetTurn(datasetTurns, id, async () => {
+				// With If-Match, only over the body the caller read: a save made
+				// from an older copy is refused whole, before anything is written.
+				assertDatasetAt(req, db, id)
+				await writeDatasetFile(config.dataDir, id, gzipped)
+				upsertDatasetRow(db, id, gzipped.length)
+				// A body write from a client that does NOT manage the per-version
+				// bodies (no x-vis-versions-managed header — the previous bundle
+				// during a rolling deploy) leaves the stored per-version rows
+				// describing the PREVIOUS body, including versions that write may
+				// have removed. They are derived caches, so purge them: readers
+				// fall back to the whole body and the next hydration re-splits.
+				// A managed client issues its own version PUTs/DELETEs right after
+				// this request instead.
+				if (!req.headers["x-vis-versions-managed"]) {
+					const stale = listDatasetVersionIds(db, id)
+					clearDatasetVersionRows(db, id)
+					await Promise.all(
+						stale.map((versionId) =>
+							deleteDatasetVersionFile(config.dataDir, id, versionId)
+						)
 					)
-				)
-			}
-			return sendEmpty(res, 204)
+				}
+				return datasetStamp(db, id)
+			})
+			// The new body's tag: what the caller's meta PUT, and its next
+			// save, name in If-Match.
+			res.writeHead(204, written === null ? {} : { etag: stampTag(written) })
+			res.end()
+			return
 		}
 		if (method === "DELETE") {
 			// Every per-version body goes with the dataset. Collected BEFORE the
@@ -941,7 +1029,7 @@ const sendStoredGzip = async (
 	what: string,
 	read: () => Promise<Buffer | null>
 ): Promise<void> => {
-	const etag = `"${stamp.updated_at}-${stamp.byte_size}"`
+	const etag = stampTag(stamp)
 	if (req.headers["if-none-match"] === etag) {
 		res.writeHead(304, { etag })
 		res.end()

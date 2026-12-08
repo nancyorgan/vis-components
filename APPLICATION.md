@@ -1298,6 +1298,32 @@ version a client writes itself through the dataset routes
 so every visual with no list of its own picks it up, as before, and no
 visual with a list does.
 
+**Two sessions changing one data set both keep their work.** Every
+chart on a data set adds its versions to that one shared data set, so a
+session whose copy in memory is older than the server's must never save
+over it: the versions the other session added would be dropped, their
+rows deleted, and that session's chart would quietly go back to drawing
+an older version. In server mode a data set save is therefore
+conditional. The server names each stored body with an entity tag
+(`ETag` on `GET /api/datasets/<id>` and on every body `PUT`), the body
+`PUT` carries the tag of the copy the change was made from in
+`If-Match`, and the metadata `PUT` carries the tag of the body just
+written; a save from an older copy is refused whole with 412, nothing
+written or deleted (`server/src/routes.ts`, `storage/datasetTriplet.ts`,
+`storage/httpAdapter.ts`). Every change to a stored data set goes
+through `mutateDatasetBodyAtom`, which first asks the server whether
+the data set moved on (a conditional read: a 304 when it has not, the
+newer copy when it has) and makes the change on that. If another
+session's save still lands in the moment between that read and the
+write, the save comes back refused and the change is made again on the
+server's copy and saved again, up to three times; the change is in
+memory at once either way, and nobody is asked anything. A change can
+therefore run twice, so it works from the data set it is handed and
+gives a version it adds the same id each time (`DatasetMutation`). A
+write that sends no `If-Match` (a program, an older build) is
+last-write-wins as before. Browser-local mode has one writer and does
+none of this.
+
 **New data is offered to the other visualizations.** New data in one
 visual is that visual's alone, but the app then OFFERS it to the
 others on the same data set, and nothing changes unless the user

@@ -91,7 +91,11 @@ detects the server at boot via `GET /api/config`. Users on the same server
 share one library; edits are last-write-wins per item, except that a visual
 can be saved conditionally: `GET /api/visuals/<id>` answers it with an `ETag`,
 and a `PUT` carrying that tag in `If-Match` is refused with 412 (nothing
-written) if the stored visual changed since. The server has no
+written) if the stored visual changed since. A data set works the same way
+(`GET /api/datasets/<id>` and every body `PUT` answer an `ETag`; the body
+`PUT` and the `meta` `PUT` take `If-Match`), and the editor always saves data
+sets that way, so two people adding versions to one data set both keep
+theirs. The server has no
 accounts of its own. Run it behind a sign-in proxy with `VIS_AUTH_MODE=header`
 (above), or run the handler (`createHandler` in `server/src/routes.ts`) from
 your own code and pass an `identify(req) → { id, name } | null` hook; either
