@@ -3,9 +3,11 @@
 
 import {
 	DEFAULT_LEGEND_CONFIG,
+	LEGEND_OWN_FIELDS,
 	legendChannelHiddenByDefault,
 	type LegendChannel,
 	type LegendConfig,
+	type LegendOwnConfig,
 	type LegendDefaultTraits,
 	type LegendPreset,
 	type LegendSwatchShapeChoice,
@@ -165,4 +167,47 @@ export const legendCoordinateResetPatch = (
 	const other = axis === "x" ? cfg.insideY === seed.y : cfg.insideX === seed.x
 	if (other && cfg.insideFrom) return legendStartPatch(cfg.insideFrom)
 	return axis === "x" ? { insideX: seed.x } : { insideY: seed.y }
+}
+
+/** A "Legends shown" arrow: move the legend at `index` of `shown` (the rows
+ * as listed now, first to last) one place up (`-1`) or down (`1`). The whole
+ * list is stored, so every listed legend keeps the place it shows; landing
+ * back on the automatic order (`natural`) stores nothing. */
+export const legendOrderPatch = (
+	shown: readonly LegendChannel[],
+	natural: readonly LegendChannel[],
+	index: number,
+	dir: -1 | 1,
+): Pick<LegendConfig, "order"> => {
+	const to = index + dir
+	if (index < 0 || index >= shown.length || to < 0 || to >= shown.length) return {}
+	const next = shown.slice()
+	const moved = next[index]
+	const other = next[to]
+	if (moved === undefined || other === undefined) return {}
+	next[index] = other
+	next[to] = moved
+	const automatic = next.length === natural.length && next.every((k, i) => k === natural[i])
+	return { order: automatic ? undefined : next }
+}
+
+/** A change to ONE legend's own position, arrangement or box while legends
+ * are formatted separately: merged into that legend's entry
+ * (`LegendConfig.perLegend`), only the fields a legend can own. A cleared
+ * margins record is kept as an empty one — the legend's margins are then
+ * automatic, not the shared ones. */
+export const legendOwnPatch = (
+	cfg: Pick<LegendConfig, "perLegend">,
+	key: LegendChannel,
+	patch: Partial<LegendConfig>,
+): Pick<LegendConfig, "perLegend"> => {
+	const own: LegendOwnConfig = { ...cfg.perLegend?.[key] }
+	const sent = patch as Record<string, unknown>
+	for (const f of LEGEND_OWN_FIELDS) {
+		if (!(f in patch)) continue
+		if (f === "padding") own.padding = patch.padding ?? {}
+		else if (sent[f] === undefined) delete own[f]
+		else (own as Record<string, unknown>)[f] = sent[f]
+	}
+	return { perLegend: { ...cfg.perLegend, [key]: own } }
 }

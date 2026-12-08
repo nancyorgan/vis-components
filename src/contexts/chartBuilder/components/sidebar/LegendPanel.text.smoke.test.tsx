@@ -14,7 +14,7 @@ import { currentLabelsAtom, currentLegendConfigAtom } from "../../store/atoms"
 
 import { LegendPanel } from "./LegendPanel"
 
-/** "Legend text" (Legend panel, below Legend properties): font family /
+/** "Legend text" (Legend panel, below Position and arrangement): font family /
  *  color / size / weight / style + alignment for the labels beside each
  *  swatch. Sparse — blank fields inherit the theme's legend-text defaults,
  *  which the controls surface as their placeholders. */
@@ -88,10 +88,10 @@ const mount = (
 }
 
 describe("LegendPanel — Legend text", () => {
-	it("sits after Legend properties and its Box subsection", () => {
+	it("sits after Position and arrangement and its Box subsection", () => {
 		const { container } = mount()
 		const text = container.textContent ?? ""
-		expect(text.indexOf("Legend properties")).toBeLessThan(text.indexOf("Box"))
+		expect(text.indexOf("Position and arrangement")).toBeLessThan(text.indexOf("Box"))
 		expect(text.indexOf("Box")).toBeLessThan(text.indexOf("Legend text"))
 	})
 

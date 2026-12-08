@@ -9,6 +9,8 @@ import { DEFAULT_TOOLTIP_CONFIG } from "../../lib/labelsConfig"
 import {
 	DEFAULT_LEGEND_CONFIG,
 	legendFontKey,
+	legendOwnConfig,
+	legendStartingPosition,
 	resolveLegendSwatchOutlineColor,
 	resolveLegendSwatchSize,
 	resolveRampLegendStyle,
@@ -22,9 +24,14 @@ import {
 	type LegendConfig,
 } from "../../lib/labelsConfig"
 import {
+	LEGEND_GROUP_GAP_PX,
 	chunkColumns,
-	planLegendSections,
+	layoutLegendBox,
+	planLegendSectionList,
+	sectionLeadKey,
 	sectionSwatchKey,
+	type PlanLegendSectionsInput,
+	type SectionInfo,
 	sectionSwatchMembers,
 	sectionTitleKey,
 } from "../../lib/legendSections"
@@ -46,11 +53,8 @@ import {
 	currentFieldLevelOrdersAtom,
 	currentFieldOverridesAtom,
 	renderedLabelsAtom,
-	currentLegendMinHeightAtom,
-	currentLegendMinWidthAtom,
+	legendBoxMeasures,
 	legendSizeProbeWantedAtom,
-	currentRenderedLegendHeightAtom,
-	currentRenderedLegendWidthAtom,
 	currentRenderedPlotInsetsAtom,
 	currentThemeIdAtom,
 	currentTooltipConfigAtom,
@@ -115,12 +119,12 @@ type LegendOuterProps = {
 
 const ZERO_EXTRAS: InsideExtras = { top: 0, right: 0, bottom: 0, left: 0 }
 
-export const Legend = ({
-	insideExtras = ZERO_EXTRAS,
-	insideMeasureRef,
-	insideSize,
-	pullStyle,
-}: LegendOuterProps = {}) => {
+/** Everything the legend draws from, read once: the chart's state, the
+ *  legend config (the mode's default-hidden channels folded in) and the
+ *  sections in the order they draw. One `LegendBox` renders them all, or —
+ *  while legends are formatted separately — one box each. `null` = no
+ *  legend (no data, or nothing to show). */
+export const useLegendContext = () => {
 	const overrides = useAtomValue(currentFieldOverridesAtom)
 	const encodings = useAtomValue(currentEncodingsAtom)
 	const renderConfigs = useAtomValue(renderChannelConfigsAtom)
@@ -201,47 +205,6 @@ export const Legend = ({
 	// the legend too (lib/partLegend).
 	const dataLabelsCfg = useAtomValue(renderDataLabelsConfigAtom)
 	const dataLabelsEncodings = useAtomValue(renderDataLabelsEncodingsAtom)
-	// Publish the inner box's rendered width so the sidebar's "Legend width"
-	// input can show the auto width as its placeholder (and step from it).
-	// Hooks stay above the early returns below. No deps: cheap, and the width changes with data, fonts, and every
-	// legend option, so re-measuring after each render is the honest signal.
-	const innerRef = useRef<HTMLDivElement | null>(null)
-	const setRenderedWidth = useSetAtom(currentRenderedLegendWidthAtom)
-	useEffect(() => {
-		const el = innerRef.current
-		if (!el) return
-		const px = el.offsetWidth
-		if (px > 0) setRenderedWidth(Math.round(px))
-	})
-	// Fixed "Legend height": solve the entry-row gap so the content fills the
-	// box exactly (`legend/sizeProbe`). The same probes publish the natural
-	// height (the "Legend height" placeholder) and — only while the Legend
-	// panel is open — the smallest width / height the box can still shrink
-	// to, which floor the sidebar steppers. No deps, like the measures around
-	// it: every commit can change the content.
-	const setRenderedHeight = useSetAtom(currentRenderedLegendHeightAtom)
-	const setMinWidth = useSetAtom(currentLegendMinWidthAtom)
-	const setMinHeight = useSetAtom(currentLegendMinHeightAtom)
-	const probeMinSize = useAtomValue(legendSizeProbeWantedAtom)
-	const fixedLegendHeight =
-		legendCfg.height != null && legendCfg.height > 0
-			? Math.round(legendCfg.height)
-			: null
-	useLayoutEffect(() => {
-		const el = innerRef.current
-		const outer = el?.parentElement
-		if (!el || !outer) return
-		if (probeMinSize) setMinWidth(measureLegendMinWidth(el, outer))
-		const line = probeRowGapLine(el)
-		if (line.h0 > 0) setRenderedHeight(line.h0)
-		if (line.h0 > 0 && probeMinSize) setMinHeight(rowGapMinHeight(line))
-		applyLegendRowGap(el, fixedLegendHeight, line)
-	})
-	// Wrapped section titles grow UP: the box lifts by the titles' extra
-	// height so their bottom lines and the entries hold the positions a
-	// single-line title gives them (`useLegendTitleGrowth`, which also keeps
-	// the measure from chasing its own lift).
-	const titleGrowth = useLegendTitleGrowth(innerRef)
 	// The width budget below measures label / title text with canvas
 	// `measureText`. Before a webfont arrives that measures the FALLBACK
 	// face, which is often narrower than the real one — the column then
@@ -292,7 +255,7 @@ export const Legend = ({
 
 	// Section planning + legend-box sizing are pure — see
 	// `lib/legendSections.planLegendSections`. `null` = nothing to render.
-	const plan = planLegendSections({
+	const planInput: PlanLegendSectionsInput = {
 		encodings,
 		configs,
 		storedConfigs,
@@ -301,17 +264,132 @@ export const Legend = ({
 		labels,
 		legendCfg,
 		modeDef,
-		insideExtras,
+		insideExtras: ZERO_EXTRAS,
 		plotInsets,
-		insideSize,
 		levelOrders,
 		swatchTheme: theme,
 		intervalTheme: theme,
 		themePadding: theme.legendPadding,
 		measureText: measureMaxLabelWidth,
 		dataLabels: { cfg: dataLabelsCfg, encodings: dataLabelsEncodings },
+	}
+	const list = planLegendSectionList(planInput)
+	if (!list) return null
+	return {
+		planInput,
+		list,
+		legendCfg,
+		encodings,
+		configs,
+		modeDef,
+		pointsDrawn,
+		labels,
+		theme,
+		legendHighlightEnabled,
+		defaultSwatchOpacity,
+		resolvedAuxSwatchColor,
+		resolvedAuxSwatchStroke,
+		themeNeutralStroke,
+		resolvedNeutralStroke,
+		segmentSwatch,
+		hideConnection,
+		reverseCategorical,
+	}
+}
+
+export type LegendContext = NonNullable<ReturnType<typeof useLegendContext>>
+
+type LegendBoxProps = LegendOuterProps & {
+	ctx: LegendContext
+	/** The legends this box holds: all of them, or one. */
+	sections: SectionInfo[]
+	/** The config the box is placed and framed by: the legend config, or one
+	 *  legend's own (`legendOwnConfig`). */
+	legendCfg: LegendConfig
+	/** `""` for the one shared box, else the legend's lead key — which
+	 *  measurements the box publishes (`legendBoxMeasures`). */
+	boxKey?: string
+	/** The box sits in a group of legends sharing a side (`legendGroupFrame`
+	 *  places the group), so it keeps only its own size. */
+	grouped?: boolean
+}
+
+/** One legend box: its sections laid out, sized and framed by `legendCfg`. */
+export const LegendBox = ({
+	ctx,
+	sections: boxSections,
+	legendCfg,
+	boxKey = "",
+	grouped = false,
+	insideExtras = ZERO_EXTRAS,
+	insideMeasureRef,
+	insideSize,
+	pullStyle,
+}: LegendBoxProps) => {
+	const {
+		encodings,
+		configs,
+		modeDef,
+		pointsDrawn,
+		labels,
+		theme,
+		legendHighlightEnabled,
+		defaultSwatchOpacity,
+		resolvedAuxSwatchColor,
+		resolvedAuxSwatchStroke,
+		themeNeutralStroke,
+		resolvedNeutralStroke,
+		segmentSwatch,
+		hideConnection,
+		reverseCategorical,
+	} = ctx
+	const measures = legendBoxMeasures(boxKey)
+	// Publish the inner box's rendered width so the sidebar's "Legend width"
+	// input can show the auto width as its placeholder (and step from it).
+	// No deps: cheap, and the width changes with data, fonts, and every
+	// legend option, so re-measuring after each render is the honest signal.
+	const innerRef = useRef<HTMLDivElement | null>(null)
+	const setRenderedWidth = useSetAtom(measures.width)
+	useEffect(() => {
+		const el = innerRef.current
+		if (!el) return
+		const px = el.offsetWidth
+		if (px > 0) setRenderedWidth(Math.round(px))
 	})
-	if (!plan) return null
+	// Fixed "Legend height": solve the entry-row gap so the content fills the
+	// box exactly (`legend/sizeProbe`). The same probes publish the natural
+	// height (the "Legend height" placeholder) and — only while the Legend
+	// panel is open — the smallest width / height the box can still shrink
+	// to, which floor the sidebar steppers. No deps, like the measures around
+	// it: every commit can change the content.
+	const setRenderedHeight = useSetAtom(measures.height)
+	const setMinWidth = useSetAtom(measures.minWidth)
+	const setMinHeight = useSetAtom(measures.minHeight)
+	const probeMinSize = useAtomValue(legendSizeProbeWantedAtom)
+	const fixedLegendHeight =
+		legendCfg.height != null && legendCfg.height > 0
+			? Math.round(legendCfg.height)
+			: null
+	useLayoutEffect(() => {
+		const el = innerRef.current
+		const outer = el?.parentElement
+		if (!el || !outer) return
+		if (probeMinSize) setMinWidth(measureLegendMinWidth(el, outer))
+		const line = probeRowGapLine(el)
+		if (line.h0 > 0) setRenderedHeight(line.h0)
+		if (line.h0 > 0 && probeMinSize) setMinHeight(rowGapMinHeight(line))
+		applyLegendRowGap(el, fixedLegendHeight, line)
+	})
+	// Wrapped section titles grow UP: the box lifts by the titles' extra
+	// height so their bottom lines and the entries hold the positions a
+	// single-line title gives them (`useLegendTitleGrowth`, which also keeps
+	// the measure from chasing its own lift).
+	const titleGrowth = useLegendTitleGrowth(innerRef)
+	const plan = layoutLegendBox(
+		{ ...ctx.planInput, legendCfg, insideExtras, insideSize },
+		{ sections: boxSections, coalescedSlots: ctx.list.coalescedSlots },
+		{ grouped },
+	)
 	const {
 		sections,
 		textFont,
@@ -365,6 +443,7 @@ export const Legend = ({
 		<div
 			ref={insideMeasureRef}
 			data-legend-root
+			data-legend-box={boxKey}
 			className={outerClass}
 			style={
 				pullStyle ? { ...liftedOuterStyle, ...pullStyle } : liftedOuterStyle
@@ -702,6 +781,38 @@ export const Legend = ({
 					)
 				})()}
 			</div>
+		</div>
+	)
+}
+
+/** The legend on its own: one box holding every legend. While legends are
+ *  formatted separately ChartCanvas places a box per legend itself; reached
+ *  here (the legend alone, in a split embed) they stack, each in its own
+ *  box, in order. */
+export const Legend = (props: LegendOuterProps = {}) => {
+	const ctx = useLegendContext()
+	if (!ctx) return null
+	const { legendCfg, list } = ctx
+	if (!legendCfg.separate)
+		return <LegendBox ctx={ctx} sections={list.sections} legendCfg={legendCfg} {...props} />
+	return (
+		<div className="flex flex-col items-start" style={{ gap: LEGEND_GROUP_GAP_PX }}>
+			{list.sections.map((s) => {
+				const key = sectionLeadKey(s)
+				const own = legendOwnConfig(legendCfg, key)
+				return (
+					<LegendBox
+						key={key}
+						ctx={ctx}
+						sections={[s]}
+						// Alone there is no plot to float over: each sits at
+						// the side it started from.
+						legendCfg={{ ...own, position: legendStartingPosition(own) }}
+						boxKey={key}
+						grouped
+					/>
+				)
+			})}
 		</div>
 	)
 }

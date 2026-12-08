@@ -850,6 +850,98 @@ export type LegendConfig = {
 	 * grows to fill the rest of the row (which stretches to the widest entry,
 	 * or to the fixed `width`), giving center / right somewhere to move. */
 	textAlign?: LabelAlignment | null
+	/** The order the legends draw in, as the "Legends shown" arrows left it:
+	 * legend keys, first to last. A legend takes the earliest place any of its
+	 * keys holds (a combined legend answers to each channel it shows); a key
+	 * not listed keeps its automatic place among the others not listed, after
+	 * the listed ones. Absent / empty = the automatic order. */
+	order?: LegendChannel[]
+	/** "Format legends separately": each legend draws as a box of its own,
+	 * placed and framed by its own entry in `perLegend`. Off (default) = one
+	 * box holds every legend. */
+	separate?: boolean
+	/** Per-legend position, arrangement and box settings, read only while
+	 * `separate` is on. Keyed by the legend's LEAD key (`sectionLeadKey`),
+	 * a `LegendChannel`; an open map so the settings catalog lists one entry
+	 * for all of them. Sparse: a field a legend hasn't set follows the
+	 * shared one above. Read through `legendOwnConfig`, write through
+	 * `legendOwnPatch` (`legendEdits.ts`). */
+	perLegend?: { [legendKey: string]: LegendOwnConfig }
+}
+
+/** The settings one legend can have to itself while legends are formatted
+ * separately: the "Position and arrangement" and "Box" subsections. */
+export const LEGEND_OWN_FIELDS = [
+	"position",
+	"insideX",
+	"insideY",
+	"insideFrom",
+	"insideSeed",
+	"width",
+	"widthUnit",
+	"height",
+	"heightUnit",
+	"orientation",
+	"columns",
+	"columnGap",
+	"showBorder",
+	"borderColor",
+	"borderRadius",
+	"backgroundColor",
+	"padding",
+] as const satisfies ReadonlyArray<keyof LegendConfig>
+export type LegendOwnField = (typeof LEGEND_OWN_FIELDS)[number]
+export type LegendOwnConfig = Partial<Pick<LegendConfig, LegendOwnField>>
+
+/** One legend's config while legends are formatted separately: the shared
+ * config with that legend's own entry laid over it. With `separate` off (or
+ * no key: the one shared box) it is the config itself. An own field that is
+ * present wins even when it is `null` (an explicit "auto"); one stored as
+ * `undefined` reads as not set. */
+export const legendOwnConfig = (cfg: LegendConfig, key: LegendChannel | null): LegendConfig => {
+	if (!cfg.separate || key === null) return cfg
+	const own = cfg.perLegend?.[key] ?? {}
+	const next: LegendConfig = { ...cfg }
+	// Two shared settings fit one box only, so a legend never takes them
+	// from the shared config. A shared FLOATING spot: every legend would
+	// land on it, one over another, so each starts at the side the shared
+	// box floated from. A shared fixed HEIGHT: it was typed for all the
+	// legends together.
+	if (cfg.position === "inside") {
+		next.position = legendStartingPosition(cfg)
+		next.insideX = DEFAULT_LEGEND_CONFIG.insideX
+		next.insideY = DEFAULT_LEGEND_CONFIG.insideY
+	}
+	next.insideFrom = undefined
+	next.insideSeed = undefined
+	next.height = null
+	for (const f of LEGEND_OWN_FIELDS) {
+		if (own[f] !== undefined) (next as Record<string, unknown>)[f] = own[f]
+	}
+	return next
+}
+
+/** Sort legends into the user's order (`LegendConfig.order`). `keysOf` gives
+ * every key an item answers to; an item takes its earliest listed key's
+ * place, and items with no listed key follow in the order they came. */
+export const orderLegends = <T,>(
+	items: readonly T[],
+	order: readonly LegendChannel[] | undefined,
+	keysOf: (item: T) => readonly LegendChannel[],
+): T[] => {
+	if (!order || order.length === 0) return items.slice()
+	const rank = (item: T): number => {
+		let best = Infinity
+		for (const k of keysOf(item)) {
+			const i = order.indexOf(k)
+			if (i >= 0 && i < best) best = i
+		}
+		return best
+	}
+	return items
+		.map((item, i) => ({ item, i, r: rank(item) }))
+		.sort((a, b) => (a.r === b.r ? a.i - b.i : a.r - b.r))
+		.map((x) => x.item)
 }
 
 export const DEFAULT_LEGEND_CONFIG: LegendConfig = {

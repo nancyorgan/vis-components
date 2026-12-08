@@ -218,8 +218,8 @@ const choose = async (page: Page, section: string, key: string, value: string): 
 const insideLegend = async (page: Page): Promise<void> => {
 	await openAside(page, LEGEND)
 	const scan = await scanRoot(page, `#${LEGEND}`)
-	const control = findControl(scan, "Legend properties|X|number#0")
-	if (!control) throw new Error("control not found: Legend properties|X")
+	const control = findControl(scan, "Position and arrangement|X|number#0")
+	if (!control) throw new Error("control not found: Position and arrangement|X")
 	const input = controlAt(page, `#${LEGEND}`, control.idx)
 	await input.fill("0.5")
 	await input.blur()
@@ -251,7 +251,7 @@ const KNOBS: readonly Knob[] = [
 	{
 		id: "inside legend · X",
 		section: LEGEND,
-		key: "Legend properties|X|number#0",
+		key: "Position and arrangement|X|number#0",
 		values: INSIDE,
 		stepPx: 30,
 		prepare: insideLegend,
@@ -259,7 +259,7 @@ const KNOBS: readonly Knob[] = [
 	{
 		id: "inside legend · Y",
 		section: LEGEND,
-		key: "Legend properties|Y|number#0",
+		key: "Position and arrangement|Y|number#0",
 		values: INSIDE,
 		stepPx: 30,
 		prepare: insideLegend,
@@ -398,7 +398,7 @@ const legendPositions = async (page: Page, prepared: PreparedChart): Promise<Kno
 	await openEditor(page, prepared)
 	for (const position of LEGEND_POSITIONS) {
 		try {
-			await choose(page, LEGEND, "Legend properties|Position|select#0", position)
+			await choose(page, LEGEND, "Position and arrangement|Position|select#0", position)
 		} catch {
 			result.status = "control not found"
 			return result

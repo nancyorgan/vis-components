@@ -84,10 +84,10 @@ describe("LegendPanel — Legends shown", () => {
 
 	it("unchecking a channel hides its legend; hiding the last one drops the legend's own subsections", () => {
 		const { getByLabelText, queryByText, cfg } = mount({ hue: { field: "Tier" } }, "Legends shown")
-		expect(queryByText("Legend properties")).toBeTruthy()
+		expect(queryByText("Position and arrangement")).toBeTruthy()
 		fireEvent.click(getByLabelText("Color"))
 		expect(cfg()?.hidden?.hue).toBe(true)
-		expect(queryByText("Legend properties")).toBeNull()
+		expect(queryByText("Position and arrangement")).toBeNull()
 		expect(queryByText("Box")).toBeNull()
 		expect(queryByText("Legend text")).toBeNull()
 	})
@@ -106,5 +106,56 @@ describe("LegendPanel — Legends shown", () => {
 		expect(combine.checked).toBe(true)
 		fireEvent.click(combine)
 		expect(shared.cfg()?.combineSameVariable).toBe(false)
+	})
+
+	it("orders the legends with each row's arrows, once there is more than one", () => {
+		const alone = mount({ hue: { field: "Tier" } }, "Legends shown")
+		expect(alone.queryByLabelText("Move Color up")).toBeNull()
+		cleanup()
+		const { getByLabelText, container, cfg } = mount(
+			{ hue: { field: "Tier" }, pattern: { field: "Score" } },
+			"Legends shown"
+		)
+		const rows = () =>
+			[...container.querySelectorAll("[data-legend-shown-row]")].map((el) =>
+				el.getAttribute("data-legend-shown-row")
+			)
+		expect(rows()).toEqual(["hue", "pattern"])
+		expect((getByLabelText("Move Color up") as HTMLButtonElement).disabled).toBe(true)
+		fireEvent.click(getByLabelText("Move Pattern up"))
+		expect(cfg()?.order).toEqual(["pattern", "hue"])
+		expect(rows()).toEqual(["pattern", "hue"])
+		// Back to the automatic order: nothing stays stored.
+		fireEvent.click(getByLabelText("Move Pattern down"))
+		expect(cfg()?.order).toBeUndefined()
+	})
+
+	it("formats legends separately: one sub-heading per legend under Position and arrangement and Box", () => {
+		const alone = mount({ hue: { field: "Tier" } }, "Legends shown")
+		expect(alone.queryByLabelText("Format legends separately")).toBeNull()
+		cleanup()
+		const { getByLabelText, getByText, getAllByText, queryByLabelText, openSection, cfg } = mount(
+			{ hue: { field: "Tier" }, pattern: { field: "Score" } },
+			"Legends shown"
+		)
+		const separate = getByLabelText("Format legends separately") as HTMLInputElement
+		expect(separate.checked).toBe(false)
+		// Unchecked: the one shared box's controls.
+		openSection("Position and arrangement")
+		expect(queryByLabelText("Position")).toBeTruthy()
+		fireEvent.click(separate)
+		expect(cfg()?.separate).toBe(true)
+		// Checked: a closed sub-heading per legend, in both subsections.
+		expect(queryByLabelText("Position")).toBeNull()
+		openSection("Box")
+		expect(getAllByText("Color")).toHaveLength(3)
+		expect(getAllByText("Pattern")).toHaveLength(3)
+		// The first "Pattern" after the row label is Position and arrangement's.
+		fireEvent.click(getAllByText("Pattern")[1] as HTMLElement)
+		fireEvent.change(getByLabelText("Position"), { target: { value: "bottom" } })
+		expect(cfg()?.perLegend?.pattern).toMatchObject({ position: "bottom" })
+		expect(cfg()?.perLegend?.hue).toBeUndefined()
+		expect(cfg()?.position).toBe("right")
+		expect(getByText("Position and arrangement")).toBeTruthy()
 	})
 })

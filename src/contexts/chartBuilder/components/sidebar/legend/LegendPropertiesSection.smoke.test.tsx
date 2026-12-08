@@ -72,9 +72,9 @@ const mount = (
 	return { ...utils, cfg, input, openSection, resetBeside, jotai }
 }
 
-describe("LegendPanel — Legend properties", () => {
+describe("LegendPanel — Position and arrangement", () => {
 	it("Position offers the four sides and no custom option", () => {
-		const { getByLabelText } = mount({ hue: { field: "Tier" } }, "Legend properties")
+		const { getByLabelText } = mount({ hue: { field: "Tier" } }, "Position and arrangement")
 		const select = getByLabelText("Position") as HTMLSelectElement
 		expect([...select.options].map((o) => o.value)).toEqual(["right", "left", "top", "bottom"])
 	})
@@ -82,7 +82,7 @@ describe("LegendPanel — Legend properties", () => {
 	it("X / Y show under every Position, filled with where the legend sits; typing one moves it from there", () => {
 		const { input, cfg, resetBeside, queryByText, jotai } = mount(
 			{ hue: { field: "Tier" } },
-			"Legend properties",
+			"Position and arrangement",
 			{ position: "top" }
 		)
 		expect(input("X").value).toBe("")
@@ -102,7 +102,7 @@ describe("LegendPanel — Legend properties", () => {
 	})
 
 	it("picking another Position drops the typed X / Y", () => {
-		const { input, cfg } = mount({ hue: { field: "Tier" } }, "Legend properties", {
+		const { input, cfg } = mount({ hue: { field: "Tier" } }, "Position and arrangement", {
 			position: "inside",
 			insideFrom: "right",
 			insideSeed: { x: 1.05, y: 1 },
@@ -115,7 +115,7 @@ describe("LegendPanel — Legend properties", () => {
 	})
 
 	it("an old custom-coordinates legend keeps its X / Y; X stores and resets to auto", () => {
-		const { input, cfg, resetBeside } = mount({ hue: { field: "Tier" } }, "Legend properties", {
+		const { input, cfg, resetBeside } = mount({ hue: { field: "Tier" } }, "Position and arrangement", {
 			position: "inside",
 		})
 		expect(input("X").value).toBe("")
@@ -127,7 +127,7 @@ describe("LegendPanel — Legend properties", () => {
 	})
 
 	it("an old custom-coordinates legend's Y resets to the default", () => {
-		const { input, cfg, resetBeside } = mount({ hue: { field: "Tier" } }, "Legend properties", {
+		const { input, cfg, resetBeside } = mount({ hue: { field: "Tier" } }, "Position and arrangement", {
 			position: "inside",
 		})
 		fireEvent.change(input("Y"), { target: { value: "0.5" } })
@@ -137,7 +137,7 @@ describe("LegendPanel — Legend properties", () => {
 	})
 
 	it("Orientation switches between Stacked and Horizontal", () => {
-		const { getByText, cfg } = mount({ hue: { field: "Tier" } }, "Legend properties")
+		const { getByText, cfg } = mount({ hue: { field: "Tier" } }, "Position and arrangement")
 		fireEvent.click(getByText("Horizontal"))
 		expect(cfg()?.orientation).toBe("horizontal")
 		fireEvent.click(getByText("Stacked"))
@@ -147,7 +147,7 @@ describe("LegendPanel — Legend properties", () => {
 	it("Column gap appears once there is more than one column", () => {
 		const { input, queryByLabelText, cfg, resetBeside } = mount(
 			{ hue: { field: "Tier" } },
-			"Legend properties"
+			"Position and arrangement"
 		)
 		expect(queryByLabelText("Column gap")).toBeNull()
 		fireEvent.change(input("Legend columns"), { target: { value: "2" } })

@@ -6026,7 +6026,7 @@ row**: a plain divider has at least two rows of settings on each side.
   (Border, Confidence interval, Line per group, Show points (rug)) is one
   row while off and sits with the rows above; switched on, it and its
   rows are a group and take the divider (`rowGroup(on)` in
-  `components/ui/rowGroup.ts`). Legend properties is Position with its
+  `components/ui/rowGroup.ts`). Position and arrangement is Position with its
   X and Y / Legend width and height / Orientation and columns.
 - A group with its own heading (Margins, Tick marks, Adjust position,
   Placement) keeps its divider however short it is: the heading is what
@@ -6041,6 +6041,9 @@ row**: a plain divider has at least two rows of settings on each side.
   exists, where the link is the block's only row.
 - A second, asked for: an axis's **Label every tick** checkbox keeps
   the line above it while it is the block's only row (checked).
+- A third, asked for: the Legend panel's **Format legends separately**
+  checkbox keeps the line above it at the bottom of "Legends shown",
+  alone or with "Combine legends with same variables".
 
 `e2e/sweep/dividers.sweep.ts` checks this in the browser: on every panel
 of every sample chart it changes every setting and, after each change,
@@ -7903,6 +7906,51 @@ follows later Color changes; a pick on the swatch overrides it.
 
 ## 8. Legend
 
+The Legend panel's subsection for where the legend sits, its size and how
+its entries run is **Position and arrangement** (once "Legend
+properties").
+
+**Legend order.** With more than one row under "Legends shown", each row
+has an up and a down arrow (as the levels of a variable do in Fields).
+They set the order the legends draw in. The rows are stored first to last
+as `legendConfig.order` (legend keys); a legend takes the earliest place
+any of its keys holds (a combined legend answers to every channel it
+shows), and a key not listed follows the listed ones in the automatic
+order. Moving the rows back to the automatic order stores nothing
+(`legendOrderPatch`, applied by `orderLegends` in the planner).
+
+**Format legends separately.** A checkbox at the bottom of "Legends
+shown", under a gray line (after "Combine legends with same variables"
+when that shows). Offered with more than one row; off by default
+(`legendConfig.separate`). Checked:
+
+- Every legend draws as a **box of its own** instead of one box holding
+  them all.
+- **Position and arrangement** and **Box** each show one collapsible
+  sub-heading per legend (named as its "Legends shown" rows are, e.g.
+  "Color · Shape"), holding the same controls for that legend alone, as
+  the Data labels panel does per label variable.
+- A legend's own settings are stored sparse under its lead key in
+  `legendConfig.perLegend` (`LEGEND_OWN_FIELDS`; read through
+  `legendOwnConfig`, written through `legendOwnPatch`). A setting it has
+  not set follows the shared one, so checking the box changes nothing but
+  the boxes. Two shared settings are not followed, because they fit one
+  box only: a shared floating X / Y (each legend starts at the side the
+  shared box floated from) and a shared fixed height.
+- Legends at the same side share it in the legends' order: stacked at the
+  left / right, side by side at the top / bottom (`legendGroupFrame`).
+  Top and bottom groups span the page; left and right ones flank the
+  chart between them. A legend given an X or a Y floats over the chart
+  area, and the chart makes room for every floating legend
+  (`SeparateLegendsLayout` / `FloatingLegendsArea` in ChartCanvas).
+- Each box publishes its own measured width, height and position
+  (`legendBoxMeasures`), so each legend's inputs show its own
+  placeholders.
+- Unchecking returns to the one shared box and its settings; the
+  per-legend settings are kept for the next time it is checked.
+- The legend alone (a split embed's legend part) stacks the boxes in
+  order.
+
 Position options: Right, Left, Top, Bottom. Each is where the legend
 **starts**; there is no separate "Custom coordinates" option. Under the
 picker, at every position, are two number inputs labeled "X" and "Y":
@@ -8034,7 +8082,7 @@ spacing (the natural height when there are no row gaps). The legend
 measures both after each render while the Legend panel is open. Typing
 a smaller number is still allowed.
 
-**Box** (its own subsection right after Legend properties) styles the
+**Box** (its own subsection right after Position and arrangement) styles the
 legend box: **Background** (Transparent / Theme default / Custom with
 an inline swatch), then the **Border** toggle (`showBorder`; a 1px
 solid border), and — only while Border is on, since the radius rounds

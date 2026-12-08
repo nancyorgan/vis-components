@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import useMeasure from "react-use-measure"
-import { useAtomValue, useSetAtom } from "jotai"
+import { useAtomValue, useSetAtom, useStore } from "jotai"
 import type { CanvasMargins } from "../../lib/channelConfig"
 import type { TitleOverhang } from "../../lib/facetLayoutSolver"
 import {
@@ -15,11 +15,19 @@ import {
 	DEFAULT_LABELS_CONFIG,
 	hasChartTitle,
 	DEFAULT_LEGEND_CONFIG,
+	legendOwnConfig,
 	resolveTitleFont,
 	type LegendConfig,
+	type LegendPreset,
 } from "../../lib/labelsConfig"
 import { legendPlacedCoords } from "../../lib/legendEdits"
-import { INSIDE_AUTO_X_INSET, legendEdgeBuffers } from "../../lib/legendSections"
+import {
+	INSIDE_AUTO_X_INSET,
+	OUTER_LEGEND_GAP_PX,
+	legendEdgeBuffers,
+	legendGroupFrame,
+	sectionLeadKey,
+} from "../../lib/legendSections"
 import {
 	BASE_MARGIN,
 	CHART_PAD,
@@ -42,8 +50,8 @@ import {
 	currentRenderedFigureSlackAtom,
 	currentRenderedFitFloorAtom,
 	currentRenderedPlotInsetsAtom,
-	currentRenderedInsideAutoXAtom,
 	currentRenderedLayoutVersionAtom,
+	legendBoxMeasures,
 	currentRenderedLegendPlacedAtom,
 } from "../../store/atoms"
 import {
@@ -56,7 +64,7 @@ import {
 } from "../../store/useCurrentDatasetView"
 
 import { useInEditorCanvas } from "./EditorCanvasContext"
-import { Legend, type InsideExtras } from "./Legend"
+import { Legend, LegendBox, useLegendContext, type InsideExtras } from "./Legend"
 import { PlotCanvas } from "./PlotCanvas"
 
 const SpinnerIcon = () => (
@@ -332,6 +340,19 @@ const ChartCanvasBody = ({
 		...DEFAULT_LEGEND_CONFIG,
 		...useAtomValue(renderLegendConfigAtom),
 	}
+	// "Format legends separately": a box per legend, each on its own side.
+	if (legendCfg.separate) return <SeparateLegendsLayout bgStyle={bgStyle} />
+	return <SharedLegendLayout legendCfg={legendCfg} bgStyle={bgStyle} />
+}
+
+/** One box holds every legend, beside the chart or floating over it. */
+const SharedLegendLayout = ({
+	legendCfg,
+	bgStyle,
+}: {
+	legendCfg: LegendConfig
+	bgStyle: React.CSSProperties | undefined
+}) => {
 	const figureSlack = useAtomValue(currentRenderedFigureSlackAtom)
 	const fitFloor = useAtomValue(currentRenderedFitFloorAtom)
 
@@ -426,7 +447,14 @@ const ChartCanvasBody = ({
 	)
 
 	if (pos === "inside") {
-		return <InsideLegendLayout legendCfg={legendCfg} bgStyle={bgStyle} />
+		return (
+			<FloatingLegendsArea
+				className="h-full w-full"
+				bgStyle={bgStyle}
+				legends={[{ boxKey: "", legendCfg }]}
+				renderLegend={(_, place) => <Legend {...place} />}
+			/>
+		)
 	}
 
 	const stacked = pos === "top" || pos === "bottom"
@@ -507,6 +535,190 @@ const ChartCanvasBody = ({
 	)
 }
 
+/** "Format legends separately": every legend is a box of its own, placed by
+ *  its own position (`legendOwnConfig`). Legends on one side share that
+ *  side's frame (`legendGroupFrame`), in the legends' order — stacked at the
+ *  left / right, side by side at the top / bottom; floating ones sit over
+ *  the chart area. The top and bottom groups span the page; the left and
+ *  right ones flank the chart between them. */
+const SeparateLegendsLayout = ({
+	bgStyle,
+}: {
+	bgStyle: React.CSSProperties | undefined
+}) => {
+	const ctx = useLegendContext()
+	const figureSlack = useAtomValue(currentRenderedFigureSlackAtom)
+	const fitFloor = useAtomValue(currentRenderedFitFloorAtom)
+	const plotInsets = useAtomValue(currentRenderedPlotInsetsAtom)
+	const layoutVersion = useAtomValue(currentRenderedLayoutVersionAtom)
+	const labels = useAtomValue(renderedLabelsAtom)
+	const store = useStore()
+	// The side columns' widths: room the chart title may paint into, and the
+	// distance a top / bottom group's alignment to the plot must skip.
+	const [leftRef, leftBounds] = useMeasure({ offsetSize: true })
+	const [rightRef, rightBounds] = useMeasure({ offsetSize: true })
+	const rowEl = useRef<HTMLDivElement | null>(null)
+
+	const boxes = (ctx?.list.sections ?? []).map((section) => {
+		const boxKey = sectionLeadKey(section)
+		return {
+			boxKey: boxKey as string,
+			section,
+			legendCfg: legendOwnConfig(ctx?.legendCfg ?? DEFAULT_LEGEND_CONFIG, boxKey),
+		}
+	})
+	const at = (pos: LegendConfig["position"]) => boxes.filter((b) => b.legendCfg.position === pos)
+	const has = (pos: LegendPreset) => boxes.some((b) => b.legendCfg.position === pos)
+	const leftCol = has("left") && leftBounds.width > 0 ? leftBounds.width + OUTER_LEGEND_GAP_PX : 0
+	const rightCol =
+		has("right") && rightBounds.width > 0 ? rightBounds.width + OUTER_LEGEND_GAP_PX : 0
+
+	// Where each preset legend sits, as the X / Y a floating legend would
+	// need for the same spot (see SharedLegendLayout): its own X / Y inputs
+	// show them, and the first one typed floats it from there.
+	const measurePlaced = useCallback(() => {
+		const row = rowEl.current
+		if (!row) return
+		const plotBox = row.querySelector<HTMLElement>("[data-plot-box]")
+		for (const root of row.querySelectorAll<HTMLElement>(
+			"[data-legend-group] > [data-legend-root]",
+		)) {
+			const box = root.firstElementChild
+			let next: { x: number; y: number } | null = null
+			if (box && plotBox && plotInsets && plotBox.offsetWidth > 0 && plotBox.offsetHeight > 0) {
+				const boxRect = box.getBoundingClientRect()
+				const plotRect = plotBox.getBoundingClientRect()
+				const sx = plotRect.width / plotBox.offsetWidth
+				const sy = plotRect.height / plotBox.offsetHeight
+				next = legendPlacedCoords(boxRect, {
+					left: plotRect.left + sx * plotInsets.left,
+					top: plotRect.top + sy * plotInsets.top,
+					width: sx * (plotBox.offsetWidth - plotInsets.left - plotInsets.right),
+					height: sy * (plotBox.offsetHeight - plotInsets.top - plotInsets.bottom),
+				})
+			}
+			const placedAtom = legendBoxMeasures(root.dataset.legendBox ?? "").placed
+			const prev = store.get(placedAtom)
+			if (prev?.x !== next?.x || prev?.y !== next?.y) store.set(placedAtom, next)
+		}
+	}, [plotInsets, store])
+	const placement = boxes.map((b) => `${b.boxKey}:${b.legendCfg.position}`).join(" ")
+	useLayoutEffect(() => {
+		measurePlaced()
+		const row = rowEl.current
+		if (!row || typeof ResizeObserver === "undefined") return
+		const observer = new ResizeObserver(measurePlaced)
+		observer.observe(row)
+		for (const root of row.querySelectorAll("[data-legend-group] > [data-legend-root]")) {
+			observer.observe(root)
+			if (root.firstElementChild) observer.observe(root.firstElementChild)
+		}
+		return () => observer.disconnect()
+	}, [measurePlaced, placement, layoutVersion, figureSlack, leftBounds, rightBounds])
+
+	const overhangLeft = leftCol > 0 ? CHART_PAD + leftCol : 0
+	const overhangRight = rightCol > 0 ? CHART_PAD + rightCol : 0
+	const titleOverhang = useMemo<TitleOverhang>(
+		() => ({ left: overhangLeft, right: overhangRight }),
+		[overhangLeft, overhangRight],
+	)
+	const columnOverhang = useMemo<TitleOverhang>(
+		() => ({ left: leftCol, right: rightCol }),
+		[leftCol, rightCol],
+	)
+
+	if (!ctx) {
+		return (
+			<div className="h-full w-full p-3" style={bgStyle} data-editor-chart-plot>
+				<ChartBody />
+			</div>
+		)
+	}
+
+	// The chart takes what the legends leave, down to the smallest area it
+	// still fits (see SharedLegendLayout): past that the legend groups give
+	// way and scroll inside themselves.
+	const chartFloor: React.CSSProperties = {
+		...((has("top") || has("bottom")) && fitFloor.height > 0
+			? { minHeight: fitFloor.height + 2 * CHART_PAD }
+			: {}),
+		...((has("left") || has("right")) && fitFloor.width > 0
+			? { minWidth: fitFloor.width + 2 * CHART_PAD }
+			: {}),
+	}
+	// Fixed aspect ratio: pull each group in by half the figure's centering
+	// slack so it hugs the figure (paint-only; see SharedLegendLayout).
+	const pull = (pos: LegendPreset): string =>
+		pos === "right"
+			? `translateX(${-figureSlack.x / 2}px)`
+			: pos === "left"
+				? `translateX(${figureSlack.x / 2}px)`
+				: pos === "bottom"
+					? `translateY(${-figureSlack.y / 2}px)`
+					: `translateY(${figureSlack.y / 2}px)`
+	const group = (pos: LegendPreset) => {
+		const items = at(pos)
+		if (items.length === 0) return null
+		const frame = legendGroupFrame(pos, labels, plotInsets, { left: leftCol, right: rightCol })
+		return (
+			<div
+				ref={pos === "left" ? leftRef : pos === "right" ? rightRef : undefined}
+				data-legend-group={pos}
+				className={frame.className}
+				style={{ ...frame.style, position: "relative", zIndex: 10, transform: pull(pos) }}
+			>
+				{items.map((b) => (
+					<LegendBox
+						key={b.boxKey}
+						ctx={ctx}
+						sections={[b.section]}
+						legendCfg={b.legendCfg}
+						boxKey={b.boxKey}
+						grouped
+					/>
+				))}
+			</div>
+		)
+	}
+	const floating = at("inside")
+	const chartArea =
+		floating.length > 0 ? (
+			<FloatingLegendsArea
+				className="min-h-0 min-w-0 flex-1"
+				style={chartFloor}
+				legends={floating}
+				baseOverhang={columnOverhang}
+				renderLegend={(b, place) => (
+					<LegendBox
+						ctx={ctx}
+						sections={[b.section]}
+						legendCfg={b.legendCfg}
+						boxKey={b.boxKey}
+						{...place}
+					/>
+				)}
+			/>
+		) : (
+			<div className="min-h-0 min-w-0 flex-1 p-3" style={chartFloor} data-editor-chart-plot>
+				<div className="h-full w-full" data-plot-box>
+					<ChartBody titleOverhang={titleOverhang} />
+				</div>
+			</div>
+		)
+
+	return (
+		<div ref={rowEl} className="flex h-full w-full flex-col" style={bgStyle}>
+			{group("top")}
+			<div className="flex min-h-0 min-w-0 flex-1 flex-row">
+				{group("left")}
+				{chartArea}
+				{group("right")}
+			</div>
+			{group("bottom")}
+		</div>
+	)
+}
+
 /** Breathing room (px) kept between an inside legend and the canvas edge. The
  *  reservation below solves for the legend landing this far short of the
  *  edge, and the legend's own position clamp (`legendSections`) uses the same
@@ -519,21 +731,76 @@ const EVEN_EDGE_BUFFERS: InsideExtras = {
 	left: EDGE_BUFFER,
 }
 
-/** Inside-position layout: legend overlays the chart canvas at user-supplied
- *  plot-area-normalized coords. When the (top-left-anchored) legend's body
+/** One floating legend, as `FloatingLegendsArea` is handed it. */
+type FloatingLegend = { boxKey: string; legendCfg: LegendConfig }
+/** What the area hands back for each: where the plot it floats over sits. */
+type FloatingPlace = {
+	insideExtras: InsideExtras
+	insideMeasureRef: (el: HTMLElement | null) => void
+	insideSize: { width: number; height: number }
+}
+type BoxSize = { width: number; height: number }
+const NO_SIZE: BoxSize = { width: 0, height: 0 }
+const NO_OVERHANG: TitleOverhang = { left: 0, right: 0 }
+
+/** Measures one floating legend's layout size (`offsetSize`, like the
+ *  canvas: a display-only scale on a narrow screen must not count) and
+ *  reports it up, so the area can reserve room for every one of them. */
+const FloatingLegendSlot = ({
+	boxKey,
+	onSize,
+	children,
+}: {
+	boxKey: string
+	onSize: (boxKey: string, size: BoxSize) => void
+	children: (ref: (el: HTMLElement | null) => void) => React.ReactNode
+}) => {
+	const [ref, bounds] = useMeasure({ offsetSize: true })
+	const { width, height } = bounds
+	useLayoutEffect(() => {
+		onSize(boxKey, { width, height })
+	}, [boxKey, width, height, onSize])
+	return <>{children(ref)}</>
+}
+
+/** Publishes an auto-X floating legend's effective X for its X input's
+ *  placeholder (see `currentRenderedInsideAutoXAtom`). */
+const AutoXPublisher = ({ boxKey, autoX }: { boxKey: string; autoX: number | null }) => {
+	const setRenderedAutoX = useSetAtom(legendBoxMeasures(boxKey).autoX)
+	useEffect(() => {
+		setRenderedAutoX(autoX)
+		return () => setRenderedAutoX(null)
+	}, [autoX, setRenderedAutoX])
+	return null
+}
+
+/** The chart area with legends floating over it at user-supplied
+ *  plot-area-normalized coords (one legend, or — while legends are formatted
+ *  separately — each floating one). When a (top-left-anchored) legend's body
  *  spills past the canvas — whether the coord is out of the plot rectangle
  *  (`insideY < 0`, `insideY > 1`, …) OR just an in-bounds coord near the
  *  right/bottom edge whose legend runs off-canvas (e.g. a top-right legend at
  *  X≈0.96) — shrink the chart side that overflows so the legend has visible
  *  room instead of getting clipped or pushing the viewport into scroll.
  *  Mirrors what the "bottom" preset does, but driven by the user's exact
- *  coords. */
-const InsideLegendLayout = ({
-	legendCfg,
+ *  coords. With several legends each side reserves what its neediest one
+ *  asks for. */
+const FloatingLegendsArea = <T extends FloatingLegend>({
+	legends,
+	renderLegend,
+	className,
 	bgStyle,
+	style,
+	baseOverhang = NO_OVERHANG,
 }: {
-	legendCfg: LegendConfig
-	bgStyle: React.CSSProperties | undefined
+	legends: T[]
+	renderLegend: (legend: T, place: FloatingPlace) => React.ReactNode
+	className: string
+	bgStyle?: React.CSSProperties
+	style?: React.CSSProperties
+	/** Room beside this area the chart title may also paint into (legend
+	 *  columns at its sides). */
+	baseOverhang?: TitleOverhang
 }) => {
 	// `offsetSize`: measure LAYOUT size (offsetWidth/Height), not the
 	// bounding rect. On narrow screens the editor shrinks a fixed-size
@@ -541,7 +808,15 @@ const InsideLegendLayout = ({
 	// would report the shrunken size and the chart would solve for it,
 	// then be scaled down again. Same in PlotCanvas.
 	const [canvasRef, canvasBounds] = useMeasure({ offsetSize: true })
-	const [legendRef, legendBounds] = useMeasure({ offsetSize: true })
+	const [sizes, setSizes] = useState<Record<string, BoxSize>>({})
+	const onSize = useCallback((boxKey: string, size: BoxSize) => {
+		setSizes((prev) => {
+			const was = prev[boxKey]
+			return was && was.width === size.width && was.height === size.height
+				? prev
+				: { ...prev, [boxKey]: size }
+		})
+	}, [])
 	const labels = useAtomValue(renderedLabelsAtom)
 	const hasTitle = hasChartTitle(labels)
 	const hasSubtitle = !!(labels.subtitle ?? DEFAULT_LABELS_CONFIG.subtitle)
@@ -583,17 +858,25 @@ const InsideLegendLayout = ({
 				left: plotInsets.left - figureSlack.x / 2,
 			}
 		: null
-	const extras = computeInsideExtras({
-		insideX: legendCfg.insideX,
-		insideY: legendCfg.insideY,
-		canvasW: canvasBounds.width,
-		canvasH: canvasBounds.height,
-		legendW: legendBounds.width,
-		legendH: legendBounds.height,
-		titleReserves,
-		plotMargins,
-		edgeBuffers: legendEdgeBuffers(legendCfg),
-	})
+	const extras: InsideExtras = { top: 0, right: 0, bottom: 0, left: 0 }
+	for (const { boxKey, legendCfg } of legends) {
+		const size = sizes[boxKey] ?? NO_SIZE
+		const own = computeInsideExtras({
+			insideX: legendCfg.insideX,
+			insideY: legendCfg.insideY,
+			canvasW: canvasBounds.width,
+			canvasH: canvasBounds.height,
+			legendW: size.width,
+			legendH: size.height,
+			titleReserves,
+			plotMargins,
+			edgeBuffers: legendEdgeBuffers(legendCfg),
+		})
+		extras.top = Math.max(extras.top, own.top)
+		extras.right = Math.max(extras.right, own.right)
+		extras.bottom = Math.max(extras.bottom, own.bottom)
+		extras.left = Math.max(extras.left, own.left)
+	}
 	// The legend's inside coords map over the plot area via insideExtras.
 	// The solved insets already include the centering slack; without them
 	// (first paint) the slack is added here, to the legend's mapping only.
@@ -611,27 +894,24 @@ const InsideLegendLayout = ({
 	// legend actually sits instead of jumping it back to the left. Mirrors
 	// the legend's own calc(): plot width = canvas minus the same horizontal
 	// reserve (extras.left/right are 0 in the auto case).
-	const setRenderedAutoX = useSetAtom(currentRenderedInsideAutoXAtom)
 	const autoPlotW = plotInsets
 		? canvasBounds.width - 2 * CHART_PAD - plotInsets.left - plotInsets.right
 		: canvasBounds.width -
 			(2 * CHART_PAD + BASE_MARGIN.left + BASE_MARGIN.right) -
 			figureSlack.x
-	const autoX =
-		legendCfg.insideX == null && autoPlotW > 0 && legendBounds.width > 0
-			? 1 - INSIDE_AUTO_X_INSET - legendBounds.width / autoPlotW
+	const autoXOf = ({ boxKey, legendCfg }: FloatingLegend): number | null => {
+		const width = (sizes[boxKey] ?? NO_SIZE).width
+		return legendCfg.insideX == null && autoPlotW > 0 && width > 0
+			? 1 - INSIDE_AUTO_X_INSET - width / autoPlotW
 			: null
-	useEffect(() => {
-		setRenderedAutoX(autoX)
-		return () => setRenderedAutoX(null)
-	}, [autoX, setRenderedAutoX])
+	}
 	// The chart area is padded to make room for a legend parked beside the
 	// plot. Like the band over a left / right legend, that room (and the
 	// area's own pad) is room the chart title and subtitle may paint into
 	// (LAYOUT.md §7). Without it a title wider than the padded chart had
 	// nowhere to go: "Adjust position" X did nothing.
-	const overhangLeft = CHART_PAD + extras.left
-	const overhangRight = CHART_PAD + extras.right
+	const overhangLeft = CHART_PAD + extras.left + baseOverhang.left
+	const overhangRight = CHART_PAD + extras.right + baseOverhang.right
 	const titleOverhang = useMemo<TitleOverhang>(
 		() => ({ left: overhangLeft, right: overhangRight }),
 		[overhangLeft, overhangRight],
@@ -639,8 +919,8 @@ const InsideLegendLayout = ({
 	return (
 		<div
 			ref={canvasRef}
-			className="relative h-full w-full overflow-hidden"
-			style={bgStyle}
+			className={`relative overflow-hidden ${className}`}
+			style={bgStyle || style ? { ...bgStyle, ...style } : undefined}
 		>
 			<div
 				className="h-full w-full"
@@ -651,13 +931,26 @@ const InsideLegendLayout = ({
 					paddingLeft: CHART_PAD + extras.left,
 				}}
 			>
-				<ChartBody titleOverhang={titleOverhang} />
+				{/* data-plot-box: exactly the plot SVG's box, for measuring
+				 *  where a legend sits against the plot. */}
+				<div className="h-full w-full" data-plot-box>
+					<ChartBody titleOverhang={titleOverhang} />
+				</div>
 			</div>
-			<Legend
-				insideExtras={legendExtras}
-				insideMeasureRef={legendRef}
-				insideSize={{ width: legendBounds.width, height: legendBounds.height }}
-			/>
+			{legends.map((legend) => (
+				<FloatingLegendSlot key={legend.boxKey} boxKey={legend.boxKey} onSize={onSize}>
+					{(ref) => (
+						<>
+							<AutoXPublisher boxKey={legend.boxKey} autoX={autoXOf(legend)} />
+							{renderLegend(legend, {
+								insideExtras: legendExtras,
+								insideMeasureRef: ref,
+								insideSize: sizes[legend.boxKey] ?? NO_SIZE,
+							})}
+						</>
+					)}
+				</FloatingLegendSlot>
+			))}
 		</div>
 	)
 }

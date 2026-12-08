@@ -1582,6 +1582,34 @@ export const explainLegendCustomization = (
 	const controls: Array<{ group: LegendDotGroup; changed: boolean }> = [
 		{ group: "shown", changed: differs(cfg.enabled, base.enabled) },
 		{ group: "shown", changed: !isEmptyConfigValue(cfg.hidden) },
+		{ group: "shown", changed: (cfg.order?.length ?? 0) > 0 },
+		{ group: "shown", changed: cfg.separate === true },
+		// Each legend's own settings, while legends are formatted separately.
+		...(cfg.separate === true
+			? Object.values(cfg.perLegend ?? {}).flatMap(
+					(own): Array<{ group: LegendDotGroup; changed: boolean }> => [
+						{
+							group: "properties",
+							changed:
+								own.position !== undefined ||
+								own.width !== undefined ||
+								own.height !== undefined ||
+								own.orientation !== undefined ||
+								own.columns !== undefined ||
+								own.columnGap !== undefined,
+						},
+						{
+							group: "box",
+							changed:
+								own.showBorder !== undefined ||
+								own.borderColor !== undefined ||
+								own.borderRadius !== undefined ||
+								own.backgroundColor !== undefined ||
+								Object.keys(own.padding ?? {}).length > 0,
+						},
+					]
+				)
+			: []),
 		{ group: "properties", changed: differs(cfg.position, base.position) },
 		{ group: "properties", changed: differs(cfg.orientation, base.orientation) },
 		{ group: "properties", changed: isInside && differs(cfg.insideX, base.insideX) },

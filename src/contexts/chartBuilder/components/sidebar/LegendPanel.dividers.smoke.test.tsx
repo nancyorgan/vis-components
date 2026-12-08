@@ -29,7 +29,7 @@ const buildDataset = (): Dataset =>
 
 afterEach(cleanup)
 
-/** The rows of the "Legend properties" card, grouped as the dividers
+/** The rows of the "Position and arrangement" card, grouped as the dividers
  *  split them: each group is the labels between one divider and the next. */
 const groups = (legend: Partial<LegendConfig> = {}): string[][] => {
 	const store = installInMemoryLocalStorage()
@@ -49,7 +49,7 @@ const groups = (legend: Partial<LegendConfig> = {}): string[][] => {
 			<LegendPanel />
 		</TestProvider>
 	)
-	fireEvent.click(within(utils.container).getByText("Legend properties"))
+	fireEvent.click(within(utils.container).getByText("Position and arrangement"))
 	const card = utils.getByLabelText("Legend width").closest(".vc-subsection-card") as HTMLElement
 	const LABELS = ["Position", "X", "Y", "Legend width", "Legend height", "Orientation", "Legend columns", "Column gap"]
 	const out: string[][] = [[]]
@@ -66,7 +66,7 @@ const groups = (legend: Partial<LegendConfig> = {}): string[][] => {
 	return out
 }
 
-describe("LegendPanel — Legend properties dividers", () => {
+describe("LegendPanel — Position and arrangement dividers", () => {
 	it("Position with its X and Y is a group of its own, at every position", () => {
 		expect(groups({ position: "right" })).toEqual([
 			["Position", "X", "Y"],

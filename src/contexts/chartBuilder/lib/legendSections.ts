@@ -30,6 +30,8 @@ import {
 	legendSwatchSize,
 	type LabelsConfig,
 	type LegendChannel,
+	type LegendPreset,
+	orderLegends,
 	type LegendConfig,
 	type LegendSide,
 	type LegendPadding,
@@ -436,6 +438,13 @@ export const sectionSwatchKey = (s: SectionInfo): SwatchShapeChannel =>
 			? s.channels[0]
 			: s.legendKey) as SwatchShapeChannel
 
+/** The one key a legend is known by: its lead channel (a mark or slot
+ *  legend's own key). What its own position / box settings are stored under
+ *  while legends are formatted separately (`LegendConfig.perLegend`), and
+ *  unique among the sections drawn. */
+export const sectionLeadKey = (s: SectionInfo): LegendChannel =>
+	sectionSwatchKey(s) as LegendChannel
+
 /** The legend key a section's title, title font and "Titles shown" row
  *  answer to: a split-out section's own title channel, else its lead
  *  channel; a slot's legend key; a mark legend's titled key, else its
@@ -721,6 +730,85 @@ export type LegendPlan = {
 	coalescedSlots: LegendChannel[]
 }
 
+/** Where the plot sits in its canvas, for lining a legend up with it: the
+ *  SOLVED plot (`plotInsets`) when a chart has been laid out, else the base
+ *  margins plus the title bands. The bands grow for multi-line titles
+ *  exactly as the solver's do (`titleBand` / `subtitleBand`), so a wrapped
+ *  chart title still leaves the legend's top on the plot's top edge. */
+export const legendPlotInsets = (
+	labels: LabelsConfig,
+	plotInsets: PlotInsets | null | undefined,
+): PlotInsets => {
+	if (plotInsets) return plotInsets
+	const top =
+		BASE_MARGIN.top +
+		(labels.title
+			? titleBand(
+					labels.title,
+					resolveTitleFont(labels.baseFont, "primary", labels.fontOverrides?.title).size
+				)
+			: 0) +
+		(labels.subtitle
+			? subtitleBand(
+					labels.subtitle,
+					resolveTitleFont(labels.baseFont, "subtitle", labels.fontOverrides?.subtitle).size
+				)
+			: 0)
+	return { top, right: BASE_MARGIN.right, bottom: BASE_MARGIN.bottom, left: BASE_MARGIN.left }
+}
+
+/** Gap (px) between the boxes of legends that share a side while legends
+ *  are formatted separately. */
+export const LEGEND_GROUP_GAP_PX = 8
+
+/** The frame around the legends that share one side while legends are
+ *  formatted separately — what a lone legend's outer element does for
+ *  itself (`layoutLegendBox`): the gap from the page edge, the alignment to
+ *  the plot, and giving way (shrinking, scrolling inside itself) when the
+ *  legends outgrow the room. Side legends stack in a column from the plot's
+ *  top edge; top / bottom legends sit side by side. `columns` is the room
+ *  the left / right groups take beside the chart, which a top / bottom
+ *  group spans but the plot does not. */
+export const legendGroupFrame = (
+	position: LegendPreset,
+	labels: LabelsConfig,
+	plotInsets: PlotInsets | null | undefined,
+	columns: { left: number; right: number } = { left: 0, right: 0 },
+): { className: string; style: CSSProperties } => {
+	const insets = legendPlotInsets(labels, plotInsets)
+	const gap = { gap: LEGEND_GROUP_GAP_PX }
+	if (position === "left" || position === "right")
+		return {
+			className: "flex min-w-0 shrink flex-col items-start overflow-auto",
+			style: {
+				...gap,
+				paddingTop: CHART_PAD + insets.top,
+				...(position === "left"
+					? { marginLeft: OUTER_LEGEND_GAP_PX }
+					: { marginRight: OUTER_LEGEND_GAP_PX }),
+			},
+		}
+	if (position === "top")
+		return {
+			className: "flex min-h-0 shrink flex-row items-start self-end overflow-auto",
+			style: {
+				...gap,
+				maxWidth: "100%",
+				marginRight: CHART_PAD + insets.right + columns.right,
+				marginTop: OUTER_LEGEND_GAP_PX,
+			},
+		}
+	return {
+		className: "flex min-h-0 shrink flex-row items-start self-center overflow-auto",
+		style: {
+			...gap,
+			maxWidth: "100%",
+			marginLeft: insets.left + columns.left - insets.right - columns.right,
+			marginBottom: OUTER_LEGEND_GAP_PX,
+		},
+	}
+}
+
 /** Something on the chart draws in Color's colors, so Color's legend has
  *  something to decode — "a legend shows what is drawn". The marks do while
  *  they draw. Where they don't (intervals drawn as a Box, or alone with
@@ -747,12 +835,25 @@ export const colorLegendDrawn = (ctx: PartsContext, stored: ChannelConfigs): boo
 	})
 }
 
-/** Pure section planning + legend-box sizing for the `Legend` component.
- *  Walks the encodings, colors slots, and synthetic measure sources into the
- *  ordered `SectionInfo[]` the legend renders, then derives the outer/inner
- *  box classes and styles (width budget, column packing, position offsets).
+/** The legend's sections, in the order they draw, and what folded into
+ *  them. */
+export type LegendSectionList = {
+	sections: SectionInfo[]
+	coalescedSlots: LegendChannel[]
+}
+
+/** Pure section planning + legend-box sizing for the `Legend` component:
+ *  the sections (`planLegendSectionList`) in one box (`layoutLegendBox`).
  *  Returns `null` when no section ends up visible. */
-export const planLegendSections = ({
+export const planLegendSections = (input: PlanLegendSectionsInput): LegendPlan | null => {
+	const list = planLegendSectionList(input)
+	return list ? layoutLegendBox(input, list) : null
+}
+
+/** Walks the encodings, color slots, and synthetic measure sources into the
+ *  ordered `SectionInfo[]` the legend renders. Returns `null` when no
+ *  section ends up visible. */
+export const planLegendSectionList = ({
 	encodings: storedEncodings,
 	configs,
 	storedConfigs,
@@ -761,16 +862,10 @@ export const planLegendSections = ({
 	labels,
 	legendCfg,
 	modeDef,
-	insideExtras,
-	plotInsets,
-	insideSize,
 	levelOrders,
-	swatchTheme,
 	intervalTheme,
-	themePadding,
-	measureText,
 	dataLabels,
-}: PlanLegendSectionsInput): LegendPlan | null => {
+}: PlanLegendSectionsInput): LegendSectionList | null => {
 	// Interval ends (lib/intervalEnds): Color / Shape / Size varying a
 	// Segment's ends by it read as one more variable, keyed on its in-memory
 	// key over the end levels (the variables at the ends), so they combine
@@ -1651,7 +1746,35 @@ export const planLegendSections = ({
 	}
 
 	if (sections.length === 0) return null
+	// The user's order ("Legends shown" arrows), over the automatic one.
+	return {
+		sections: orderLegends(sections, legendCfg.order, sectionLegendKeys),
+		coalescedSlots,
+	}
+}
 
+/** Sizes and places ONE legend box around `sections` — every legend, or the
+ *  one legend a box of its own holds while legends are formatted separately
+ *  (then `legendCfg` is that legend's own, `legendOwnConfig`). `grouped`:
+ *  the box sits in a group of legends on one side (`legendGroupFrame` owns
+ *  the side's offsets and scrolling), so it keeps only its own size. */
+export const layoutLegendBox = (
+	{
+		encodings,
+		configs,
+		labels,
+		legendCfg,
+		modeDef,
+		insideExtras,
+		plotInsets,
+		insideSize,
+		swatchTheme,
+		themePadding,
+		measureText,
+	}: PlanLegendSectionsInput,
+	{ sections, coalescedSlots }: LegendSectionList,
+	{ grouped = false }: { grouped?: boolean } = {},
+): LegendPlan => {
 	const textFont = resolveLegendTextFont(labels.baseFont, legendCfg.textFont)
 	const bodyStyle: CSSProperties = {
 		fontFamily: textFont.family,
@@ -2329,36 +2452,7 @@ export const planLegendSections = ({
 	// point, true only while nothing has grown a margin (long tick labels,
 	// a nudged title, a facet strip), which is why the legend used to drift
 	// off the plot's edge on such charts.
-	const hasTitle = !!labels.title
-	const hasSubtitle = !!labels.subtitle
-	// The bands grow for multi-line titles exactly as the solver's do
-	// (`titleBand` / `subtitleBand`), so a wrapped chart title still leaves
-	// the legend's top on the plot's top edge.
-	const fallbackPlotTop =
-		BASE_MARGIN.top +
-		(hasTitle
-			? titleBand(
-					labels.title,
-					resolveTitleFont(labels.baseFont, "primary", labels.fontOverrides?.title)
-						.size
-				)
-			: 0) +
-		(hasSubtitle
-			? subtitleBand(
-					labels.subtitle,
-					resolveTitleFont(
-						labels.baseFont,
-						"subtitle",
-						labels.fontOverrides?.subtitle
-					).size
-				)
-			: 0)
-	const insets: PlotInsets = plotInsets ?? {
-		top: fallbackPlotTop,
-		right: BASE_MARGIN.right,
-		bottom: BASE_MARGIN.bottom,
-		left: BASE_MARGIN.left,
-	}
+	const insets = legendPlotInsets(labels, plotInsets)
 	const plotTopOffset = CHART_PAD + insets.top
 	const plotRightOffset = CHART_PAD + insets.right
 	// The OUTER element only reserves layout space (or, for "inside" mode,
@@ -2389,7 +2483,9 @@ export const planLegendSections = ({
 	// the viewport.
 	const outerClass = isInside
 		? "absolute z-10"
-		: isOutsideHorizontal
+		: grouped
+			? "shrink-0"
+			: isOutsideHorizontal
 			? `min-h-0 shrink overflow-x-auto overflow-y-auto ${positionExtraClass}`
 			: `min-w-0 shrink overflow-y-auto overflow-x-auto ${positionExtraClass}`
 	// Inside legends are unconstrained — let the inline-block box shrink
@@ -2440,7 +2536,9 @@ export const planLegendSections = ({
 	const MIN_CHART_WIDTH_PX = 200
 	const columnMaxWidth: string | undefined = !columnsApply
 		? undefined
-		: legendCfg.position === "left" || legendCfg.position === "right"
+		: grouped && !isInside
+			? "100%"
+			: legendCfg.position === "left" || legendCfg.position === "right"
 			? `calc(100% - ${OUTER_LEGEND_GAP_PX + MIN_CHART_WIDTH_PX}px)`
 			: `calc(100% - ${2 * OUTER_LEGEND_GAP_PX}px)`
 	// Plot-area-normalized inside coords:
@@ -2524,7 +2622,16 @@ export const planLegendSections = ({
 				maxHeight: `calc(100% - ${edgeBuffers.top + edgeBuffers.bottom}px)`,
 				overflowY: "auto",
 			}
-		: legendCfg.position === "left"
+		: grouped
+			? {
+					// Its group's frame owns the side's offsets; the box keeps
+					// only its own size.
+					...(isOutsideHorizontal || columnsApply
+						? {}
+						: { width: dynamicVerticalLegendWidth }),
+					...(columnMaxWidth ? { maxWidth: columnMaxWidth } : {}),
+				}
+			: legendCfg.position === "left"
 			? {
 					paddingTop: plotTopOffset,
 					marginLeft: OUTER_LEGEND_GAP_PX,

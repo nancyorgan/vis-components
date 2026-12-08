@@ -21205,6 +21205,50 @@
 				"number"
 			]
 		},
+		"legendConfig.order": {
+			"doc": "The order the legends draw in, as the \"Legends shown\" arrows left it: legend keys, first to last.",
+			"items": {
+				"values": [
+					"angle",
+					"area",
+					"brightness",
+					"dataLabelColor",
+					"densityCurve",
+					"hue",
+					"intervalFill",
+					"intervalLine",
+					"length",
+					"lineWidth",
+					"opacity",
+					"outlineHue",
+					"outlineWidth",
+					"partBody",
+					"partDensityFill",
+					"partDensityOutline",
+					"partLine",
+					"partMarkOutline",
+					"partPointFill",
+					"partPointOutline",
+					"partRegressionBand",
+					"partRegressionLine",
+					"partRug",
+					"partStem",
+					"partViolinFill",
+					"partViolinOutline",
+					"pattern",
+					"rug",
+					"saturation",
+					"segmentWidth",
+					"shape"
+				],
+				"kinds": [
+					"string"
+				]
+			},
+			"kinds": [
+				"list"
+			]
+		},
 		"legendConfig.orientation": {
 			"doc": "Layout direction within each section's swatch list — entries only. How the SECTIONS themselves are arranged is `columns`.",
 			"kinds": [
@@ -21256,6 +21300,180 @@
 				"string"
 			]
 		},
+		"legendConfig.perLegend": {
+			"doc": "Per-legend position, arrangement and box settings, read only while `separate` is on. Keyed by the legend's LEAD key (`sectionLeadKey`), a `LegendChannel`; an open map so the settings catalog lists one entry for all of them. Sparse: a field a legend hasn't set follows the shared one above.",
+			"kinds": [
+				"object"
+			]
+		},
+		"legendConfig.perLegend.*": {
+			"kinds": [
+				"object"
+			]
+		},
+		"legendConfig.perLegend.*.backgroundColor": {
+			"color": true,
+			"doc": "Background color for the legend box. `null` means transparent — useful for inside legends that should let the chart show through.",
+			"kinds": [
+				"null",
+				"string"
+			]
+		},
+		"legendConfig.perLegend.*.borderColor": {
+			"color": true,
+			"doc": "Border-box stroke color. Only consulted when `showBorder` is true.",
+			"kinds": [
+				"string"
+			]
+		},
+		"legendConfig.perLegend.*.borderRadius": {
+			"doc": "Border-box corner radius in pixels.",
+			"kinds": [
+				"number"
+			]
+		},
+		"legendConfig.perLegend.*.columnGap": {
+			"doc": "Horizontal gap, in pixels, between legend columns. Only meaningful when `columns > 1`. Defaults to 24.",
+			"kinds": [
+				"number"
+			]
+		},
+		"legendConfig.perLegend.*.columns": {
+			"doc": "How many columns the legend arranges its SECTIONS in — the sole control over that arrangement (`orientation` only governs how entries flow inside one section). `1` (default) always means a single column: the sections stack, whatever the position or orientation. With ≥2 legends mapped (e.g.",
+			"kinds": [
+				"number"
+			]
+		},
+		"legendConfig.perLegend.*.height": {
+			"doc": "Fixed height of the legend box in PIXELS (the px-truth behind the sidebar's \"Legend height\" input). `null` / absent = auto: the box hugs its content with the historical 4 px between entry rows.",
+			"kinds": [
+				"null",
+				"number"
+			]
+		},
+		"legendConfig.perLegend.*.heightUnit": {
+			"doc": "Display unit for the \"Legend height\" input. DISPLAY-ONLY, like `widthUnit`. Absent = px.",
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"cm",
+				"in",
+				"px"
+			]
+		},
+		"legendConfig.perLegend.*.insideFrom": {
+			"doc": "The preset a floating (`position: \"inside\"`) legend started from — what the Position picker shows for it. Absent on a preset legend and on an old \"Custom coordinates\" one (read through `legendStartingPosition`).",
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"bottom",
+				"left",
+				"right",
+				"top"
+			]
+		},
+		"legendConfig.perLegend.*.insideSeed": {
+			"doc": "Where the legend sat at its preset when the first X or Y was typed, in the same plot-normalized coordinates. The X / Y reset links go back to these, and with both back the legend returns to the preset itself. Absent when nothing had been measured (a settings patch).",
+			"kinds": [
+				"object"
+			]
+		},
+		"legendConfig.perLegend.*.insideSeed.x": {
+			"kinds": [
+				"number"
+			]
+		},
+		"legendConfig.perLegend.*.insideSeed.y": {
+			"kinds": [
+				"number"
+			]
+		},
+		"legendConfig.perLegend.*.insideX": {
+			"doc": "When `position === \"inside\"` (a legend moved off its preset by typing an X or a Y), plot-area-normalized coordinates of the legend's top-left corner. (0, 0) is the bottom-left corner of the plot (where the two axis spines meet); (1, 1) is the top-right.",
+			"kinds": [
+				"null",
+				"number"
+			]
+		},
+		"legendConfig.perLegend.*.insideY": {
+			"kinds": [
+				"number"
+			]
+		},
+		"legendConfig.perLegend.*.orientation": {
+			"doc": "Layout direction within each section's swatch list — entries only. How the SECTIONS themselves are arranged is `columns`.",
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"horizontal",
+				"vertical"
+			]
+		},
+		"legendConfig.perLegend.*.padding": {
+			"doc": "Space (px) between the legend box's edge and its contents, per side — the Box subsection's \"Margins\". Sparse: an absent side follows the theme's `legendPadding` live, else is automatic (`LEGEND_AUTO_PADDING`: 12 px inside the plot, 16 px outside).",
+			"kinds": [
+				"object"
+			]
+		},
+		"legendConfig.perLegend.*.padding.bottom": {
+			"kinds": [
+				"number"
+			]
+		},
+		"legendConfig.perLegend.*.padding.left": {
+			"kinds": [
+				"number"
+			]
+		},
+		"legendConfig.perLegend.*.padding.right": {
+			"kinds": [
+				"number"
+			]
+		},
+		"legendConfig.perLegend.*.padding.top": {
+			"kinds": [
+				"number"
+			]
+		},
+		"legendConfig.perLegend.*.position": {
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"bottom",
+				"inside",
+				"left",
+				"right",
+				"top"
+			]
+		},
+		"legendConfig.perLegend.*.showBorder": {
+			"doc": "Wrap the legend in a border box.",
+			"kinds": [
+				"boolean"
+			]
+		},
+		"legendConfig.perLegend.*.width": {
+			"doc": "Fixed width of the legend box in PIXELS (the px-truth behind the sidebar's \"Legend width\" input, whatever unit it displays). `null` / absent = auto: the legend sizes itself to its content as it always has.",
+			"kinds": [
+				"null",
+				"number"
+			]
+		},
+		"legendConfig.perLegend.*.widthUnit": {
+			"doc": "Display unit for the \"Legend width\" input — px / in / cm at the CSS-standard 96 px/inch. DISPLAY-ONLY: `width` stays px. Absent = px.",
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"cm",
+				"in",
+				"px"
+			]
+		},
 		"legendConfig.position": {
 			"kinds": [
 				"string"
@@ -21266,6 +21484,12 @@
 				"left",
 				"right",
 				"top"
+			]
+		},
+		"legendConfig.separate": {
+			"doc": "\"Format legends separately\": each legend draws as a box of its own, placed and framed by its own entry in `perLegend`. Off (default) = one box holds every legend.",
+			"kinds": [
+				"boolean"
 			]
 		},
 		"legendConfig.shapeLegendFillColor": {

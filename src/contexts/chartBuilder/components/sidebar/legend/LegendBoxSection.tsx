@@ -10,6 +10,8 @@ import {
 	LEGEND_SIDES,
 	inheritedLegendPadding,
 	legendPaddingPosition,
+	type LegendConfig,
+	type LegendOwnConfig,
 	type LegendSide,
 	withLegendPadding,
 } from "../../../lib/labelsConfig"
@@ -24,15 +26,61 @@ const LEGEND_SIDE_LABEL: Record<LegendSide, string> = {
 	left: "Left",
 }
 
-/** "Box" — the legend box's fill, border and per-side margins. */
+/** The settings under "Box" that light a legend's own changed dot while
+ *  legends are formatted separately. */
+const ownBoxChanged = (own: LegendOwnConfig): boolean =>
+	own.showBorder !== undefined ||
+	own.borderColor !== undefined ||
+	own.borderRadius !== undefined ||
+	own.backgroundColor !== undefined ||
+	Object.keys(own.padding ?? {}).length > 0
+
+/** "Box" — the legend box's fill, border and per-side margins. While legends
+ *  are formatted separately, one sub-heading per legend, each with the same
+ *  controls for its own box. */
 export const LegendBoxSection = ({ m }: { m: LegendPanelModel }) => {
-	const {
-		merged,
-		update,
-		theme,
-		themeLegend,
-		groupChanged,
-	} = m
+	const { merged, update, theme, themeLegend, groupChanged, separate, legendBoxes } = m
+	return (
+		<CollapsibleSubsection title="Box" changed={groupChanged("box")}>
+			{separate ? (
+				legendBoxes.map((box) => (
+					<CollapsibleSubsection
+						key={box.key}
+						title={box.title}
+						changed={ownBoxChanged(box.own)}
+					>
+						<LegendBoxControls
+							merged={box.merged}
+							update={box.update}
+							theme={theme}
+							themeLegend={themeLegend}
+						/>
+					</CollapsibleSubsection>
+				))
+			) : (
+				<LegendBoxControls
+					merged={merged}
+					update={update}
+					theme={theme}
+					themeLegend={themeLegend}
+				/>
+			)}
+		</CollapsibleSubsection>
+	)
+}
+
+/** The controls for one legend box: the shared one, or one legend's own. */
+const LegendBoxControls = ({
+	merged,
+	update,
+	theme,
+	themeLegend,
+}: {
+	merged: LegendConfig
+	update: (next: Partial<LegendConfig>) => void
+	theme: LegendPanelModel["theme"]
+	themeLegend: LegendPanelModel["themeLegend"]
+}) => {
 	// Box "Margins": blank = inherit — the theme's margin, else automatic for
 	// the current position (shown as the placeholder); a cleared side drops
 	// out of the sparse record.
@@ -52,7 +100,7 @@ export const LegendBoxSection = ({ m }: { m: LegendPanelModel }) => {
 	}
 
 	return (
-		<CollapsibleSubsection title="Box" changed={groupChanged("box")}>
+		<>
 			<div className="flex flex-col gap-2">
 				<RadioGroup
 					legend="Background"
@@ -179,7 +227,6 @@ export const LegendBoxSection = ({ m }: { m: LegendPanelModel }) => {
 					)
 				})}
 			</div>
-
-		</CollapsibleSubsection>
+		</>
 	)
 }

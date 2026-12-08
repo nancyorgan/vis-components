@@ -20,6 +20,7 @@ import {
 	renderExport,
 } from "../lib/exportImage"
 import type { ImageFormat } from "../lib/exportImage"
+import { LEGEND_GROUP_GAP_PX } from "../lib/legendSections"
 import { announceUsage } from "../../../lib/usageEvents"
 import {
 	pxToUnit,
@@ -182,6 +183,26 @@ const measureElementSize = (
 	const clamp = (n: number) =>
 		Math.min(MAX_EXPORT_DIM, Math.max(MIN_EXPORT_DIM, Math.round(n)))
 	return { width: clamp(rect.width), height: clamp(rect.height) }
+}
+
+/** The legend's on-screen size for the split legend iframe. One box: its
+ *  own. Formatted separately the iframe stacks the boxes in order
+ *  (`Legend`), so it is as wide as the widest and as tall as all of them
+ *  with the gaps between. */
+const measureLegendSize = (): { width: number; height: number } | null => {
+	if (typeof document === "undefined") return null
+	const roots = [...document.querySelectorAll<HTMLElement>("[data-legend-root]")]
+	if (roots.length <= 1) return measureElementSize("[data-legend-root]")
+	let width = 0
+	let height = (roots.length - 1) * LEGEND_GROUP_GAP_PX
+	for (const el of roots) {
+		width = Math.max(width, el.offsetWidth)
+		height += el.offsetHeight
+	}
+	if (width < MIN_EXPORT_DIM || height < MIN_EXPORT_DIM) return null
+	const clamp = (n: number) =>
+		Math.min(MAX_EXPORT_DIM, Math.max(MIN_EXPORT_DIM, Math.round(n)))
+	return { width: clamp(width), height: clamp(height) }
 }
 
 /** The editor's on-screen chart area (the container that wraps
@@ -880,7 +901,7 @@ const PublishTab = ({
 			chart:
 				measureElementSize("[data-editor-chart-plot]") ?? EMBED_FALLBACK_CHART,
 			legend:
-				measureElementSize("[data-legend-root]") ?? EMBED_FALLBACK_LEGEND,
+				measureLegendSize() ?? EMBED_FALLBACK_LEGEND,
 		}),
 		[figure.width, figure.imageHeight]
 	)

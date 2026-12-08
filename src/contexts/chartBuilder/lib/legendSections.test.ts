@@ -22,9 +22,13 @@ import {
 } from "./labelsConfig"
 import {
 	chunkColumns,
+	layoutLegendBox,
+	legendGroupFrame,
 	orderCategories,
+	planLegendSectionList,
 	planLegendSections,
 	sampleRampCssStops,
+	sectionLeadKey,
 	type PlanLegendSectionsInput,
 	type SectionInfo,
 } from "./legendSections"
@@ -1094,5 +1098,49 @@ describe("planLegendSections — layout plan", () => {
 		expect(p?.textFont.family).toBe("Georgia")
 		expect(p?.innerStyle.fontFamily).toBe("Georgia")
 		expect(p?.innerStyle.color).toBe("#abcdef")
+	})
+})
+
+describe("planLegendSections — legend order and separate boxes", () => {
+	const encodings = enc({ hue: "region", shape: "kind", area: "weight" })
+	const leads = (patch: Partial<LegendConfig> = {}) =>
+		sectionsOf({ encodings, legendCfg: legendCfg(patch) }).map(sectionLeadKey)
+
+	it("draws the legends in the user's order", () => {
+		const automatic = leads()
+		expect([...automatic].sort()).toEqual(["area", "hue", "shape"])
+		const reversed = [...automatic].reverse()
+		expect(leads({ order: reversed })).toEqual(reversed)
+	})
+
+	it("a legend not listed follows the listed ones", () => {
+		const automatic = leads()
+		const last = automatic[automatic.length - 1]
+		expect(leads({ order: last ? [last] : [] })[0]).toBe(last)
+	})
+
+	it("lays one legend out as a box of its own, sized but not placed", () => {
+		const input: PlanLegendSectionsInput = {
+			encodings,
+			configs: {},
+			dataset: view(),
+			overrides: {},
+			labels: labelsCfg(),
+			legendCfg: legendCfg({ position: "right" }),
+			modeDef: ScatterMode,
+			insideExtras: NO_EXTRAS,
+		}
+		const list = planLegendSectionList(input)
+		const first = list?.sections[0]
+		if (!list || !first) throw new Error("no legend planned")
+		const box = layoutLegendBox(input, { ...list, sections: [first] }, { grouped: true })
+		expect(box.sections).toEqual([first])
+		// The side's frame owns the offsets from the page and the plot.
+		expect(box.outerStyle).not.toHaveProperty("marginRight")
+		expect(box.outerStyle).not.toHaveProperty("paddingTop")
+		expect(box.outerStyle).toHaveProperty("width")
+		const frame = legendGroupFrame("right", labelsCfg(), null)
+		expect(frame.style).toHaveProperty("marginRight")
+		expect(frame.style).toHaveProperty("paddingTop")
 	})
 })

@@ -10,6 +10,9 @@ import { histogramMeasureColorDomain } from "../../../lib/histogramMeasureColor"
 import {
 	DEFAULT_LEGEND_CONFIG,
 	LEGEND_CHANNELS,
+	LEGEND_FRIENDLY_NAME,
+	legendOwnConfig,
+	orderLegends,
 	QUANTITATIVE_LEGEND_CHANNELS,
 	resolveLegendHidden,
 	resolveGradientBarStyle,
@@ -18,8 +21,8 @@ import {
 	type LegendConfig,
 	type QuantitativeLegendChannel,
 } from "../../../lib/labelsConfig"
-import { legendHiddenPatch } from "../../../lib/legendEdits"
-import { colorLegendDrawn } from "../../../lib/legendSections"
+import { legendHiddenPatch, legendOrderPatch, legendOwnPatch } from "../../../lib/legendEdits"
+import { colorLegendDrawn, sectionLeadKey, sectionLegendKeys } from "../../../lib/legendSections"
 import { isHierarchyModeId, packedSourceOf } from "../../../lib/packedMeasure"
 import { explainLegendCustomization, legendConfigFromTheme, type LegendDotGroup } from "../../../lib/themeConfig"
 import {
@@ -36,7 +39,7 @@ import { useChartModeDef } from "../../../store/useChartModeDef"
 import { useCurrentDatasetView } from "../../../store/useCurrentDatasetView"
 import { useCurrentTheme } from "../../../store/useCurrentTheme"
 import { useIntervalLegend } from "../../../store/useIntervalLegend"
-import { useLegendPlan } from "../../../store/useLegendPlan"
+import { useLegendAutomaticKeys, useLegendPlan } from "../../../store/useLegendPlan"
 import { usePartLegend } from "../../../store/usePartLegend"
 import { usePartsContext } from "../../../store/usePartsContext"
 import { useThicknessLegend } from "../../../store/useThicknessLegend"
@@ -168,6 +171,7 @@ export const useLegendPanelBase = () => {
 	// a swatch subsection, and one folded into or drawn through another is
 	// named in that one's.
 	const legendPlan = useLegendPlan()
+	const automaticKeys = useLegendAutomaticKeys()
 	const legendSections = legendPlan?.sections ?? []
 	const coalescedSlots: readonly LegendChannel[] = legendPlan?.coalescedSlots ?? []
 
@@ -243,7 +247,7 @@ export const useLegendPanelBase = () => {
 	// When every mapped legend channel is hidden via the "Legends shown"
 	// toggles, the legend won't render at all — so the position / border /
 	// background controls below have nothing to act on. Collapse the
-	// "Legend properties" section in that case to avoid implying the user
+	// "Position and arrangement" section in that case to avoid implying the user
 	// is configuring something visible.
 	const anyLegendVisible =
 		mappedLegendChannels.some((ch) => !effHidden[ch]) ||
@@ -252,6 +256,58 @@ export const useLegendPanelBase = () => {
 		intervalLegend.sections.length > 0 ||
 		thicknessLegend.sections.length > 0 ||
 		partLegend.mapped.some(({ key }) => !effHidden[key])
+
+	// The "Legends shown" rows — one per legend key the chart maps — in the
+	// order the legends draw: the automatic one (`automaticKeys`, which a
+	// switched-off legend keeps its place in), or the arrows' (`order`).
+	const listedRows: { key: LegendChannel; label: string }[] = [
+		...mappedLegendChannels.map((key) => ({ key, label: LEGEND_FRIENDLY_NAME[key] })),
+		...(rugLegendMapped ? [{ key: "rug" as const, label: LEGEND_FRIENDLY_NAME.rug }] : []),
+		...(densityCurveLegendMapped
+			? [{ key: "densityCurve" as const, label: LEGEND_FRIENDLY_NAME.densityCurve }]
+			: []),
+		...intervalLegendMapped.map((key) => ({ key, label: LEGEND_FRIENDLY_NAME[key] })),
+		...thicknessLegend.mapped,
+		...partLegend.mapped,
+	]
+	const automaticRank = (key: LegendChannel): number => {
+		const i = automaticKeys.indexOf(key)
+		return i < 0 ? Infinity : i
+	}
+	const naturalShownRows = listedRows
+		.map((row, i) => ({ row, i, rank: automaticRank(row.key) }))
+		.sort((a, b) => (a.rank === b.rank ? a.i - b.i : a.rank - b.rank))
+		.map((x) => x.row)
+	const shownRows = orderLegends(naturalShownRows, merged.order, (r) => [r.key])
+	const moveShownRow = (index: number, dir: -1 | 1) =>
+		update(
+			legendOrderPatch(
+				shownRows.map((r) => r.key),
+				naturalShownRows.map((r) => r.key),
+				index,
+				dir
+			)
+		)
+
+	// "Format legends separately": each drawn legend is a box of its own,
+	// with its own "Position and arrangement" and "Box" settings — the
+	// shared ones laid under its entry (`legendOwnConfig`). Named as its
+	// "Legends shown" rows are.
+	const separate = merged.separate === true
+	const rowLabels = new Map(naturalShownRows.map((r) => [r.key, r.label]))
+	const legendBoxes = legendSections.map((s) => {
+		const key = sectionLeadKey(s)
+		const names = sectionLegendKeys(s)
+			.map((k) => rowLabels.get(k))
+			.filter((n): n is string => n !== undefined)
+		return {
+			key,
+			title: names.length > 0 ? names.join(" · ") : LEGEND_FRIENDLY_NAME[key],
+			own: merged.perLegend?.[key] ?? {},
+			merged: legendOwnConfig(merged, key),
+			update: (next: Partial<LegendConfig>) => update(legendOwnPatch(merged, key, next)),
+		}
+	})
 
 	// Quantitative-legend channels that are mapped to a quant/temporal/
 	// ordinal-numeric field AND not user-hidden via the "Legends shown"
@@ -352,6 +408,10 @@ export const useLegendPanelBase = () => {
 		modeDef,
 		effHidden,
 		setHidden,
+		shownRows,
+		moveShownRow,
+		separate,
+		legendBoxes,
 		mappedLegendChannels,
 		rugLegendMapped,
 		densityCurveLegendMapped,

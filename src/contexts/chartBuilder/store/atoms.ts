@@ -2,7 +2,7 @@ import {
 	NARROW_LAYOUT_QUERY,
 	mediaQueryMatches,
 } from "../../../lib/useMediaQuery"
-import { atom, type Atom, type Getter, type Setter } from "jotai"
+import { atom, type Atom, type Getter, type PrimitiveAtom, type Setter } from "jotai"
 import { selectAtom } from "jotai/utils"
 import {
 	type AnnotationsConfig,
@@ -2606,6 +2606,44 @@ export const currentRenderedInsideAutoXAtom = atom<number | null>(null)
  *  X or Y typed starts from it, so the legend moves from where it is. Null
  *  while the legend floats, is hidden, or no chart has been solved. */
 export const currentRenderedLegendPlacedAtom = atom<{ x: number; y: number } | null>(null)
+
+/** The measurements above, per legend box. The one shared box (`""`) is the
+ *  atoms above; while legends are formatted separately each legend's box
+ *  publishes its own under its lead key, and that legend's "Position and
+ *  arrangement" controls read them. */
+export type LegendBoxMeasures = {
+	width: PrimitiveAtom<number | null>
+	height: PrimitiveAtom<number | null>
+	minWidth: PrimitiveAtom<number | null>
+	minHeight: PrimitiveAtom<number | null>
+	autoX: PrimitiveAtom<number | null>
+	placed: PrimitiveAtom<{ x: number; y: number } | null>
+}
+const SHARED_LEGEND_BOX_MEASURES: LegendBoxMeasures = {
+	width: currentRenderedLegendWidthAtom,
+	height: currentRenderedLegendHeightAtom,
+	minWidth: currentLegendMinWidthAtom,
+	minHeight: currentLegendMinHeightAtom,
+	autoX: currentRenderedInsideAutoXAtom,
+	placed: currentRenderedLegendPlacedAtom,
+}
+const legendBoxMeasuresByKey = new Map<string, LegendBoxMeasures>()
+export const legendBoxMeasures = (boxKey: string): LegendBoxMeasures => {
+	if (boxKey === "") return SHARED_LEGEND_BOX_MEASURES
+	let m = legendBoxMeasuresByKey.get(boxKey)
+	if (!m) {
+		m = {
+			width: atom<number | null>(null),
+			height: atom<number | null>(null),
+			minWidth: atom<number | null>(null),
+			minHeight: atom<number | null>(null),
+			autoX: atom<number | null>(null),
+			placed: atom<{ x: number; y: number } | null>(null),
+		}
+		legendBoxMeasuresByKey.set(boxKey, m)
+	}
+	return m
+}
 
 /** Last rendered caption box dimensions (in px) plus the canvas dims they
  *  were measured against. PlotCanvas writes this after each layout pass so the

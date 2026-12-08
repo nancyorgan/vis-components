@@ -1,10 +1,20 @@
 import { describe, expect, it } from "vitest"
-import { DEFAULT_LEGEND_CONFIG, legendStartingPosition, resolveLegendPadding } from "./labelsConfig"
+import {
+	DEFAULT_LEGEND_CONFIG,
+	legendOwnConfig,
+	legendStartingPosition,
+	orderLegends,
+	resolveLegendPadding,
+	type LegendChannel,
+	type LegendConfig,
+} from "./labelsConfig"
 import { legendEdgeBuffers } from "./legendSections"
 import {
 	legendCoordinateChanged,
 	legendCoordinatePatch,
 	legendCoordinateResetPatch,
+	legendOrderPatch,
+	legendOwnPatch,
 	legendPlacedCoords,
 	legendStartPatch,
 } from "./legendEdits"
@@ -115,5 +125,106 @@ describe("legend X / Y from a preset", () => {
 		const floating = { ...at("right"), ...legendCoordinatePatch(at("right"), "x", 0.2, placed) }
 		expect(resolveLegendPadding(floating)).toEqual(resolveLegendPadding(at("right")))
 		expect(resolveLegendPadding({ position: "inside" }).top).toBe(12)
+	})
+})
+
+describe("legend order", () => {
+	const natural: LegendChannel[] = ["hue", "shape", "area"]
+
+	it("an arrow swaps the row with its neighbor and stores the whole list", () => {
+		expect(legendOrderPatch(natural, natural, 2, -1)).toEqual({ order: ["hue", "area", "shape"] })
+		expect(legendOrderPatch(natural, natural, 0, 1)).toEqual({ order: ["shape", "hue", "area"] })
+	})
+
+	it("moving back to the automatic order stores nothing", () => {
+		expect(legendOrderPatch(["hue", "area", "shape"], natural, 1, 1)).toEqual({ order: undefined })
+	})
+
+	it("the first row cannot go up, nor the last down", () => {
+		expect(legendOrderPatch(natural, natural, 0, -1)).toEqual({})
+		expect(legendOrderPatch(natural, natural, 2, 1)).toEqual({})
+	})
+
+	it("a legend takes the earliest place any of its keys holds; unlisted ones follow as they came", () => {
+		const legends: LegendChannel[][] = [["hue", "opacity"], ["shape"], ["area"], ["pattern"]]
+		const sorted = orderLegends(legends, ["area", "opacity"], (keys) => keys)
+		expect(sorted).toEqual([["area"], ["hue", "opacity"], ["shape"], ["pattern"]])
+		expect(orderLegends(legends, undefined, (keys) => keys)).toEqual(legends)
+	})
+})
+
+describe("legends formatted separately", () => {
+	const shared: LegendConfig = {
+		...DEFAULT_LEGEND_CONFIG,
+		separate: true,
+		position: "bottom",
+		width: 240,
+		showBorder: true,
+	}
+
+	it("a legend follows the shared settings until it sets its own", () => {
+		expect(legendOwnConfig(shared, "hue")).toMatchObject({
+			position: "bottom",
+			width: 240,
+			showBorder: true,
+		})
+		const cfg = { ...shared, ...legendOwnPatch(shared, "hue", { position: "left", width: null }) }
+		expect(legendOwnConfig(cfg, "hue")).toMatchObject({ position: "left", width: null })
+		// The others are untouched.
+		expect(legendOwnConfig(cfg, "shape")).toMatchObject({ position: "bottom", width: 240 })
+	})
+
+	it("off, every legend reads the shared config", () => {
+		const cfg = { ...shared, ...legendOwnPatch(shared, "hue", { position: "left" }), separate: false }
+		expect(legendOwnConfig(cfg, "hue")).toBe(cfg)
+	})
+
+	it("a shared floating spot and a shared height are not followed", () => {
+		const floated: LegendConfig = {
+			...shared,
+			position: "inside",
+			insideFrom: "top",
+			insideX: 0.4,
+			insideY: 0.6,
+			height: 300,
+		}
+		expect(legendOwnConfig(floated, "hue")).toMatchObject({
+			position: "top",
+			insideX: DEFAULT_LEGEND_CONFIG.insideX,
+			insideY: DEFAULT_LEGEND_CONFIG.insideY,
+			height: null,
+		})
+		expect(legendOwnConfig(floated, "hue").insideFrom).toBeUndefined()
+	})
+
+	it("typing an X floats that legend alone, from its own side", () => {
+		const own = legendOwnConfig(shared, "shape")
+		const cfg = {
+			...shared,
+			...legendOwnPatch(shared, "shape", legendCoordinatePatch(own, "x", 0.5, { x: 0.2, y: -0.3 })),
+		}
+		expect(legendOwnConfig(cfg, "shape")).toMatchObject({
+			position: "inside",
+			insideFrom: "bottom",
+			insideX: 0.5,
+			insideY: -0.3,
+		})
+		expect(legendOwnConfig(cfg, "hue").position).toBe("bottom")
+		// Picking a Position puts it back on a preset, dropping the X / Y.
+		const back = { ...cfg, ...legendOwnPatch(cfg, "shape", legendStartPatch("right")) }
+		expect(legendOwnConfig(back, "shape")).toMatchObject({ position: "right" })
+		expect(legendOwnConfig(back, "shape").insideFrom).toBeUndefined()
+	})
+
+	it("a legend's cleared margins are automatic, not the shared ones", () => {
+		const padded: LegendConfig = { ...shared, padding: { top: 20 } }
+		const cfg = { ...padded, ...legendOwnPatch(padded, "hue", { padding: undefined }) }
+		expect(legendOwnConfig(cfg, "hue").padding).toEqual({})
+		expect(legendOwnConfig(cfg, "shape").padding).toEqual({ top: 20 })
+	})
+
+	it("only a legend's own settings are stored for it", () => {
+		const patch = legendOwnPatch(shared, "hue", { position: "left", combineSameVariable: false })
+		expect(patch.perLegend?.hue).toEqual({ position: "left" })
 	})
 })

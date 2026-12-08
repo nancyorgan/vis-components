@@ -18,6 +18,8 @@ import {
 	LEGEND_ORIENTATION_OPTIONS,
 	LEGEND_POSITION_OPTIONS,
 	legendStartingPosition,
+	type LegendConfig,
+	type LegendOwnConfig,
 } from "../../../lib/labelsConfig"
 import {
 	legendCoordinateChanged,
@@ -25,24 +27,66 @@ import {
 	legendCoordinateResetPatch,
 	legendStartPatch,
 } from "../../../lib/legendEdits"
-import {
-	currentRenderedInsideAutoXAtom,
-	currentRenderedLegendPlacedAtom,
-	currentLegendMinHeightAtom,
-	currentLegendMinWidthAtom,
-	currentRenderedLegendHeightAtom,
-	currentRenderedLegendWidthAtom,
-} from "../../../store/atoms"
+import { legendBoxMeasures } from "../../../store/atoms"
 import { type LegendPanelModel } from "./useLegendPanelModel"
 
-/** "Legend properties" — where the legend sits, its box size, and how its
- *  entries run. */
+/** The settings under "Position and arrangement" that light a legend's own
+ *  changed dot while legends are formatted separately. */
+const OWN_PROPERTY_FIELDS = [
+	// A typed X / Y floats the legend, which sets its position too.
+	"position",
+	"width",
+	"height",
+	"orientation",
+	"columns",
+	"columnGap",
+] as const satisfies ReadonlyArray<keyof LegendOwnConfig>
+
+/** "Position and arrangement" — where the legend sits, its box size, and
+ *  how its entries run. While legends are formatted separately, one
+ *  sub-heading per legend, each with the same controls for its own box. */
 export const LegendPropertiesSection = ({ m }: { m: LegendPanelModel }) => {
-	const {
-		merged,
-		update,
-		groupChanged,
-	} = m
+	const { merged, update, groupChanged, separate, legendBoxes } = m
+	return (
+		<CollapsibleSubsection
+			title="Position and arrangement"
+			changed={groupChanged("properties")}
+		>
+			{separate ? (
+				legendBoxes.map((box) => (
+					<CollapsibleSubsection
+						key={box.key}
+						title={box.title}
+						changed={OWN_PROPERTY_FIELDS.some((f) => box.own[f] !== undefined)}
+					>
+						<LegendPropertiesControls
+							merged={box.merged}
+							update={box.update}
+							boxKey={box.key}
+						/>
+					</CollapsibleSubsection>
+				))
+			) : (
+				<LegendPropertiesControls merged={merged} update={update} boxKey="" />
+			)}
+		</CollapsibleSubsection>
+	)
+}
+
+/** The controls for one legend box: the shared one (`boxKey` `""`), or one
+ *  legend's own. */
+const LegendPropertiesControls = ({
+	merged,
+	update,
+	boxKey,
+}: {
+	merged: LegendConfig
+	update: (next: Partial<LegendConfig>) => void
+	/** Which box's rendered measurements the placeholders read
+	 *  (`legendBoxMeasures`). */
+	boxKey: string
+}) => {
+	const measures = legendBoxMeasures(boxKey)
 	// "Legend width": px-truth (`merged.width`) shown in the user's display
 	// unit. Blank = auto, with the RENDERED auto width (published by Legend
 	// after each render) as the placeholder, so the first spinner click or
@@ -55,7 +99,7 @@ export const LegendPropertiesSection = ({ m }: { m: LegendPanelModel }) => {
 	// back differs from what was typed. The placeholder (auto width) shows
 	// the friendlier 2-decimal form; the renderer rounds the px.
 	const widthUnit: DisplayUnit = merged.widthUnit ?? "px"
-	const autoLegendWidth = useAtomValue(currentRenderedLegendWidthAtom)
+	const autoLegendWidth = useAtomValue(measures.width)
 	const widthToUnit = (px: number): number =>
 		widthUnit === "px"
 			? Math.round(px)
@@ -72,7 +116,7 @@ export const LegendPropertiesSection = ({ m }: { m: LegendPanelModel }) => {
 	// Stepper floor: the narrowest width the legend can still shrink to
 	// (measured by Legend). Rounded UP in the display unit so a step never
 	// lands below it. Typing stays unclamped.
-	const minLegendWidth = useAtomValue(currentLegendMinWidthAtom)
+	const minLegendWidth = useAtomValue(measures.minWidth)
 	const toUnitCeil = (px: number, unit: DisplayUnit): number =>
 		unit === "px"
 			? Math.ceil(px)
@@ -86,7 +130,7 @@ export const LegendPropertiesSection = ({ m }: { m: LegendPanelModel }) => {
 	// as the width. The placeholder is the legend's natural height (default
 	// row spacing); a typed height re-spaces the entry rows to fill it.
 	const heightUnit: DisplayUnit = merged.heightUnit ?? "px"
-	const autoLegendHeight = useAtomValue(currentRenderedLegendHeightAtom)
+	const autoLegendHeight = useAtomValue(measures.height)
 	const heightValue =
 		merged.height != null
 			? heightUnit === "px"
@@ -101,7 +145,7 @@ export const LegendPropertiesSection = ({ m }: { m: LegendPanelModel }) => {
 						: pxToUnit(autoLegendHeight, heightUnit)
 				)
 			: "Auto"
-	const minLegendHeight = useAtomValue(currentLegendMinHeightAtom)
+	const minLegendHeight = useAtomValue(measures.minHeight)
 	const heightMin =
 		minLegendHeight != null ? toUnitCeil(minLegendHeight, heightUnit) : 0
 	const commitHeightUnit = (n: number) =>
@@ -113,8 +157,8 @@ export const LegendPropertiesSection = ({ m }: { m: LegendPanelModel }) => {
 	// coordinates" legend with X on auto (null = hug the plot's upper-right
 	// corner) shows its own published X instead. 3 decimals keeps the
 	// takeover shift sub-pixel at typical plot widths.
-	const placed = useAtomValue(currentRenderedLegendPlacedAtom)
-	const autoInsideX = useAtomValue(currentRenderedInsideAutoXAtom)
+	const placed = useAtomValue(measures.placed)
+	const autoInsideX = useAtomValue(measures.autoX)
 	const floating = merged.position === "inside"
 	const autoX = floating
 		? autoInsideX != null
@@ -128,10 +172,7 @@ export const LegendPropertiesSection = ({ m }: { m: LegendPanelModel }) => {
 		update(legendCoordinateResetPatch(merged, axis))
 
 	return (
-		<CollapsibleSubsection
-				title="Legend properties"
-				changed={groupChanged("properties")}
-			>
+		<>
 			{/* Three groups: where the legend sits (Position, then X / Y to
 			 *  move it from there), its box (width, height), and how its
 			 *  entries run (orientation, columns). */}
@@ -299,6 +340,6 @@ export const LegendPropertiesSection = ({ m }: { m: LegendPanelModel }) => {
 					</div>
 				)}
 			</div>
-		</CollapsibleSubsection>
+		</>
 	)
 }

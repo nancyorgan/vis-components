@@ -7,8 +7,9 @@
  *  A row opened to show its own settings (a title's font settings) ends
  *  them with a divider when another row follows, whatever that row's size.
  *  The color rules keep the line above "+ Add color rule" even before a
- *  rule exists, and an axis's "Label every tick" checkbox keeps the line
- *  above it: the two dividers that may sit over a single row.
+ *  rule exists, an axis's "Label every tick" checkbox keeps the line above
+ *  it, and so does the Legend panel's "Format legends separately": the
+ *  three dividers that may sit over a single row.
  *  No divider sits at the very top of a card or with nothing under it.
  *
  *  For one chart of every type this opens every options panel — each

@@ -15,7 +15,7 @@ import {
 
 import { LegendPanel } from "./LegendPanel"
 
-/** "Legend width" (Legend properties, between Position and Orientation):
+/** "Legend width" (Position and arrangement, between Position and Orientation):
  *  px-truth shown in px / in / cm, blank = auto with the rendered auto width
  *  as the placeholder. */
 
@@ -61,8 +61,8 @@ const mount = (
 			<LegendPanel />
 		</TestProvider>
 	)
-	// Subsections start collapsed — open "Legend properties".
-	fireEvent.click(within(utils.container).getByText("Legend properties"))
+	// Subsections start collapsed — open "Position and arrangement".
+	fireEvent.click(within(utils.container).getByText("Position and arrangement"))
 	const input = utils.getByLabelText("Legend width") as HTMLInputElement
 	const unit = utils.getByLabelText("Legend width unit") as HTMLSelectElement
 	const cfg = () => (snap as TestStore | null)?.get(currentLegendConfigAtom)

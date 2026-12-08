@@ -155,6 +155,9 @@ const SETTING_NAMES: Record<string, string> = {
 	// Legend
 	hidden: "Legends shown",
 	combineSameVariable: "Combine legends with same variables",
+	order: "Legend order",
+	separate: "Format legends separately",
+	perLegend: "Format legends separately",
 	columns: "Legend columns",
 	columnGap: "Column gap",
 	textFont: "Legend text",
@@ -338,6 +341,9 @@ export const settingName = (key: string, root: string, parent: string | undefine
 		if (ch) return ch.label
 	}
 	// Per-legend maps ("Legends shown › Color").
+	// A legend's own settings ("Format legends separately › Color"): the
+	// key is always a legend's.
+	if (parent === "perLegend") return LEGEND_FRIENDLY_NAME[key as LegendChannel] ?? key
 	if (parent === "hidden" || parent === "channels" || parent?.startsWith("swatch")) {
 		const name = LEGEND_FRIENDLY_NAME[key as LegendChannel]
 		if (name) return name
