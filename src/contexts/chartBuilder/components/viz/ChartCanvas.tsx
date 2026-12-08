@@ -554,9 +554,13 @@ const SeparateLegendsLayout = ({
 	const labels = useAtomValue(renderedLabelsAtom)
 	const store = useStore()
 	// The side columns' widths: room the chart title may paint into, and the
-	// distance a top / bottom group's alignment to the plot must skip.
+	// distance a top / bottom group's alignment to the plot must skip. With
+	// the top / bottom bands' heights, also the room floating legends may sit
+	// in beyond the chart area (`FloatingLegendsArea`).
 	const [leftRef, leftBounds] = useMeasure({ offsetSize: true })
 	const [rightRef, rightBounds] = useMeasure({ offsetSize: true })
+	const [topRef, topBounds] = useMeasure({ offsetSize: true })
+	const [bottomRef, bottomBounds] = useMeasure({ offsetSize: true })
 	const rowEl = useRef<HTMLDivElement | null>(null)
 
 	const boxes = (ctx?.list.sections ?? []).map((section) => {
@@ -572,6 +576,9 @@ const SeparateLegendsLayout = ({
 	const leftCol = has("left") && leftBounds.width > 0 ? leftBounds.width + OUTER_LEGEND_GAP_PX : 0
 	const rightCol =
 		has("right") && rightBounds.width > 0 ? rightBounds.width + OUTER_LEGEND_GAP_PX : 0
+	const topBand = has("top") && topBounds.height > 0 ? topBounds.height + OUTER_LEGEND_GAP_PX : 0
+	const bottomBand =
+		has("bottom") && bottomBounds.height > 0 ? bottomBounds.height + OUTER_LEGEND_GAP_PX : 0
 
 	// Where each preset legend sits, as the X / Y a floating legend would
 	// need for the same spot (see SharedLegendLayout): its own X / Y inputs
@@ -622,9 +629,9 @@ const SeparateLegendsLayout = ({
 		() => ({ left: overhangLeft, right: overhangRight }),
 		[overhangLeft, overhangRight],
 	)
-	const columnOverhang = useMemo<TitleOverhang>(
-		() => ({ left: leftCol, right: rightCol }),
-		[leftCol, rightCol],
+	const room = useMemo<InsideExtras>(
+		() => ({ top: topBand, right: rightCol, bottom: bottomBand, left: leftCol }),
+		[topBand, rightCol, bottomBand, leftCol],
 	)
 
 	if (!ctx) {
@@ -662,7 +669,9 @@ const SeparateLegendsLayout = ({
 		const frame = legendGroupFrame(pos, labels, plotInsets, { left: leftCol, right: rightCol })
 		return (
 			<div
-				ref={pos === "left" ? leftRef : pos === "right" ? rightRef : undefined}
+				ref={
+					pos === "left" ? leftRef : pos === "right" ? rightRef : pos === "top" ? topRef : bottomRef
+				}
 				data-legend-group={pos}
 				className={frame.className}
 				style={{ ...frame.style, position: "relative", zIndex: 10, transform: pull(pos) }}
@@ -687,7 +696,7 @@ const SeparateLegendsLayout = ({
 				className="min-h-0 min-w-0 flex-1"
 				style={chartFloor}
 				legends={floating}
-				baseOverhang={columnOverhang}
+				room={room}
 				renderLegend={(b, place) => (
 					<LegendBox
 						ctx={ctx}
@@ -741,7 +750,7 @@ type FloatingPlace = {
 }
 type BoxSize = { width: number; height: number }
 const NO_SIZE: BoxSize = { width: 0, height: 0 }
-const NO_OVERHANG: TitleOverhang = { left: 0, right: 0 }
+const NO_ROOM: InsideExtras = { top: 0, right: 0, bottom: 0, left: 0 }
 
 /** Measures one floating legend's layout size (`offsetSize`, like the
  *  canvas: a display-only scale on a narrow screen must not count) and
@@ -784,23 +793,28 @@ const AutoXPublisher = ({ boxKey, autoX }: { boxKey: string; autoX: number | nul
  *  room instead of getting clipped or pushing the viewport into scroll.
  *  Mirrors what the "bottom" preset does, but driven by the user's exact
  *  coords. With several legends each side reserves what its neediest one
- *  asks for. */
+ *  asks for.
+ *
+ *  `room` is the page around this area that the other legends' columns and
+ *  bands take (legends formatted separately). The floating legends float
+ *  over it too, on a layer above those legends: one floated from a side it
+ *  shared keeps the spot it had there instead of being squeezed into this
+ *  area. The chart title may paint into the side columns as well. */
 const FloatingLegendsArea = <T extends FloatingLegend>({
 	legends,
 	renderLegend,
 	className,
 	bgStyle,
 	style,
-	baseOverhang = NO_OVERHANG,
+	room = NO_ROOM,
 }: {
 	legends: T[]
 	renderLegend: (legend: T, place: FloatingPlace) => React.ReactNode
 	className: string
 	bgStyle?: React.CSSProperties
 	style?: React.CSSProperties
-	/** Room beside this area the chart title may also paint into (legend
-	 *  columns at its sides). */
-	baseOverhang?: TitleOverhang
+	/** Page past each edge of this area held by the other legends. */
+	room?: InsideExtras
 }) => {
 	// `offsetSize`: measure LAYOUT size (offsetWidth/Height), not the
 	// bounding rect. On narrow screens the editor shrinks a fixed-size
@@ -871,23 +885,26 @@ const FloatingLegendsArea = <T extends FloatingLegend>({
 			titleReserves,
 			plotMargins,
 			edgeBuffers: legendEdgeBuffers(legendCfg),
+			room,
 		})
 		extras.top = Math.max(extras.top, own.top)
 		extras.right = Math.max(extras.right, own.right)
 		extras.bottom = Math.max(extras.bottom, own.bottom)
 		extras.left = Math.max(extras.left, own.left)
 	}
-	// The legend's inside coords map over the plot area via insideExtras.
-	// The solved insets already include the centering slack; without them
-	// (first paint) the slack is added here, to the legend's mapping only.
-	const legendExtras: InsideExtras = plotInsets
-		? extras
-		: {
-				top: extras.top + figureSlack.y / 2,
-				right: extras.right + figureSlack.x / 2,
-				bottom: extras.bottom + figureSlack.y / 2,
-				left: extras.left + figureSlack.x / 2,
-			}
+	// The legend's inside coords map over the plot area via insideExtras,
+	// measured from the edges of the layer the legends sit on (this area
+	// plus the room). The solved insets already include the centering slack;
+	// without them (first paint) the slack is added here, to the legend's
+	// mapping only.
+	const slack = plotInsets ? { x: 0, y: 0 } : figureSlack
+	const legendExtras: InsideExtras = {
+		top: extras.top + room.top + slack.y / 2,
+		right: extras.right + room.right + slack.x / 2,
+		bottom: extras.bottom + room.bottom + slack.y / 2,
+		left: extras.left + room.left + slack.x / 2,
+	}
+	const hasRoom = room.top > 0 || room.right > 0 || room.bottom > 0 || room.left > 0
 	// When X is auto (null = right-edge-anchored upper-right corner), publish
 	// the equivalent top-left-anchored X so the Legend panel's X input can
 	// show it as its placeholder — typing/stepping then starts from where the
@@ -910,8 +927,8 @@ const FloatingLegendsArea = <T extends FloatingLegend>({
 	// area's own pad) is room the chart title and subtitle may paint into
 	// (LAYOUT.md §7). Without it a title wider than the padded chart had
 	// nowhere to go: "Adjust position" X did nothing.
-	const overhangLeft = CHART_PAD + extras.left + baseOverhang.left
-	const overhangRight = CHART_PAD + extras.right + baseOverhang.right
+	const overhangLeft = CHART_PAD + extras.left + room.left
+	const overhangRight = CHART_PAD + extras.right + room.right
 	const titleOverhang = useMemo<TitleOverhang>(
 		() => ({ left: overhangLeft, right: overhangRight }),
 		[overhangLeft, overhangRight],
@@ -919,7 +936,9 @@ const FloatingLegendsArea = <T extends FloatingLegend>({
 	return (
 		<div
 			ref={canvasRef}
-			className={`relative overflow-hidden ${className}`}
+			// With room around it the area must not clip: its legends' layer
+			// and the chart title reach into that room. The layer clips them.
+			className={`relative ${hasRoom ? "" : "overflow-hidden "}${className}`}
 			style={bgStyle || style ? { ...bgStyle, ...style } : undefined}
 		>
 			<div
@@ -937,20 +956,35 @@ const FloatingLegendsArea = <T extends FloatingLegend>({
 					<ChartBody titleOverhang={titleOverhang} />
 				</div>
 			</div>
-			{legends.map((legend) => (
-				<FloatingLegendSlot key={legend.boxKey} boxKey={legend.boxKey} onSize={onSize}>
-					{(ref) => (
-						<>
-							<AutoXPublisher boxKey={legend.boxKey} autoX={autoXOf(legend)} />
-							{renderLegend(legend, {
-								insideExtras: legendExtras,
-								insideMeasureRef: ref,
-								insideSize: sizes[legend.boxKey] ?? NO_SIZE,
-							})}
-						</>
-					)}
-				</FloatingLegendSlot>
-			))}
+			{/* The layer the legends float on: this area plus the room, above
+			 *  the side legends (z-index 10). It takes no pointer events, so
+			 *  the chart and those legends under it still get theirs; each
+			 *  floating legend takes its own back. */}
+			<div
+				className="pointer-events-none absolute overflow-hidden"
+				style={{
+					top: -room.top,
+					right: -room.right,
+					bottom: -room.bottom,
+					left: -room.left,
+					zIndex: 20,
+				}}
+			>
+				{legends.map((legend) => (
+					<FloatingLegendSlot key={legend.boxKey} boxKey={legend.boxKey} onSize={onSize}>
+						{(ref) => (
+							<div className="pointer-events-auto">
+								<AutoXPublisher boxKey={legend.boxKey} autoX={autoXOf(legend)} />
+								{renderLegend(legend, {
+									insideExtras: legendExtras,
+									insideMeasureRef: ref,
+									insideSize: sizes[legend.boxKey] ?? NO_SIZE,
+								})}
+							</div>
+						)}
+					</FloatingLegendSlot>
+				))}
+			</div>
 		</div>
 	)
 }
@@ -1008,7 +1042,12 @@ const reserveGain = (efficiency: number): number =>
  *
  *  No side is switched on by a threshold: each is 0 exactly while its spill
  *  is, and grows from there, so moving the legend or growing it never steps
- *  the padding. And no side can take more than the plot has. */
+ *  the padding. And no side can take more than the plot has.
+ *
+ *  `room` is page beyond the canvas the legend may also sit in (the legend
+ *  columns and bands around a chart whose legends are formatted
+ *  separately): the edges it spills past are the room's, while the padding
+ *  still only shrinks the canvas. */
 export const computeInsideExtras = ({
 	insideX,
 	insideY,
@@ -1019,6 +1058,7 @@ export const computeInsideExtras = ({
 	titleReserves,
 	plotMargins,
 	edgeBuffers = EVEN_EDGE_BUFFERS,
+	room = NO_ROOM,
 }: {
 	/** `null` = auto: right-edge-anchored in the plot's upper-right corner,
 	 *  which by construction never extends past the plot horizontally — no
@@ -1038,31 +1078,43 @@ export const computeInsideExtras = ({
 	/** How far short of each canvas edge the legend is to land
 	 *  (`legendEdgeBuffers`). */
 	edgeBuffers?: InsideExtras
+	/** Room past each canvas edge the legend may sit in (see above). */
+	room?: InsideExtras
 }): InsideExtras => {
 	if (canvasW <= 0 || canvasH <= 0) {
 		return { top: 0, right: 0, bottom: 0, left: 0 }
 	}
-	const margins: PlotInsets = plotMargins ?? {
+	const plot: PlotInsets = plotMargins ?? {
 		top: BASE_MARGIN.top + titleReserves,
 		right: BASE_MARGIN.right,
 		bottom: BASE_MARGIN.bottom,
 		left: BASE_MARGIN.left,
 	}
+	// Worked in the room's frame: the area the legend may use, with the room
+	// added to the plot's margins, so the plot itself is unchanged.
+	const areaW = canvasW + room.left + room.right
+	const areaH = canvasH + room.top + room.bottom
+	const margins: PlotInsets = {
+		top: plot.top + room.top,
+		right: plot.right + room.right,
+		bottom: plot.bottom + room.bottom,
+		left: plot.left + room.left,
+	}
 	const horizontalConst = 2 * CHART_PAD + margins.left + margins.right
 	const verticalConst = 2 * CHART_PAD + margins.top + margins.bottom
 	// The plot with no extras. A side can give up at most all of it.
-	const plotW = Math.max(0, canvasW - horizontalConst)
-	const plotH = Math.max(0, canvasH - verticalConst)
+	const plotW = Math.max(0, areaW - horizontalConst)
+	const plotH = Math.max(0, areaH - verticalConst)
 	const reserve = (spill: number, efficiency: number, available: number): number =>
 		Math.min(available, Math.max(0, spill) * reserveGain(efficiency))
 
-	const boxTop = canvasH - CHART_PAD - margins.bottom - insideY * plotH
-	const bottom = reserve(boxTop + legendH - (canvasH - edgeBuffers.bottom), 1 - insideY, plotH)
+	const boxTop = areaH - CHART_PAD - margins.bottom - insideY * plotH
+	const bottom = reserve(boxTop + legendH - (areaH - edgeBuffers.bottom), 1 - insideY, plotH)
 	const top = reserve(edgeBuffers.top - boxTop, insideY, plotH)
 	if (insideX == null) return { top, right: 0, bottom, left: 0 }
 
 	const boxLeft = CHART_PAD + margins.left + insideX * plotW
-	const right = reserve(boxLeft + legendW - (canvasW - edgeBuffers.right), insideX, plotW)
+	const right = reserve(boxLeft + legendW - (areaW - edgeBuffers.right), insideX, plotW)
 	const left = reserve(edgeBuffers.left - boxLeft, 1 - insideX, plotW)
 	return { top, right, bottom, left }
 }

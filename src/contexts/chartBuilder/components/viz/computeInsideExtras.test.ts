@@ -106,6 +106,58 @@ describe("computeInsideExtras", () => {
 		expect(extras.bottom).toBeGreaterThan(0)
 	})
 
+	describe("with room beyond the canvas (legends formatted separately)", () => {
+		// A legend floated out of a side it shared with another legend: that
+		// side's column stays, and the floating legend may sit in it, as it did
+		// before it floated. The reported case: X 1.075, just past the plot.
+		const insideX = 1.075
+		const insideY = 0.76
+		const spillsWithoutRoom = computeInsideExtras({ ...base, insideX, insideY })
+		// Where the legend's right edge sits in the canvas with no padding.
+		const edge = legendRightEdge(insideX, base.canvasW, base.legendW, 0)
+
+		it("pads the chart for it when there is no room (the old behavior)", () => {
+			expect(spillsWithoutRoom.right).toBeGreaterThan(0)
+		})
+
+		it("reserves nothing when the legend fits in the room", () => {
+			const room = { top: 0, right: edge - base.canvasW + EDGE_BUFFER + 20, bottom: 0, left: 0 }
+			expect(computeInsideExtras({ ...base, insideX, insideY, room })).toEqual({
+				top: 0,
+				right: 0,
+				bottom: 0,
+				left: 0,
+			})
+		})
+
+		it("reserves only what passes the far edge of the room", () => {
+			const room = { top: 0, right: 40, bottom: 0, left: 0 }
+			const extras = computeInsideExtras({ ...base, insideX, insideY, room })
+			expect(extras.right).toBeGreaterThan(0)
+			expect(extras.right).toBeLessThan(spillsWithoutRoom.right)
+			// The legend's right edge lands EDGE_BUFFER short of the room's edge.
+			expect(
+				legendRightEdge(insideX, base.canvasW, base.legendW, extras.right)
+			).toBeCloseTo(base.canvasW + room.right - EDGE_BUFFER, 5)
+		})
+
+		it("counts room on the left and in the bands above and below", () => {
+			// Below the plot's bottom-left corner: with the bottom band and the
+			// left column to sit in, nothing needs padding.
+			const low = { ...base, insideX: -0.1, insideY: -0.05 }
+			const none = computeInsideExtras(low)
+			expect(none.left).toBeGreaterThan(0)
+			expect(none.bottom).toBeGreaterThan(0)
+			const room = { top: 0, right: 0, bottom: 400, left: 400 }
+			expect(computeInsideExtras({ ...low, room })).toEqual({
+				top: 0,
+				right: 0,
+				bottom: 0,
+				left: 0,
+			})
+		})
+	})
+
 	it("does not divide by zero at the guard boundaries", () => {
 		const atZeroX = computeInsideExtras({ ...base, insideX: 0, insideY: 0.5 })
 		const atOneY = computeInsideExtras({ ...base, insideX: 0.5, insideY: 1 })

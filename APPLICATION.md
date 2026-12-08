@@ -7940,9 +7940,13 @@ when that shows). Offered with more than one row; off by default
 - Legends at the same side share it in the legends' order: stacked at the
   left / right, side by side at the top / bottom (`legendGroupFrame`).
   Top and bottom groups span the page; left and right ones flank the
-  chart between them. A legend given an X or a Y floats over the chart
-  area, and the chart makes room for every floating legend
-  (`SeparateLegendsLayout` / `FloatingLegendsArea` in ChartCanvas).
+  chart between them. A legend given an X or a Y floats over the whole
+  chart, above the other legends: the columns and bands they take are
+  room it may sit in, so one floated from a side it shared keeps its
+  spot there and moves only by what was typed. The chart makes room
+  only for a floating legend that passes the page edge
+  (`SeparateLegendsLayout` / `FloatingLegendsArea` in ChartCanvas;
+  `room` in `computeInsideExtras`).
 - Each box publishes its own measured width, height and position
   (`legendBoxMeasures`), so each legend's inputs show its own
   placeholders.
