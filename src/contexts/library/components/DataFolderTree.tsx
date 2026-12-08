@@ -2,11 +2,13 @@ import { Fragment, useEffect, useId, useMemo, useRef, useState } from "react"
 import { useAtom, useAtomValue, useSetAtom } from "jotai"
 import { SectionChevron } from "../../../components/ui/Chevron"
 import { IconButton } from "../../../components/ui/IconButton"
+import { StockEyeButton } from "./StockEyeButton"
 import type { DatasetMeta, Folder } from "../../chartBuilder/lib/types"
 import {
 	dataFoldersAtom,
 	datasetIndexAtom,
 	libraryCollapsedFoldersAtom,
+	libraryStockDataHiddenAtom,
 } from "../../chartBuilder/store/atoms"
 import {
 	DATASETS_DRAG_TYPE,
@@ -133,6 +135,7 @@ export const DataFolderTree = ({
 	const datasetName = (id: string) => index[id]?.name
 	const treeId = useId()
 	const [collapsed, setCollapsed] = useAtom(libraryCollapsedFoldersAtom)
+	const [stockHidden, setStockHidden] = useAtom(libraryStockDataHiddenAtom)
 	const [renamingId, setRenamingId] = useState<string | null>(null)
 	const [dropTarget, setDropTarget] = useState<string | null>(null)
 
@@ -462,6 +465,14 @@ export const DataFolderTree = ({
 							>
 								{folder.name}
 							</button>
+							{stock && (
+								<StockEyeButton
+									hidden={stockHidden}
+									onToggle={() => setStockHidden((prev) => !prev)}
+									listing="All data sets"
+									revealClass="group-hover/row:opacity-100 kbd:group-has-focus-visible/row:opacity-100 pointer-coarse:opacity-100"
+								/>
+							)}
 							{!stock && (
 							<span
 								className="flex gap-1.5 opacity-0 group-hover/row:opacity-100 kbd:group-has-focus-visible/row:opacity-100 pointer-coarse:opacity-100">

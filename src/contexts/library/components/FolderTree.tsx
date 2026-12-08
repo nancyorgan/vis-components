@@ -5,6 +5,7 @@ import type { Folder, Visual } from "../../chartBuilder/lib/types"
 import {
 	foldersAtom,
 	libraryCollapsedFoldersAtom,
+	libraryStockHiddenAtom,
 	liveVisualsAtom,
 	visualsAtom,
 } from "../../chartBuilder/store/atoms"
@@ -45,6 +46,7 @@ import {
 	isUnfiledBlockClick,
 } from "./UnfiledBlock"
 import { IconButton } from "../../../components/ui/IconButton"
+import { StockEyeButton } from "./StockEyeButton"
 
 const newFolderId = () =>
 	`fl-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
@@ -614,6 +616,12 @@ const FolderTreeItem = ({
 	// rename (double-click or menu), no drag, no subfolder, no delete. Its
 	// contents are still ordinary rows.
 	const stock = isStockFolder(folder)
+	// The eye on the shelf's top row: whether "All visualizations" lists the
+	// examples. One setting for the whole shelf, so a stock folder nested in
+	// another carries no eye of its own.
+	const stockRoot =
+		stock && !folders.some((f) => f.id === folder.parentId && isStockFolder(f))
+	const [stockHidden, setStockHidden] = useAtom(libraryStockHiddenAtom)
 	const [editing, setEditing] = useState(false)
 	const [menuOpen, setMenuOpen] = useState(false)
 	const siblings = orderableSiblings(folders, folder.parentId)
@@ -749,6 +757,14 @@ const FolderTreeItem = ({
 				 *  revealed for a keyboard user who tabs onto one of them.
 				 *  The stock shelf has none of these: every one of them edits
 				 *  the folder itself. */}
+				{stockRoot && (
+					<StockEyeButton
+						hidden={stockHidden}
+						onToggle={() => setStockHidden((prev) => !prev)}
+						listing="All visualizations"
+						revealClass="group-hover:opacity-100 kbd:group-has-focus-visible/folderrow:opacity-100 pointer-coarse:opacity-100"
+					/>
+				)}
 				{!stock && (
 				<div
 					className={`flex gap-1.5 group-hover:opacity-100 kbd:group-has-focus-visible/folderrow:opacity-100 pointer-coarse:opacity-100 ${

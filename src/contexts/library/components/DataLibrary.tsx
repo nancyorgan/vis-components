@@ -7,6 +7,7 @@ import { ResetLink } from "../../../components/ui/ResetLink"
 import {
 	dataFoldersAtom,
 	datasetIndexReadyAtom,
+	libraryStockDataHiddenAtom,
 } from "../../chartBuilder/store/atoms"
 import {
 	useDataFoldersView,
@@ -174,13 +175,22 @@ export const DataLibrary = () => {
 
 	const sizes = useDatasetSizes(datasets)
 	const sources = useMemo(() => sourceIds(datasets), [datasets])
+	// "All data sets" leaves the stock data sets out while the eye on their
+	// shelf (DataFolderTree) is closed. Any folder selection lists as ever —
+	// the shelf itself included, which is how they are still reached.
+	const stockDataHidden = useAtomValue(libraryStockDataHiddenAtom)
 	const rows = useMemo(() => {
 		const byDataset = folderByDataset(folders)
 		const inFolder = dataFolderPredicate(folders, selectedFolderId)
+		const hiddenStock =
+			stockDataHidden && selectedFolderId === null
+				? stockIdsIn(folders)
+				: null
 		const needle = query.trim().toLowerCase()
 		return sortDataRows(
 			Object.values(datasets)
 				.filter((d) => inFolder(d.id))
+				.filter((d) => !hiddenStock?.has(d.id))
 				.filter((d) => needle === "" || d.name.toLowerCase().includes(needle))
 				.map((meta) =>
 					dataRowFor(meta, {
@@ -201,6 +211,7 @@ export const DataLibrary = () => {
 		sources,
 		sizes,
 		selectedFolderId,
+		stockDataHidden,
 		query,
 		sort.field,
 		sort.dir,

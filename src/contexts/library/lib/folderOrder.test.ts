@@ -15,6 +15,7 @@ import {
 	orderableSiblings,
 	orderedSiblings,
 	reorderFolder,
+	withoutStockVisuals,
 } from "./folderOrder"
 
 const mkFolder = (
@@ -327,5 +328,26 @@ describe("the stock shelf (shipped examples' folder)", () => {
 		install()
 		const folders = [stock, mkFolder("b", null, "Bravo")]
 		expect(names(orderableSiblings(folders, null))).toEqual(["Bravo"])
+	})
+
+	it("withoutStockVisuals drops what is on the shelf or in a folder under it", () => {
+		install()
+		const folders = [
+			stock,
+			mkFolder("sub", "fl-stock", "Maps"),
+			mkFolder("b", null, "Bravo"),
+		]
+		const visuals = [
+			{ id: "loose", folderId: null },
+			{ id: "mine", folderId: "b" },
+			{ id: "example", folderId: "fl-stock" },
+			{ id: "nested", folderId: "sub" },
+			{ id: "orphan", folderId: "gone" },
+		]
+		expect(withoutStockVisuals(visuals, folders).map((v) => v.id)).toEqual([
+			"loose",
+			"mine",
+			"orphan",
+		])
 	})
 })

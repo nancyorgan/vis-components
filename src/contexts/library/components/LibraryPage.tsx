@@ -1,11 +1,12 @@
 import { isInlineImage } from "../../../lib/storedUrls"
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { Link, useNavigate, useSearch } from "@tanstack/react-router"
 import { useAtom, useAtomValue } from "jotai"
 import {
 	datasetIndexAtom,
 	embedInstancesAtom,
 	foldersAtom,
+	libraryStockHiddenAtom,
 	liveVisualsAtom,
 	visualsAtom,
 } from "../../chartBuilder/store/atoms"
@@ -44,6 +45,7 @@ import { useAutoRefreshThumbnails } from "../hooks/useAutoRefreshThumbnails"
 import { DeleteVisualButton } from "./DeleteVisualButton"
 import { DownloadVisualsButton } from "./DownloadVisualsButton"
 import { DuplicateVisualButton } from "./DuplicateVisualButton"
+import { withoutStockVisuals } from "../lib/folderOrder"
 import { UNFILED_FOLDER_ID } from "../lib/folderSubtree"
 import type { LibraryKind } from "../lib/libraryKind"
 import { FolderPickerModal } from "./FolderPickerModal"
@@ -195,12 +197,25 @@ const VisualsLibrary = () => {
 		})
 	}
 
+	// "All visualizations" leaves the stock examples out while the eye on
+	// their shelf (FolderTree) is closed, so a small library isn't buried
+	// under them. Any folder selection lists as ever — the shelf itself
+	// included, which is how the examples are still reached.
+	const stockHidden = useAtomValue(libraryStockHiddenAtom)
+	const listedVisuals = useMemo(
+		() =>
+			stockHidden && selectedFolderId === null
+				? withoutStockVisuals(visuals, folders)
+				: visuals,
+		[stockHidden, selectedFolderId, visuals, folders]
+	)
+
 	// Grid view uses one card per visual. Table view uses one row per embed
 	// instance (with a placeholder for visuals that have zero instances). Both
 	// apply the same folder / dataset / query / sort inputs; the two hooks
 	// produce different row shapes.
 	const gridRows = useFilteredSortedVisuals({
-		visuals,
+		visuals: listedVisuals,
 		datasets,
 		folders,
 		folderId: selectedFolderId,
@@ -210,7 +225,7 @@ const VisualsLibrary = () => {
 		kind,
 	})
 	const tableRows = useFilteredSortedLandingRows({
-		visuals,
+		visuals: listedVisuals,
 		datasets,
 		instances: embedInstances,
 		folders,
@@ -229,7 +244,7 @@ const VisualsLibrary = () => {
 	// offers a dataset that would return zero results.
 	const datasetList = Array.from(
 		new Set(
-			visuals
+			listedVisuals
 				.map((v) => (v.datasetId ? datasets[v.datasetId]?.name : undefined))
 				.filter((name): name is string => name != null)
 		)

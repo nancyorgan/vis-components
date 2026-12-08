@@ -1776,6 +1776,11 @@ finding a visual that happens to use it.
   text "1 stock data set stays on its shelf." / "2 stock data sets stay on
   their shelf."; when every checked data set is a stock one, Move is off
   with the same line) — so sorting one's own data never empties the shelf.
+  The shelf's row carries the same eye as the visuals' stock shelf
+  (§ "The shelf's eye", "Hide from All data sets" / "Show in All data
+  sets"): closed, "All data sets" leaves the stock data sets out, while
+  selecting the shelf still lists them. It is a setting of its own
+  (`libraryStockDataHiddenAtom`), independent of the visuals' eye.
 - **Versions in the rail.** A data set with more than one version lists
   them under it ("v1 · sales.csv", "v2 · edited by hand",
   "v3 · from “Survey 2025”" — the origin from `describeVersionOrigin`,
@@ -11170,6 +11175,20 @@ first-run user. How it lands depends on which seed and which mode:
     pin — and the same name: the folder is read under the public
     seed's name at every folder load, whatever a library stored it
     as, and re-persists under it on its next save.
+  - **The shelf's eye hides the examples from "All visualizations".**
+    The shelf's top row carries one icon button, an eye ("Hide from All
+    visualizations" / "Show in All visualizations"). Closed, "All
+    visualizations" (grid, table, its search and data set filter) leaves
+    out every visual in a stock folder or a folder under one, so a small
+    library isn't buried under the examples. Nothing else changes: the
+    shelf and its rows stay in the tree, and selecting the shelf (or a
+    folder under it) lists the examples as ever. The eye shows on hover
+    like other row buttons, and all the time (crossed out) while closed.
+    Clicking it selects nothing. The setting is the person's own,
+    device-local (`libraryStockHiddenAtom`), shared across tabs; default
+    is shown. The Data tab's Stock Data Sets shelf has the same eye
+    (`StockEyeButton`) with a setting of its own (§2.4a "Stock Data
+    Sets").
   - **The examples bring no themes.** Every stock example is on
     System (Light) or System (Dark), and the public seed's `themes`
     list is empty, so an account's theme list starts as exactly the

@@ -208,6 +208,8 @@ const KEY_SIDEBAR_WIDTH = "vis-components:sidebarWidth"
 const KEY_LIBRARY_SIDEBAR_WIDTH = "vis-components:librarySidebarWidth"
 const KEY_LIBRARY_COLLAPSED_FOLDERS = "vis-components:libraryCollapsedFolders"
 const KEY_LIBRARY_RAIL_COLLAPSED = "vis-components:libraryRailCollapsed"
+const KEY_LIBRARY_STOCK_HIDDEN = "vis-components:libraryStockHidden"
+const KEY_LIBRARY_STOCK_DATA_HIDDEN = "vis-components:libraryStockDataHidden"
 const KEY_DATASET_SIZES = "vis-components:datasetSizes"
 const KEY_EDITOR_SIDEBAR_HIDDEN = "vis-components:editorSidebarHidden"
 const KEY_LIBRARY_SELECTED_FOLDER = "vis-components:librarySelectedFolderId"
@@ -1152,6 +1154,26 @@ export const saveLibraryRailCollapsed = (v: boolean): void =>
 	safeSet(KEY_LIBRARY_RAIL_COLLAPSED, v)
 export const watchLibraryRailCollapsed = watchOtherTabs(
 	KEY_LIBRARY_RAIL_COLLAPSED
+)
+
+/** Whether "All visualizations" leaves the stock examples out (the eye on
+ * the stock shelf's row in the folder tree). The shelf itself stays in the
+ * tree, and selecting it lists them as ever. Device-local UI state. */
+export const loadLibraryStockHidden = (): boolean =>
+	safeGet<boolean>(KEY_LIBRARY_STOCK_HIDDEN, false) === true
+export const saveLibraryStockHidden = (v: boolean): void =>
+	safeSet(KEY_LIBRARY_STOCK_HIDDEN, v)
+export const watchLibraryStockHidden = watchOtherTabs(KEY_LIBRARY_STOCK_HIDDEN)
+
+/** The same for the Data tab: whether "All data sets" leaves the stock
+ * data sets out (the eye on its Stock Data Sets shelf). Its own setting,
+ * independent of the visuals' one. Device-local UI state. */
+export const loadLibraryStockDataHidden = (): boolean =>
+	safeGet<boolean>(KEY_LIBRARY_STOCK_DATA_HIDDEN, false) === true
+export const saveLibraryStockDataHidden = (v: boolean): void =>
+	safeSet(KEY_LIBRARY_STOCK_DATA_HIDDEN, v)
+export const watchLibraryStockDataHidden = watchOtherTabs(
+	KEY_LIBRARY_STOCK_DATA_HIDDEN
 )
 
 /** Whether the editor's left menu is collapsed away (wide layout only; the

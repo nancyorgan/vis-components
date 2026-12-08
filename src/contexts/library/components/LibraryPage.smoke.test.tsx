@@ -442,8 +442,9 @@ describe("LibraryPage data tab", () => {
 		const tree = screen.getByTestId("data-folder-tree")
 		const shelf = tree.querySelector('[data-folder-row="stock-data"]')!
 		expect(shelf.textContent).toBe("Stock Data Sets")
-		// The app's folder: nothing to rename, add to or delete.
-		expect(within(shelf as HTMLElement).getAllByRole("button")).toHaveLength(2)
+		// The app's folder: nothing to rename, add to or delete — only the
+		// chevron, the name and the eye.
+		expect(within(shelf as HTMLElement).getAllByRole("button")).toHaveLength(3)
 		// Only the example's data set is on it; the user's copy is unfiled.
 		const table = screen.getByTestId("data-table")
 		expect(
@@ -452,6 +453,51 @@ describe("LibraryPage data tab", () => {
 		expect(
 			within(table).getByText("sales (edited)").closest("tr")!.textContent
 		).not.toContain("Stock Data Sets")
+		clearStockFolders()
+	})
+
+	it("the eye hides the stock data sets from All data sets, not from their shelf", () => {
+		setStockFolders([
+			{ id: "fl-stock", name: "Stock Examples", parentId: null, createdAt: 1 },
+		])
+		const mountStock = (search: LibrarySearch) => {
+			router.search = search
+			return render(
+				<TestProvider
+					initializeState={(s) => {
+						s.set(foldersAtom, [
+							{ id: "fl-stock", name: "Stock Examples", parentId: null, createdAt: 1 },
+						])
+						s.set(visualsAtom, [
+							mkVisual("Example", { datasetId: "ds-import", folderId: "fl-stock" }),
+							mkVisual("Mine", { datasetId: "ds-copy" }),
+						])
+						s.set(loadedDatasetsAtom, {
+							[imported.id]: imported,
+							[copy.id]: copy,
+						})
+					}}
+				>
+					<LibraryPage />
+				</TestProvider>
+			)
+		}
+		const listed = () => within(screen.getByTestId("data-table"))
+		const first = mountStock({ kind: "data" })
+		expect(listed().getByText("sales")).toBeTruthy()
+		const eye = screen.getByRole("button", { name: "Hide from All data sets" })
+		expect(eye.getAttribute("aria-pressed")).toBe("false")
+		fireEvent.click(eye)
+		expect(router.navigate).not.toHaveBeenCalled()
+		expect(listed().queryByText("sales")).toBeNull()
+		expect(listed().getByText("sales (edited)")).toBeTruthy()
+		// Selecting the shelf still lists them.
+		first.unmount()
+		mountStock({ kind: "data", folder: "stock-data" })
+		expect(
+			screen.getByRole("button", { name: "Show in All data sets" })
+		).toBeTruthy()
+		expect(listed().getByText("sales")).toBeTruthy()
 		clearStockFolders()
 	})
 
@@ -749,5 +795,62 @@ describe("LibraryPage data tab", () => {
 				q: "s",
 			})
 		).toEqual({ kind: undefined, folder: undefined, sort: undefined, q: "s" })
+	})
+})
+
+describe("LibraryPage stock examples eye", () => {
+	const stock = {
+		id: "fl-stock",
+		name: "Stock Examples",
+		parentId: null,
+		createdAt: 1,
+	}
+	const mountStock = (search: LibrarySearch = {}) => {
+		setStockFolders([stock])
+		router.search = search
+		render(
+			<TestProvider
+				initializeState={(s) => {
+					s.set(foldersAtom, [stock])
+					s.set(visualsAtom, [
+						mkVisual("Example", { folderId: "fl-stock" }),
+						mkVisual("Mine"),
+					])
+				}}
+			>
+				<LibraryPage />
+			</TestProvider>
+		)
+	}
+	afterEach(clearStockFolders)
+
+	it("hides the examples from All visualizations, and shows them again", () => {
+		mountStock()
+		expect(within(gallery()).getByText("Example")).toBeTruthy()
+		const eye = screen.getByRole("button", {
+			name: "Hide from All visualizations",
+		})
+		expect(eye.getAttribute("aria-pressed")).toBe("false")
+		fireEvent.click(eye)
+		// Toggling is not selecting: the page stays on All visualizations.
+		expect(router.navigate).not.toHaveBeenCalled()
+		expect(within(gallery()).queryByText("Example")).toBeNull()
+		expect(within(gallery()).getByText("Mine")).toBeTruthy()
+		// The shelf and its rows stay in the tree.
+		expect(screen.getByText("Stock Examples")).toBeTruthy()
+		expect(screen.getAllByText("Example").length).toBeGreaterThan(0)
+		fireEvent.click(
+			screen.getByRole("button", { name: "Show in All visualizations" })
+		)
+		expect(within(gallery()).getByText("Example")).toBeTruthy()
+	})
+
+	it("selecting the shelf lists the examples even while hidden", () => {
+		mountStock({ folder: "fl-stock" })
+		fireEvent.click(
+			screen.getByRole("button", { name: "Hide from All visualizations" })
+		)
+		expect(within(gallery()).getByText("Example")).toBeTruthy()
+		expect(within(gallery()).queryByText("Mine")).toBeNull()
 	})
 })

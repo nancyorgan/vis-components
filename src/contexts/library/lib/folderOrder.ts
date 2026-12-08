@@ -11,6 +11,36 @@ import type { Folder } from "../../chartBuilder/lib/types"
 export const isStockFolder = (folder: Folder): boolean =>
 	isStockFolderId(folder.id)
 
+/** The visuals outside the stock shelf: those not in a stock folder or in
+ *  any folder under one. What "All visualizations" lists while the stock
+ *  examples are hidden. A missing parent or a parentId cycle ends the walk
+ *  up, and the visual counts as the user's. */
+export const withoutStockVisuals = <V extends { folderId?: string | null }>(
+	visuals: readonly V[],
+	folders: readonly Folder[]
+): V[] => {
+	const byId = new Map(folders.map((f) => [f.id, f]))
+	const verdicts = new Map<string, boolean>()
+	const inStock = (folderId: string): boolean => {
+		const known = verdicts.get(folderId)
+		if (known !== undefined) return known
+		let verdict = false
+		const seen = new Set<string>()
+		let cursor: string | null = folderId
+		while (cursor !== null && !seen.has(cursor)) {
+			if (isStockFolderId(cursor)) {
+				verdict = true
+				break
+			}
+			seen.add(cursor)
+			cursor = byId.get(cursor)?.parentId ?? null
+		}
+		verdicts.set(folderId, verdict)
+		return verdict
+	}
+	return visuals.filter((v) => !v.folderId || !inStock(v.folderId))
+}
+
 /** Display order for one sibling group: hand-placed folders first by
  *  `sortIndex` ascending, then never-placed folders alphabetically, and the
  *  stock shelf (see `isStockFolder`) last of all. Every folder list in the

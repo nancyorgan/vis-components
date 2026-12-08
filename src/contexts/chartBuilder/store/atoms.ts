@@ -61,6 +61,8 @@ import {
 	loadLibraryCollapsedFolders,
 	loadEditorSidebarHidden,
 	loadLibraryRailCollapsed,
+	loadLibraryStockDataHidden,
+	loadLibraryStockHidden,
 	loadLibrarySidebarWidth,
 	loadPreviewVersionId,
 	loadSectionTints,
@@ -105,9 +107,13 @@ import {
 	saveLibraryCollapsedFolders,
 	saveEditorSidebarHidden,
 	saveLibraryRailCollapsed,
+	saveLibraryStockDataHidden,
+	saveLibraryStockHidden,
 	watchContrastAlgorithm,
 	watchLibraryCollapsedFolders,
 	watchLibraryRailCollapsed,
+	watchLibraryStockDataHidden,
+	watchLibraryStockHidden,
 	saveLibrarySidebarWidth,
 	savePreviewVersionId,
 	saveSectionTints,
@@ -2083,6 +2089,24 @@ export const libraryCollapsedFoldersAtom = persistedAtom<ReadonlySet<string>>(
 	loadLibraryCollapsedFolders,
 	saveLibraryCollapsedFolders,
 	watchLibraryCollapsedFolders
+)
+
+/** Whether "All visualizations" leaves the stock examples out, so a small
+ * library isn't buried under them. Set by the eye on the stock shelf's row;
+ * the shelf stays in the tree and selecting it still lists them. */
+export const libraryStockHiddenAtom = persistedAtom<boolean>(
+	loadLibraryStockHidden,
+	saveLibraryStockHidden,
+	watchLibraryStockHidden
+)
+
+/** The Data tab's own: whether "All data sets" leaves the stock data sets
+ * out. Set by the eye on the Stock Data Sets shelf; selecting the shelf
+ * still lists them. */
+export const libraryStockDataHiddenAtom = persistedAtom<boolean>(
+	loadLibraryStockDataHidden,
+	saveLibraryStockDataHidden,
+	watchLibraryStockDataHidden
 )
 
 /** The default theme — same object the "System (Light)" theme is built
