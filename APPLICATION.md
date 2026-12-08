@@ -10355,11 +10355,22 @@ anywhere and takes drops, and a template keeps its chip beside the name.
 A visual's row inside a folder is one link across the row short of the
 pencil, chevron gutter included, and highlights on hover. Checking one or more visuals (the card checkbox in grid view,
 the row checkbox in table view) raises a bulk-action bar above the
-listing with **Move…**, **Duplicate**, **Download**, **Delete** and
+listing with **Move…**, **Duplicate…**, **Download**, **Delete** and
 **Clear**. The first three are ordinary (brand-colored) buttons,
 **Delete** is red throughout — including the edges the filled button
 would otherwise inherit from the brand style — and **Clear**, which
 only undoes a selection, is a plain text link.
+
+**Duplicate** asks where the copy goes (the same destination-folder
+picker as Move, pre-set to the originals' shared folder). Duplicating
+ONE visual — a card's Duplicate button, or a selection of one — also
+asks what to call it: a name box above the folder list, starting with
+"<name> (copy)", or "<name> (copy 2)", "(copy 3)", … when a live visual
+already has the earlier ones (`copyName`), selected whole so typing
+replaces it. A name another live visual has is refused, as the Save
+button refuses it; a blank box falls back to "<name> (copy)". With no
+folders the dialog shows the name box alone. Several visuals at once
+get no name box: each copy is "<name> (copy)".
 
 **Previews refresh themselves.** A card's picture is captured when the
 visual is saved, and the visual remembers when (`thumbnailAt`, stamped

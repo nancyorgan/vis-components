@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest"
 
 import { EMPTY_CHANNEL_CONFIGS } from "./channelConfig"
 import { setCurrentUser } from "../../../lib/currentUser"
-import { duplicateVisual } from "./duplicateVisual"
+import { copyName, duplicateVisual } from "./duplicateVisual"
 import { DEFAULT_LABELS_CONFIG } from "./labelsConfig"
 import type { Visual } from "./types"
 import { emptyEncodings } from "./types"
@@ -50,6 +50,23 @@ describe("duplicateVisual", () => {
 		expect(duplicateVisual(original, 999, "f-b").folderId).toBe("f-b")
 		expect(duplicateVisual(original, 999, null).folderId).toBeNull()
 		expect(original.folderId).toBe("f-a")
+	})
+
+	it("takes the name it is given, and falls back to \"(copy)\" for a blank one", () => {
+		const original = mkVisual()
+		expect(duplicateVisual(original, 999, null, "  Mine  ").name).toBe("Mine")
+		expect(duplicateVisual(original, 999, null, "  ").name).toBe(
+			`${original.name} (copy)`
+		)
+	})
+
+	it("copyName skips the copy names already taken", () => {
+		const taken = [
+			{ id: "1", name: "Sales (copy)" },
+			{ id: "2", name: "sales (COPY 2)" },
+		]
+		expect(copyName("Sales")).toBe("Sales (copy)")
+		expect(copyName("Sales", taken)).toBe("Sales (copy 3)")
 	})
 
 	it("preserves folder, dataset, version, thumbnail and all config", () => {

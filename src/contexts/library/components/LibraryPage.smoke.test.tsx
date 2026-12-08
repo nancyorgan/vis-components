@@ -162,6 +162,70 @@ describe("LibraryPage a visual whose data versions were deleted", () => {
 	})
 })
 
+describe("LibraryPage duplicate", () => {
+	it("one visual: the dialog asks for the copy's name and refuses a taken one", () => {
+		let store: TestStore | null = null
+		router.search = {}
+		render(
+			<TestProvider
+				initializeState={(s) => {
+					store = s
+					s.set(visualsAtom, [mkVisual("Chart"), mkVisual("Chart (copy)")])
+				}}
+			>
+				<LibraryPage />
+			</TestProvider>
+		)
+		fireEvent.click(screen.getByRole("button", { name: "Duplicate Chart" }))
+		const dialog = screen.getByRole("dialog")
+		const box = within(dialog).getByLabelText("Name") as HTMLInputElement
+		// The offered name steps past the copy that already exists.
+		expect(box.value).toBe("Chart (copy 2)")
+		const confirm = within(dialog).getByRole("button", {
+			name: "Duplicate",
+		}) as HTMLButtonElement
+		fireEvent.change(box, { target: { value: "chart (copy)" } })
+		expect(within(dialog).getByRole("alert")).toBeTruthy()
+		expect(confirm.disabled).toBe(true)
+		fireEvent.change(box, { target: { value: " Mine " } })
+		expect(confirm.disabled).toBe(false)
+		fireEvent.click(confirm)
+		expect(store!.get(visualsAtom).map((v) => v.name)).toEqual([
+			"Mine",
+			"Chart",
+			"Chart (copy)",
+		])
+	})
+
+	it("several visuals: no name box, each copy is \"(copy)\"", () => {
+		let store: TestStore | null = null
+		router.search = {}
+		render(
+			<TestProvider
+				initializeState={(s) => {
+					store = s
+					s.set(visualsAtom, [mkVisual("A"), mkVisual("B")])
+					s.set(foldersAtom, [{ id: "f", name: "Folder", parentId: null, createdAt: 1 }])
+				}}
+			>
+				<LibraryPage />
+			</TestProvider>
+		)
+		fireEvent.click(screen.getByLabelText("Select A"))
+		fireEvent.click(screen.getByLabelText("Select B"))
+		fireEvent.click(screen.getByRole("button", { name: "Duplicate…" }))
+		const dialog = screen.getByRole("dialog")
+		expect(within(dialog).queryByLabelText("Name")).toBeNull()
+		fireEvent.click(within(dialog).getByRole("button", { name: "Duplicate" }))
+		expect(store!.get(visualsAtom).map((v) => v.name)).toEqual([
+			"A (copy)",
+			"B (copy)",
+			"A",
+			"B",
+		])
+	})
+})
+
 describe("LibraryPage templates", () => {
 	const rows = [mkVisual("Chart"), mkVisual("Tpl", { template: TEMPLATE_META })]
 

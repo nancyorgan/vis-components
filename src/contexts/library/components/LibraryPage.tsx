@@ -9,7 +9,8 @@ import {
 	liveVisualsAtom,
 	visualsAtom,
 } from "../../chartBuilder/store/atoms"
-import { duplicateVisual } from "../../chartBuilder/lib/duplicateVisual"
+import { copyName, duplicateVisual } from "../../chartBuilder/lib/duplicateVisual"
+import { nameCollides } from "../../chartBuilder/lib/nameUniqueness"
 import { NO_DATA_VERSIONS_SHORT } from "../../chartBuilder/lib/visualDataVersions"
 import { isTemplate } from "../../chartBuilder/lib/visualTrash"
 import {
@@ -292,14 +293,14 @@ const VisualsLibrary = () => {
 		clearSelection()
 	}
 
-	const onDuplicateTo = (folderId: string | null) => {
+	const onDuplicateTo = (folderId: string | null, name?: string) => {
 		if (!duplicateRequest) return
 		const ids = new Set(duplicateRequest.ids)
 		setVisuals((prev) => {
 			const now = Date.now()
 			const copies = prev
 				.filter((v) => ids.has(v.id))
-				.map((v) => duplicateVisual(v, now, folderId))
+				.map((v) => duplicateVisual(v, now, folderId, name))
 			return [...copies, ...prev]
 		})
 		// A tile's copy leaves whatever else is selected alone.
@@ -316,6 +317,12 @@ const VisualsLibrary = () => {
 	const duplicateInitialTarget =
 		duplicateSourceFolders.size === 1 ? [...duplicateSourceFolders][0] : null
 	const duplicateCount = duplicateRequest?.ids.length ?? 0
+	// One visual gets a name box too (several keep their "(copy)" names).
+	// Live visuals only, like the Save button: a name in the Trash is free.
+	const duplicateSource =
+		duplicateRequest?.ids.length === 1
+			? visuals.find((v) => v.id === duplicateRequest.ids[0])
+			: undefined
 
 	const onBulkDelete = () => {
 		// Straight to the Trash, no confirm: restoring is one click there, and
@@ -685,9 +692,24 @@ const VisualsLibrary = () => {
 			/>
 			<FolderPickerModal
 				open={duplicateRequest !== null}
-				title={`Duplicate ${duplicateCount} visualization${duplicateCount === 1 ? "" : "s"}`}
+				title={
+					duplicateSource
+						? `Duplicate ${duplicateSource.name}`
+						: `Duplicate ${duplicateCount} visualization${duplicateCount === 1 ? "" : "s"}`
+				}
 				confirmLabel="Duplicate"
 				initialTarget={duplicateInitialTarget}
+				nameField={
+					duplicateSource && {
+						label: "Name",
+						initial: copyName(duplicateSource.name, visuals),
+						collision: {
+							test: (n) => nameCollides(n, visuals),
+							message: "A visualization with this name already exists.",
+							blocks: true,
+						},
+					}
+				}
 				onCancel={() => setDuplicateRequest(null)}
 				onConfirm={onDuplicateTo}
 			/>
