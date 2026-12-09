@@ -26,7 +26,7 @@
  *
  *  MARK legends (`MarkSwatchChannel`: the intervals' parts, a thickness, a
  *  part's look) are members too, by how their mark draws in a swatch
- *  (`MARK_MEMBER_FORM`). A section of their own takes every control the
+ *  (`markMemberForm`). A section of their own takes every control the
  *  same way: its shape and size are free, starting from the mark's own form
  *  (`naturalSwatchShape` — a line for a stroke, a body for a fill, the
  *  marks' glyph for a point or a glyph's outline, "Aa" for the labels); its
@@ -50,6 +50,7 @@ import {
 	type SwatchShapeChannel,
 } from "./labelsConfig"
 import type { Theme } from "./types"
+import { entryParts, isLineLook, isOwnOutlineLook } from "./legend/entryKeys"
 
 /** A section member: any legend channel that can fold into a swatch list,
  *  plus the rug color slot (its slot palette colors the fill) and the mark
@@ -85,26 +86,47 @@ export type MarkSwatchForm =
 	| "markOutline"
 	| "text"
 
-export const MARK_MEMBER_FORM: Record<MarkSwatchChannel, MarkSwatchForm> = {
-	intervalFill: "body",
+/** The target a part's look styles, as the form its swatch draws it in. */
+const TARGET_FORM: Record<string, MarkSwatchForm> = {
+	line: "line",
+	stem: "line",
+	regressionStroke: "line",
+	densityCurveStroke: "line",
 	intervalLine: "line",
-	outlineWidth: "markOutline",
-	segmentWidth: "segment",
-	lineWidth: "line",
-	partMarkOutline: "markOutline",
-	partPointOutline: "pointOutline",
-	partPointFill: "point",
-	partLine: "line",
-	partBody: "body",
-	partStem: "line",
-	partRegressionLine: "line",
-	partRegressionBand: "body",
-	partViolinFill: "body",
-	partViolinOutline: "bodyOutline",
-	partDensityFill: "body",
-	partDensityOutline: "line",
-	partRug: "tick",
-	dataLabelColor: "text",
+	polygonFill: "body",
+	regressionCiFill: "body",
+	violinFill: "body",
+	densityCurveFill: "body",
+	intervalFill: "body",
+	violinStroke: "bodyOutline",
+	areaPointFill: "point",
+	comboPointFill: "point",
+	geoPointFill: "point",
+	areaPointOutline: "pointOutline",
+	geoPointStroke: "pointOutline",
+	border: "markOutline",
+	outline: "markOutline",
+	rug: "tick",
+}
+
+const THICKNESS_FORM: Record<string, MarkSwatchForm> = {
+	outline: "markOutline",
+	segment: "segment",
+	line: "line",
+	intervalLine: "line",
+}
+
+/** How a part's "Vary by" draws in its swatch: by what it varies — a
+ *  thickness its stroke, a pattern a body, a dash a line, the labels'
+ *  color "Aa" — and on which target. */
+export const markMemberForm = (key: MarkSwatchChannel): MarkSwatchForm => {
+	const p = entryParts(key)
+	if (!p) return "body"
+	if (p.kind === "label") return "text"
+	if (p.kind === "thickness") return THICKNESS_FORM[p.target] ?? "line"
+	if (p.kind === "pattern") return "body"
+	if (p.kind === "dash") return "line"
+	return TARGET_FORM[p.target] ?? "body"
 }
 
 const STROKE_FORMS: ReadonlySet<MarkSwatchForm> = new Set([
@@ -118,7 +140,7 @@ const STROKE_FORMS: ReadonlySet<MarkSwatchForm> = new Set([
 
 /** The forms of a section's mark members. */
 const markForms = (members: ReadonlyArray<SwatchMember>): MarkSwatchForm[] =>
-	members.filter(isMarkSwatchChannel).map((k) => MARK_MEMBER_FORM[k])
+	members.filter(isMarkSwatchChannel).map(markMemberForm)
 
 /** A section of a mark legend's own (its lead is a mark key — no channel
  *  encoding leads it). */
@@ -211,12 +233,12 @@ export const legendSwatchControls = (
 		outlineColor:
 			!has("outlineHue") &&
 			!lines &&
-			!(has("outlineWidth") && !has("shape")) &&
-			!has("partMarkOutline") &&
+			!(has("thickness:outline") && !has("shape")) &&
+			!members.some(isOwnOutlineLook) &&
 			!lineBorder,
 		// The line's thickness varying by the section's variable draws each
 		// border at its level's (an area chart): no one width to set.
-		outlineWidth: !lines && !has("outlineWidth") && !(lineBorder && has("lineWidth")),
+		outlineWidth: !lines && !has("thickness:outline") && !(lineBorder && has("thickness:line")),
 	}
 }
 
@@ -282,7 +304,7 @@ export const sectionOutlineWidthAuto = (
 	marksOutlineWidth: number | null | undefined,
 	areaEdgeWidth: number | null = null
 ): number | null => {
-	if (areaEdgeWidth !== null && members.includes("partLine")) return areaEdgeWidth
+	if (areaEdgeWidth !== null && members.some(isLineLook)) return areaEdgeWidth
 	if (members.includes("outlineHue")) return 1
 	if (quantitative && isGlyphSection(members)) return marksOutlineWidth ?? 1
 	// A mark legend draws its mark as it is, unoutlined, whatever the

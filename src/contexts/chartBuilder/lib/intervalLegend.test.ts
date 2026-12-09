@@ -168,7 +168,7 @@ describe("Intervals", () => {
 			highlightField: INTERVALS_KEY,
 			values: ["0", "1"],
 			labels: { "0": "lo – hi", "1": "q1 – q3" },
-			legendKey: "intervalLine",
+			legendKey: "color:intervalLine",
 		})
 	})
 
@@ -183,10 +183,10 @@ describe("Intervals", () => {
 		expect(plan({ ...base, stored }).map(describeSection)).toEqual([
 			"interval:Intervals[fill.color,line.opacity]",
 		])
-		expect(plan({ ...base, stored }, { hidden: { intervalFill: true } }).map(describeSection)).toEqual([
+		expect(plan({ ...base, stored }, { hidden: { "color:intervalFill": true } }).map(describeSection)).toEqual([
 			"interval:Intervals[line.opacity]",
 		])
-		expect(plan({ ...base, stored }, { hidden: { intervalFill: true, intervalLine: true } })).toEqual([])
+		expect(plan({ ...base, stored }, { hidden: { "color:intervalFill": true, "opacity:intervalLine": true } })).toEqual([])
 	})
 
 	it("a lapsed pick (one interval) draws no section", () => {
@@ -253,22 +253,22 @@ describe("combining, like channels sharing a variable", () => {
 			"interval:Intervals[fill.color]",
 			"interval:Intervals[line.opacity]",
 		])
-		expect(off.map((s) => s.kind === "interval" && s.legendKeys)).toEqual([["intervalFill"], ["intervalLine"]])
+		expect(off.map((s) => s.kind === "interval" && s.legendKeys)).toEqual([["color:intervalFill"], ["opacity:intervalLine"]])
 	})
 
 	it("a folded part is named by the section it folds into", () => {
 		const c = chart({ hue: "division", configs: lineSlot({}) })
 		const sections = plan(c)
 		expect(sections.map(describeSection)).toEqual(["combined:division"])
-		expect(sections[0]?.kind === "combined" && sections[0].folded).toEqual(["intervalLine"])
-		expect(sectionLegendKeys(sections[0] as SectionInfo)).toEqual(["hue", "intervalLine"])
+		expect(sections[0]?.kind === "combined" && sections[0].folded).toEqual(["color:intervalLine"])
+		expect(sectionLegendKeys(sections[0] as SectionInfo)).toEqual(["hue", "color:intervalLine"])
 	})
 
 	it("drawn through: the Interval line is one of the section's legends, and its swatch controls follow", () => {
 		const c = chart({ hue: "division", configs: lineSlot({ hue: { ...DEFAULT_CATEGORICAL_HUE_CONFIG, colors: { Medical: "#111111" } } }) })
 		const host = plan(c)[0] as SectionInfo
-		expect(sectionThroughKeys(host)).toEqual(["intervalLine"])
-		expect(sectionSwatchMembers(host)).toEqual(["hue", "intervalLine"])
+		expect(sectionThroughKeys(host)).toEqual(["color:intervalLine"])
+		expect(sectionSwatchMembers(host)).toEqual(["hue", "color:intervalLine"])
 	})
 
 	it("a title of its own, distinct from Color's, keeps it apart — folded or drawn through", () => {
@@ -291,9 +291,9 @@ describe("combining, like channels sharing a variable", () => {
 				})?.sections ?? []
 			).map(describeSection)
 		const same = chart({ hue: "division", configs: lineSlot({}) })
-		expect(titled(same, { intervalLine: "Bars" })).toEqual(["combined:division", "interval:division[line.color]"])
+		expect(titled(same, { "color:intervalLine": "Bars" })).toEqual(["combined:division", "interval:division[line.color]"])
 		// The same title as Color's keeps it combined.
-		expect(titled(same, { hue: "Division", intervalLine: "Division" })).toEqual(["combined:division"])
+		expect(titled(same, { hue: "Division", "color:intervalLine": "Division" })).toEqual(["combined:division"])
 	})
 
 	it("the line's color says nothing in a section on another variable: drawn in the neutral color", () => {

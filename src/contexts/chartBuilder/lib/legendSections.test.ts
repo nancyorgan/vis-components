@@ -674,7 +674,7 @@ describe("planLegendSections — color-slot sections", () => {
 		const e = enc({ x: "score" })
 		const sections = sectionsOf({ encodings: e, configs: rugConfigs(true) })
 		expect(sections.map(describeSection)).toEqual([
-			{ kind: "slot", legendKey: "rug", slotKey: "rug", field: "region" },
+			{ kind: "slot", legendKey: "color:rug", slotKey: "rug", field: "region" },
 		])
 		expect(sections[0]?.type).toBe("categorical")
 		expect(plan({ encodings: e, configs: rugConfigs(false) })).toBeNull()
@@ -682,7 +682,7 @@ describe("planLegendSections — color-slot sections", () => {
 			plan({
 				encodings: e,
 				configs: rugConfigs(true),
-				legendCfg: legendCfg({ hidden: { rug: true } }),
+				legendCfg: legendCfg({ hidden: { "color:rug": true } }),
 			}),
 		).toBeNull()
 	})
@@ -706,7 +706,7 @@ describe("planLegendSections — color-slot sections", () => {
 		expect(fillOnly.map(describeSection)).toEqual([
 			{
 				kind: "slot",
-				legendKey: "densityCurve",
+				legendKey: "color:densityCurveFill",
 				slotKey: "densityCurveFill",
 				field: "kind",
 			},
@@ -767,19 +767,20 @@ describe("planLegendSections — slot legends fold into a same-field legend", ()
 		field: "region",
 		type: "categorical",
 	}
-	const RUG_SECTION = { kind: "slot", legendKey: "rug", slotKey: "rug", field: "region" }
+	const RUG_SECTION = { kind: "slot", legendKey: "color:rug", slotKey: "rug", field: "region" }
 
 	it("rug + density curve colored like the Color legend collapse into it", () => {
 		const p = plan({ encodings: colorByRegion, configs: allByRegion })
 		expect(p?.sections.map(describeSection)).toEqual([HUE_SECTION])
-		expect(p?.coalescedSlots).toEqual(["rug", "densityCurve"])
+		expect(p?.coalescedSlots).toEqual(["color:rug", "color:densityCurveFill", "color:densityCurveStroke"])
 	})
 
 	it("without a Color mapping the slots merge into one legend that names the field", () => {
 		const sections = sectionsOf({ encodings: enc({ x: "score" }), configs: allByRegion })
 		expect(sections.map(describeSection)).toEqual([RUG_SECTION])
 		expect(sections[0]?.kind === "slot" && sections[0].coalesced).toEqual([
-			"densityCurve",
+			"color:densityCurveFill",
+			"color:densityCurveStroke",
 		])
 	})
 
@@ -828,7 +829,7 @@ describe("planLegendSections — slot legends fold into a same-field legend", ()
 			HUE_SECTION,
 			{
 				kind: "slot",
-				legendKey: "densityCurve",
+				legendKey: "color:densityCurveFill",
 				slotKey: "densityCurveStroke",
 				field: "region",
 			},
@@ -842,7 +843,7 @@ describe("planLegendSections — slot legends fold into a same-field legend", ()
 		})
 		expect(sections.map(describeSection)).toEqual([
 			{ kind: "combined", channels: ["hue"], field: "score", type: "quantitative" },
-			{ kind: "slot", legendKey: "rug", slotKey: "rug", field: "score" },
+			{ kind: "slot", legendKey: "color:rug", slotKey: "rug", field: "score" },
 		])
 	})
 
@@ -850,7 +851,7 @@ describe("planLegendSections — slot legends fold into a same-field legend", ()
 		const titled = sectionsOf({
 			encodings: colorByRegion,
 			configs: allByRegion,
-			labels: labelsCfg({ legendTitles: { rug: "Observations" } }),
+			labels: labelsCfg({ legendTitles: { "color:rug": "Observations" } }),
 		})
 		// The density curve (untitled) still folds into the Color legend.
 		expect(titled.map(describeSection)).toEqual([HUE_SECTION, RUG_SECTION])

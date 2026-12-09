@@ -8,7 +8,6 @@ import { resolveHistogramMeasure } from "../../../lib/histogramMeasure"
 import { histogramMeasureColorDomain } from "../../../lib/histogramMeasureColor"
 import {
 	DEFAULT_LEGEND_CONFIG,
-	LEGEND_FRIENDLY_NAME,
 	legendOwnConfig,
 	orderLegends,
 	QUANTITATIVE_LEGEND_CHANNELS,
@@ -20,6 +19,7 @@ import {
 	type QuantitativeLegendChannel,
 } from "../../../lib/labelsConfig"
 import { legendHiddenPatch, legendOrderPatch, legendOwnPatch } from "../../../lib/legendEdits"
+import { legendKeyName } from "../../../lib/legend/entryNames"
 import { sectionLeadKey, sectionLegendKeys } from "../../../lib/legendSections"
 import { drawnParts } from "../../../lib/markParts"
 import { explainLegendCustomization, legendConfigFromTheme, type LegendDotGroup } from "../../../lib/themeConfig"
@@ -165,7 +165,7 @@ export const useLegendPanelBase = () => {
 	const coalescedSlots = view.coalescedSlots
 	const partsCtx = usePartsContext()
 	const drawn = useMemo(() => drawnParts({ ...partsCtx, configs: renderConfigs }), [partsCtx, renderConfigs])
-	const legendName = (key: LegendChannel): string => view.names[key] ?? LEGEND_FRIENDLY_NAME[key]
+	const legendName = (key: LegendChannel): string => view.names[key] ?? legendKeyName(key)
 
 	// Any legend drawn: the position, box and text controls have something
 	// to act on.
@@ -199,7 +199,7 @@ export const useLegendPanelBase = () => {
 		const key = sectionLeadKey(s)
 		return {
 			key,
-			title: sectionLegendKeys(s).map(legendName).join(" · ") || LEGEND_FRIENDLY_NAME[key],
+			title: sectionLegendKeys(s).map(legendName).join(" · ") || legendKeyName(key),
 			own: merged.perLegend?.[key] ?? {},
 			merged: legendOwnConfig(merged, key),
 			update: (next: Partial<LegendConfig>) => update(legendOwnPatch(merged, key, next)),

@@ -315,7 +315,7 @@ describe("the Legend draws a part's Vary by", () => {
 		const c = mount("legend", {
 			encodings: LINE,
 			configs: { colorSlots: { line: slot("tier") } },
-			legend: { hidden: { partLine: true } },
+			legend: { hidden: { "color:line": true } },
 		})
 		expect(c.querySelector("[data-legend-root]")).toBeNull()
 	})
@@ -391,7 +391,7 @@ describe("the sidebar lists part legends like any other", () => {
 		const box = q.getByLabelText("Line color") as HTMLInputElement
 		expect(box.checked).toBe(true)
 		fireEvent.click(box)
-		expect(snap?.get(currentLegendConfigAtom).hidden).toMatchObject({ partLine: true })
+		expect(snap?.get(currentLegendConfigAtom).hidden).toMatchObject({ "color:line": true })
 	})
 
 	it("an untouched line chart colored by its series offers neither a part toggle nor Combine", () => {
@@ -429,7 +429,7 @@ describe("the sidebar lists part legends like any other", () => {
 		)
 		expect(input).toBeTruthy()
 		fireEvent.change(input!, { target: { value: "Tiers" } })
-		expect(snap?.get(currentLabelsAtom).legendTitles).toMatchObject({ partLine: "Tiers" })
+		expect(snap?.get(currentLabelsAtom).legendTitles).toMatchObject({ "color:line": "Tiers" })
 	})
 })
 

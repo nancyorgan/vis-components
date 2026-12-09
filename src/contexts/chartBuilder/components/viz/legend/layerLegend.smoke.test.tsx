@@ -247,7 +247,7 @@ describe("an area chart's legend: one per variable, drawn as the layers", () => 
 		const c = mount({ ...AREA, hue: { field: "cat" }, shape: { field: "cat" } }, POINT_FILL, {
 			combineSameVariable: false,
 		})
-		expect(c.sectionKeys()).toEqual(["hue", "partPointFill", "shape"])
+		expect(c.sectionKeys()).toEqual(["hue", "color:areaPointFill", "shape"])
 		expect(c.entry("A").point).toBeNull()
 		expect(c.entry("A").edge).toBeNull()
 	})
@@ -315,7 +315,7 @@ describe("an area chart's legend: one per variable, drawn as the layers", () => 
 		expect(shapeOff.entry("A").point?.fill).toBe(POINT_COLORS.A)
 		cleanup()
 		const fillOff = mount({ ...AREA, hue: { field: "cat" }, shape: { field: "cat" } }, POINT_FILL, {
-			hidden: { partPointFill: true },
+			hidden: { "color:areaPointFill": true },
 		})
 		expect(fillOff.rows()).toEqual(["Color · Shape · Point fill color"])
 		// The point in its Line's color — the chart's default point fill.

@@ -2,6 +2,7 @@ import { resolveBackgroundFill, themeBackgroundFill, type BackgroundFill } from 
 import { ptToPx } from "./fontUnit"
 import type { DisplayUnit } from "./displayUnits"
 import type { Theme } from "./types"
+import { isLegendEntryKey, type LegacyLegendKey, type LegendEntryKey } from "./legend/entryKeys"
 
 // ---------------------------------------------------------------------------
 // Font types
@@ -245,7 +246,18 @@ export const fontWeightOptionsFor = (
 // Legend channel helpers
 // ---------------------------------------------------------------------------
 
-export type LegendChannel =
+/** A legend entry's key: what its "Legends shown" box, its title and its
+ *  title's font are stored under. A shelf channel's legend keeps the
+ *  channel's name; a part's own "Vary by" is keyed by its dropdown
+ *  (`lib/legend/entryKeys`: `color:line`, `thickness:outline`, …). */
+export type LegendChannel = EncodingLegendChannel | LegendEntryKey
+
+/** The keys legends were stored under before one key per "Vary by"
+ *  (`LEGACY_LEGEND_KEYS`): read only, where swatch settings still live. */
+export type PartLegendChannel = LegacyLegendKey
+
+/** The shelf channels that draw a legend: `encodings[ch]` indexes them. */
+export type EncodingLegendChannel =
 	| "hue"
 	| "outlineHue"
 	| "area"
@@ -256,40 +268,6 @@ export type LegendChannel =
 	| "brightness"
 	| "length"
 	| "angle"
-	// Color-slot legends: not encoding channels, so they're NOT in
-	// LEGEND_CHANNELS (the encoding-backed iterator). They participate in the
-	// hidden / title / font systems, which key off this union. The rug and a
-	// field-grouped density curve surface here, and the intervals' two
-	// parts while one varies by a variable (`lib/intervalLegend`), and a
-	// stroke's thickness while it varies by one (`lib/thicknessLegend`).
-	| "rug"
-	| "densityCurve"
-	| "intervalFill"
-	| "intervalLine"
-	| "outlineWidth"
-	| "segmentWidth"
-	| "lineWidth"
-	// A part's color / opacity / saturation / brightness while one varies by
-	// a variable (`lib/partLegend`), one key per part, and the data labels'
-	// text color.
-	| PartLegendChannel
-
-/** The part legends' keys (`PART_LEGEND_KEYS` in `lib/partLegend`). */
-export type PartLegendChannel =
-	| "partMarkOutline"
-	| "partPointOutline"
-	| "partPointFill"
-	| "partLine"
-	| "partBody"
-	| "partStem"
-	| "partRegressionLine"
-	| "partRegressionBand"
-	| "partViolinFill"
-	| "partViolinOutline"
-	| "partDensityFill"
-	| "partDensityOutline"
-	| "partRug"
-	| "dataLabelColor"
 
 // `outlineHue` follows `hue` here so its "Legends shown" / legend-title rows
 // sit next to the fill-color ones. It's a first-class legend candidate
@@ -297,21 +275,6 @@ export type PartLegendChannel =
 // too — otherwise the legend section renders with no hide toggle, and a
 // histogram/scatter whose fill and outline share a field can't turn the
 // (outline half of the) color legend off.
-// Every legend channel EXCEPT the color-slot pseudo-channels (e.g. "rug"),
-// which aren't encodings — `encodings[ch]` indexing in the sidebars relies on
-// this exclusion.
-export type EncodingLegendChannel = Exclude<
-	LegendChannel,
-	| "rug"
-	| "densityCurve"
-	| "intervalFill"
-	| "intervalLine"
-	| "outlineWidth"
-	| "segmentWidth"
-	| "lineWidth"
-	| PartLegendChannel
->
-
 export const LEGEND_CHANNELS: EncodingLegendChannel[] = [
 	"hue",
 	"outlineHue",
@@ -325,7 +288,9 @@ export const LEGEND_CHANNELS: EncodingLegendChannel[] = [
 	"angle",
 ]
 
-export const LEGEND_FRIENDLY_NAME: Record<LegendChannel, string> = {
+/** A shelf channel's legend, named for the sidebar. A part's "Vary by" is
+ *  named by `legendKeyName` (lib/legend/entryKeys). */
+export const LEGEND_FRIENDLY_NAME: Record<EncodingLegendChannel, string> = {
 	hue: "Color",
 	outlineHue: "Outline color",
 	area: "Size",
@@ -336,31 +301,6 @@ export const LEGEND_FRIENDLY_NAME: Record<LegendChannel, string> = {
 	angle: "Angle",
 	saturation: "Saturation",
 	brightness: "Brightness",
-	rug: "Rug",
-	densityCurve: "Density curve",
-	intervalFill: "Interval fill",
-	intervalLine: "Interval line",
-	// Generic names; the sidebar names the stroke for the chart's mark
-	// ("Point outline thickness", "Bar outline thickness").
-	outlineWidth: "Outline thickness",
-	segmentWidth: "Segment thickness",
-	lineWidth: "Line thickness",
-	// Generic names; the sidebar names each for the chart's part and what
-	// varies ("Line color", "Point outline opacity").
-	partMarkOutline: "Outline",
-	partPointOutline: "Point outline",
-	partPointFill: "Point fill",
-	partLine: "Line",
-	partBody: "Polygon fill",
-	partStem: "Stem",
-	partRegressionLine: "Regression line",
-	partRegressionBand: "Confidence interval",
-	partViolinFill: "Violin / box fill",
-	partViolinOutline: "Violin / box outline",
-	partDensityFill: "Density curve fill",
-	partDensityOutline: "Density curve outline",
-	partRug: "Rug style",
-	dataLabelColor: "Data label color",
 }
 
 /** The slice of a chart mode's `legend` traits that drives DEFAULT legend
@@ -465,72 +405,16 @@ export const resolveRampLegendStyle = (
  * settings, like any legend, and starts from its mark's own form (a line
  * for a stroke, a body for a fill, "Aa" for the labels) rather than the
  * theme's swatch shape. */
-export type MarkSwatchChannel =
-	| "intervalFill"
-	| "intervalLine"
-	| "outlineWidth"
-	| "segmentWidth"
-	| "lineWidth"
-	| PartLegendChannel
+export type MarkSwatchChannel = LegendEntryKey
 
-export const MARK_SWATCH_CHANNELS: readonly MarkSwatchChannel[] = [
-	"intervalFill",
-	"intervalLine",
-	"outlineWidth",
-	"segmentWidth",
-	"lineWidth",
-	"partMarkOutline",
-	"partPointOutline",
-	"partPointFill",
-	"partLine",
-	"partBody",
-	"partStem",
-	"partRegressionLine",
-	"partRegressionBand",
-	"partViolinFill",
-	"partViolinOutline",
-	"partDensityFill",
-	"partDensityOutline",
-	"partRug",
-	"dataLabelColor",
-]
-
-export const isMarkSwatchChannel = (ch: string): ch is MarkSwatchChannel =>
-	(MARK_SWATCH_CHANNELS as readonly string[]).includes(ch)
+/** A legend whose swatch draws one of the chart's marks: a part's own
+ *  "Vary by" (`lib/legend/entryKeys`). */
+export const isMarkSwatchChannel = (ch: string): ch is MarkSwatchChannel => isLegendEntryKey(ch)
 
 /** Every key a drawn legend's swatch settings live under: the section's
  * LEAD key (`sectionSwatchKey` — its first channel, a slot's or a mark
  * legend's own key), Size / Length / Angle-led legends included. */
-export type SwatchShapeChannel =
-	| "hue"
-	| "outlineHue"
-	| "saturation"
-	| "brightness"
-	| "pattern"
-	| "opacity"
-	| "shape"
-	| "length"
-	| "angle"
-	| "area"
-	| "rug"
-	| "densityCurve"
-	| MarkSwatchChannel
-
-export const SWATCH_SHAPE_CHANNELS: SwatchShapeChannel[] = [
-	"hue",
-	"outlineHue",
-	"saturation",
-	"brightness",
-	"pattern",
-	"opacity",
-	"shape",
-	"length",
-	"angle",
-	"area",
-	"rug",
-	"densityCurve",
-	...MARK_SWATCH_CHANNELS,
-]
+export type SwatchShapeChannel = LegendChannel | LegacyLegendKey
 
 /** Per-channel quantitative-legend display config. Controls how break
  * labels are formatted, how many break stops appear on the gradient /

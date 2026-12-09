@@ -6,10 +6,11 @@
  *
  *  Pure: the store hands in the plan's runs (`store/legendPlan`). */
 
-import { LEGEND_FRIENDLY_NAME, type LegendChannel } from "./labelsConfig"
+import type { LegendChannel } from "./labelsConfig"
+import { legendKeyName } from "./legend/entryNames"
 import { sectionLegendKeys, sectionTitleKey, type LegendSectionList, type SectionInfo } from "./legendSections"
 import { sizeSections, type PartsContext } from "./markParts"
-import { PART_LEGEND_KEYS, partLegendLabel, type PartLegendKind, type PartLegendMember } from "./partLegend"
+import { partLegendLabel, partMemberEntry, type PartLegendMember } from "./partLegend"
 import { THICKNESS_LEGEND_KEYS, THICKNESS_STROKES } from "./thicknessLegend"
 
 /** One "Legends shown" row: a legend as the chart draws it with nothing
@@ -77,7 +78,7 @@ export const legendView = (args: {
 	const sections = drawn?.sections ?? []
 
 	// --- Names ---------------------------------------------------------------
-	const names: Partial<Record<LegendChannel, string>> = { ...LEGEND_FRIENDLY_NAME }
+	const names: Partial<Record<LegendChannel, string>> = {}
 	// A stroke's thickness, named for the chart's stroke.
 	if (parts) {
 		const sizes = sizeSections(parts)
@@ -88,16 +89,13 @@ export const legendView = (args: {
 	}
 	// A part's look, named for the part and what varies on it: every kind
 	// of every legend on it, uncombined, where nothing folds away.
-	const kinds = new Map<LegendChannel, { title: string; kinds: Set<PartLegendKind> }>()
 	for (const s of openSeparate?.sections ?? [])
 		for (const m of partMembersOf(s)) {
-			const key = PART_LEGEND_KEYS[m.part]
-			const entry = kinds.get(key) ?? { title: m.title, kinds: new Set<PartLegendKind>() }
-			entry.kinds.add(m.kind)
-			kinds.set(key, entry)
+			const key = partMemberEntry(m)
+			// The ring around an area chart's points is Outline color's.
+			if (key !== "outlineHue") names[key] = partLegendLabel(m.title, [m.kind])
 		}
-	for (const [key, { title, kinds: k }] of kinds) names[key] = partLegendLabel(title, [...k])
-	const nameOf = (key: LegendChannel): string => names[key] ?? key
+	const nameOf = (key: LegendChannel): string => names[key] ?? legendKeyName(key)
 
 	// --- Rows ------------------------------------------------------------------
 	const rows: ShownRow[] = []

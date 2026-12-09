@@ -161,7 +161,7 @@ describe("combined or not, each mark legend is offered separately", () => {
 		)
 		fireEvent.change(input!, { target: { value: "Regions" } })
 		// The edit fans out to every legend the section shows, so it stays one.
-		expect(snap?.get(currentLabelsAtom).legendTitles).toMatchObject({ hue: "Regions", partLine: "Regions" })
+		expect(snap?.get(currentLabelsAtom).legendTitles).toMatchObject({ hue: "Regions", "color:line": "Regions" })
 	})
 
 	it("not combined: a section, a swatch subsection and a title row of its own", () => {
@@ -199,12 +199,12 @@ describe("the ordinary swatch settings apply", () => {
 		const line = within(panel).getByLabelText("Line segment (as the mark)")
 		expect(line.getAttribute("aria-pressed")).toBe("true")
 		fireEvent.click(within(panel).getByLabelText("Square"))
-		expect(snap?.get(currentLegendConfigAtom).swatchShapes).toMatchObject({ lineWidth: 1 })
+		expect(snap?.get(currentLegendConfigAtom).swatchShapes).toMatchObject({ "thickness:line": 1 })
 		// Back to the mark's own form: stored as unset.
 		fireEvent.click(within(panel).getByLabelText("Line segment (as the mark)"))
-		expect(snap?.get(currentLegendConfigAtom).swatchShapes?.lineWidth).toBeUndefined()
+		expect(snap?.get(currentLegendConfigAtom).swatchShapes?.["thickness:line"]).toBeUndefined()
 		cleanup()
-		const legend = mount("legend", { ...opts, legend: { swatchShapes: { lineWidth: 1 }, swatchSizes: { lineWidth: 9 } } })
+		const legend = mount("legend", { ...opts, legend: { swatchShapes: { "thickness:line": 1 }, swatchSizes: { "thickness:line": 9 } } })
 		const rings = [...legend.querySelectorAll("[data-thickness-entry] path")].map((p) => p.getAttribute("stroke-width"))
 		expect(rings).toEqual(["2", "30"])
 	})
@@ -257,9 +257,9 @@ describe("the ordinary swatch settings apply", () => {
 		fireEvent.click(within(panel).getByText("Swatch"))
 		expect(within(panel).getByLabelText("Text (as the mark)").getAttribute("aria-pressed")).toBe("true")
 		fireEvent.click(within(panel).getByLabelText("Rectangle"))
-		expect(snap?.get(currentLegendConfigAtom).swatchShapes).toMatchObject({ dataLabelColor: "rect" })
+		expect(snap?.get(currentLegendConfigAtom).swatchShapes).toMatchObject({ "label:color": "rect" })
 		cleanup()
-		const legend = mount("legend", { ...opts, legend: { swatchShapes: { dataLabelColor: "rect" } } })
+		const legend = mount("legend", { ...opts, legend: { swatchShapes: { "label:color": "rect" } } })
 		expect(legend.querySelectorAll("[data-part-swatch] text")).toHaveLength(0)
 		expect(legend.querySelectorAll("[data-part-swatch] rect").length).toBeGreaterThan(0)
 	})

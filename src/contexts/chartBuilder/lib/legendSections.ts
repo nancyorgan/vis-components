@@ -25,7 +25,6 @@ import {
 import { LEGEND_CANDIDATE_CHANNELS } from "./channels"
 import type { ChartModeDef } from "./chartModes/types"
 import {
-	LEGEND_FRIENDLY_NAME,
 	legendFontKey,
 	legendSwatchOutlineWidth,
 	legendSwatchShape,
@@ -41,7 +40,6 @@ import {
 	resolveLegendBackground,
 	type LegendSwatchShape,
 	type LegendSwatchThemeDefaults,
-	type MarkSwatchChannel,
 	QUANTITATIVE_LEGEND_CHANNELS,
 	type QuantitativeLegendChannel,
 	resolveLegendPadding,
@@ -80,6 +78,7 @@ import {
 	type PartsContext,
 } from "./markParts"
 import { lineDiffersBy, pointsDifferBy, stemsFollowColorOn } from "./legendDiffers"
+import { isAreaPointLook } from "./legend/entryKeys"
 import {
 	THICKNESS_LEGEND_KEYS,
 	outlineSwatchRadius,
@@ -92,12 +91,12 @@ import {
 } from "./thicknessLegend"
 import { fieldLevels } from "./thicknessVaryBy"
 import {
-	INTERVAL_LEGEND_KEYS,
 	groupIntervalLegendMembers,
 	intervalLegendField,
 	intervalLegendLevels,
 	intervalLegendMembers,
 	intervalLineColorNeutral,
+	intervalMemberEntry,
 	intervalMemberFolds,
 	pointSectionLook,
 	type IntervalLegendKey,
@@ -130,8 +129,8 @@ import {
 } from "./scales"
 import type { HueScale } from "./scales"
 import {
-	PART_LEGEND_KEYS,
 	dataLabelColorMembers,
+	partMemberEntry,
 	partComposes,
 	partLegendMembers,
 	outlineRingsPoints,
@@ -142,7 +141,6 @@ import {
 	partLineWidth,
 	partProbes,
 	partSectionNeutralPaints,
-	type PartLegendKey,
 	type PartLegendMember,
 } from "./partLegend"
 import { applyLevelOrder } from "./smartSort"
@@ -322,6 +320,8 @@ export type CombinedSection = {
 	 * section decoding both, like an Outline color on Color's variable
 	 * (`lib/intervalLegend`). */
 	intervalLine?: true
+	/** The "Vary by"s of the Interval line drawn through (`intervalLine`). */
+	intervalLineKeys?: LegendChannel[]
 	/** The Interval line's thickness by level, where its thickness varies by
 	 *  this section's variable too: the line through each swatch draws at
 	 *  its level's thickness. */
@@ -375,39 +375,42 @@ export type LayerLegend = {
 	 *  its default instead (the edge in the layer's color, the point in the
 	 *  line's color, the ring in the marks' outline color). */
 	muted: LayerPartFamily[]
+	/** The "Vary by"s each part it decodes answers to (`partMemberEntry`):
+	 *  their "Legends shown" boxes. */
+	decodedKeys: Partial<Record<LayerPartFamily, LegendChannel[]>>
 }
 /** The parts a layer's swatch draws besides its patch. */
 export type LayerPartFamily = "polygonFill" | "line" | "areaPointFill" | "areaPointOutline"
 export const LAYER_PART_FAMILIES: readonly LayerPartFamily[] = ["polygonFill", "line", "areaPointFill", "areaPointOutline"]
-const LAYER_PART_KEYS: Record<LayerPartFamily, LegendChannel> = {
-	polygonFill: "partBody",
-	line: "partLine",
-	areaPointFill: "partPointFill",
-	areaPointOutline: "partPointOutline",
-}
-
 /** The legends a layer section holds besides its channels, in the order
- *  they're named: the Line, Shape, Size, the Point fill, the Point outline. */
+ *  they're named: the polygon's and the Line's "Vary by"s, Shape, Size,
+ *  the ring, the points' "Vary by"s. */
 export const layerLegendKeys = (layer: LayerLegend | undefined): LegendChannel[] =>
 	layer
 		? [
-				...(layer.decoded.includes("polygonFill") ? [LAYER_PART_KEYS.polygonFill] : []),
-				...(layer.decoded.includes("line") ? [LAYER_PART_KEYS.line] : []),
-				...(layer.shape ? (["shape"] as const) : []),
-				...(layer.size ? (["area"] as const) : []),
-				...(layer.ring ? (["outlineHue"] as const) : []),
-				...(layer.decoded.includes("areaPointFill") ? [LAYER_PART_KEYS.areaPointFill] : []),
-				...(layer.decoded.includes("areaPointOutline") ? [LAYER_PART_KEYS.areaPointOutline] : []),
+				...new Set([
+					...(layer.decodedKeys.polygonFill ?? []),
+					...(layer.decodedKeys.line ?? []),
+					...(layer.shape ? (["shape"] as const) : []),
+					...(layer.size ? (["area"] as const) : []),
+					...(layer.ring ? (["outlineHue"] as const) : []),
+					...(layer.decodedKeys.areaPointFill ?? []),
+					...(layer.decodedKeys.areaPointOutline ?? []),
+				]),
 			]
 		: []
+
 /** A color slot (e.g. the rug) mapped to a field. Slots live outside the
  * encodings map, so they're built separately and rendered as a categorical
  * color legend using the slot's own palette. */
 export type SlotSection = {
 	kind: "slot"
-	/** Legend pseudo-channel for hide / title / font lookups (rug |
-	 * densityCurve). */
+	/** The "Vary by" its hide / title / font answer to: the slot's Color
+	 *  (`color:rug`, `color:densityCurveFill`). */
 	legendKey: LegendChannel
+	/** The density curve's other slot on the same variable (its outline's
+	 *  Color with its fill's): one legend, a box each. */
+	siblingKeys?: LegendChannel[]
 	/** Which `colorSlots` entry drives the swatch colors (its hue config +
 	 * palette). May differ from `legendKey` — the density curve coalesces its
 	 * fill/outline slots into one section keyed by `densityCurve`. */
@@ -422,6 +425,9 @@ export type SlotSection = {
 	 * with the field name the way a combined section does. */
 	coalesced?: LegendChannel[]
 }
+/** A slot legend's untouched title: the feature it colors. */
+export const slotLegendTitle = (s: SlotSection): string => (s.slotKey === "rug" ? "Rug" : "Density curve")
+
 /** The intervals' parts varying by a variable (`lib/intervalLegend`): one
  * section per variable — a real one, or the derived "Intervals" — its
  * swatches drawn as the interval mark looks. */
@@ -477,12 +483,12 @@ export type PartSection = {
 	kind: "part"
 	/** The section's lead key — its swatch settings' — its first member's
 	 *  part. */
-	legendKey: PartLegendKey
+	legendKey: LegendChannel
 	/** The key its title / font answer to: a titled member's, else the
 	 *  lead's. */
-	titleKey?: PartLegendKey
+	titleKey?: LegendChannel
 	/** Every member's part key, for its "Legends shown" / title rows. */
-	legendKeys: PartLegendKey[]
+	legendKeys: LegendChannel[]
 	/** The variable's name, or "Interval ends". */
 	field: string
 	type: FieldType
@@ -546,12 +552,12 @@ export const sectionTitleKey = (s: SectionInfo): LegendChannel =>
  *  members): the Interval line across a combined section's glyphs, the
  *  thicknesses folded into its strokes, the parts drawn through it — and a
  *  part section's folded thicknesses. */
-export const sectionThroughKeys = (s: SectionInfo): MarkSwatchChannel[] => {
-	const keys: MarkSwatchChannel[] = []
-	if (s.kind === "combined" && s.intervalLine) keys.push("intervalLine")
+export const sectionThroughKeys = (s: SectionInfo): LegendChannel[] => {
+	const keys: LegendChannel[] = []
+	if (s.kind === "combined" && s.intervalLine) for (const k of s.intervalLineKeys ?? []) keys.push(k)
 	if (s.kind === "combined" || s.kind === "single" || s.kind === "part")
 		for (const f of s.thickness ?? []) keys.push(THICKNESS_LEGEND_KEYS[f.stroke])
-	if (s.kind === "combined") for (const m of s.parts ?? []) keys.push(PART_LEGEND_KEYS[m.part])
+	if (s.kind === "combined") for (const m of s.parts ?? []) keys.push(partMemberEntry(m))
 	return [...new Set(keys)]
 }
 
@@ -566,7 +572,7 @@ export const sectionLegendKeys = (s: SectionInfo): LegendChannel[] => {
 			: s.kind === "single"
 				? [s.channel as LegendChannel]
 				: s.kind === "slot"
-					? [s.legendKey, ...(s.coalesced ?? [])]
+					? [s.legendKey, ...(s.siblingKeys ?? []), ...(s.coalesced ?? [])]
 					: [
 							...s.legendKeys,
 							...(s.kind === "part" && s.pointSizes ? ["area" as const] : []),
@@ -648,13 +654,23 @@ export const sectionSwatchMembers = (s: SectionInfo): SwatchMember[] => {
 				? [s.channel as SwatchMember]
 				: s.kind === "interval" || s.kind === "thickness" || s.kind === "part"
 					? [
-							...s.legendKeys,
+							// An area chart's ring is Outline color's box but draws the
+							// points' outline: its swatch is that mark's.
+							...s.legendKeys.map((k): SwatchMember =>
+								s.kind === "part" && k === "outlineHue" ? "opacity:areaPointOutline" : k
+							),
 							...(s.kind === "part" && s.pointShapes ? ["shape" as const] : []),
 							...(s.kind === "part" && s.pointSizes ? ["area" as const] : []),
 						]
 					: ["rug"]
-	return [...new Set([...own, ...sectionThroughKeys(s), ...(sectionFoldedKeys(s) as SwatchMember[])])]
+	// A slot legend folded in (the rug, the density curve in Color's very
+	// colors) is decoded by the swatches as they are: no member of theirs.
+	const folded = sectionFoldedKeys(s).filter((k) => !SLOT_COLOR_KEYS.has(k)) as SwatchMember[]
+	return [...new Set([...own, ...sectionThroughKeys(s), ...folded])]
 }
+
+/** The slot legends' keys: a rug's or a density curve's Color. */
+const SLOT_COLOR_KEYS: ReadonlySet<string> = new Set(["color:rug", "color:densityCurveFill", "color:densityCurveStroke"])
 
 /** The mark legends FOLDED into a section (named with it, drawn by its
  *  swatches as they are — no line or outline of their own across them). */
@@ -713,7 +729,7 @@ const colorSwatchRows = (
 			configs.x?.histogram?.densityFill === true ||
 			configs.y?.histogram?.densityFill === true
 		const splitDensity =
-			section.legendKey === "densityCurve" &&
+			(section.slotKey === "densityCurveFill" || section.slotKey === "densityCurveStroke") &&
 			!!fillCfg?.field &&
 			!!strokeCfg?.field &&
 			densityFilled
@@ -1463,8 +1479,8 @@ export const planLegendSectionList = ({
 			patternField: storedEncodings.pattern?.field ?? null,
 			levelsOf,
 			theme: intervalTheme,
-		}).filter((m) => !legendCfg.hidden[INTERVAL_LEGEND_KEYS[m.side]])
-		const keyOf = (m: IntervalLegendMember): LegendChannel => INTERVAL_LEGEND_KEYS[m.side]
+		}).filter((m) => !legendCfg.hidden[intervalMemberEntry(m)])
+		const keyOf = (m: IntervalLegendMember): LegendChannel => intervalMemberEntry(m)
 		for (const group of groupIntervalLegendMembers(members)) {
 			const named = intervalLegendField(group.field)
 			let values: unknown[]
@@ -1542,13 +1558,14 @@ export const planLegendSectionList = ({
 				kept.every((m) => m.side === "line" && titleFits(keyOf(m), hostTitle))
 			) {
 				carrier.intervalLine = true
+				carrier.intervalLineKeys = [...new Set(kept.map(intervalMemberEntry))]
 				// Its thickness too: the line through each swatch at its level's.
 				const widths = kept.find((m) => m.kind === "width")?.widths
 				if (widths) carrier.intervalLineWidths = widths
 				continue
 			}
 			for (const part of splitMarkMembers(kept, keyOf)) {
-				const legendKeys = [...new Set(part.map((m) => INTERVAL_LEGEND_KEYS[m.side]))]
+				const legendKeys = [...new Set(part.map(intervalMemberEntry))]
 				const section: IntervalSection = {
 					kind: "interval",
 					legendKey: legendKeys[0] as IntervalLegendKey,
@@ -1604,14 +1621,14 @@ export const planLegendSectionList = ({
 	// variable (with none, after the rest).
 	{
 		const chartHueField = storedEncodings.hue?.field ?? null
-		const keyOf = (m: PartLegendMember): LegendChannel => PART_LEGEND_KEYS[m.part]
+		const keyOf = (m: PartLegendMember): LegendChannel => partMemberEntry(m)
 		allPartMembers = [
 			...partLegendMembers({ ctx: partsCtx, stored: storedConfigs ?? configs, hasField, endLevels }),
 			...(dataLabels
 				? dataLabelColorMembers({ cfg: dataLabels.cfg, encodings: dataLabels.encodings, hasField })
 				: []),
 		]
-		const members = allPartMembers.filter((m) => !legendCfg.hidden[PART_LEGEND_KEYS[m.part]])
+		const members = allPartMembers.filter((m) => !legendCfg.hidden[partMemberEntry(m)])
 		const groups: { field: string; members: PartLegendMember[] }[] = []
 		for (const m of members) {
 			const group = groups.find((g) => g.field === m.field)
@@ -1696,11 +1713,11 @@ export const planLegendSectionList = ({
 				if (kept.length === 0) continue
 			}
 			for (const part of splitMarkMembers(kept, keyOf)) {
-				const legendKeys = [...new Set(part.map((m) => PART_LEGEND_KEYS[m.part]))]
+				const legendKeys = [...new Set(part.map(partMemberEntry))]
 				const section: PartSection = {
 					kind: "part",
-					legendKey: legendKeys[0] as PartLegendKey,
-					titleKey: markTitleKey(legendKeys) as PartLegendKey,
+					legendKey: legendKeys[0] as LegendChannel,
+					titleKey: markTitleKey(legendKeys),
 					legendKeys,
 					field: ends ? INTERVAL_ENDS_LABEL : name,
 					type,
@@ -1741,7 +1758,7 @@ export const planLegendSectionList = ({
 	if (pointsOnly) {
 		const pointsDrawn = drawnParts(partsCtx).points
 		const POINT_FAMILIES: ReadonlySet<string> = new Set(["areaPointFill", "areaPointOutline"])
-		const POINT_PART_KEYS: ReadonlySet<string> = new Set(["partPointFill", "partPointOutline"])
+
 		// An area chart's points have parts of their own; a radar's are the
 		// marks, its patch the Polygon fill.
 		const LAYER_FAMILIES: ReadonlySet<string> = new Set(
@@ -1761,8 +1778,8 @@ export const planLegendSectionList = ({
 			const kept = t.members.filter((m) => !drop(m))
 			if (kept.length === t.members.length) return t
 			if (kept.length === 0) return null
-			const legendKeys = [...new Set(kept.map((m) => PART_LEGEND_KEYS[m.part]))]
-			const lead = legendKeys[0] as PartLegendKey
+			const legendKeys = [...new Set(kept.map(partMemberEntry))]
+			const lead = legendKeys[0] as LegendChannel
 			const titleKey = t.titleKey && legendKeys.includes(t.titleKey) ? t.titleKey : lead
 			return { ...t, members: kept, legendKey: lead, legendKeys, titleKey }
 		}
@@ -1777,7 +1794,7 @@ export const planLegendSectionList = ({
 				if (pointChannelsOf(t)) replaceSection(t, null)
 				else if (t.kind === "part") replaceSection(t, withoutMembers(t, (m) => POINT_FAMILIES.has(m.family)))
 				else if (t.kind === "combined" || t.kind === "single") {
-					const folded = t.folded?.filter((k) => !POINT_PART_KEYS.has(k))
+					const folded = t.folded?.filter((k) => !isAreaPointLook(k))
 					if (folded && folded.length > 0) t.folded = folded
 					else delete t.folded
 					if (t.kind === "combined" && t.parts) {
@@ -1809,6 +1826,7 @@ export const planLegendSectionList = ({
 					ring: false,
 					decoded: [],
 					muted: [],
+					decodedKeys: {},
 				}
 				// Shape / Size on the variable: each level's point.
 				const pointSection = pointsDrawn
@@ -1834,7 +1852,7 @@ export const planLegendSectionList = ({
 				const isLayerPart = (m: PartLegendMember) =>
 					LAYER_FAMILIES.has(m.family) &&
 					m.field === field &&
-					titleFits(PART_LEGEND_KEYS[m.part], hostTitle)
+					titleFits(partMemberEntry(m), hostTitle)
 				const taken: PartLegendMember[] = (host.parts ?? []).filter(isLayerPart)
 				if (host.parts) {
 					const rest = host.parts.filter((m) => !isLayerPart(m))
@@ -1849,6 +1867,9 @@ export const planLegendSectionList = ({
 				layer.decoded = LAYER_PART_FAMILIES.filter(
 					(f) => LAYER_FAMILIES.has(f) && taken.some((m) => m.family === f)
 				)
+				layer.decodedKeys = Object.fromEntries(
+					layer.decoded.map((f) => [f, [...new Set(taken.filter((m) => m.family === f).map(partMemberEntry))]])
+				)
 				// Switched off: each draws its default.
 				layer.muted = LAYER_PART_FAMILIES.filter(
 					(f) =>
@@ -1856,7 +1877,7 @@ export const planLegendSectionList = ({
 						!layer.decoded.includes(f) &&
 						(pointsDrawn || !POINT_FAMILIES.has(f)) &&
 						allPartMembers.some(
-							(m) => m.family === f && m.field === field && legendCfg.hidden[PART_LEGEND_KEYS[m.part]]
+							(m) => m.family === f && m.field === field && legendCfg.hidden[partMemberEntry(m)]
 						)
 				)
 				host.layer = layer
@@ -1999,13 +2020,13 @@ export const planLegendSectionList = ({
 	const rugSlot = configs.colorSlots?.rug
 	if (
 		rugSlot?.field &&
-		!legendCfg.hidden.rug &&
+		!legendCfg.hidden["color:rug"] &&
 		(rugVisible(configs.x) || rugVisible(configs.y))
 	) {
 		const fieldMeta = dataset.fields.find((f) => f.name === rugSlot.field)
 		sections.push({
 			kind: "slot",
-			legendKey: "rug",
+			legendKey: "color:rug",
 			slotKey: "rug",
 			field: rugSlot.field,
 			type: effectiveType(fieldMeta?.inferredType, overrides[rugSlot.field]),
@@ -2018,18 +2039,22 @@ export const planLegendSectionList = ({
 	// grouping field); the swatch colors come from whichever slot carries the
 	// field — outline preferred, mirroring densityCurveGroupField.
 	const densityGroupField = densityCurveGroupField(configs)
-	if (
-		densityGroupField &&
-		densityCurveOn(configs) &&
-		!legendCfg.hidden.densityCurve
-	) {
+	// Each slot's Color on the variable has a box; the legend draws while
+	// one of them is shown.
+	const densityKeys = (["densityCurveFill", "densityCurveStroke"] as const)
+		.filter((k) => !!configs.colorSlots?.[k]?.field)
+		.map((k): LegendChannel => `color:${k}`)
+		.filter((k) => !legendCfg.hidden[k])
+	if (densityGroupField && densityCurveOn(configs) && densityKeys.length > 0) {
 		const slotKey: ColorSlotKey = configs.colorSlots?.densityCurveStroke?.field
 			? "densityCurveStroke"
 			: "densityCurveFill"
 		const fieldMeta = dataset.fields.find((f) => f.name === densityGroupField)
+		const [lead, ...siblings] = densityKeys
 		sections.push({
 			kind: "slot",
-			legendKey: "densityCurve",
+			legendKey: lead as LegendChannel,
+			...(siblings.length > 0 ? { siblingKeys: siblings } : {}),
 			slotKey,
 			field: densityGroupField,
 			type: effectiveType(fieldMeta?.inferredType, overrides[densityGroupField]),
@@ -2076,12 +2101,17 @@ export const planLegendSectionList = ({
 						rowsOf(t) === rows,
 				)
 			if (!target) continue
+			// Its keys go with it: each keeps its "Legends shown" box in the
+			// legend it folded into.
+			const slotKeys = [s.legendKey, ...(s.siblingKeys ?? [])]
 			if (target.kind === "slot") {
-				target.coalesced = [...(target.coalesced ?? []), s.legendKey]
+				target.coalesced = [...(target.coalesced ?? []), ...slotKeys]
+			} else if (target.kind === "combined" || target.kind === "single") {
+				target.folded = [...new Set([...(target.folded ?? []), ...slotKeys])]
 			}
 			// Folded into Color's section: it draws in Color's very colors.
 			if (target.kind !== "slot") colorMatched = true
-			coalescedSlots.push(s.legendKey)
+			for (const k of slotKeys) coalescedSlots.push(k)
 			sections.splice(i, 1)
 			i--
 		}
@@ -2651,7 +2681,7 @@ export const layoutLegendBox = (
 		const keyChannel = sectionTitleKey(s)
 		const override = shownLegendTitle(labels, keyChannel as LegendChannel)
 		const fallback =
-			s.kind === "slot" && !s.coalesced?.length ? LEGEND_FRIENDLY_NAME[s.legendKey] : s.field
+			s.kind === "slot" && !s.coalesced?.length ? slotLegendTitle(s) : s.field
 		// Three-state: undefined → fallback name, "" → no header (0 width).
 		const titleText = override === undefined ? fallback : override
 		if (titleText.length === 0) return max

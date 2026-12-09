@@ -1,7 +1,7 @@
 import type { ChannelConfigs } from "../channelConfig"
 import { CHANNELS } from "../channels"
 import type { EncodingChannel } from "../channelNames"
-import { LEGEND_FRIENDLY_NAME, type LegendChannel } from "../labelsConfig"
+import { legendKeyName } from "../legend/entryNames"
 import type { TemplateBody } from "./buildTemplateBody"
 
 /** The words "Update template" prints for a changed setting. Stored keys
@@ -330,7 +330,7 @@ export const settingName = (key: string, root: string, parent: string | undefine
 	if (/^\d+$/.test(key)) return `#${Number(key) + 1}`
 	const legend = LEGEND_KEY.exec(key)
 	if (legend) {
-		const name = LEGEND_FRIENDLY_NAME[legend[1] as LegendChannel] ?? readableKey(legend[1])
+		const name = legendKeyName(legend[1] ?? "")
 		return `${name} legend`
 	}
 	// The channel rows of the Encodings shelf and the Data labels panel.
@@ -344,10 +344,10 @@ export const settingName = (key: string, root: string, parent: string | undefine
 	// Per-legend maps ("Legends shown › Color").
 	// A legend's own settings ("Format legends separately › Color"): the
 	// key is always a legend's.
-	if (parent === "perLegend") return LEGEND_FRIENDLY_NAME[key as LegendChannel] ?? key
+	if (parent === "perLegend") return legendKeyName(key)
 	if (parent === "hidden" || parent === "channels" || parent?.startsWith("swatch")) {
-		const name = LEGEND_FRIENDLY_NAME[key as LegendChannel]
-		if (name) return name
+		const name = legendKeyName(key)
+		if (name !== key) return name
 	}
 	return (
 		ROOT_SETTING_NAMES[root as RootKey]?.[key] ??

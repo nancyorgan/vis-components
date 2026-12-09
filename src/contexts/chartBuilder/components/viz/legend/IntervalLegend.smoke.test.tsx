@@ -260,10 +260,10 @@ describe("Color's legend shows only while something draws in Color's colors", ()
 		expect(q.queryByLabelText("Color")).toBeNull()
 		// The fill and the line on one variable are one legend: one row,
 		// opening to a box per part.
-		expect(q.getByLabelText("Interval fill · Interval line")).toBeTruthy()
-		fireEvent.click(q.getByLabelText("Parts of Interval fill · Interval line"))
-		expect(q.getByLabelText("Interval fill")).toBeTruthy()
-		expect(q.getByLabelText("Interval line")).toBeTruthy()
+		expect(q.getByLabelText("Interval fill color · Interval line color")).toBeTruthy()
+		fireEvent.click(q.getByLabelText("Parts of Interval fill color · Interval line color"))
+		expect(q.getByLabelText("Interval fill color")).toBeTruthy()
+		expect(q.getByLabelText("Interval line color")).toBeTruthy()
 	})
 
 	it("one part left following Color keeps Color's legend", () => {
@@ -288,21 +288,21 @@ describe("the sidebar lists it like any other legend", () => {
 	it("a Legends shown toggle per part that draws one; unchecking hides the section", () => {
 		const q = within(mount("legendPanel", { configs: LINE_BY_INTERVALS }))
 		fireEvent.click(q.getByText("Legends shown"))
-		const box = q.getByLabelText("Interval line") as HTMLInputElement
+		const box = q.getByLabelText("Interval line color") as HTMLInputElement
 		expect(box.checked).toBe(true)
 		fireEvent.click(box)
-		expect(snap?.get(currentLegendConfigAtom).hidden).toMatchObject({ intervalLine: true })
+		expect(snap?.get(currentLegendConfigAtom).hidden).toMatchObject({ "color:intervalLine": true })
 	})
 
 	it("a legend-title row titled by the variable, writing the part's key", () => {
 		const c = mount("labels", { configs: LINE_BY_INTERVALS })
 		fireEvent.click(within(c).getByText("Legend titles"))
-		expect(c.textContent).toContain("Interval line legend")
+		expect(c.textContent).toContain("Interval line color legend")
 		const input = [...c.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea")].find(
 			(i) => i.value === "Intervals"
 		)
 		expect(input).toBeTruthy()
 		fireEvent.change(input!, { target: { value: "Ranges" } })
-		expect(snap?.get(currentLabelsAtom).legendTitles).toMatchObject({ intervalLine: "Ranges" })
+		expect(snap?.get(currentLabelsAtom).legendTitles).toMatchObject({ "color:intervalLine": "Ranges" })
 	})
 })

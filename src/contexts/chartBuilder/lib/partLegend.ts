@@ -69,6 +69,8 @@ import { resolveLabelFill, labelHueScaleParts } from "./dataLabelsStyle"
 import { labelKeysFor, sectionKeysFor } from "./dataLabelsSelection"
 import { INTERVAL_ENDS_KEY } from "./intervalEnds"
 import { labelEntry } from "./labelPieces"
+import type { LegendChannel } from "./labelsConfig"
+import { partLookEntry } from "./legend/entryKeys"
 import { resolveLegendBreaks } from "./legendBreaks"
 import { colorLinkSource, linkedCategoryColors, withLinkedColors } from "./linkedHueColors"
 import {
@@ -118,9 +120,10 @@ export type PartLegendPart =
 	  >
 	| "dataLabels"
 
-/** The legend key each part answers to. One per part, covering every menu
- *  that varies it (its color, opacity, saturation and brightness), as the
- *  Interval fill's and Interval line's keys do. */
+/** The key each part's legends were stored under before one key per "Vary
+ *  by" (`lib/legend/entryKeys`): one per part, covering every menu that
+ *  varied it. Read only — where a part legend's swatch settings may still
+ *  live. A member's own key is `partMemberEntry`. */
 export const PART_LEGEND_KEYS = {
 	markOutline: "partMarkOutline",
 	pointOutline: "partPointOutline",
@@ -138,6 +141,18 @@ export const PART_LEGEND_KEYS = {
 	dataLabels: "dataLabelColor",
 } as const satisfies Record<PartLegendPart, string>
 export type PartLegendKey = (typeof PART_LEGEND_KEYS)[PartLegendPart]
+
+/** The key a part legend member answers to — its "Legends shown" box, its
+ *  title and its title's font: the "Vary by" that varies it
+ *  (`lib/legend/entryKeys`). The menu's row (`color:line`, `opacity:border`,
+ *  `pattern:violinFill`); the data labels' color, whatever label it colors
+ *  (`label:color`); and an area chart's ring around its points, which is
+ *  the Outline color encoding's (`outlineHue`). */
+export const partMemberEntry = (m: Pick<PartLegendMember, "family" | "kind" | "slot">): LegendChannel => {
+	if (m.family === "dataLabels") return "label:color"
+	if (m.family === "areaPointOutline" && m.kind === "color") return "outlineHue"
+	return partLookEntry(m.kind, m.slot)
+}
 
 /** The parts in the menus' one order (`PART_ORDER`), the data labels last. */
 export const PART_LEGEND_ORDER: readonly PartLegendPart[] = [

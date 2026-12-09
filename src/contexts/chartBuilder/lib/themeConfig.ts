@@ -66,9 +66,9 @@ import {
 	DEFAULT_LEGEND_CONFIG,
 	DEFAULT_TOOLTIP_CONFIG,
 	inheritedLegendPadding,
+	LEGEND_CHANNELS,
 	legendPaddingPosition,
 	LEGEND_SIDES,
-	SWATCH_SHAPE_CHANNELS,
 	type LabelsConfig,
 	type LegendConfig,
 	type SwatchShapeChannel,
@@ -1570,6 +1570,29 @@ export type LegendDotGroup =
 	| `swatch:${SwatchShapeChannel}`
 	| "shapeSwatch"
 
+/** The keys a swatch setting may sit under: every shelf channel (so the
+ *  global outline's fallback lights each), every key stored on either side,
+ *  old keys included (`lib/legend/entryKeys`). */
+const swatchKeysOf = (
+	cfg: Pick<LegendConfig, SwatchMapKey>,
+	base: Pick<LegendConfig, SwatchMapKey>
+): SwatchShapeChannel[] => {
+	const keys = new Set<string>(LEGEND_CHANNELS)
+	for (const map of SWATCH_MAPS) {
+		for (const k of Object.keys(cfg[map] ?? {})) keys.add(k)
+		for (const k of Object.keys(base[map] ?? {})) keys.add(k)
+	}
+	return [...keys] as SwatchShapeChannel[]
+}
+type SwatchMapKey = "swatchShapes" | "swatchSizes" | "swatchColors" | "swatchOutlineColors" | "swatchOutlineWidths"
+const SWATCH_MAPS: readonly SwatchMapKey[] = [
+	"swatchShapes",
+	"swatchSizes",
+	"swatchColors",
+	"swatchOutlineColors",
+	"swatchOutlineWidths",
+]
+
 /** Which legend subsections deviate from the theme baseline. */
 export const explainLegendCustomization = (
 	cfg: LegendConfig,
@@ -1724,7 +1747,7 @@ export const explainLegendCustomization = (
 		// channel that leads the legend section. Each swatch subsection in the
 		// panel dots when its own channel's entries deviate. A stored `null`
 		// swatch shape reads as unchanged (null IS the default rectangle).
-		...SWATCH_SHAPE_CHANNELS.flatMap(
+		...swatchKeysOf(cfg, base).flatMap(
 			(ch): Array<{ group: LegendDotGroup; changed: boolean }> => [
 				{
 					group: `swatch:${ch}`,

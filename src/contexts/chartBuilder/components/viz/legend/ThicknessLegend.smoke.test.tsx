@@ -345,14 +345,14 @@ describe("the sidebar lists thickness legends like any other", () => {
 		const box = q.getByLabelText("Point outline thickness") as HTMLInputElement
 		expect(box.checked).toBe(true)
 		fireEvent.click(box)
-		expect(snap?.get(currentLegendConfigAtom).hidden).toMatchObject({ outlineWidth: true })
+		expect(snap?.get(currentLegendConfigAtom).hidden).toMatchObject({ "thickness:outline": true })
 	})
 
 	it("hidden: the Legend draws no section for it", () => {
 		const c = mount("legend", {
 			encodings: SCATTER,
 			configs: outline("region", { North: 1, South: 4 }),
-			legend: { hidden: { outlineWidth: true } },
+			legend: { hidden: { "thickness:outline": true } },
 		})
 		expect(c.querySelector("[data-legend-root]")).toBeNull()
 	})
@@ -366,7 +366,7 @@ describe("the sidebar lists thickness legends like any other", () => {
 		)
 		expect(input).toBeTruthy()
 		fireEvent.change(input!, { target: { value: "Series" } })
-		expect(snap?.get(currentLabelsAtom).legendTitles).toMatchObject({ lineWidth: "Series" })
+		expect(snap?.get(currentLabelsAtom).legendTitles).toMatchObject({ "thickness:line": "Series" })
 	})
 
 	it("Combine legends is offered once a thickness shares a variable with another legend", () => {

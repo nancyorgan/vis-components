@@ -36,6 +36,7 @@
 
 import type { ChannelConfigs, HueConfig } from "./channelConfig"
 import { intervalLineDashField } from "./intervalLineStyle"
+import { partLookEntry, type LegendEntryKey } from "./legend/entryKeys"
 import {
 	intervalDrawsFill,
 	intervalDrawsLine,
@@ -74,9 +75,24 @@ export type IntervalLegendMember = {
 	widths?: Record<string, number>
 }
 
-/** The legend key a side's section answers to (hidden / title / font). */
+/** The key a side's legends were stored under before one key per "Vary
+ *  by" (`lib/legend/entryKeys`). Read only — where an interval legend's
+ *  swatch settings may still live. A member's own key is
+ *  `intervalMemberEntry`. */
 export const INTERVAL_LEGEND_KEYS = { fill: "intervalFill", line: "intervalLine" } as const
-export type IntervalLegendKey = (typeof INTERVAL_LEGEND_KEYS)[IntervalsSide]
+
+/** The key an interval legend member answers to — its "Legends shown"
+ *  box, its title and its title's font: the "Vary by" that varies it
+ *  (`color:intervalFill`, `pattern:intervalFill`, `dash:intervalLine`,
+ *  `thickness:intervalLine`). */
+export const intervalMemberEntry = (m: Pick<IntervalLegendMember, "side" | "kind">): LegendEntryKey => {
+	const target = m.side === "fill" ? "intervalFill" : "intervalLine"
+	if (m.kind === "width") return "thickness:intervalLine"
+	if (m.kind === "dash") return "dash:intervalLine"
+	if (m.kind === "pattern") return "pattern:intervalFill"
+	return partLookEntry(m.kind, target)
+}
+export type IntervalLegendKey = LegendEntryKey
 
 /** An interval legend section: one variable, the members varying by it. */
 export type IntervalLegendGroup = {

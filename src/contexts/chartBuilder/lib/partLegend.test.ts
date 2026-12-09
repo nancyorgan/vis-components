@@ -199,7 +199,7 @@ describe("the Line's color", () => {
 		const c = lineChart({ hue: "region", configs: { colorSlots: { line: slot("priority") } } })
 		const sections = plan(c)
 		expect(sections.map(describeSection)).toEqual(["combined:region", "part:priority[line.color]"])
-		expect(sections[1]).toMatchObject({ kind: "part", legendKey: "partLine", highlightField: "priority" })
+		expect(sections[1]).toMatchObject({ kind: "part", legendKey: "color:line", highlightField: "priority" })
 	})
 
 	it("with no Color at all: a section of its own", () => {
@@ -228,7 +228,7 @@ describe("the Line's color", () => {
 
 	it("a title of its own keeps it apart from Color's", () => {
 		const c = lineChart({ hue: "region", configs: { colorSlots: { line: slot("region", { palette: OTHER_PALETTE }) } } })
-		expect(plan(c, {}, { partLine: "Lines" }).map(describeSection)).toEqual([
+		expect(plan(c, {}, { "color:line": "Lines" }).map(describeSection)).toEqual([
 			"combined:region",
 			"part:region[line.color]",
 		])
@@ -248,7 +248,7 @@ describe("the Line's color", () => {
 
 	it("Legends shown off: the section goes", () => {
 		const c = lineChart({ hue: "region", configs: { colorSlots: { line: slot("priority") } } })
-		expect(plan(c, { hidden: { partLine: true } }).map(describeSection)).toEqual(["combined:region"])
+		expect(plan(c, { hidden: { "color:line": true } }).map(describeSection)).toEqual(["combined:region"])
 	})
 
 	it("its thickness on the same variable joins the section", () => {
@@ -273,7 +273,7 @@ describe("a combo's points on the line", () => {
 	it("Point fill on Auto takes the line's color: the point joins the Line's section", () => {
 		const sections = plan(combo({ line: slot("priority") }, "region"))
 		expect(sections.map(describeSection)).toEqual(["combined:region", "part:priority[line.color,pointFill.color]"])
-		expect(sections[1]).toMatchObject({ legendKey: "partLine", legendKeys: ["partLine", "partPointFill"] })
+		expect(sections[1]).toMatchObject({ legendKey: "color:line", legendKeys: ["color:line", "color:comboPointFill"] })
 	})
 
 	it("the Auto point reads its color from the Line's slot", () => {
@@ -296,7 +296,7 @@ describe("a combo's points on the line", () => {
 	})
 
 	it("Point fill's legend turned off: the Line's section stays a line", () => {
-		const sections = plan(combo({ line: slot("priority") }), { hidden: { partPointFill: true } })
+		const sections = plan(combo({ line: slot("priority") }), { hidden: { "color:comboPointFill": true } })
 		expect(sections.map(describeSection)).toEqual(["part:priority[line.color]"])
 	})
 
@@ -340,7 +340,7 @@ describe("a combo's points on the line", () => {
 	})
 
 	it("a title of its own keeps the line's section apart from the Shape section", () => {
-		const sections = plan(shaped({ line: slot("priority") }), {}, { partLine: "Line", partPointFill: "Line" })
+		const sections = plan(shaped({ line: slot("priority") }), {}, { "color:line": "Line", "color:comboPointFill": "Line" })
 		expect(sections.map(describeSection)).toEqual(["single:priority", "part:priority[line.color,pointFill.color]"])
 	})
 })
@@ -382,7 +382,7 @@ describe("an area chart's Line", () => {
 	})
 
 	it("Legends shown off for the Line: its edge draws the layer's color, the points keep theirs", () => {
-		const sections = plan(area({ connection: linePalette }), { hidden: { partLine: true } })
+		const sections = plan(area({ connection: linePalette }), { hidden: { "color:line": true } })
 		expect(sections.map(describeSection)).toEqual(["combined:region"])
 		expect(layerOf(sections[0])).toMatchObject({ decoded: ["areaPointFill"], muted: ["line"] })
 	})
@@ -512,7 +512,7 @@ describe("the marks' Outline", () => {
 		}
 		const sections = plan(c)
 		expect(sections.map(describeSection)).toEqual(["combined:region", "part:priority[pointOutline.opacity]"])
-		expect(sections[1]).toMatchObject({ legendKey: "partPointOutline" })
+		expect(sections[1]).toMatchObject({ legendKey: "opacity:border" })
 	})
 
 	it("on Color's variable: drawn around Color's swatches", () => {
@@ -573,15 +573,15 @@ describe("overlays", () => {
 			"part:priority[violinFill.color]",
 			"part:priority[violinOutline.color]",
 		])
-		expect(plan(c, {}, { partViolinFill: "Bodies", partViolinOutline: "Edges" }).map(describeSection)).toEqual([
+		expect(plan(c, {}, { "color:violinFill": "Bodies", "color:violinStroke": "Edges" }).map(describeSection)).toEqual([
 			"combined:region",
 			"part:priority[violinFill.color]",
 			"part:priority[violinOutline.color]",
 		])
 		// One title: one section, titled by it.
-		const one = plan(c, {}, { partViolinOutline: "Edges" })
+		const one = plan(c, {}, { "color:violinStroke": "Edges" })
 		expect(one.map(describeSection)).toEqual(["combined:region", "part:priority[violinFill.color,violinOutline.color]"])
-		expect(one[1]).toMatchObject({ legendKey: "partViolinFill", titleKey: "partViolinOutline" })
+		expect(one[1]).toMatchObject({ legendKey: "color:violinFill", titleKey: "color:violinStroke" })
 	})
 
 	it("the body's own pattern by a variable: a section once a level has a pick", () => {
@@ -633,7 +633,7 @@ describe("the data labels' color", () => {
 	it("by another variable: a text-color section", () => {
 		const sections = plan(labelled({}, "priority"))
 		expect(sections.map(describeSection)).toEqual(["combined:region", "part:priority[dataLabels.color]"])
-		expect(sections[1]).toMatchObject({ legendKey: "dataLabelColor" })
+		expect(sections[1]).toMatchObject({ legendKey: "label:color" })
 	})
 
 	it("one color for every label: nothing to decode", () => {

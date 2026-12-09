@@ -289,7 +289,7 @@ describe("planLegendSections — thickness legends", () => {
 		expect(own.map(describeSection)).toEqual(["thickness:region[outline]"])
 		expect(own[0]).toMatchObject({
 			kind: "thickness",
-			legendKey: "outlineWidth",
+			legendKey: "thickness:outline",
 			values: ["North", "South"],
 			highlightField: "region",
 		})
@@ -309,7 +309,7 @@ describe("planLegendSections — thickness legends", () => {
 			"combined:region",
 			"thickness:region[outline]",
 		])
-		expect(plan(e, c, { labels: { legendTitles: { outlineWidth: "Ring" } } }).map(describeSection)).toEqual([
+		expect(plan(e, c, { labels: { legendTitles: { "thickness:outline": "Ring" } } }).map(describeSection)).toEqual([
 			"combined:region",
 			"thickness:region[outline]",
 		])
@@ -317,9 +317,9 @@ describe("planLegendSections — thickness legends", () => {
 
 	it("Legends shown hides it, folded or not", () => {
 		const c = baseConfigs(outline("region", { North: 1, South: 4 }))
-		expect(plan(scatter, c, { legend: { hidden: { outlineWidth: true } } })).toEqual([])
+		expect(plan(scatter, c, { legend: { hidden: { "thickness:outline": true } } })).toEqual([])
 		expect(
-			plan(enc({ x: "day", y: "value", hue: "region" }), c, { legend: { hidden: { outlineWidth: true } } }).map(
+			plan(enc({ x: "day", y: "value", hue: "region" }), c, { legend: { hidden: { "thickness:outline": true } } }).map(
 				describeSection
 			)
 		).toEqual(["combined:region"])
@@ -337,7 +337,7 @@ describe("planLegendSections — thickness legends", () => {
 		// No Color: the line's own section, titled by the variable.
 		const own = plan(enc({ x: "day", y: "value", connection: "region" }), c)
 		expect(own.map(describeSection)).toEqual(["thickness:region[line]"])
-		expect(own[0]).toMatchObject({ legendKey: "lineWidth", field: "region" })
+		expect(own[0]).toMatchObject({ legendKey: "thickness:line", field: "region" })
 	})
 
 	it("Segment: a section of its own, or folded into Color on the variable", () => {
@@ -369,7 +369,7 @@ describe("planLegendSections — thickness legends", () => {
 			baseConfigs({ ...outline("region", { North: 1, South: 3 }), ...lineThickness("region", { North: 2, South: 5 }) })
 		)
 		expect(sections.map(describeSection)).toEqual(["thickness:region[outline,line]"])
-		expect(sections[0]).toMatchObject({ legendKeys: ["outlineWidth", "lineWidth"] })
+		expect(sections[0]).toMatchObject({ legendKeys: ["thickness:outline", "thickness:line"] })
 	})
 
 	it("Combine off: each stroke on the variable is a section of its own", () => {
@@ -385,14 +385,14 @@ describe("planLegendSections — thickness legends", () => {
 		const e = enc({ x: "day", y: "value", connection: "region" })
 		const c = baseConfigs({ ...outline("region", { North: 1, South: 3 }), ...lineThickness("region", { North: 2, South: 5 }) })
 		expect(
-			plan(e, c, { labels: { legendTitles: { outlineWidth: "Ring", lineWidth: "Stroke" } } }).map(describeSection)
+			plan(e, c, { labels: { legendTitles: { "thickness:outline": "Ring", "thickness:line": "Stroke" } } }).map(describeSection)
 		).toEqual(["thickness:region[outline]", "thickness:region[line]"])
-		const one = plan(e, c, { labels: { legendTitles: { lineWidth: "Stroke" } } })
+		const one = plan(e, c, { labels: { legendTitles: { "thickness:line": "Stroke" } } })
 		expect(one.map(describeSection)).toEqual(["thickness:region[outline,line]"])
 		// Titled by the titled stroke; its swatch settings stay the lead's.
-		expect(one[0]).toMatchObject({ legendKey: "outlineWidth", titleKey: "lineWidth" })
-		expect(sectionTitleKey(one[0] as SectionInfo)).toBe("lineWidth")
-		expect(sectionSwatchKey(one[0] as SectionInfo)).toBe("outlineWidth")
+		expect(one[0]).toMatchObject({ legendKey: "thickness:outline", titleKey: "thickness:line" })
+		expect(sectionTitleKey(one[0] as SectionInfo)).toBe("thickness:line")
+		expect(sectionSwatchKey(one[0] as SectionInfo)).toBe("thickness:outline")
 	})
 
 	it("folded into Color's section, the thickness is one of its legends (titles, swatch controls)", () => {
@@ -400,9 +400,9 @@ describe("planLegendSections — thickness legends", () => {
 			enc({ x: "day", y: "value", connection: "region", hue: "region" }),
 			baseConfigs(lineThickness("region", { North: 2, South: 6 }))
 		)[0] as SectionInfo
-		expect(sectionThroughKeys(host)).toEqual(["lineWidth"])
-		expect(sectionLegendKeys(host)).toEqual(["hue", "lineWidth"])
-		expect(sectionSwatchMembers(host)).toEqual(["hue", "lineWidth"])
+		expect(sectionThroughKeys(host)).toEqual(["thickness:line"])
+		expect(sectionLegendKeys(host)).toEqual(["hue", "thickness:line"])
+		expect(sectionSwatchMembers(host)).toEqual(["hue", "thickness:line"])
 	})
 
 	it("paints in the neutral color where the stroke's color varies by another variable", () => {
@@ -473,7 +473,7 @@ describe("planLegendSections — the Interval line's thickness", () => {
 
 	it("hides with the Interval line's Legends shown toggle", () => {
 		const c = errorBars(lineWidth("tier", { Gold: 1, Silver: 6 }), "region")
-		expect(plan(c.encodings, c.stored, { legend: { hidden: { intervalLine: true } } }).map(describeSection)).toEqual([
+		expect(plan(c.encodings, c.stored, { legend: { hidden: { "thickness:intervalLine": true } } }).map(describeSection)).toEqual([
 			"combined:region",
 		])
 	})
@@ -558,6 +558,6 @@ describe("planLegendSections — the legend's width budgets thickness swatches",
 					swatchTheme: theme,
 				})?.outerStyle?.width
 			)
-		expect(width({ swatchShapes: { lineWidth: 1 }, swatchSizes: { lineWidth: 20 } })).toBeGreaterThan(width({}))
+		expect(width({ swatchShapes: { "thickness:line": 1 }, swatchSizes: { "thickness:line": 20 } })).toBeGreaterThan(width({}))
 	})
 })

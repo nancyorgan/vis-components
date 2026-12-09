@@ -7969,6 +7969,34 @@ is still its own key in `legendConfig.hidden`. (Chosen from three
 sketches on 2026-12-08, over toggles in the row and over a separate
 "Legend order" subsection.)
 
+**One key per "Vary by".** A legend entry — its "Legends shown" box, its
+title, its title's font, its place in the legend order, its own box and
+swatch settings — is stored under the dropdown that varies it
+(`lib/legend/entryKeys`): a shelf channel's name (`hue`, `outlineHue`,
+`shape`, …); `<menu>:<part>` for a part's own row (`color:line`,
+`opacity:border`, `saturation:areaPointFill`, `pattern:violinFill`,
+`dash:intervalLine`); `thickness:<stroke>` for a thickness
+(`thickness:line`); `label:color` for the data labels' color. So a Line's
+color and its opacity are two boxes, and two legends never share a
+switch. On an area chart the ring around the points is the Outline color
+row's, so its box is `outlineHue`. The keys are constants, never user
+values, so they are safe to store (as the `legend:*` font keys are).
+
+Charts saved before 2026-12-09 keyed a part's every look by the part
+(`partLine`), an interval side's by the side (`intervalFill`), a
+thickness by the stroke (`lineWidth`), the rug and density curve as
+`rug` / `densityCurve`, the data labels' color as `dataLabelColor`. The
+visuals v20 → v21 step (legend draft v5 → v6, labels draft v1 → v2;
+`lib/storage/legendKeyMigration.ts`) copies each old key's value — a
+hidden flag, a title, a title font, an order place, a box or swatch
+setting — to each of its entries that has none of its own, and drops the
+old key. On an area chart a hidden Point outline also hid its ring, so
+that flag reaches `outlineHue` too (the visual step only: the legend
+draft alone can't see the chart). The step is context-free and
+idempotent, so it also runs on every intake (`structureVisualKeys`): an
+export, a seed, a stale draft or a settings patch written with the old
+keys arrives rekeyed.
+
 **Legend order.** With more than one row under "Legends shown", each row
 has an up and a down arrow (as the levels of a variable do in Fields).
 They set the order the legends draw in; a combined legend's arrows move
@@ -8286,10 +8314,12 @@ variable no other section shows (Color moved from `division` to
 `priority`, the error bars still on `division`) always draws its section,
 so the chart says what the error bars' colors mean. Each part is offered
 separately like any legend (see "Mark legends in the sidebar", below):
-its own "Legends shown" toggle (**Interval fill**, **Interval line**),
-folded or not; a title row of its own (a section showing both writes
-both), or — folded into, or drawn through, another section — a place in
-that section's row ("Color · Interval line legend"); and a swatch
+a "Legends shown" toggle for each of its "Vary by"s (**Interval fill
+color**, **Interval fill pattern**, **Interval line color**, **Interval
+line dash**, **Interval line thickness**, …), folded or not; a title row
+of its own (a section showing several writes them all), or — folded
+into, or drawn through, another section — a place in that section's row
+("Color · Interval line color legend"); and a swatch
 subsection. It hovers like any categorical section: an entry of
 Intervals lights that interval and fades the others; a real variable's
 entry lights its rows' interval marks as it lights their points. The Interval line's thickness is one
@@ -8384,10 +8414,10 @@ draw none.
   legend's width estimate budgets for it.
 - **Like any section**: each stroke has a "Legends shown" toggle named
   for the chart's stroke — **Point outline thickness** (Bar outline …),
-  **Segment thickness**, **Line thickness**; the Interval line's is the
-  existing **Interval line** toggle — stored in the same `hidden` map
-  (`outlineWidth`, `segmentWidth`, `lineWidth`), so hiding one is a
-  saved choice like any other. A section of its own has a legend-title
+  **Segment thickness**, **Line thickness**, **Interval line
+  thickness** — stored in the same `hidden` map (`thickness:outline`,
+  `thickness:segment`, `thickness:line`, `thickness:intervalLine`), so
+  hiding one is a saved choice like any other. A section of its own has a legend-title
   row and a "Titles shown" box; one folded in is titled by its host and
   named in its row ("Color · Line thickness legend"). Hovering an entry
   lights the marks with that level (points, lines,
@@ -8535,14 +8565,11 @@ variable's) own color. The intervals' parts stay the intervals' legend.
   opacity, saturation or brightness as that menu's legend does (stepped
   swatches, or its ramp bar); several draw stepped swatches at the
   breaks.
-- **Like any section**: each part has a "Legends shown" toggle named for
-  the chart's part and what varies — **Line color**, **Point outline
-  opacity and brightness**, **Violin / box fill color and pattern**,
-  **Data label color** — stored in the same `hidden` map, one key per
-  part (`partLine`, `partPointOutline`, `partMarkOutline`, `partPointFill`,
-  `partBody`, `partStem`, `partRegressionLine`, `partRegressionBand`,
-  `partViolinFill`, `partViolinOutline`, `partDensityFill`,
-  `partDensityOutline`, `partRug`, `dataLabelColor`); offered whether or
+- **Like any section**: each part's "Vary by" has a "Legends shown"
+  toggle named for the chart's part and what varies — **Line color**,
+  **Line opacity**, **Point outline brightness**, **Violin / box fill
+  pattern**, **Data label color** — stored in the same `hidden` map, one
+  key per "Vary by" (see "One key per Vary by" below); offered whether or
   not it is combined — a member that folds into another legend keeps its
   toggle, as a Color and a Shape legend on one variable each keep theirs
   while drawn as one (only a color that merely follows Color, the

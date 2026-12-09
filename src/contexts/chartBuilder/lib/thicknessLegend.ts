@@ -54,12 +54,13 @@ import type { Encodings } from "./types"
  *  the interval legend's). */
 export type ThicknessStroke = "outline" | "segment" | "line"
 
-/** The legend key a stroke's thickness answers to: its "Legends shown"
- *  toggle, legend title and title font. */
+/** The key a stroke's thickness answers to: its "Legends shown" box, legend
+ *  title and title font — the Size row's "Vary by" (`lib/legend/entryKeys`;
+ *  `outlineWidth`, `segmentWidth`, `lineWidth` before 2026-12-09). */
 export const THICKNESS_LEGEND_KEYS = {
-	outline: "outlineWidth",
-	segment: "segmentWidth",
-	line: "lineWidth",
+	outline: "thickness:outline",
+	segment: "thickness:segment",
+	line: "thickness:line",
 } as const
 export type ThicknessLegendKey = (typeof THICKNESS_LEGEND_KEYS)[ThicknessStroke]
 

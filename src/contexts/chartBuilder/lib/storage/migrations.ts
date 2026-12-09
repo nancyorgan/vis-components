@@ -8,6 +8,7 @@ import type { BackgroundFill } from "../backgroundFill"
 import type { LegendBackground } from "../labelsConfig"
 import type { Dataset, DatasetVersion, Field, Visual } from "../types"
 import type { Migration } from "./versioning"
+import { entryLegendKeys, entryLegendKeysInVisual, entryLegendTitleKeys } from "./legendKeyMigration"
 
 /** Per-entity migration arrays. The Nth entry upgrades a value stored at
  *  version N to a value at version N+1. Append new migrations to the end
@@ -30,11 +31,11 @@ import type { Migration } from "./versioning"
  *   v0 = pre-versioning (unwrapped JSON; no `_v` field). Existing user
  *        data lives here, so the v0→v1 migration must be tolerant of
  *        the existing on-disk shape. */
-export const VISUALS_VERSION = 20
+export const VISUALS_VERSION = 21
 export const DATASETS_VERSION = 1
 export const CHANNEL_CONFIGS_VERSION = 9
-export const LABELS_VERSION = 1
-export const LEGEND_VERSION = 5
+export const LABELS_VERSION = 2
+export const LEGEND_VERSION = 6
 export const TOOLTIP_VERSION = 1
 export const DATA_LABELS_ENCODINGS_VERSION = 1
 export const DATA_LABELS_CONFIG_VERSION = 2
@@ -496,7 +497,15 @@ export const visualsMigrations: Migration[] = [
 		if (!Array.isArray(raw)) return raw
 		return raw.map((v) => pinLegacySwatchStartInVisual(v))
 	},
+	// v20 -> v21: one legend key per "Vary by" — a part's look and a
+	// thickness keyed by their dropdown (`color:line`), not by the part
+	// (`partLine`) — see `entryLegendKeysInVisual`.
+	(raw) => {
+		if (!Array.isArray(raw)) return raw
+		return raw.map((v) => entryLegendKeysInVisual(v))
+	},
 ]
+
 
 /** Swatches start as a copy of how the chart's mark draws its level (a
  *  line, the line with its point, the marks' glyph — `lib/legendSwatch`);
@@ -1427,7 +1436,11 @@ export const mapConfigMigrations: Migration[] = [
 	// draft slice).
 	(raw) => retireStraightStripesInMapConfig(raw),
 ]
-export const labelsMigrations = identityMigrations
+export const labelsMigrations: Migration[] = [
+	identityMigrations[0],
+	// v1 -> v2: the visuals v20→v21 step, for the draft slice.
+	(raw) => entryLegendTitleKeys(raw),
+]
 /** v1 stored `insideX`/`insideY` as pixel offsets from the chart's top-left.
  *  v2 redefines them as plot-area-normalized coords (0–1 inside the spines,
  *  (0,0) bottom-left). The conversion can't be derived without knowing the
@@ -1447,6 +1460,9 @@ export const legendMigrations: Migration[] = [
 	(raw) => migrateLegacyLegendBackground(raw),
 	// v4 -> v5: the visuals v19→v20 step, for the draft slice.
 	(raw) => pinLegacySwatchStart(raw),
+	// v5 -> v6: the visuals v20→v21 step, for the draft slice (it can't see
+	// the chart's encodings, so an area chart's ring keeps showing).
+	(raw) => entryLegendKeys(raw),
 ]
 export const tooltipMigrations = identityMigrations
 export const captionMigrations = identityMigrations

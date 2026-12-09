@@ -96,75 +96,75 @@ describe("mark legends (interval, thickness, part) take the same controls", () =
 	const bars = { glyphMarks: false, marksShape: 0 }
 
 	it("a section of their own: shape and size free; the outline free unless a member is a stroke", () => {
-		expect(isMarkSection(["intervalFill"])).toBe(true)
-		expect(isMarkSection(["hue", "lineWidth"])).toBe(false)
-		expect(rows(["intervalFill"])).toMatchObject({ shape: true, size: true, outlineColor: true, outlineWidth: true })
-		for (const stroke of ["intervalLine", "lineWidth", "outlineWidth", "partLine", "partRug"] as const)
+		expect(isMarkSection(["color:intervalFill"])).toBe(true)
+		expect(isMarkSection(["hue", "thickness:line"])).toBe(false)
+		expect(rows(["color:intervalFill"])).toMatchObject({ shape: true, size: true, outlineColor: true, outlineWidth: true })
+		for (const stroke of ["color:intervalLine", "thickness:line", "thickness:outline", "color:line", "opacity:rug"] as const)
 			expect(rows([stroke]), stroke).toMatchObject({ shape: true, size: true, outlineColor: false, outlineWidth: false })
-		expect(rows(["lineWidth"]).shapeOptions).toBe("all")
+		expect(rows(["thickness:line"]).shapeOptions).toBe("all")
 		// "Aa" only for the labels' color.
-		expect(rows(["dataLabelColor"]).shapeOptions).toBe("withText")
-		expect(sectionOutlineWidthAuto(["partPointFill"], false, 3)).toBe(0)
+		expect(rows(["label:color"]).shapeOptions).toBe("withText")
+		expect(sectionOutlineWidthAuto(["color:areaPointFill"], false, 3)).toBe(0)
 	})
 
 	it("folded into or drawn through a section: they encode what they draw there", () => {
 		// A line across the glyph: the dash route — a glyph or a line.
-		expect(rows(["hue", "lineWidth"]).shapeOptions).toBe("noRect")
-		expect(rows(["hue", "intervalLine"]).shapeOptions).toBe("noRect")
+		expect(rows(["hue", "thickness:line"]).shapeOptions).toBe("noRect")
+		expect(rows(["hue", "color:intervalLine"]).shapeOptions).toBe("noRect")
 		// The marks' outline thickness IS the outline (a Shape glyph keeps its
 		// own stroke color); the Outline's look its color.
-		expect(rows(["hue", "outlineWidth"])).toMatchObject({ outlineColor: false, outlineWidth: false })
-		expect(rows(["shape", "outlineWidth"])).toMatchObject({ outlineColor: true, outlineWidth: false })
-		expect(rows(["hue", "partMarkOutline"])).toMatchObject({ outlineColor: false, outlineWidth: true })
+		expect(rows(["hue", "thickness:outline"])).toMatchObject({ outlineColor: false, outlineWidth: false })
+		expect(rows(["shape", "thickness:outline"])).toMatchObject({ outlineColor: true, outlineWidth: false })
+		expect(rows(["hue", "opacity:border"])).toMatchObject({ outlineColor: false, outlineWidth: true })
 		// A segment IS the swatch.
-		expect(rows(["hue", "segmentWidth"])).toMatchObject({ shape: false, size: false, outlineWidth: false })
+		expect(rows(["hue", "thickness:segment"])).toMatchObject({ shape: false, size: false, outlineWidth: false })
 	})
 
 	it("each starts from its mark's own form", () => {
-		expect(naturalSwatchShape(["intervalFill", "intervalLine"], glyphs)).toBeNull()
-		expect(naturalSwatchShape(["intervalLine"], glyphs)).toBe("line")
-		expect(naturalSwatchShape(["lineWidth"], glyphs)).toBe("line")
-		expect(naturalSwatchShape(["segmentWidth"], glyphs)).toBe("line")
-		expect(naturalSwatchShape(["outlineWidth"], glyphs)).toBe(3)
-		expect(naturalSwatchShape(["outlineWidth"], bars)).toBeNull()
-		expect(naturalSwatchShape(["outlineWidth", "lineWidth"], glyphs)).toBe(3)
-		expect(naturalSwatchShape(["partPointFill"], glyphs)).toBe(3)
-		expect(naturalSwatchShape(["partBody"], glyphs)).toBeNull()
-		expect(naturalSwatchShape(["partRug"], glyphs)).toBe("line")
-		expect(naturalSwatchShape(["dataLabelColor"], glyphs)).toBe("text")
+		expect(naturalSwatchShape(["color:intervalFill", "color:intervalLine"], glyphs)).toBeNull()
+		expect(naturalSwatchShape(["color:intervalLine"], glyphs)).toBe("line")
+		expect(naturalSwatchShape(["thickness:line"], glyphs)).toBe("line")
+		expect(naturalSwatchShape(["thickness:segment"], glyphs)).toBe("line")
+		expect(naturalSwatchShape(["thickness:outline"], glyphs)).toBe(3)
+		expect(naturalSwatchShape(["thickness:outline"], bars)).toBeNull()
+		expect(naturalSwatchShape(["thickness:outline", "thickness:line"], glyphs)).toBe(3)
+		expect(naturalSwatchShape(["color:areaPointFill"], glyphs)).toBe(3)
+		expect(naturalSwatchShape(["color:polygonFill"], glyphs)).toBeNull()
+		expect(naturalSwatchShape(["opacity:rug"], glyphs)).toBe("line")
+		expect(naturalSwatchShape(["label:color"], glyphs)).toBe("text")
 	})
 
 	it("resolves the user's pick, else the mark's form — never the theme's shape", () => {
-		expect(resolveMarkSwatchShape({}, "lineWidth", ["lineWidth"], glyphs)).toBe("line")
-		expect(resolveMarkSwatchShape({ swatchShapes: { lineWidth: 1 } }, "lineWidth", ["lineWidth"], glyphs)).toBe(1)
-		expect(resolveMarkSwatchShape({ swatchShapes: { lineWidth: "rect" } }, "lineWidth", ["lineWidth"], glyphs)).toBeNull()
+		expect(resolveMarkSwatchShape({}, "thickness:line", ["thickness:line"], glyphs)).toBe("line")
+		expect(resolveMarkSwatchShape({ swatchShapes: { "thickness:line": 1 } }, "thickness:line", ["thickness:line"], glyphs)).toBe(1)
+		expect(resolveMarkSwatchShape({ swatchShapes: { "thickness:line": "rect" } }, "thickness:line", ["thickness:line"], glyphs)).toBeNull()
 		// "Aa" only where offered.
-		expect(resolveMarkSwatchShape({ swatchShapes: { lineWidth: "text" } }, "lineWidth", ["lineWidth"], glyphs)).toBe("line")
+		expect(resolveMarkSwatchShape({ swatchShapes: { "thickness:line": "text" } }, "thickness:line", ["thickness:line"], glyphs)).toBe("line")
 		expect(
-			resolveMarkSwatchShape({ swatchShapes: { dataLabelColor: "line" } }, "dataLabelColor", ["dataLabelColor"], glyphs)
+			resolveMarkSwatchShape({ swatchShapes: { "label:color": "line" } }, "label:color", ["label:color"], glyphs)
 		).toBe("line")
 	})
 })
 
 describe("an area chart's Line borders the Color swatch", () => {
 	it("a line through the swatch: glyphs only; an area chart's border: any shape", () => {
-		expect(legendSwatchControls(["hue", "partLine"]).shapeOptions).toBe("noRect")
-		expect(legendSwatchControls(["hue", "partLine"], { areaEdge: true }).shapeOptions).toBe("all")
+		expect(legendSwatchControls(["hue", "color:line"]).shapeOptions).toBe("noRect")
+		expect(legendSwatchControls(["hue", "color:line"], { areaEdge: true }).shapeOptions).toBe("all")
 	})
 
 	it("the border starts at the line's thickness", () => {
-		expect(sectionOutlineWidthAuto(["hue", "partLine"], false, 1, 2)).toBe(2)
+		expect(sectionOutlineWidthAuto(["hue", "color:line"], false, 1, 2)).toBe(2)
 		// No Line in the section: the theme's, as before.
 		expect(sectionOutlineWidthAuto(["hue"], false, 1, 2)).toBeNull()
 	})
 
 	it("the line's thickness varying by the section's variable: each border at its level's, no one width row", () => {
-		expect(legendSwatchControls(["hue", "partLine", "lineWidth"], { areaEdge: true }).outlineWidth).toBe(false)
-		expect(legendSwatchControls(["hue", "partLine"], { areaEdge: true }).outlineWidth).toBe(true)
+		expect(legendSwatchControls(["hue", "color:line", "thickness:line"], { areaEdge: true }).outlineWidth).toBe(false)
+		expect(legendSwatchControls(["hue", "color:line"], { areaEdge: true }).outlineWidth).toBe(true)
 	})
 
 	it("the Line's color is the border, so the swatch outline color row goes", () => {
-		expect(legendSwatchControls(["hue", "partLine"], { areaEdge: true }).outlineColor).toBe(false)
+		expect(legendSwatchControls(["hue", "color:line"], { areaEdge: true }).outlineColor).toBe(false)
 		expect(legendSwatchControls(["hue"], { areaEdge: true }).outlineColor).toBe(true)
 	})
 })

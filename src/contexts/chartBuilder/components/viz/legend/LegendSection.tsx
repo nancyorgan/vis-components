@@ -4,12 +4,11 @@ import type { ChannelConfigs } from "../../../lib/channelConfig"
 import {
 	type FontConfig,
 	type GradientBarStyle,
-	LEGEND_FRIENDLY_NAME,
 	type LegendChannelConfig,
 	type LegendSwatchShape,
 	type QuantitativeLegendChannel,
 } from "../../../lib/labelsConfig"
-import { sectionSwatchKey, type SectionInfo } from "../../../lib/legendSections"
+import { sectionSwatchKey, slotLegendTitle, type SectionInfo } from "../../../lib/legendSections"
 import { uniqueValues } from "../../../lib/uniqueFieldValues"
 import { applyHueScale, makeHueScale } from "../../../lib/scales"
 import { currentFieldLevelOrdersAtom } from "../../../store/atoms"
@@ -233,7 +232,7 @@ export const LegendSection = ({
 	// with the field name like a combined section does.
 	const titleFallback =
 		section.kind === "slot" && !section.coalesced?.length
-			? LEGEND_FRIENDLY_NAME[section.legendKey]
+			? slotLegendTitle(section)
 			: field
 	// Three-state legend title: `undefined` = not customized → field/feature
 	// name; `""` = user cleared it → no header drawn; other = custom text.
@@ -522,7 +521,7 @@ export const LegendSection = ({
 						// outlined in the OUTLINE color — mirroring the rendered curve,
 						// so neither mapping is hidden. Falls back to a single slot
 						// (the rug, or one mapped density slot) otherwise.
-						const isDensity = section.legendKey === "densityCurve"
+						const isDensity = section.slotKey === "densityCurveFill" || section.slotKey === "densityCurveStroke"
 						const fillCfg = configs.colorSlots?.densityCurveFill
 						const strokeCfg = configs.colorSlots?.densityCurveStroke
 						const densityFilled =

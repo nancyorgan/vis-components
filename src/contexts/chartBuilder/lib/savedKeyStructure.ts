@@ -31,6 +31,7 @@ import {
 	type KnownFacetPanels,
 } from "./facetPanelRef"
 import { structureLabelPieces } from "./labelPieces"
+import { entryLegendKeysInVisual } from "./storage/legendKeyMigration"
 
 const isRecord = (v: unknown): v is Record<string, unknown> =>
 	typeof v === "object" && v !== null && !Array.isArray(v)
@@ -162,7 +163,10 @@ export const structureChannelConfigKeys = <T>(
  *  comment. Reads the grid / wrap mode off the visual's own encodings;
  *  `panels` (the rendered grid panels by key, when the caller has the
  *  data) resolves pre-pair keys exactly instead of by their shape. */
-export const structureVisualKeys = <T>(visual: T, panels?: KnownFacetPanels): T => {
+export const structureVisualKeys = <T>(input: T, panels?: KnownFacetPanels): T => {
+	// One legend key per "Vary by" (the visuals v20 → v21 step), for a
+	// visual written before it: an old export, a seed, a stale draft.
+	const visual = entryLegendKeysInVisual(input)
 	if (!isRecord(visual)) return visual
 	const grid = isGridFaceted(visual.encodings)
 	const channelConfigs = structureChannelConfigKeys(visual.channelConfigs, grid, panels)

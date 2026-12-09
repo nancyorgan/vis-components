@@ -10,7 +10,6 @@ import {
 	fontWeightDisplayName,
 	fontWeightOptionsFor,
 	isTitleHidden,
-	LEGEND_FRIENDLY_NAME,
 	legendFontKey,
 	type EncodingLegendChannel,
 	type FontConfig,
@@ -33,6 +32,7 @@ import {
 } from "../../lib/labelsConfig"
 import { UNTITLED_VISUAL_NAME } from "../../lib/nameUniqueness"
 import { defaultAxisTitles } from "../../lib/axisTitleDefaults"
+import { legendKeyName } from "../../lib/legend/entryNames"
 import { effectiveType } from "../../lib/fieldType"
 import { resolveHistogramMeasure } from "../../lib/histogramMeasure"
 import {
@@ -282,7 +282,7 @@ export const LabelsPanel = () => {
 	}
 	// Named for the chart's stroke or part ("Point outline thickness",
 	// "Line color").
-	const legendNameOf = (c: LegendChannel): string => legendView.names[c] ?? LEGEND_FRIENDLY_NAME[c]
+	const legendNameOf = (c: LegendChannel): string => legendView.names[c] ?? legendKeyName(c)
 	// The text the chart draws as each axis title while the user hasn't
 	// typed one (`defaultAxisTitles` mirrors every renderer's inline
 	// `labels.<axis>Title ?? field` — the Length field on a bar's measure

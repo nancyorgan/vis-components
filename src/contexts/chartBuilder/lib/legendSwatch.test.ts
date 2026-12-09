@@ -93,8 +93,8 @@ describe("resolveSectionSwatch", () => {
 	it("an area chart's points section: Shape and Size styling its points are encoded, a stored form ignored", () => {
 		const points: PartSection = {
 			kind: "part",
-			legendKey: "partPointFill",
-			legendKeys: ["partPointFill"],
+			legendKey: "color:areaPointFill",
+			legendKeys: ["color:areaPointFill"],
 			field: "cat",
 			type: "categorical",
 			values,
@@ -103,7 +103,7 @@ describe("resolveSectionSwatch", () => {
 			pointShapes: true,
 			pointSizes: true,
 		}
-		const sw = resolveSectionSwatch(points, ctx({ swatchShapes: { partPointFill: "rect" } }))
+		const sw = resolveSectionSwatch(points, ctx({ swatchShapes: { "color:areaPointFill": "rect" } }))
 		expect(sw.members).toEqual(expect.arrayContaining(["shape", "area"]))
 		expect([sw.shape.offered, sw.size.offered]).toEqual([false, false])
 		expect(sw.draw.markSwatch?.form).toBe(sw.draw.markSwatch?.natural)

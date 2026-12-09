@@ -68,6 +68,7 @@ import {
 	type SwatchShapeOptions,
 } from "./legendSwatchControls"
 import { lineDiffersBy, pointsDifferBy, type DiffersContext } from "./legendDiffers"
+import { isLineLook, isOwnOutlineLook } from "./legend/entryKeys"
 import { isLayered, type DrawnParts } from "./markParts"
 import type { MarkSwatchSettings } from "./markSwatch"
 import { partLineWidth } from "./partLegend"
@@ -423,7 +424,7 @@ export const resolveSectionSwatch = (s: SectionInfo, ctx: SwatchDrawContext): Se
 	const layer = s.kind === "combined" && !!s.layer
 	const drawn: SwatchMember[] =
 		s.kind === "combined" && s.layer
-			? [...s.channels, ...sectionThroughKeys(s), ...(s.layer.edge ? (["partLine"] as const) : [])]
+			? [...s.channels, ...sectionThroughKeys(s), ...(s.layer.edge ? (["color:line"] as const) : [])]
 			: members.filter((m) => !folded.has(m))
 	const route = routeOf(s)
 	const mark = route === "mark"
@@ -475,7 +476,7 @@ export const resolveSectionSwatch = (s: SectionInfo, ctx: SwatchDrawContext): Se
 		!legacyStart &&
 		markForm === "line" &&
 		ctx.pointsOnLine &&
-		has("partLine") &&
+		members.some(isLineLook) &&
 		partField !== null &&
 		pointsDifferBy(partField, {
 			configs,
@@ -493,7 +494,7 @@ export const resolveSectionSwatch = (s: SectionInfo, ctx: SwatchDrawContext): Se
 	const startKind: ChartMark["kind"] = legacyStart
 		? "other"
 		: s.kind === "slot"
-			? s.legendKey === "rug" || s.slotKey === "densityCurveStroke"
+			? s.slotKey === "rug" || s.slotKey === "densityCurveStroke"
 				? "line"
 				: "other"
 			: ctx.chartMark.kind
@@ -647,7 +648,7 @@ export const resolveSectionSwatch = (s: SectionInfo, ctx: SwatchDrawContext): Se
 		outlineLegacy = cfg.swatchOutlineColor ?? null
 	} else if (shapeGlyphs) {
 		// The glyph's own outline — the Outline drawn through it at least 1 px.
-		widthAuto = has("partMarkOutline") ? Math.max(1, configs.shape?.outlineWidth ?? 1) : 1
+		widthAuto = members.some(isOwnOutlineLook) ? Math.max(1, configs.shape?.outlineWidth ?? 1) : 1
 		widthLegacy = cfg.shapeLegendStrokeWidth ?? null
 		outlineAuto =
 			route === "shape" ? themeNeutralStroke : (configs.shape?.outlineColor ?? DEFAULT_SHAPE_CONFIG.outlineColor)

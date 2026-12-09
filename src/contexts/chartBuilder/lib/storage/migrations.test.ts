@@ -35,7 +35,11 @@ import {
 	pinLegacySwatchStartInVisual,
 	LEGEND_VERSION,
 	VISUALS_VERSION,
+	labelsMigrations,
+	LABELS_VERSION,
 } from "./migrations"
+import { entryLegendKeys, entryLegendKeysInVisual, entryLegendTitleKeys } from "./legendKeyMigration"
+import { structureVisualKeys } from "../savedKeyStructure"
 import { CUSTOM_GLYPH_BASE } from "../customGlyphs"
 
 /** Migration tests for the two non-identity migration arrays.
@@ -1316,15 +1320,13 @@ describe("pinLegacySwatchStart (visuals v19 → v20, legend v4 → v5)", () => {
 		expect(legendMigrations[4]!({ columns: 3 })).toEqual({ columns: 3, swatchStart: "theme" })
 	})
 
-	it("is idempotent (same reference) and the last step of both", () => {
+	it("is idempotent (same reference) and the v19 → v20 step of both", () => {
 		const pinned = { id: "v", legendConfig: { swatchStart: "theme" } }
 		expect(pinLegacySwatchStartInVisual(pinned)).toBe(pinned)
 		const cfg = { swatchStart: "theme" }
 		expect(pinLegacySwatchStart(cfg)).toBe(cfg)
-		expect(visualsMigrations).toHaveLength(VISUALS_VERSION)
-		expect(VISUALS_VERSION).toBe(20)
-		expect(legendMigrations).toHaveLength(LEGEND_VERSION)
-		expect(LEGEND_VERSION).toBe(5)
+		expect(visualsMigrations[19]!([{ id: "v" }])).toEqual([{ id: "v", legendConfig: { swatchStart: "theme" } }])
+		expect(legendMigrations[4]!({})).toEqual({ swatchStart: "theme" })
 	})
 
 	it("runs from the store: a visual at v19 loads pinned; one at v20 (saved since) does not", () => {
@@ -1334,5 +1336,86 @@ describe("pinLegacySwatchStart (visuals v19 → v20, legend v4 → v5)", () => {
 			}>
 		expect(run(19, { id: "old", legendConfig: {} })[0]!.legendConfig?.swatchStart).toBe("theme")
 		expect(run(20, { id: "new", legendConfig: {} })[0]!.legendConfig?.swatchStart).toBeUndefined()
+	})
+})
+
+describe("one legend key per Vary by (visuals v20 → v21, legend v5 → v6, labels v1 → v2)", () => {
+	it("copies each old key's hidden flag, order place and swatch settings to its entries", () => {
+		const out = entryLegendKeys({
+			hidden: { hue: true, partLine: true, lineWidth: false },
+			order: ["hue", "partLine", "shape"],
+			swatchShapes: { partLine: 2, hue: 1 },
+			perLegend: { intervalFill: { position: "left" } },
+		}) as Record<string, Record<string, unknown> | unknown[]>
+		expect(out.hidden).toEqual({
+			hue: true,
+			"color:line": true,
+			"opacity:line": true,
+			"saturation:line": true,
+			"brightness:line": true,
+			"thickness:line": false,
+		})
+		expect(out.order).toEqual(["hue", "color:line", "opacity:line", "saturation:line", "brightness:line", "shape"])
+		expect(out.swatchShapes).toMatchObject({ hue: 1, "color:line": 2, "opacity:line": 2 })
+		expect(out.swatchShapes).not.toHaveProperty("partLine")
+		expect(out.perLegend).toMatchObject({ "color:intervalFill": { position: "left" }, "pattern:intervalFill": { position: "left" } })
+	})
+
+	it("keeps an entry already set (an intake after a later edit), and is idempotent", () => {
+		const cfg = { hidden: { partLine: true, "color:line": false } }
+		const out = entryLegendKeys(cfg) as { hidden: Record<string, boolean> }
+		expect(out.hidden["color:line"]).toBe(false)
+		expect(out.hidden["opacity:line"]).toBe(true)
+		expect(entryLegendKeys(out)).toBe(out)
+		const current = { hidden: { hue: true, "color:line": true } }
+		expect(entryLegendKeys(current)).toBe(current)
+	})
+
+	it("rekeys the legend titles and every legend font key", () => {
+		const out = entryLegendTitleKeys({
+			legendTitles: { dataLabelColor: "Labels", hue: "Fill" },
+			fontOverrides: { "legend:outlineWidth": { size: 12 }, title: { size: 20 } },
+			hiddenTitles: { "legend:rug": true },
+		}) as Record<string, Record<string, unknown>>
+		expect(out.legendTitles).toEqual({ "label:color": "Labels", hue: "Fill" })
+		expect(out.fontOverrides).toEqual({ "legend:thickness:outline": { size: 12 }, title: { size: 20 } })
+		expect(out.hiddenTitles).toEqual({ "legend:color:rug": true })
+	})
+
+	it("on an area chart, a hidden Point outline also hid its Outline color ring", () => {
+		const area = {
+			encodings: { length: { field: "v" }, connection: { field: "s" }, x: { field: "t" } },
+			legendConfig: { hidden: { partPointOutline: true } },
+		}
+		const out = entryLegendKeysInVisual(area) as { legendConfig: { hidden: Record<string, boolean> } }
+		expect(out.legendConfig.hidden).toMatchObject({ outlineHue: true, "opacity:areaPointOutline": true })
+		const scatter = { encodings: { x: { field: "t" }, y: { field: "v" } }, legendConfig: { hidden: { partPointOutline: true } } }
+		const s2 = entryLegendKeysInVisual(scatter) as { legendConfig: { hidden: Record<string, boolean> } }
+		expect(s2.legendConfig.hidden).not.toHaveProperty("outlineHue")
+	})
+
+	it("runs on every intake, so an old export loads rekeyed", () => {
+		const old = { id: "v", legendConfig: { hidden: { dataLabelColor: true } }, labelsConfig: { legendTitles: { lineWidth: "W" } } }
+		const out = structureVisualKeys(old) as typeof old
+		expect(out.legendConfig.hidden).toEqual({ "label:color": true })
+		expect(out.labelsConfig.legendTitles).toEqual({ "thickness:line": "W" })
+	})
+
+	it("is the last step of the visuals and both draft slices", () => {
+		expect(visualsMigrations).toHaveLength(VISUALS_VERSION)
+		expect(VISUALS_VERSION).toBe(21)
+		expect(legendMigrations).toHaveLength(LEGEND_VERSION)
+		expect(LEGEND_VERSION).toBe(6)
+		expect(labelsMigrations).toHaveLength(LABELS_VERSION)
+		expect(LABELS_VERSION).toBe(2)
+		expect(visualsMigrations[20]!([{ id: "v", legendConfig: { hidden: { partStem: true } } }])).toEqual([
+			{
+				id: "v",
+				legendConfig: {
+					hidden: { "color:stem": true, "opacity:stem": true, "saturation:stem": true, "brightness:stem": true },
+				},
+				labelsConfig: undefined,
+			},
+		])
 	})
 })
