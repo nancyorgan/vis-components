@@ -137,15 +137,16 @@ export const patternMenu = (ctx: PartsContext, patternMapped: boolean): PatternM
 	// points.
 	const polygonFilled = isPolygon && lineDrawn && configs.connection?.fillPolygon === true
 	// An area chart's body is what the base fill picks pattern; an unfilled
-	// area has none. Its points, while they draw, are a part of their own.
-	const areaFilled = layered && configs.connection?.fill === "area"
+	// area has none (`drawnParts().body`). Its points, while they draw, are a
+	// part of their own.
+	const parts = drawnParts(ctx)
+	const areaFilled = layered && parts.body
 	const areaPoints = layered && lineDrawn && !pointsHidden
 	// The violin / box body: listed exactly when the chart draws the
 	// computed overlay — the one gate every Violin / box item shares
 	// (`violinOverlayDrawn`, through `drawnParts`). A switch left on where
 	// nothing draws it (a bar chart, the category axis) lists nothing, and
 	// neither does an interval Box: its body is the Interval fill.
-	const parts = drawnParts(ctx)
 	const violin = parts.violin
 	// A Segment's ends drawn alone (nothing on the measure axis) take no
 	// pattern tile: the marks' own picks have nothing to fill.

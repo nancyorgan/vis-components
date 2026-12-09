@@ -21,7 +21,7 @@
  *  apart only because it reads the pattern tiles, which this module, shared
  *  with the server, must not import.) Pure: no store, no React. */
 
-import type { ChannelConfigs } from "./channelConfig"
+import { areaFilled, type ChannelConfigs } from "./channelConfig"
 import { getChartModeDef } from "./chartMode"
 import type { ChartModeDef, FieldTypeLookup } from "./chartModes/types"
 import { colorSlotsFor, type ColorSlotDef } from "./colorSlots"
@@ -168,6 +168,16 @@ export type DrawnParts = {
 	/** A connecting line: a line chart's, an area's edge, a radar polygon's
 	 *  outline. */
 	line: boolean
+	/** The body under the line: an area chart's fill (Connection → Fill
+	 *  "Area"; "Line" draws the edges alone) or a filled radar's polygon
+	 *  (`bodyDrawn`). AreaPlot fills exactly when this holds. */
+	body: boolean
+	/** The Size row sizes something: the point markers (`points`), a
+	 *  layout's circles or tiles, a flow's nodes. */
+	sized: boolean
+	/** The marks' fill takes the overall Opacity. A flow diagram's nodes and
+	 *  ribbons each read an opacity target of their own instead. */
+	fillOpacity: boolean
 	/** Stems from each mark to an axis. They run from every mark, whether
 	 *  or not its point marker is shown. */
 	stems: boolean
@@ -185,6 +195,15 @@ export type DrawnParts = {
 	 *  Box — that is the Interval fill and line. */
 	violin: boolean
 }
+
+/** A body is drawn under the line: an area chart's fill (`areaFilled`), a
+ *  filled radar's polygon (`isFilledRadar`). */
+export const bodyDrawn = (
+	modeDef: Pick<ChartModeDef, "canvas">,
+	encodings: Pick<Encodings, "connection">,
+	configs: Pick<ChannelConfigs, "connection">
+): boolean =>
+	(isLayered(modeDef) && areaFilled(configs)) || isFilledRadar(modeDef, encodings, configs)
 
 export const drawnParts = (ctx: PartsContext): DrawnParts => {
 	const { modeDef, encodings, configs, pureDensityCurve, interval } = ctx
@@ -225,6 +244,9 @@ export const drawnParts = (ctx: PartsContext): DrawnParts => {
 		segments,
 		outline: marks && !segments,
 		line,
+		body: marks && bodyDrawn(modeDef, encodings, configs),
+		sized: points || (marks && canvas.areaRole !== "mark" && canvas.areaRole !== "none"),
+		fillOpacity: canvas.flowGeometry === undefined,
 		stems:
 			marks &&
 			!endsOnly &&

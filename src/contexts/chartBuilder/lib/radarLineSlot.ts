@@ -1,15 +1,18 @@
 import type { ChannelConfigs, ColorSlotConfig, ConnectionConfig } from "./channelConfig"
 import { DEFAULT_CATEGORICAL_HUE_CONFIG } from "./channelConfig"
 import { FOLLOW_LABEL } from "./colorSlots"
+import type { ColorInherit } from "./partTargets"
 
 /** The radar Connection line's "inherit" option: an UNCONFIGURED Line color
  *  slot strokes each polygon with its own fill (the `resolveConnectionStroke`
  *  fallback), so the Vary by leads with this instead of scatter's plain
  *  single-color default. */
-export const RADAR_LINE_INHERIT = {
+export const RADAR_LINE_INHERIT: ColorInherit = {
 	label: FOLLOW_LABEL,
 	help: "Each polygon's outline takes its series' color — or the polygon's, once the polygon has a color of its own.",
-} as const
+	// The polygon's body where one is drawn, else the series' points.
+	of: ({ configs }) => (configs.connection?.fillPolygon === true ? "body" : "ownFill"),
+}
 
 /** The outline state the old radar Outline editor stored on the CONNECTION
  *  config — a single color (`strokeColor`), a separate line palette

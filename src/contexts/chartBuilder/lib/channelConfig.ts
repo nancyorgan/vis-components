@@ -1742,6 +1742,14 @@ export const DEFAULT_CONNECTION_CONFIG: ConnectionConfig = {
 	flowTargetField: null,
 }
 
+/** An area chart fills under its lines: Connection → Fill is "Area".
+ *  "Line" (the default for a chart made by hand) draws the edges and the
+ *  points alone, so it looks like a line chart. THE fill switch: AreaPlot
+ *  reads it to draw, the area body default (`areaBodyAutoFill`) to decide,
+ *  and the menus and the legend through `drawnParts().body` (markParts). */
+export const areaFilled = (configs: Pick<ChannelConfigs, "connection">): boolean =>
+	(configs.connection?.fill ?? DEFAULT_CONNECTION_CONFIG.fill) === "area"
+
 /** Per-panel axis range override. Keys are optional — omit a bound to let
  * it auto-compute from the panel's data. Applied per chart mode:
  *   - scatter: both x and y bounds shape the position scales directly.

@@ -21,6 +21,7 @@ import {
 	DEFAULT_RADIUS,
 	DEFAULT_SHAPE,
 	DEFAULT_SHAPE_CONFIG,
+	areaFilled,
 	type ChannelConfigs,
 	type StackMode,
 	type LabelPointsScope,
@@ -847,8 +848,9 @@ const buildAreas = ({
 			)
 			.join(" ")
 	}
-	const fillMode =
-		channelConfigs.connection?.fill ?? DEFAULT_CONNECTION_CONFIG.fill
+	// Fill "Line" draws the edges alone: the one switch the parts gate reads
+	// too (`drawnParts().body`), so the menus and the legend agree with this.
+	const filled = areaFilled(channelConfigs)
 	// `null` means inherit from each layer's hue color (the default).
 	// A concrete value applies uniformly to every layer's top-edge stroke.
 	const strokeOverride =
@@ -1508,7 +1510,7 @@ const buildAreas = ({
 				)
 			}
 		}
-		if (fillMode === "line") {
+		if (!filled) {
 			// "Tick" line cap: a perpendicular mark centered on each open end
 			// of the layer's edge, in the edge's stroke / thickness /
 			// highlight treatment. Once per layer (not per range segment).

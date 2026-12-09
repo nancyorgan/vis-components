@@ -248,7 +248,31 @@ export type ColorFacet = {
 	 * and "Single color" is an explicit stored choice that really renders one
 	 * color. Targets whose fall-through is just a single color must NOT set
 	 * this: there, "Single color" already describes the default. */
-	inherit?: { label: string; help?: string }
+	inherit?: ColorInherit
+}
+
+/** The part an Auto color takes its look from: a part of this chart, or
+ *  `"ownFill"` — the marks' own fill, whichever part that is here (`ownParts`
+ *  in markParts: a point's fill, a bar's, an area's body). */
+export type FollowedPart = PartId | "ownFill"
+
+/** A target's "Auto": the label the Vary-by list leads with, its help, and
+ *  WHAT it follows (`of`) — the one link the dropdown names and the legend
+ *  walks (`lib/legend/drawnModel`). `of` answers null where Auto follows a
+ *  setting rather than a part (a dot map's regions take Map → Region fill)
+ *  or, on this chart, nothing that varies (a pooled regression line). */
+export type ColorInherit = {
+	label: string
+	help?: string
+	of: (ctx: TargetContext) => FollowedPart | null
+}
+
+/** Auto on a regression line or band: its group's color, where the fits are
+ *  split by the Color variable (else the line keeps its theme color). */
+const followsGroupColor = ({ encodings, configs }: TargetContext): FollowedPart | null => {
+	const reg = configs.x?.regression
+	const hue = encodings.hue?.field ?? null
+	return reg?.perGroup && hue !== null && reg.groupField === hue ? "ownFill" : null
 }
 
 /** What the Opacity menu needs for a target. */
@@ -365,6 +389,7 @@ export const PART_TARGETS: readonly PartTarget[] = [
 			inherit: {
 				label: FOLLOW_LABEL,
 				help: "The map's region color (Map → Region fill).",
+				of: () => null,
 			},
 		},
 		opacity: { defaultLevel: 1, acceptsFieldMapping: false },
@@ -381,6 +406,7 @@ export const PART_TARGETS: readonly PartTarget[] = [
 			inherit: {
 				label: FOLLOW_LABEL,
 				help: "The points' outline color.",
+				of: () => "pointOutline",
 			},
 		},
 		opacity: { defaultLevel: 1, acceptsFieldMapping: false },
@@ -455,6 +481,7 @@ export const PART_TARGETS: readonly PartTarget[] = [
 			inherit: {
 				label: FOLLOW_LABEL,
 				help: "Each polygon takes its series' color: from the theme's fill palette while Color uses the theme's own palette, else its point color.",
+				of: () => "ownFill",
 			},
 		},
 		opacity: OPAQUE,
@@ -479,6 +506,7 @@ export const PART_TARGETS: readonly PartTarget[] = [
 			inherit: {
 				label: FOLLOW_LABEL,
 				help: "Each point takes its line's color.",
+				of: () => "line",
 			},
 		},
 		opacity: OPAQUE,
@@ -502,6 +530,7 @@ export const PART_TARGETS: readonly PartTarget[] = [
 			inherit: {
 				label: FOLLOW_LABEL,
 				help: "Matches the line color: the Line color's mapping, else its single color.",
+				of: () => "line",
 			},
 		},
 		opacity: OPAQUE,
@@ -622,6 +651,7 @@ export const PART_TARGETS: readonly PartTarget[] = [
 			inherit: {
 				label: FOLLOW_LABEL,
 				help: "Each line takes its group's color from the Color mapping.",
+				of: followsGroupColor,
 			},
 		},
 		opacity: OPAQUE,
@@ -638,6 +668,7 @@ export const PART_TARGETS: readonly PartTarget[] = [
 			inherit: {
 				label: FOLLOW_LABEL,
 				help: "Each band takes its group's color: from the theme's fill palette while Color uses the theme's own palette, else from the Color mapping.",
+				of: followsGroupColor,
 			},
 		},
 		// The band reads as a translucent wash under the line — full opacity

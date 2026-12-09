@@ -2,7 +2,7 @@ import { color as parseColor } from "d3-color"
 
 import {
 	DEFAULT_CATEGORICAL_HUE_CONFIG,
-	DEFAULT_CONNECTION_CONFIG,
+	areaFilled,
 	type ChannelConfigs,
 	type ColorSlotConfig,
 	type ColorSlotKey,
@@ -208,7 +208,7 @@ export const areaBodyAutoFill = (
 	theme: Theme
 ): string | null => {
 	if (modeDef.canvas.connectionRole !== "layer") return null
-	if ((configs.connection?.fill ?? DEFAULT_CONNECTION_CONFIG.fill) !== "area") return null
+	if (!areaFilled(configs)) return null
 	if (encodings.hue?.field) return null
 	if (norm(configs.defaultFill ?? theme.defaultFill) !== norm(theme.defaultFill)) return null
 	return analogousFillColor(configs, theme)
