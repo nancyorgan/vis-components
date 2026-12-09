@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest"
+import { stringifyJsonDangerous } from "../../../../lib/json"
 import {
 	newCircle,
 	newLineSegment,
@@ -182,6 +183,7 @@ const visual = (): Visual => {
 			],
 		},
 		captionConfig: { ...DEFAULT_CAPTION_CONFIG, text: "Source: ACME", fontSize: 20 },
+		accessibilityConfig: { description: "ACME sales fell 12% in the West." },
 		dataTableConfig: {
 			...DEFAULT_DATA_TABLE_CONFIG,
 			enabled: true,
@@ -380,6 +382,27 @@ describe("buildTemplateBody — custom text", () => {
 	it("clears the caption text, keeping its style", () => {
 		expect(body.captionConfig?.text).toBe("")
 		expect(body.captionConfig?.fontSize).toBe(20)
+	})
+
+	it("sets the accessibility description back to automatic", () => {
+		expect(body.accessibilityConfig).toEqual({ description: null })
+	})
+
+	it("blanks an empty-string description too (a deliberate override of the source)", () => {
+		const b = buildTemplateBody({
+			...visual(),
+			accessibilityConfig: { description: "" },
+		})
+		expect(b.accessibilityConfig).toEqual({ description: null })
+	})
+
+	it("leaves a chart with no accessibility config without one", () => {
+		const { accessibilityConfig: _a, ...without } = visual()
+		expect("accessibilityConfig" in buildTemplateBody(without)).toBe(false)
+	})
+
+	it("carries none of the source chart's written text anywhere in the body", () => {
+		expect(stringifyJsonDangerous(body)).not.toContain("ACME sales fell")
 	})
 })
 

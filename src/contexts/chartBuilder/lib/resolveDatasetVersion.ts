@@ -3,14 +3,19 @@ import type { Dataset, DatasetMeta, DatasetView, Field } from "./types"
 import { derivedVariablesOfVersion } from "./versionTransforms"
 import { visualVersionId, visualVersionIds } from "./visualDataVersions"
 
-/** A visual's list of the versions it holds (`Visual.dataVersionIds`, or the
- * list `visualVersionIds` resolved for it), for the resolvers below: with
- * one, the version a null / unknown pin falls back to is the LAST ENTRY of
- * that list — the rule of `lib/visualDataVersions.ts` — and the view counts
- * its position within that list. Omitted, they keep the data-set-wide
- * reading (the data set's latest; position among all its versions), which
- * is what a data preview outside any visual wants. An empty list reads as a
- * visual with no list of its own. */
+/** A visual's list of the versions it holds (`Visual.dataVersionIds`), for
+ * the resolvers below: with one, the version a null / unknown pin falls
+ * back to is the LAST ENTRY of that list — the rule of
+ * `lib/visualDataVersions.ts` — and the view counts its position within
+ * that list. A list none of whose entries the data set still has resolves
+ * NO version: a visual's data is never replaced by the data set's latest.
+ * An empty list reads as a visual with no list of its own (the unscoped
+ * versions, or nothing when there are none) — so a caller holding a list
+ * `visualVersionIds` already RESOLVED must treat an empty one as "holds
+ * nothing" itself and not ask (see `currentRawDatasetViewAtom`). Omitted,
+ * the resolvers keep the data-set-wide reading (the data set's latest;
+ * position among all its versions), which is what a data preview outside
+ * any visual wants. */
 export type VersionScope = readonly string[] | undefined
 
 /**
@@ -22,7 +27,9 @@ export type VersionScope = readonly string[] | undefined
  *                          latest version — or, given `scope`, to the
  *                          visual's last entry (and a pin outside `scope`
  *                          falls back too). Returns null if the dataset
- *                          itself is missing or has no versions.
+ *                          itself is missing or has no versions, or —
+ *                          given `scope` — when the visual holds none of
+ *                          the data set's versions.
  */
 const resolveDatasetVersion = <V extends { id: string; scoped?: boolean }>(
 	dataset: { versions: readonly V[]; latestVersionId: string } | undefined,
@@ -31,12 +38,13 @@ const resolveDatasetVersion = <V extends { id: string; scoped?: boolean }>(
 ): V | null => {
 	if (!dataset || dataset.versions.length === 0) return null
 	if (scope !== undefined) {
+		// A visual's data: its own entries or nothing. No fall-through to
+		// the data-set-wide reading below.
 		const id = visualVersionId(
 			{ dataVersionIds: scope, dataVersionId: preferredVersionId },
 			dataset
 		)
-		const found = id ? dataset.versions.find((v) => v.id === id) : undefined
-		if (found) return found
+		return (id ? dataset.versions.find((v) => v.id === id) : undefined) ?? null
 	}
 	if (preferredVersionId) {
 		const found = dataset.versions.find((v) => v.id === preferredVersionId)

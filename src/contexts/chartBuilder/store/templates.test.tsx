@@ -8,6 +8,7 @@ import { TestProvider, type TestStore } from "../../../testSupport/TestProvider"
 import type { Dataset, Visual } from "../lib/types"
 
 import {
+	currentAccessibilityConfigAtom,
 	currentChannelConfigsAtom,
 	currentDatasetIdAtom,
 	currentEncodingsAtom,
@@ -262,6 +263,29 @@ describe("applyTemplateToDraft + bindDatasetToDraft", () => {
 		expect(store.get(currentEncodingsAtom).x.field).toBe("Sales")
 		expect(store.get(currentLabelsAtom).title).toBe("Title")
 		expect(store.get(templatePendingAtom)).toBe(true)
+	})
+
+	it("leaves the description automatic, even from a template saved before that rule", async () => {
+		const m = mount()
+		await seedVisual(m)
+		const templateId = await saveNewTemplate(m)
+		// Templates made now carry no written description; an older one may.
+		act(() => {
+			m.store.set(visualsAtom, (prev) =>
+				prev.map((v) =>
+					v.id === templateId
+						? { ...v, accessibilityConfig: { description: "ACME sales fell 12% in the West." } }
+						: v
+				)
+			)
+		})
+		await act(async () => {
+			await m.hooks.current.reset()
+		})
+		act(() => {
+			m.hooks.current.apply(templateId)
+		})
+		expect(m.store.get(currentAccessibilityConfigAtom).description).toBeNull()
 	})
 
 	it("useApplyTemplate refuses an id that isn't a template", async () => {

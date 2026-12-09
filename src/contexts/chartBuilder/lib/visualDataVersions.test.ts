@@ -2,8 +2,10 @@ import { describe, expect, it } from "vitest"
 
 import {
 	addVisualVersionIds,
+	newVisualStartVersionId,
 	remapVisualVersionIds,
 	removeVisualVersionId,
+	visualHoldsNoData,
 	visualVersionId,
 	visualVersionIds,
 	withVisualVersionSelection,
@@ -35,22 +37,49 @@ describe("visualVersionIds", () => {
 		).toEqual(["v3", "v1"])
 	})
 
-	it("falls back to the unscoped versions when none of the list survives", () => {
-		expect(visualVersionIds({ dataVersionIds: ["gone"] }, dataset())).toEqual([
-			"v1",
-			"v2",
-		])
+	const allScoped = (): DatasetVersionsRef => ({
+		versions: [
+			{ id: "v3", scoped: true },
+			{ id: "v4", scoped: true },
+		],
+		latestVersionId: "v4",
 	})
 
-	it("falls back to the latest version when no unscoped version survives", () => {
-		const allScoped: DatasetVersionsRef = {
-			versions: [
-				{ id: "v3", scoped: true },
-				{ id: "v4", scoped: true },
-			],
-			latestVersionId: "v3",
-		}
-		expect(visualVersionIds({}, allScoped)).toEqual(["v3"])
+	it("is empty when none of the visual's own list survives: no unscoped or latest stand-in", () => {
+		expect(visualVersionIds({ dataVersionIds: ["gone"] }, dataset())).toEqual([])
+		expect(visualVersionIds({ dataVersionIds: ["gone"] }, allScoped())).toEqual([])
+		expect(
+			visualVersionId({ dataVersionIds: ["gone"], dataVersionId: "v4" }, dataset())
+		).toBeUndefined()
+	})
+
+	it("is empty with no list when every version is another visual's (scoped): never the latest", () => {
+		expect(visualVersionIds({}, allScoped())).toEqual([])
+		expect(visualVersionId({}, allScoped())).toBeUndefined()
+		expect(visualVersionId({ dataVersionId: "v4" }, allScoped())).toBeUndefined()
+	})
+
+	it("says a visual holds no data only when its data set has versions it holds none of", () => {
+		expect(visualHoldsNoData({ dataVersionIds: ["gone"] }, dataset())).toBe(true)
+		expect(visualHoldsNoData({}, allScoped())).toBe(true)
+		expect(visualHoldsNoData({}, dataset())).toBe(false)
+		expect(visualHoldsNoData({ dataVersionIds: ["gone", "v3"] }, dataset())).toBe(false)
+		// A missing or empty data set is the data set's own missing state.
+		expect(visualHoldsNoData({ dataVersionIds: ["v1"] }, undefined)).toBe(false)
+		expect(visualHoldsNoData({}, { versions: [], latestVersionId: "" })).toBe(false)
+	})
+
+	it("starts a brand-new visual on the last unscoped version, else the data set's latest", () => {
+		expect(newVisualStartVersionId(dataset())).toBe("v2")
+		expect(newVisualStartVersionId(allScoped())).toBe("v4")
+		expect(newVisualStartVersionId({ versions: [], latestVersionId: "" })).toBeUndefined()
+	})
+
+	it("lets a visual that holds nothing take a version back onto its list", () => {
+		expect(addVisualVersionIds({ dataVersionIds: ["gone"] }, dataset(), ["v3"], "last")).toEqual({
+			dataVersionIds: ["v3"],
+			dataVersionId: null,
+		})
 	})
 
 	it("is empty for a missing data set or one without versions", () => {
@@ -197,14 +226,26 @@ describe("remapVisualVersionIds", () => {
 		expect(remapVisualVersionIds(legacy, map)).toBe(legacy)
 	})
 
-	it("drops ids not kept, a pick off the list, and a list left empty", () => {
+	it("drops ids not kept and a pick off the list", () => {
 		const keep = (id: string) => id !== "b2"
 		expect(
 			remapVisualVersionIds({ id: "x", dataVersionIds: ["a1", "a2"], dataVersionId: "a2" }, map, keep)
 		).toEqual({ id: "x", dataVersionIds: ["b1"] })
-		expect(
-			remapVisualVersionIds({ id: "x", dataVersionIds: ["a2"], dataVersionId: "a2" }, map, keep)
-		).toEqual({ id: "x" })
+	})
+
+	it("keeps a list none of whose ids survive, so the visual holds nothing rather than the unscoped versions", () => {
+		const keep = (id: string) => id !== "b2"
+		const remapped = remapVisualVersionIds(
+			{ id: "x", dataVersionIds: ["a2"], dataVersionId: "a2" },
+			map,
+			keep
+		)
+		expect(remapped).toEqual({ id: "x", dataVersionIds: ["b2"] })
+		// On a data set whose only version is unscoped, "no list" would draw
+		// it; the kept list draws nothing.
+		const onlyUnscoped = { versions: [{ id: "b1" }], latestVersionId: "b1" }
+		expect(visualHoldsNoData(remapped, onlyUnscoped)).toBe(true)
+		expect(visualVersionId(remapped, onlyUnscoped)).toBeUndefined()
 	})
 
 	it("keeps a legacy visual's pick when it is kept", () => {

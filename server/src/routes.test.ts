@@ -4,6 +4,7 @@ import {
 	mkdtempSync,
 	readFileSync,
 	readdirSync,
+	rmSync,
 	writeFileSync,
 } from "node:fs"
 import { constants as bufferConstants } from "node:buffer"
@@ -16,8 +17,9 @@ import {
 import type { AddressInfo } from "node:net"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { randomBytes } from "node:crypto"
 import { gzipSync } from "node:zlib"
-import { afterAll, beforeAll, describe, expect, it } from "vitest"
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
 import { openDb } from "./db.js"
 import { PAYLOAD_MARKER } from "./embedFiles.js"
 import {
@@ -66,6 +68,30 @@ beforeAll(async () => {
 afterAll(() => {
 	server.close()
 })
+
+const rawFetch = globalThis.fetch
+
+/** `fetch` for the tests that are not about conditional saves: a write to a
+ *  STORED data set must name the body it was made from (If-Match), so this
+ *  reads the data set's tag first and sends it, as a client that had just
+ *  read the data set would. Requests that carry their own If-Match, and
+ *  everything that is not a data set write, go out untouched. The
+ *  conditional rules themselves are tested with `rawFetch`. */
+const fetch = async (input: string, init?: RequestInit): Promise<Response> => {
+	const method = init?.method ?? "GET"
+	const id = /\/api\/datasets\/([^/?]+)/.exec(input)?.[1]
+	const headers = (init?.headers ?? {}) as Record<string, string>
+	if (id === undefined || (method !== "PUT" && method !== "DELETE") || "if-match" in headers) {
+		return rawFetch(input, init)
+	}
+	const held = await rawFetch(`${base}/api/datasets/${id}`)
+	await held.arrayBuffer()
+	const tag = held.headers.get("etag")
+	return rawFetch(input, {
+		...init,
+		headers: { ...headers, ...(held.status === 200 && tag ? { "if-match": tag } : {}) },
+	})
+}
 
 /** A PUT whose headers declare `length` body bytes, of which one goes out:
  *  how to see the answer to a request refused before its body is read
@@ -647,21 +673,20 @@ describe("per-version dataset bodies", () => {
 		expect(second.status).toBe(304)
 	})
 
-	it("deletes one version without disturbing its siblings", async () => {
+	it("a version delete is accepted without touching any version's rows", async () => {
 		await putDataset("ds-del", { id: "ds-del", versions: [] })
 		await putVersion("ds-del", "dv-1", { id: "dv-1", rows: rows(1) })
 		await putVersion("ds-del", "dv-2", { id: "dv-2", rows: rows(1) })
 
-		const gone = await fetch(`${base}/api/datasets/ds-del/versions/dv-1`, {
+		const accepted = await fetch(`${base}/api/datasets/ds-del/versions/dv-1`, {
 			method: "DELETE",
+			headers: { "x-vis-save": "0123456789abcdef0123456789abcdef" },
 		})
-		expect(gone.status).toBe(204)
-		expect(
-			(await fetch(`${base}/api/datasets/ds-del/versions/dv-1`)).status
-		).toBe(404)
-		expect(
-			(await fetch(`${base}/api/datasets/ds-del/versions/dv-2`)).status
-		).toBe(200)
+		expect(accepted.status).toBe(204)
+		// The rows go with the metadata that no longer lists them (below).
+		for (const v of ["dv-1", "dv-2"]) {
+			expect((await fetch(`${base}/api/datasets/ds-del/versions/${v}`)).status).toBe(200)
+		}
 	})
 
 	it("takes every version body with the dataset when it is deleted", async () => {
@@ -1893,31 +1918,70 @@ describe("conditional data set saves", () => {
 		id,
 		versions: versionIds.map(version),
 	})
+	const ifMatchOf = (tag: string | undefined): Record<string, string> =>
+		tag === undefined ? {} : { "if-match": tag }
 
 	const putBody = (id: string, versionIds: string[], ifMatch?: string) =>
-		fetch(`${base}/api/datasets/${id}`, {
+		rawFetch(`${base}/api/datasets/${id}`, {
+			method: "PUT",
+			headers: { ...json, "x-vis-versions-managed": "1", ...ifMatchOf(ifMatch) },
+			body: JSON.stringify(body(id, versionIds)),
+		})
+	/** A save's id, as a client mints one per save. */
+	const newSave = () => randomBytes(16).toString("hex")
+	/** A body PUT that names its save and how many versions that save's
+	 *  version DELETEs asked to remove. */
+	const putBodyAsking = (
+		id: string,
+		versionIds: string[],
+		ifMatch: string,
+		saveId: string,
+		count: number
+	) =>
+		rawFetch(`${base}/api/datasets/${id}`, {
 			method: "PUT",
 			headers: {
 				...json,
 				"x-vis-versions-managed": "1",
-				...(ifMatch === undefined ? {} : { "if-match": ifMatch }),
+				"if-match": ifMatch,
+				"x-vis-save": saveId,
+				"x-vis-removal-count": String(count),
 			},
 			body: JSON.stringify(body(id, versionIds)),
 		})
-	const putVersion = (id: string, versionId: string) =>
-		fetch(`${base}/api/datasets/${id}/versions/${versionId}`, {
+	const putVersion = (id: string, versionId: string, ifMatch?: string) =>
+		rawFetch(`${base}/api/datasets/${id}/versions/${versionId}`, {
 			method: "PUT",
-			headers: json,
+			headers: { ...json, ...ifMatchOf(ifMatch) },
 			body: JSON.stringify(version(versionId)),
 		})
-	const putMeta = (id: string, versionIds: string[], ifMatch?: string) =>
-		fetch(`${base}/api/datasets/${id}/meta`, {
+	/** A version DELETE of save `saveId` (by default a save of its own). */
+	const deleteVersion = (id: string, versionId: string, ifMatch?: string, saveId = newSave()) =>
+		rawFetch(`${base}/api/datasets/${id}/versions/${versionId}`, {
+			method: "DELETE",
+			headers: { ...ifMatchOf(ifMatch), "x-vis-save": saveId },
+		})
+	const deleteDataset = (id: string, ifMatch?: string) =>
+		rawFetch(`${base}/api/datasets/${id}`, { method: "DELETE", headers: ifMatchOf(ifMatch) })
+	const putMeta = (
+		id: string,
+		versionIds: string[],
+		ifMatch?: string,
+		scoped: string[] = []
+	) =>
+		rawFetch(`${base}/api/datasets/${id}/meta`, {
 			method: "PUT",
-			headers: { ...json, ...(ifMatch === undefined ? {} : { "if-match": ifMatch }) },
-			body: JSON.stringify({ id, versions: versionIds.map((v) => ({ id: v })) }),
+			headers: { ...json, ...ifMatchOf(ifMatch) },
+			body: JSON.stringify({
+				id,
+				versions: versionIds.map((v) => ({
+					id: v,
+					...(scoped.includes(v) ? { scoped: true } : {}),
+				})),
+			}),
 		})
 	const read = async (id: string) => {
-		const res = await fetch(`${base}/api/datasets/${id}`)
+		const res = await rawFetch(`${base}/api/datasets/${id}`)
 		return {
 			tag: res.headers.get("etag") ?? "",
 			versionIds: ((await res.json()) as { versions: { id: string }[] }).versions.map(
@@ -1925,23 +1989,35 @@ describe("conditional data set saves", () => {
 			),
 		}
 	}
-	/** A whole save as the client issues it: body, version rows, meta last. */
-	const save = async (id: string, versionIds: string[], ifMatch?: string) => {
+	/** A whole save as the client issues it: body, version rows, meta last,
+	 *  the last two under the tag the body write answered with. */
+	const save = async (
+		id: string,
+		versionIds: string[],
+		ifMatch?: string,
+		scoped: string[] = []
+	) => {
 		const put = await putBody(id, versionIds, ifMatch)
 		if (put.status !== 204) return put.status
 		const tag = put.headers.get("etag") ?? undefined
-		for (const v of versionIds) await putVersion(id, v)
-		return (await putMeta(id, versionIds, tag)).status
+		for (const v of versionIds) await putVersion(id, v, tag)
+		return (await putMeta(id, versionIds, tag, scoped)).status
 	}
 	const storedVersion = async (id: string, versionId: string) =>
-		(await fetch(`${base}/api/datasets/${id}/versions/${versionId}`)).status
+		(await rawFetch(`${base}/api/datasets/${id}/versions/${versionId}`)).status
 	const listedVersions = async (id: string) => {
-		const index = (await (await fetch(`${base}/api/datasets?view=index`)).json()) as Record<
+		const index = (await (await rawFetch(`${base}/api/datasets?view=index`)).json()) as Record<
 			string,
 			{ versions: { id: string }[] } | null
 		>
 		return index[id]?.versions.map((v) => v.id) ?? null
 	}
+	const putVisual = (id: string, visual: Record<string, unknown>) =>
+		rawFetch(`${base}/api/visuals/${id}`, {
+			method: "PUT",
+			headers: json,
+			body: JSON.stringify({ id, name: id, ...visual }),
+		})
 
 	it("answers a body PUT with the tag a read of that body carries", async () => {
 		const put = await putBody("ds-tag", ["v1"])
@@ -1952,8 +2028,10 @@ describe("conditional data set saves", () => {
 
 	it("gives every body write its own tag, even an identical one", async () => {
 		const tags = new Set<string>()
+		let tag: string | undefined
 		for (let i = 0; i < 5; i++) {
-			tags.add((await putBody("ds-distinct", ["v1"])).headers.get("etag") ?? "")
+			tag = (await putBody("ds-distinct", ["v1"], tag)).headers.get("etag") ?? ""
+			tags.add(tag)
 		}
 		expect(tags.size).toBe(5)
 	})
@@ -1994,24 +2072,25 @@ describe("conditional data set saves", () => {
 		expect([...statuses].sort()).toEqual([204, 412])
 	})
 
-	it("refuses metadata derived from a body that has since been replaced", async () => {
-		// A's body lands, then B's lands over it before A's meta goes out.
+	it("refuses metadata and version rows derived from a body that has since been replaced", async () => {
+		// A's body lands, then B's lands over it before A's follow-ups go out.
 		const first = await putBody("ds-latemeta", ["v1", "vA"])
 		const tagA = first.headers.get("etag") ?? ""
-		await putVersion("ds-latemeta", "v1")
-		await putVersion("ds-latemeta", "vA")
+		await putVersion("ds-latemeta", "v1", tagA)
 		expect(await save("ds-latemeta", ["v1", "vA", "vB"], tagA)).toBe(204)
 
 		// A's meta lists only what A knew. It must not land, or the purge
-		// would delete vB's rows.
+		// would delete vB's rows. Neither may A's late version rows or delete.
 		expect((await putMeta("ds-latemeta", ["v1", "vA"], tagA)).status).toBe(412)
+		expect((await putVersion("ds-latemeta", "vA", tagA)).status).toBe(412)
+		expect((await deleteVersion("ds-latemeta", "vB", tagA)).status).toBe(412)
 		expect(await listedVersions("ds-latemeta")).toEqual(["v1", "vA", "vB"])
 		expect(await storedVersion("ds-latemeta", "vB")).toBe(200)
 	})
 
 	it("refuses a conditional save of a data set that is not stored", async () => {
 		expect((await putBody("ds-absent", ["v1"], '"nothing"')).status).toBe(412)
-		expect((await fetch(`${base}/api/datasets/ds-absent`)).status).toBe(404)
+		expect((await rawFetch(`${base}/api/datasets/ds-absent`)).status).toBe(404)
 		expect((await putMeta("ds-absent", ["v1"], '"nothing"')).status).toBe(412)
 	})
 
@@ -2023,11 +2102,707 @@ describe("conditional data set saves", () => {
 		expect((await putBody("ds-strong", ["v1", "v2"], `"other", ${tag}`)).status).toBe(204)
 	})
 
-	it("keeps saves without If-Match last-write-wins", async () => {
-		expect(await save("ds-plain", ["v1"])).toBe(204)
+	it("refuses every write to a stored data set that names no copy, writing nothing", async () => {
 		expect(await save("ds-plain", ["v1", "v2"])).toBe(204)
-		expect(await save("ds-plain", ["v2"])).toBe(204)
-		expect((await read("ds-plain")).versionIds).toEqual(["v2"])
-		expect(await storedVersion("ds-plain", "v1")).toBe(404)
+		const before = await read("ds-plain")
+
+		expect((await putBody("ds-plain", ["v2"])).status).toBe(428)
+		expect((await putMeta("ds-plain", ["v2"])).status).toBe(428)
+		expect((await putVersion("ds-plain", "v3")).status).toBe(428)
+		expect((await deleteVersion("ds-plain", "v1")).status).toBe(428)
+		expect((await deleteDataset("ds-plain")).status).toBe(428)
+
+		expect(await read("ds-plain")).toEqual(before)
+		expect(await listedVersions("ds-plain")).toEqual(["v1", "v2"])
+		expect(await storedVersion("ds-plain", "v1")).toBe(200)
+		expect(await storedVersion("ds-plain", "v3")).toBe(404)
+	})
+
+	it("a write for a data set that is not stored creates nothing but the body", async () => {
+		// Trailing a delete: neither may bring anything back.
+		expect((await putVersion("ds-never", "v1")).status).toBe(204)
+		expect((await putMeta("ds-never", ["v1"])).status).toBe(204)
+		expect(await storedVersion("ds-never", "v1")).toBe(404)
+		expect(await listedVersions("ds-never")).toBeNull()
+		expect((await deleteDataset("ds-never")).status).toBe(204)
+	})
+
+	it("lists every stored body's tag, the one a read carries, without its rows", async () => {
+		const tagsView = async () =>
+			(await (await rawFetch(`${base}/api/dataset-tags`)).json()) as Record<string, string>
+		await putBody("ds-tags-a", ["v1"])
+		await putBody("ds-tags-b", ["v1", "v2"])
+		const listed = await tagsView()
+		expect(listed["ds-tags-a"]).toBe((await read("ds-tags-a")).tag)
+		expect(listed["ds-tags-b"]).toBe((await read("ds-tags-b")).tag)
+		// Tags only: no rows, no metadata.
+		expect(typeof listed["ds-tags-a"]).toBe("string")
+
+		// A body write moves it; a delete drops the entry.
+		const before = listed["ds-tags-a"]
+		await putBody("ds-tags-a", ["v1", "v2"], before)
+		expect((await tagsView())["ds-tags-a"]).not.toBe(before)
+		expect((await tagsView())["ds-tags-a"]).toBe((await read("ds-tags-a")).tag)
+		await deleteDataset("ds-tags-b", listed["ds-tags-b"])
+		expect("ds-tags-b" in (await tagsView())).toBe(false)
+		// What a delete naming the listed tag needs: it lands.
+		const now = (await tagsView())["ds-tags-a"]
+		expect((await deleteDataset("ds-tags-a", now)).status).toBe(204)
+		// Its own path: only GET, nothing under it.
+		expect((await rawFetch(`${base}/api/dataset-tags`, { method: "PUT", body: "{}" })).status).toBe(405)
+		expect((await rawFetch(`${base}/api/dataset-tags/ds-tags-a`)).status).toBe(404)
+	})
+
+	it("says whether a stored body's metadata is stored with it", async () => {
+		const metaOf = async (id: string) =>
+			(await rawFetch(`${base}/api/datasets/${id}`)).headers.get("x-vis-dataset-meta")
+		const put = await putBody("ds-meta-flag", ["v1"])
+		const tag = put.headers.get("etag") ?? ""
+		// A save cut off after its body, or one whose last step is on its way.
+		expect(await metaOf("ds-meta-flag")).toBe("missing")
+		expect((await putMeta("ds-meta-flag", ["v1"], tag)).status).toBe(204)
+		expect(await metaOf("ds-meta-flag")).toBe("stored")
+		// A conditional read that finds the body unchanged says so too.
+		const unchanged = await rawFetch(`${base}/api/datasets/ds-meta-flag`, {
+			headers: { "if-none-match": tag },
+		})
+		expect(unchanged.status).toBe(304)
+		expect(unchanged.headers.get("x-vis-dataset-meta")).toBe("stored")
+	})
+
+	it("refuses metadata that lists a version twice", async () => {
+		const put = await putBody("ds-twice", ["v1"])
+		const tag = put.headers.get("etag") ?? ""
+		expect((await putMeta("ds-twice", ["v1", "mine", "theirs", "mine"], tag)).status).toBe(400)
+		expect((await putMeta("ds-twice", ["v1"], tag)).status).toBe(204)
+	})
+
+	describe("the server decides what can be deleted", () => {
+		/** Data set `id` with versions v1 (shared) and own (scoped to one chart). */
+		const stored = async (id: string) => {
+			expect(await save(id, ["v1", "own", "spare"], undefined, ["own", "spare"])).toBe(204)
+			return (await read(id)).tag
+		}
+
+		it("keeps a version on a chart's own list", async () => {
+			const tag = await stored("ds-held-list")
+			await putVisual("vs-held-list", {
+				datasetId: "ds-held-list",
+				dataVersionIds: ["v1", "own"],
+			})
+			const refused = await deleteVersion("ds-held-list", "own", tag)
+			expect(refused.status).toBe(423)
+			// It names the version it kept: the client takes back that removal
+			// and no other change the same save carried.
+			expect(await refused.json()).toEqual({
+				error: expect.any(String),
+				versionIds: ["own"],
+			})
+			expect(await storedVersion("ds-held-list", "own")).toBe(200)
+			// A version nothing holds is accepted for removal; its rows go
+			// with the metadata that no longer lists it.
+			expect((await deleteVersion("ds-held-list", "spare", tag)).status).toBe(204)
+			expect(await save("ds-held-list", ["v1", "own"], tag, ["own"])).toBe(204)
+			expect(await storedVersion("ds-held-list", "spare")).toBe(404)
+		})
+
+		it("a version delete removes nothing by itself; the metadata that leaves it out does", async () => {
+			const tag = await stored("ds-intent-happy")
+			expect((await deleteVersion("ds-intent-happy", "spare", tag)).status).toBe(204)
+			expect(await storedVersion("ds-intent-happy", "spare")).toBe(200)
+			expect((await read("ds-intent-happy")).versionIds).toEqual(["v1", "own", "spare"])
+			const put = await putBody("ds-intent-happy", ["v1", "own"], tag)
+			expect(put.status).toBe(204)
+			expect(await storedVersion("ds-intent-happy", "spare")).toBe(200)
+			const next = put.headers.get("etag") ?? ""
+			expect((await putMeta("ds-intent-happy", ["v1", "own"], next, ["own"])).status).toBe(204)
+			expect(await storedVersion("ds-intent-happy", "spare")).toBe(404)
+			expect(await listedVersions("ds-intent-happy")).toEqual(["v1", "own"])
+		})
+
+		it("refuses the body that drops a version a chart took up after its delete was accepted", async () => {
+			const tag = await stored("ds-intent-race")
+			// A asks to remove `spare`; nothing holds it, so the server accepts
+			// it under A's save.
+			const save1 = newSave()
+			const accepted = await deleteVersion("ds-intent-race", "spare", tag, save1)
+			expect(accepted.status).toBe(204)
+			// B saves a chart on `spare` before A's body arrives.
+			await putVisual("vs-intent-race", { datasetId: "ds-intent-race", dataVersionIds: ["spare"] })
+			const put = await putBodyAsking("ds-intent-race", ["v1", "own"], tag, save1, 1)
+			expect(put.status).toBe(423)
+			expect(await put.json()).toEqual({ error: expect.any(String), versionIds: ["spare"] })
+			// Nothing was written or removed, and nothing else changed: the
+			// tag stays, so no one else's save is refused for this one.
+			const after = await read("ds-intent-race")
+			expect(after).toEqual({ tag, versionIds: ["v1", "own", "spare"] })
+			expect(await listedVersions("ds-intent-race")).toEqual(["v1", "own", "spare"])
+			expect(await storedVersion("ds-intent-race", "spare")).toBe(200)
+			const chart = (await (await rawFetch(`${base}/api/visuals/vs-intent-race`)).json()) as {
+				dataVersionIds: string[]
+			}
+			expect(chart.dataVersionIds).toEqual(["spare"])
+			// The removal was used up: the same body naming that save again is
+			// refused, since the server can no longer check it.
+			expect((await putBodyAsking("ds-intent-race", ["v1", "own"], tag, save1, 1)).status).toBe(412)
+			// Asked again, the removal is refused at its delete.
+			expect((await deleteVersion("ds-intent-race", "spare", tag)).status).toBe(423)
+			// Made again without the removal, it lands.
+			expect(await save("ds-intent-race", ["v1", "own", "spare", "new"], tag, ["own", "spare"])).toBe(204)
+		})
+
+		it("another client's body at that tag is checked against no removal but its own", async () => {
+			const tag = await stored("ds-intent-other")
+			// A asks to remove `spare`; a chart takes it up; then B, who read
+			// the same copy and removes nothing, sends its body first. B's
+			// save asked for no removal, so it lands.
+			const saveA = newSave()
+			const accepted = await deleteVersion("ds-intent-other", "spare", tag, saveA)
+			expect(accepted.status).toBe(204)
+			await putVisual("vs-intent-other", { datasetId: "ds-intent-other", dataVersionIds: ["spare"] })
+			expect(
+				await save("ds-intent-other", ["v1", "own", "spare", "vB"], tag, ["own", "spare"])
+			).toBe(204)
+			// A's body, which drops `spare`, names a body no longer stored.
+			expect((await putBodyAsking("ds-intent-other", ["v1", "own"], tag, saveA, 1)).status).toBe(412)
+			// A reads again; its removal, made again, is refused at its delete.
+			const latest = await read("ds-intent-other")
+			expect(latest.versionIds).toEqual(["v1", "own", "spare", "vB"])
+			expect((await deleteVersion("ds-intent-other", "spare", latest.tag)).status).toBe(423)
+			expect(await storedVersion("ds-intent-other", "spare")).toBe(200)
+		})
+
+		it("a removal is presented by the save that asked for it, once, for this data set only", async () => {
+			const tag = await stored("ds-intent-token")
+			const other = await stored("ds-intent-token-2")
+			const saveA = newSave()
+			expect((await deleteVersion("ds-intent-token", "spare", tag, saveA)).status).toBe(204)
+			// Another data set's body naming that save: not a removal of that
+			// data set, so it cannot be checked there; refused, nothing written.
+			expect((await putBodyAsking("ds-intent-token-2", ["v1", "own"], other, saveA, 1)).status).toBe(
+				412
+			)
+			expect((await read("ds-intent-token-2")).tag).toBe(other)
+			// A made-up one: the same.
+			expect((await putBodyAsking("ds-intent-token", ["v1", "own"], tag, newSave(), 1)).status).toBe(
+				412
+			)
+			expect((await read("ds-intent-token")).versionIds).toEqual(["v1", "own", "spare"])
+			// One that counts more removals than the save asked for (some
+			// lapsed, or a restart lost them): the same.
+			const saveB = newSave()
+			expect((await deleteVersion("ds-intent-token", "spare", tag, saveB)).status).toBe(204)
+			expect((await putBodyAsking("ds-intent-token", ["v1"], tag, saveB, 2)).status).toBe(412)
+			expect((await read("ds-intent-token")).versionIds).toEqual(["v1", "own", "spare"])
+			// A save id used for another data set's removal: refused at once.
+			const saveC = newSave()
+			expect((await deleteVersion("ds-intent-token", "spare", tag, saveC)).status).toBe(204)
+			expect((await deleteVersion("ds-intent-token-2", "spare", other, saveC)).status).toBe(400)
+			// And a removal that names no save at all.
+			expect(
+				(
+					await rawFetch(`${base}/api/datasets/ds-intent-token/versions/spare`, {
+						method: "DELETE",
+						headers: { "if-match": tag },
+					})
+				).status
+			).toBe(400)
+		})
+
+		it("one save's removals, however many, are named by its one save id", { timeout: 30_000 }, async () => {
+			const versionIds = Array.from({ length: 120 }, (_, i) => `many-${i}`)
+			expect(await save("ds-intent-many", ["v1", ...versionIds])).toBe(204)
+			const { tag } = await read("ds-intent-many")
+			const saveId = newSave()
+			for (const versionId of versionIds) {
+				expect((await deleteVersion("ds-intent-many", versionId, tag, saveId)).status).toBe(204)
+			}
+			// A proxy's retry of one of them is the same removal.
+			expect((await deleteVersion("ds-intent-many", "many-0", tag, saveId)).status).toBe(204)
+			const put = await putBodyAsking("ds-intent-many", ["v1"], tag, saveId, versionIds.length)
+			expect(put.status).toBe(204)
+			const next = put.headers.get("etag") ?? ""
+			expect((await putMeta("ds-intent-many", ["v1"], next)).status).toBe(204)
+			expect(await listedVersions("ds-intent-many")).toEqual(["v1"])
+			expect(await storedVersion("ds-intent-many", "many-119")).toBe(404)
+		})
+
+		it("a removal whose body never comes refuses no one else's body", async () => {
+			const tag = await stored("ds-intent-orphan")
+			// A asks to remove `spare`, then never sends its body (the tab
+			// closed, or the body was refused for its size).
+			expect((await deleteVersion("ds-intent-orphan", "spare", tag)).status).toBe(204)
+			await putVisual("vs-intent-orphan", { datasetId: "ds-intent-orphan", dataVersionIds: ["spare"] })
+			// B read the same copy and removes nothing: its save is not A's
+			// removal, and lands.
+			expect(
+				await save("ds-intent-orphan", ["v1", "own", "spare", "vB"], tag, ["own", "spare"])
+			).toBe(204)
+			expect((await read("ds-intent-orphan")).versionIds).toEqual(["v1", "own", "spare", "vB"])
+			expect(await storedVersion("ds-intent-orphan", "spare")).toBe(200)
+		})
+
+		it("a body refused for its own removal leaves the tag, so a save whose body already landed finishes", async () => {
+			const tag = await stored("ds-intent-finish")
+			// A's body lands; its rows and metadata are still on their way.
+			const a = await putBody("ds-intent-finish", ["v1", "own", "spare", "vA"], tag)
+			expect(a.status).toBe(204)
+			const tagA = a.headers.get("etag") ?? ""
+			// B read A's body, asks to remove `spare`, and a chart takes it up
+			// before B's body arrives: B's body is refused.
+			const saveB = newSave()
+			const accepted = await deleteVersion("ds-intent-finish", "spare", tagA, saveB)
+			expect(accepted.status).toBe(204)
+			await putVisual("vs-intent-finish", { datasetId: "ds-intent-finish", dataVersionIds: ["spare"] })
+			const b = await putBodyAsking("ds-intent-finish", ["v1", "own", "vA"], tagA, saveB, 1)
+			expect(b.status).toBe(423)
+			// Nothing of B's was written, and the stored body is still A's, at
+			// A's tag: A's rows and metadata land.
+			expect((await read("ds-intent-finish")).tag).toBe(tagA)
+			expect((await putVersion("ds-intent-finish", "vA", tagA)).status).toBe(204)
+			expect(
+				(await putMeta("ds-intent-finish", ["v1", "own", "spare", "vA"], tagA, ["own", "spare"])).status
+			).toBe(204)
+			expect(await listedVersions("ds-intent-finish")).toEqual(["v1", "own", "spare", "vA"])
+		})
+
+		it("a mixed removal refused in part leaves every version's rows stored", async () => {
+			const tag = await stored("ds-intent-mixed")
+			await putVisual("vs-intent-mixed", { datasetId: "ds-intent-mixed", dataVersionIds: ["own"] })
+			// One save removes `spare` (unused) and `own` (held): the client
+			// sends both deletes, one is refused, and it stops.
+			expect((await deleteVersion("ds-intent-mixed", "spare", tag)).status).toBe(204)
+			expect((await deleteVersion("ds-intent-mixed", "own", tag)).status).toBe(423)
+			for (const v of ["v1", "own", "spare"]) {
+				expect(await storedVersion("ds-intent-mixed", v)).toBe(200)
+			}
+			expect(await read("ds-intent-mixed")).toEqual({ tag, versionIds: ["v1", "own", "spare"] })
+			// Made again without the refused removal, the unused one goes.
+			expect((await deleteVersion("ds-intent-mixed", "spare", tag)).status).toBe(204)
+			expect(await save("ds-intent-mixed", ["v1", "own"], tag, ["own"])).toBe(204)
+			expect(await storedVersion("ds-intent-mixed", "spare")).toBe(404)
+			expect(await storedVersion("ds-intent-mixed", "own")).toBe(200)
+		})
+
+		it("an accepted delete is checked only against the body it was made at", async () => {
+			const tag = await stored("ds-intent-stale")
+			expect((await deleteVersion("ds-intent-stale", "spare", tag)).status).toBe(204)
+			// Another save lands first (it keeps `spare`), moving the tag.
+			expect(await save("ds-intent-stale", ["v1", "own", "spare", "more"], tag, ["own", "spare"])).toBe(204)
+			const { tag: now } = await read("ds-intent-stale")
+			await putVisual("vs-intent-stale", { datasetId: "ds-intent-stale", dataVersionIds: ["spare"] })
+			// A body at the new tag that keeps `spare` is not refused for the
+			// old tag's delete.
+			expect((await putBody("ds-intent-stale", ["v1", "own", "spare", "more", "x"], now)).status).toBe(
+				204
+			)
+		})
+
+		it("keeps a version a chart attached after the deleting tab loaded", async () => {
+			const tag = await stored("ds-held-late")
+			// The deleting tab saw no chart on `spare`. Another person then adds
+			// it to their chart, which writes only the chart: the data set's
+			// tag does not move.
+			await putVisual("vs-held-late", { datasetId: "ds-held-late", dataVersionIds: ["spare"] })
+			expect((await read("ds-held-late")).tag).toBe(tag)
+			expect((await deleteVersion("ds-held-late", "spare", tag)).status).toBe(423)
+			expect(await storedVersion("ds-held-late", "spare")).toBe(200)
+		})
+
+		it("a chart with no list holds the versions that are not scoped", async () => {
+			const tag = await stored("ds-held-legacy")
+			await putVisual("vs-held-legacy", { datasetId: "ds-held-legacy" })
+			expect((await deleteVersion("ds-held-legacy", "v1", tag)).status).toBe(423)
+			expect((await deleteVersion("ds-held-legacy", "own", tag)).status).toBe(204)
+		})
+
+		it("a version removed through its save loses its rows, though a chart with no list is on the data set", async () => {
+			// v1 unscoped (a chart with no list holds it), v2 scoped (only a
+			// chart that lists it does), and a chart with no list.
+			expect(await save("ds-unlisted-purge", ["v1", "v2"], undefined, ["v2"])).toBe(204)
+			const { tag } = await read("ds-unlisted-purge")
+			await putVisual("vs-unlisted-purge", { datasetId: "ds-unlisted-purge" })
+			const errors: string[] = []
+			const quiet = vi.spyOn(console, "error").mockImplementation((line: unknown) => {
+				errors.push(String(line))
+			})
+			const saveId = newSave()
+			expect((await deleteVersion("ds-unlisted-purge", "v2", tag, saveId)).status).toBe(204)
+			const put = await putBodyAsking("ds-unlisted-purge", ["v1"], tag, saveId, 1)
+			expect(put.status).toBe(204)
+			const next = put.headers.get("etag") ?? ""
+			expect((await putMeta("ds-unlisted-purge", ["v1"], next)).status).toBe(204)
+			// And a later metadata write has nothing to say about it either.
+			expect((await putMeta("ds-unlisted-purge", ["v1"], next)).status).toBe(204)
+			quiet.mockRestore()
+			expect(await storedVersion("ds-unlisted-purge", "v2")).toBe(404)
+			expect(await storedVersion("ds-unlisted-purge", "v1")).toBe(200)
+			expect(errors.filter((line) => line.includes("ds-unlisted-purge"))).toEqual([])
+		})
+
+		it("a version dropped without a removal is judged by whether it was scoped, not kept for not knowing", async () => {
+			// A client that skipped the version DELETEs: nothing was checked,
+			// so the metadata write judges each dropped version itself, from
+			// what the metadata said of it before the body was written.
+			expect(await save("ds-unlisted-skip", ["v1", "v2", "v3"], undefined, ["v2"])).toBe(204)
+			const { tag } = await read("ds-unlisted-skip")
+			await putVisual("vs-unlisted-skip", { datasetId: "ds-unlisted-skip" })
+			const errors: string[] = []
+			const quiet = vi.spyOn(console, "error").mockImplementation((line: unknown) => {
+				errors.push(String(line))
+			})
+			const put = await putBody("ds-unlisted-skip", ["v1"], tag)
+			expect(put.status).toBe(204)
+			expect((await putMeta("ds-unlisted-skip", ["v1"], put.headers.get("etag") ?? "")).status).toBe(204)
+			quiet.mockRestore()
+			// v2 was scoped, so the chart with no list never held it: gone.
+			expect(await storedVersion("ds-unlisted-skip", "v2")).toBe(404)
+			// v3 was not: the chart holds it, so its rows stay, and that is
+			// what the log says.
+			expect(await storedVersion("ds-unlisted-skip", "v3")).toBe(200)
+			const said = errors.filter((line) => line.includes("ds-unlisted-skip"))
+			expect(said).toHaveLength(1)
+			expect(said[0]).toContain("v3")
+			expect(said[0]).not.toContain("v2")
+		})
+
+		it("refuses a removal it cannot check as unchecked, not as in use", async () => {
+			// A save cut off after its body: no metadata, so whether a version
+			// is scoped is unknown, and a chart with no list is on the data set.
+			const put = await putBody("ds-unchecked", ["v1", "v2"])
+			const tag = put.headers.get("etag") ?? ""
+			await putVisual("vs-unchecked", { datasetId: "ds-unchecked" })
+			const refused = await deleteVersion("ds-unchecked", "v2", tag)
+			expect(refused.status).toBe(424)
+			expect(await refused.json()).toEqual({
+				error: expect.stringMatching(/cannot tell/),
+				versionIds: ["v2"],
+			})
+			// Once the metadata is stored (the reload's repair), it is judged.
+			expect((await putMeta("ds-unchecked", ["v1", "v2"], tag, ["v2"])).status).toBe(204)
+			expect((await deleteVersion("ds-unchecked", "v2", tag)).status).toBe(204)
+			expect((await deleteVersion("ds-unchecked", "v1", tag)).status).toBe(423)
+		})
+
+		it("a chart in the Trash still holds its data; a template holds none", async () => {
+			const tag = await stored("ds-held-trash")
+			await putVisual("vs-held-trash", {
+				datasetId: "ds-held-trash",
+				dataVersionIds: ["own"],
+				deletedAt: 1,
+			})
+			await putVisual("vs-held-template", {
+				datasetId: "ds-held-trash",
+				dataVersionIds: ["spare"],
+				template: {},
+			})
+			expect((await deleteVersion("ds-held-trash", "own", tag)).status).toBe(423)
+			expect((await deleteVersion("ds-held-trash", "spare", tag)).status).toBe(204)
+		})
+
+		it("keeps a version a published copy is pinned to", async () => {
+			// Its own version id: a pin is matched on the version id alone (ids
+			// are unique across data sets in a real library).
+			expect(await save("ds-held-pin", ["v1", "pinned"])).toBe(204)
+			const { tag } = await read("ds-held-pin")
+			// Other tests in this file stamp this collection's content version; a
+			// write must come from a build at least that new.
+			const stamps = (await (await rawFetch(`${base}/api/content-versions`)).json()) as Record<
+				string,
+				number
+			>
+			const published = await rawFetch(`${base}/api/embed-instances/ei-held-pin`, {
+				method: "PUT",
+				headers: { ...json, "x-vis-content-version": String(stamps["embed-instances"] ?? 0) },
+				body: JSON.stringify({
+					id: "ei-held-pin",
+					visualId: "vs-gone",
+					versionId: "pinned",
+					publishId: "3f2b8c1e-5a4d-4e6f-8a9b-0c1d2e3f4a5c",
+					publishedUrls: { full: "x" },
+				}),
+			})
+			expect(published.status).toBe(204)
+			expect((await deleteVersion("ds-held-pin", "pinned", tag)).status).toBe(423)
+			const whole = await deleteDataset("ds-held-pin", tag)
+			expect(whole.status).toBe(423)
+			// A whole data set's refusal names no version.
+			expect(await whole.json()).toEqual({ error: expect.any(String) })
+			expect((await rawFetch(`${base}/api/datasets/ds-held-pin`)).status).toBe(200)
+		})
+
+		it("does not delete a data set whose versions it cannot list while a pin may be on one", async () => {
+			const stamps = (await (await rawFetch(`${base}/api/content-versions`)).json()) as Record<
+				string,
+				number
+			>
+			const publish = (instanceId: string, versionId: string) =>
+				rawFetch(`${base}/api/embed-instances/${instanceId}`, {
+					method: "PUT",
+					headers: { ...json, "x-vis-content-version": String(stamps["embed-instances"] ?? 0) },
+					body: JSON.stringify({
+						id: instanceId,
+						visualId: "vs-purged",
+						versionId,
+						publishId: "6a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
+						publishedUrls: { full: "x" },
+					}),
+				})
+			// A save cut off after its body: no metadata, no rows of its own.
+			const put = await putBody("ds-pin-nometa", ["v1", "pinned-nometa"])
+			const tag = put.headers.get("etag") ?? ""
+			expect(await listedVersions("ds-pin-nometa")).toBeNull()
+			// A published copy whose chart was purged is pinned to one of them.
+			expect((await publish("ei-pin-nometa", "pinned-nometa")).status).toBe(204)
+			const refused = await deleteDataset("ds-pin-nometa", tag)
+			expect(refused.status).toBe(424)
+			expect(await refused.json()).toEqual({ error: expect.stringMatching(/Reload the page/) })
+			expect((await rawFetch(`${base}/api/datasets/ds-pin-nometa`)).status).toBe(200)
+
+			// Once the metadata is stored, the pin is seen for what it is.
+			expect((await putMeta("ds-pin-nometa", ["v1", "pinned-nometa"], tag)).status).toBe(204)
+			expect((await deleteDataset("ds-pin-nometa", tag)).status).toBe(423)
+		})
+
+		it("a pin another data set's metadata accounts for does not keep one with none", async () => {
+			const stamps = (await (await rawFetch(`${base}/api/content-versions`)).json()) as Record<
+				string,
+				number
+			>
+			expect(await save("ds-pin-owner", ["v1", "pinned-owned"])).toBe(204)
+			await rawFetch(`${base}/api/embed-instances/ei-pin-owned`, {
+				method: "PUT",
+				headers: { ...json, "x-vis-content-version": String(stamps["embed-instances"] ?? 0) },
+				body: JSON.stringify({
+					id: "ei-pin-owned",
+					visualId: "vs-owner",
+					versionId: "pinned-owned",
+					publishId: "7b2c3d4e-5f6a-4b7c-9d8e-0f1a2b3c4d5e",
+					publishedUrls: { full: "x" },
+				}),
+			})
+			const put = await putBody("ds-pin-free", ["v1"])
+			expect(await listedVersions("ds-pin-free")).toBeNull()
+			// Every pin stored is accounted for by another data set, except
+			// ones this file's other tests left on versions this data set
+			// could hold; clear those so only the owned pin is left.
+			const pins = (await (await rawFetch(`${base}/api/embed-instances`)).json()) as Record<
+				string,
+				{ versionId?: string }
+			>
+			for (const id of Object.keys(pins)) {
+				if (id !== "ei-pin-owned") await rawFetch(`${base}/api/embed-instances/${id}`, { method: "DELETE" })
+			}
+			expect((await deleteDataset("ds-pin-free", put.headers.get("etag") ?? "")).status).toBe(204)
+		})
+
+		it("metadata that drops a held version lands, and the version's rows stay", async () => {
+			const tag = await stored("ds-held-meta")
+			await putVisual("vs-held-meta", { datasetId: "ds-held-meta", dataVersionIds: ["own"] })
+			expect((await putMeta("ds-held-meta", ["v1"], tag)).status).toBe(204)
+			expect(await storedVersion("ds-held-meta", "own")).toBe(200)
+			// The unheld one it also dropped is purged as before.
+			expect(await storedVersion("ds-held-meta", "spare")).toBe(404)
+		})
+
+		it("after a restart between the delete and the body, the body naming the lost removal is refused", async () => {
+			// Accepted deletes live in the server's memory. A restart between a
+			// client's delete and its body loses them: the body that presents
+			// one is refused, nothing written, and its client asks again. A
+			// body that presents none (a client that skips the delete) is not
+			// checked; the metadata purge's own check is what keeps the rows.
+			const dbDir = mkdtempSync(join(tmpdir(), "vis-routes-restart-db-"))
+			const deps = {
+				config: {
+					baseUrl: "https://charts.example.com",
+					dbDir,
+					dataDir: mkdtempSync(join(tmpdir(), "vis-routes-restart-data-")),
+					port: 0,
+					publishDir: mkdtempSync(join(tmpdir(), "vis-routes-restart-publish-")),
+					publishBaseUrl: "https://embeds.example.com",
+					authMode: "none" as const,
+				},
+				db: openDb(dbDir),
+				distDir: mkdtempSync(join(tmpdir(), "vis-routes-restart-dist-")),
+			}
+			let current = createHandler(deps)
+			const own = createServer((req, res) => void current(req, res))
+			await new Promise<void>((resolve) => own.listen(0, resolve))
+			const at = `http://127.0.0.1:${(own.address() as AddressInfo).port}`
+			try {
+				const id = "ds-restart"
+				const send = (path: string, init: RequestInit) => rawFetch(`${at}${path}`, init)
+				const body = (versionIds: string[]) => JSON.stringify({ id, versions: versionIds.map(version) })
+				const meta = (versionIds: string[]) =>
+					JSON.stringify({ id, versions: versionIds.map((v) => ({ id: v })) })
+				const first = await send(`/api/datasets/${id}`, {
+					method: "PUT",
+					headers: { ...json, "x-vis-versions-managed": "1" },
+					body: body(["v1", "spare"]),
+				})
+				const tag = first.headers.get("etag") ?? ""
+				for (const v of ["v1", "spare"]) {
+					await send(`/api/datasets/${id}/versions/${v}`, {
+						method: "PUT",
+						headers: { ...json, "if-match": tag },
+						body: JSON.stringify(version(v)),
+					})
+				}
+				await send(`/api/datasets/${id}/meta`, {
+					method: "PUT",
+					headers: { ...json, "if-match": tag },
+					body: meta(["v1", "spare"]),
+				})
+				const saveId = newSave()
+				const accepted = await send(`/api/datasets/${id}/versions/spare`, {
+					method: "DELETE",
+					headers: { "if-match": tag, "x-vis-save": saveId },
+				})
+				expect(accepted.status).toBe(204)
+				await send(`/api/visuals/vs-restart`, {
+					method: "PUT",
+					headers: json,
+					body: JSON.stringify({ id: "vs-restart", name: "x", datasetId: id, dataVersionIds: ["spare"] }),
+				})
+
+				current = createHandler(deps)
+				const asking = await send(`/api/datasets/${id}`, {
+					method: "PUT",
+					headers: {
+						...json,
+						"x-vis-versions-managed": "1",
+						"if-match": tag,
+						"x-vis-save": saveId,
+						"x-vis-removal-count": "1",
+					},
+					body: body(["v1"]),
+				})
+				expect(asking.status).toBe(412)
+				const unchanged = await send(`/api/datasets/${id}`, { method: "GET" })
+				expect(unchanged.headers.get("etag")).toBe(tag)
+
+				const errors: string[] = []
+				const quiet = vi.spyOn(console, "error").mockImplementation((line: unknown) => {
+					errors.push(String(line))
+				})
+				const put = await send(`/api/datasets/${id}`, {
+					method: "PUT",
+					headers: { ...json, "x-vis-versions-managed": "1", "if-match": tag },
+					body: body(["v1"]),
+				})
+				expect(put.status).toBe(204)
+				const next = put.headers.get("etag") ?? ""
+				expect(
+					(
+						await send(`/api/datasets/${id}/meta`, {
+							method: "PUT",
+							headers: { ...json, "if-match": next },
+							body: meta(["v1"]),
+						})
+					).status
+				).toBe(204)
+				quiet.mockRestore()
+				expect((await send(`/api/datasets/${id}/versions/spare`, { method: "GET" })).status).toBe(200)
+				expect(errors.some((line) => line.includes("spare") && line.includes("rows were kept"))).toBe(
+					true
+				)
+			} finally {
+				own.close()
+			}
+		})
+
+		it("a removal never presented lapses: no one's body is refused for it, and its own late body is", async () => {
+			let clock = 1_000_000
+			const dirs = ["db", "data", "publish", "dist"].map((n) => mkdtempSync(join(tmpdir(), `vis-lapse-${n}-`)))
+			const handler = createHandler({
+				config: {
+					baseUrl: "https://charts.example.com",
+					dbDir: dirs[0]!,
+					dataDir: dirs[1]!,
+					port: 0,
+					publishDir: dirs[2]!,
+					publishBaseUrl: "https://embeds.example.com",
+					authMode: "none",
+				},
+				db: openDb(dirs[0]!),
+				distDir: dirs[3]!,
+				now: () => clock,
+			})
+			const own = createServer((req, res) => void handler(req, res))
+			await new Promise<void>((resolve) => own.listen(0, resolve))
+			const at = `http://127.0.0.1:${(own.address() as AddressInfo).port}`
+			try {
+				const id = "ds-lapse"
+				const bodyOf = (versionIds: string[]) => JSON.stringify(body(id, versionIds))
+				const first = await rawFetch(`${at}/api/datasets/${id}`, {
+					method: "PUT",
+					headers: { ...json, "x-vis-versions-managed": "1" },
+					body: bodyOf(["v1", "spare"]),
+				})
+				const tag = first.headers.get("etag") ?? ""
+				// A asks to remove `spare` and its body never comes.
+				const saveId = newSave()
+				const accepted = await rawFetch(`${at}/api/datasets/${id}/versions/spare`, {
+					method: "DELETE",
+					headers: { "if-match": tag, "x-vis-save": saveId },
+				})
+				expect(accepted.status).toBe(204)
+				await rawFetch(`${at}/api/visuals/vs-lapse`, {
+					method: "PUT",
+					headers: json,
+					body: JSON.stringify({ id: "vs-lapse", name: "x", datasetId: id, dataVersionIds: ["spare"] }),
+				})
+				// Hours later.
+				clock += 3 * 60 * 60 * 1000
+				// A's body, at last: its removal lapsed and cannot be checked.
+				const late = await rawFetch(`${at}/api/datasets/${id}`, {
+					method: "PUT",
+					headers: {
+						...json,
+						"x-vis-versions-managed": "1",
+						"if-match": tag,
+						"x-vis-save": saveId,
+						"x-vis-removal-count": "1",
+					},
+					body: bodyOf(["v1"]),
+				})
+				expect(late.status).toBe(412)
+				// Someone else's save, which removes nothing, lands.
+				const theirs = await rawFetch(`${at}/api/datasets/${id}`, {
+					method: "PUT",
+					headers: { ...json, "x-vis-versions-managed": "1", "if-match": tag },
+					body: bodyOf(["v1", "spare", "vB"]),
+				})
+				expect(theirs.status).toBe(204)
+			} finally {
+				own.close()
+				for (const dir of dirs) rmSync(dir, { recursive: true, force: true })
+			}
+		})
+
+		it("a data set's delete drops the removals asked of it", async () => {
+			const tag = await stored("ds-drop-removals")
+			const other = await stored("ds-drop-removals-2")
+			const saveId = newSave()
+			expect((await deleteVersion("ds-drop-removals", "spare", tag, saveId)).status).toBe(204)
+			expect((await deleteDataset("ds-drop-removals", tag)).status).toBe(204)
+			// Nothing of that save is held any more: the id names no save of
+			// another data set (a save id the server still held for it would
+			// be refused here).
+			expect((await deleteVersion("ds-drop-removals-2", "spare", other, saveId)).status).toBe(204)
+		})
+
+		it("keeps a data set a chart is on, Trash included", async () => {
+			const tag = await stored("ds-held-whole")
+			await putVisual("vs-held-whole", { datasetId: "ds-held-whole", deletedAt: 1 })
+			expect((await deleteDataset("ds-held-whole", tag)).status).toBe(423)
+			expect((await rawFetch(`${base}/api/datasets/ds-held-whole`)).status).toBe(200)
+			expect(await storedVersion("ds-held-whole", "v1")).toBe(200)
+
+			await rawFetch(`${base}/api/visuals/vs-held-whole`, { method: "DELETE" })
+			expect((await deleteDataset("ds-held-whole", tag)).status).toBe(204)
+			expect((await rawFetch(`${base}/api/datasets/ds-held-whole`)).status).toBe(404)
+			expect(await storedVersion("ds-held-whole", "v1")).toBe(404)
+		})
 	})
 })

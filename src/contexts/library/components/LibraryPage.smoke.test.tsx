@@ -128,6 +128,40 @@ beforeEach(() => {
 })
 afterEach(cleanup)
 
+describe("LibraryPage a visual whose data versions were deleted", () => {
+	it("the card says so after the data set's name and offers no preview refresh", () => {
+		router.search = {}
+		const quarterly = buildDataset({
+			id: "ds-q",
+			name: "Quarterly",
+			fields: [{ name: "a", inferredType: "quantitative" }],
+			rows: [{ a: "1" }],
+		})
+		render(
+			<TestProvider
+				initializeState={(s) => {
+					s.set(visualsAtom, [
+						mkVisual("Emptied", { datasetId: "ds-q", dataVersionIds: ["gone"] }),
+						mkVisual("Fine", { datasetId: "ds-q" }),
+					])
+					void s.set(loadedDatasetsAtom, { [quarterly.id]: quarterly })
+				}}
+			>
+				<LibraryPage />
+			</TestProvider>
+		)
+		const grid = gallery()
+		expect(within(grid).getByText("Data set: Quarterly · data versions deleted")).toBeTruthy()
+		expect(within(grid).getByText("Data set: Quarterly")).toBeTruthy()
+		expect(
+			within(grid).queryByRole("button", { name: "Regenerate preview for Emptied" })
+		).toBeNull()
+		expect(
+			within(grid).getByRole("button", { name: "Regenerate preview for Fine" })
+		).toBeTruthy()
+	})
+})
+
 describe("LibraryPage templates", () => {
 	const rows = [mkVisual("Chart"), mkVisual("Tpl", { template: TEMPLATE_META })]
 

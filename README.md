@@ -91,11 +91,12 @@ detects the server at boot via `GET /api/config`. Users on the same server
 share one library; edits are last-write-wins per item, except that a visual
 can be saved conditionally: `GET /api/visuals/<id>` answers it with an `ETag`,
 and a `PUT` carrying that tag in `If-Match` is refused with 412 (nothing
-written) if the stored visual changed since. A data set works the same way
-(`GET /api/datasets/<id>` and every body `PUT` answer an `ETag`; the body
-`PUT` and the `meta` `PUT` take `If-Match`), and the editor always saves data
-sets that way, so two people adding versions to one data set both keep
-theirs. The server has no
+written) if the stored visual changed since. Data sets are stricter: every
+write or delete of a stored data set must carry `If-Match` (428 without it,
+412 with an old tag), and the server refuses (423) to delete a version or a
+data set that a stored chart or a published copy uses, so two people adding
+versions to one data set both keep theirs ("Programs and MCP clients",
+below; APPLICATION.md §2.4b has the rules and the tests). The server has no
 accounts of its own. Run it behind a sign-in proxy with `VIS_AUTH_MODE=header`
 (above), or run the handler (`createHandler` in `server/src/routes.ts`) from
 your own code and pass an `identify(req) → { id, name } | null` hook; either
@@ -171,6 +172,174 @@ If you are building or running such a client:
   "Export mode").
 
 Changes to this repo reach a client only when it moves its pin.
+
+### Writing data sets
+
+A data set is shared by every chart drawn from it, so the server checks
+every write to one. A client pinned before these checks must re-pin and
+follow this. The rules, and the tests that cover them, are in
+APPLICATION.md §2.4b.
+
+- **Every write or delete of a stored data set carries `If-Match`**: the
+  `ETag` of the stored body the change was made from. That is the body
+  `PUT`, the `meta` `PUT`, each `PUT` and `DELETE` under
+  `versions/<vid>`, and `DELETE /api/datasets/<id>`. Without the header:
+  428. With a tag that is no longer the stored body's: 412. Nothing is
+  written before either. Only a strong tag matches; `*` and `W/"…"`
+  never do. A data set that is not stored yet takes no `If-Match`: its
+  body `PUT` creates it (428 if someone stored that id meanwhile).
+- **The tag** comes from `GET /api/datasets/<id>` (the `ETag` header,
+  `"<time>-<bytes>"`), and every body `PUT` answers with the new body's
+  tag. Nothing else changes it: not metadata or version writes, not a
+  refused request. To delete a data set you have not read, `GET
+  /api/dataset-tags` answers every data set's tag without reading any
+  file: `{ "<id>": "\"<tag>\"", … }` (a server from before it answers
+  404; then name no tag, and the delete is refused). The read also says
+  whether the body's metadata is stored: `x-vis-dataset-meta: stored` or
+  `missing`.
+- **Save with `writeDatasetTriplet`**
+  (`src/contexts/chartBuilder/lib/storage/datasetTriplet.ts`, in the
+  `tsconfig.purelib.json` list), which sends the requests in the order
+  the server relies on:
+
+  ```ts
+  writeDatasetTriplet(
+    request,      // (method, collection, id, body?, headers?) => Promise<{ etag } | etag | null | void>
+    dataset,      // the whole data set after your change
+    serialized,   // its JSON text (stringifyJsonDangerous from src/lib/json.ts)
+    {
+      baseTag,          // the tag of the body you read; omit for a new data set
+      priorVersionIds,  // the version ids of the body you read
+      written,          // optional Map of rows already sent; omit to send every version's rows
+      onBodyStored,     // optional (tag) => void, called once the body has landed
+    }
+  ): Promise<string | null> // the new body's tag: the next save's baseTag
+  ```
+
+  Each save gets a save id of its own: 32 hex digits, random, minted by
+  the triplet (`newSaveId`) and never reused. The order: (1) `DELETE`
+  each version in `priorVersionIds` that `dataset` no longer has, under
+  `baseTag`, each with `x-vis-save: <save id>`, six at a time; (2) `PUT`
+  the body under `baseTag` with `x-vis-versions-managed: 1` and, when
+  step 1 removed any, `x-vis-save: <save id>` and
+  `x-vis-removal-count: <how many versions step 1 removed>`; (3) `PUT`
+  each version's rows under the tag step 2 answered, six at a time; (4)
+  `PUT` the metadata under that tag, last. A version `DELETE` deletes
+  nothing: the server checks that nothing uses the version and accepts
+  its removal at that tag, as part of that save. The body `PUT` that
+  names the save has those removals checked again (a chart may have
+  taken a version up in between); a body is checked only against its own
+  save's removals, never anyone else's. However many versions a save
+  removes, its body `PUT` carries those two short headers. A save's
+  removals are used once, by the first body `PUT` that names the save,
+  and lapse ten minutes after its first `DELETE`; a body whose count the
+  server cannot match (no removals held for that save, or fewer than
+  counted: lapsed, or lost in a restart; or held for another data set
+  or tag) is refused with 412. A version `DELETE` without `x-vis-save`
+  is refused with 400. The rows of a removed version are deleted only
+  by the metadata `PUT` at the tag the body answered. Deletes go first
+  because the server may refuse one, and a refusal must stop the save
+  before the body is replaced.
+- **Your `request`** sends to `/api/<collection>/<encodeURIComponent(id)>`
+  (the triplet passes sub-paths such as `datasets/<id>/versions` as the
+  collection) with the headers it is given, as they are, adds
+  `x-vis-content-version` (`contentVersionHeader(collection)` from
+  `lib/storage/contentVersionHeader.ts`), throws on any status that is
+  not 2xx, and resolves `{ etag }`: the response's `ETag` with any `W/`
+  prefix removed (a bare string is taken as the `ETag`). One that
+  resolves no tag cannot save a stored data set: the version rows and
+  metadata after the body would name no copy and be refused. One that
+  drops the save headers cannot have a removal checked: its body is
+  then stored unchecked, and the server only keeps a held version's
+  rows when the metadata drops it.
+- **423 means in use.** The server refuses to remove a version that a
+  stored chart (Trash included) lists or, for a chart with no list of
+  its own, holds as an unscoped version, or that a published copy is
+  pinned to; and refuses to delete a data set any stored chart is on, or
+  one of whose versions a published copy is pinned to. A version
+  refusal answers `{ "error": "…", "versionIds": ["<vid>"] }`, from the
+  version `DELETE` (step 1) or, when a chart took the version up after
+  that `DELETE` was accepted, from the body `PUT` (step 2). The triplet
+  lets every version delete answer before it throws the first refusal,
+  so record the refused ids in your `request` if you need all of them.
+  Either way nothing was written, no rows were deleted, and the tag did
+  not move. Don't send the same removal again: drop it, and make the
+  rest of your change on the copy you hold (or `GET` it again) as a new
+  save, with a new save id, since the refused body used up its save's
+  removals. A 423 only ever names a version your own save asked to
+  remove.
+- **424: the server cannot check.** The data set's metadata is missing
+  (a save was cut off after its body), so the server cannot list its
+  versions or tell which are scoped. On a version `DELETE` (or the body
+  `PUT` that re-checks one) when a chart with no list of its own is on
+  the data set: `{ "error": "…", "versionIds": ["<vid>"] }` — nothing is
+  known to use the version, but the removal cannot be checked. On a
+  data set `DELETE`: the server cannot tell whether a published copy is
+  pinned to one of its versions. Nothing was deleted either way.
+  Reading the library index repairs the metadata (as the editor's boot
+  does: read the body, `PUT` its version rows and metadata under its
+  tag); then ask again.
+- **412 or 428: read again and make the change again.** `GET` the data
+  set, apply your change to what comes back, and save with the new
+  `baseTag` and `priorVersionIds` (the body `PUT`'s 412 for removals the
+  server no longer holds is the same: the save's `DELETE`s go again,
+  under a new save id). If an earlier try of this change had its body
+  land (see the next point), the change is stored already: don't make
+  it again on the copy you read, or you undo whatever someone changed
+  since. Otherwise the copy you read may still already hold a version
+  you added (a body whose answer you never got may have landed): don't
+  add it twice; metadata that lists a version id twice is refused with
+  400.
+- **A failure after the body landed** (a dropped connection at step 3 or
+  4): `onBodyStored` has given you the new tag, and that body — your
+  change — is stored. Finish the save: `PUT` the version rows and the
+  metadata under that tag (`putChangedVersionsVia`, `putDatasetMeta`);
+  a 412 there means someone has written a body over yours, made from
+  it, and their save writes its own metadata: you are done. Or make a
+  further change with that tag as `baseTag` and that body's version ids
+  as `priorVersionIds`. If the body `PUT`'s own answer was lost, or was
+  a 412 that may be a proxy's retry of a body that landed, `GET` the
+  data set: when the body is yours (its text is what you sent) and
+  `x-vis-dataset-meta` says `missing`, finish it the same way.
+- **Versions you add** carry no `scoped` flag, so every chart with no
+  list of its own picks them up and no chart with a list does
+  (APPLICATION.md §2.4).
+
+A worked sequence: add version `v3` to data set `ds-1` and drop `v2`,
+with a fresh `written` map. Every write also carries
+`x-vis-content-version` and, with a body, `content-type:
+application/json`. The save id is this save's own; a save that removes
+nothing sends neither save header.
+
+```
+GET    /api/datasets/ds-1                → 200, ETag: "2026-12-08T10:00:00.000Z-5120"
+                                           (versions v1, v2)
+DELETE /api/datasets/ds-1/versions/v2    If-Match: "2026-12-08T10:00:00.000Z-5120"
+                                         x-vis-save: 9f86d081884c7d659a2feaa0c55ad015
+                                         → 204: removal accepted for this save, nothing deleted yet
+                                           (423: v2 is in use; 424: the server cannot check;
+                                           stop, keep v2)
+PUT    /api/datasets/ds-1                If-Match: "2026-12-08T10:00:00.000Z-5120"
+                                         x-vis-versions-managed: 1
+                                         x-vis-save: 9f86d081884c7d659a2feaa0c55ad015
+                                         x-vis-removal-count: 1
+                                         → 204, ETag: "2026-12-08T10:00:04.211Z-5302"
+                                           (423: v2 was taken up since; nothing written;
+                                           make the change again without it;
+                                           412: read again, start over with a new save id)
+PUT    /api/datasets/ds-1/versions/v1    If-Match: "2026-12-08T10:00:04.211Z-5302" → 204
+PUT    /api/datasets/ds-1/versions/v3    If-Match: "2026-12-08T10:00:04.211Z-5302" → 204
+PUT    /api/datasets/ds-1/meta           If-Match: "2026-12-08T10:00:04.211Z-5302" → 204
+                                           (v2's rows are deleted now)
+```
+
+Removing 600 versions is 600 `DELETE`s, each with the same
+`x-vis-save`, and one body `PUT` with `x-vis-removal-count: 600`.
+
+A 412 or 428 before the body landed: `GET` again and start over from
+the new copy, which may already hold `v3` (a body whose answer was lost
+may have landed). After it landed: see "A failure after the body
+landed".
 
 ## Verifying changes
 

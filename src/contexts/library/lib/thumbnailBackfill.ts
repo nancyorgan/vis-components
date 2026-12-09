@@ -37,7 +37,10 @@ import {
 } from "../../chartBuilder/lib/storage"
 import type { DatasetLike } from "../../chartBuilder/lib/datasetMeta"
 import type { Visual } from "../../chartBuilder/lib/types"
-import { visualVersionId } from "../../chartBuilder/lib/visualDataVersions"
+import {
+	visualHoldsNoData,
+	visualVersionId,
+} from "../../chartBuilder/lib/visualDataVersions"
 import { isTemplate } from "../../chartBuilder/lib/visualTrash"
 
 export type BackfillProgress = { done: number; total: number }
@@ -63,7 +66,9 @@ const drawnVersionCreatedAt = (
 
 /** The data set this visual would render from, if it can be rendered
  *  offscreen at all. A visual whose data set was deleted can never produce
- *  a chart — including it would just burn the full capture timeout. A
+ *  a chart — including it would just burn the full capture timeout — and
+ *  neither can one that holds none of its data set's versions
+ *  (`visualHoldsNoData`). A
  *  template has no data set by construction (its preview is copied from
  *  the visual it was saved from and never recaptured); it's excluded by
  *  flag too, so a stray `datasetId` on one can't make it a candidate. */
@@ -71,7 +76,9 @@ const renderSource = (
 	visual: Visual,
 	datasets: Record<string, DatasetLike>
 ): DatasetLike | undefined =>
-	visual.datasetId === null || isTemplate(visual)
+	visual.datasetId === null ||
+	isTemplate(visual) ||
+	visualHoldsNoData(visual, datasets[visual.datasetId])
 		? undefined
 		: datasets[visual.datasetId]
 

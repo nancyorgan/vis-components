@@ -334,4 +334,68 @@ describe("usePublishEmbed \"latest\" is the visual's own", () => {
 		expect(instance).toMatchObject({ versionId: null, publishedVersionId: "v3" })
 		load.mockRestore()
 	})
+
+	const setupOn = (
+		visual: Partial<Visual>,
+		instances: EmbedInstance[] = [],
+		dataset: Dataset = DATASET
+	) => {
+		let store!: TestStore
+		const { result } = renderHook(() => usePublishEmbed(), {
+			wrapper: ({ children }: { children: ReactNode }) => (
+				<TestProvider
+					initializeState={(s) => {
+						store = s
+						s.set(loadedDatasetsAtom, { "ds-1": dataset })
+						s.set(visualsAtom, [{ ...VISUAL, datasetId: "ds-1", ...visual }])
+						s.set(embedInstancesAtom, Object.fromEntries(instances.map((i) => [i.id, i])))
+					}}
+				>
+					{children}
+				</TestProvider>
+			),
+		})
+		return { publish: result.current, store }
+	}
+
+	it("refuses a visual whose listed versions were all deleted: no request, never the data set's latest", async () => {
+		const load = vi.spyOn(getStorageAdapter(), "loadDatasetVersion")
+		const LINK: EmbedInstance = {
+			id: "ei-link",
+			visualId: "dv-1",
+			versionId: null,
+			createdAt: 1,
+			lastExportedAt: 1,
+			publishId: "pub-link",
+			publishedAt: 5,
+			publishedParts: ["full"],
+			publishedUrls: { full: "https://x/embeds/pub-link/index.html" },
+			publishedVersionId: "v-gone",
+		}
+		const { publish, store } = setupOn({ dataVersionIds: ["v-gone"] }, [LINK])
+		// The republish of its existing public link (what autosave runs).
+		await expect(
+			act(() =>
+				publish({ visualId: "dv-1", instanceId: "ei-link", versionId: null, split: false })
+			)
+		).rejects.toThrow("data versions were deleted")
+		expect(publishHtml).not.toHaveBeenCalled()
+		expect(publishImage).not.toHaveBeenCalled()
+		expect(load).not.toHaveBeenCalled()
+		expect(offscreen).not.toHaveBeenCalled()
+		// The link is as it was: still the old snapshot.
+		expect(store.get(embedInstancesAtom)["ei-link"]).toEqual(LINK)
+		load.mockRestore()
+	})
+
+	it("refuses a visual with no list when every version is another visual's", async () => {
+		const { publish } = setupOn({}, [], {
+			...DATASET,
+			versions: DATASET.versions.filter((v) => v.scoped),
+		})
+		await expect(
+			act(() => publish({ visualId: "dv-1", versionId: null, split: false }))
+		).rejects.toThrow("data versions were deleted")
+		expect(publishHtml).not.toHaveBeenCalled()
+	})
 })

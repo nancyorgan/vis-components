@@ -4,7 +4,10 @@ import {
 	type LandingRow,
 } from "../../chartBuilder/lib/landingRows"
 import type { DatasetLike } from "../../chartBuilder/lib/datasetMeta"
-import { visualVersionIds } from "../../chartBuilder/lib/visualDataVersions"
+import {
+	visualHoldsNoData,
+	visualVersionIds,
+} from "../../chartBuilder/lib/visualDataVersions"
 import type {
 	EmbedInstance,
 	Folder,
@@ -31,6 +34,9 @@ export type DecoratedVisual = {
 	 * (`visualVersionIds`), not every version of its data set: versions
 	 * other visuals added are theirs. */
 	visualVersionCount: number
+	/** The data set is there but the visual holds none of its versions
+	 * (`visualHoldsNoData`): the card says so and offers no preview render. */
+	dataMissing: boolean
 	folderName: string // empty string for root
 	folderPath: string // e.g. "Marketing / Campaigns" or "" for root
 }
@@ -126,6 +132,7 @@ export const useFilteredSortedVisuals = ({
 				visual: v,
 				datasetName: dataset?.name ?? "",
 				visualVersionCount: visualVersionIds(v, dataset).length,
+				dataMissing: visualHoldsNoData(v, dataset),
 				folderName,
 				folderPath,
 			}

@@ -82,6 +82,13 @@ describe("backfillCandidates", () => {
 			)
 		).toEqual([missing])
 	})
+
+	it("skips a visual that holds none of its data set's versions: it would draw nothing", () => {
+		const emptied = mkVisual({ id: "emptied", dataVersionIds: ["gone"] })
+		expect(backfillCandidates([emptied], datasets)).toEqual([])
+		expect(thumbnailIsStale(emptied, datasets)).toBe(false)
+		expect(staleThumbnailCandidates([emptied], datasets)).toEqual([])
+	})
 })
 
 describe("thumbnailIsStale", () => {

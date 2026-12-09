@@ -137,9 +137,19 @@ import {
 	stripSeedVisuals,
 } from "../lib/exampleOverlay"
 import type { UserFont } from "../lib/fontLibrary"
-import type { StorageContentAdapter } from "../lib/storage/adapter"
-import { DatasetConflictError } from "../lib/storage/datasetConflict"
+import type { DatasetDeleteOutcome, StorageContentAdapter } from "../lib/storage/adapter"
+import {
+	DatasetConflictError,
+	DatasetGoneError,
+	DatasetInUseError,
+	DatasetUncheckedError,
+	ServerRefusedError,
+	saveOutcomesOf,
+	type DatasetSaveOutcome,
+	type DatasetSaveOutcomes,
+} from "../lib/storage/datasetConflict"
 import { getStorageAdapter } from "../lib/storage/registry"
+import { StaleBuildError } from "../lib/storage/staleBuild"
 import {
 	LIGHT_THEME_BASE,
 	SYSTEM_LIGHT_THEME,
@@ -219,23 +229,24 @@ const persistedAtom = <T>(
  *    it, so behaviour is byte-identical to the pre-adapter build. The
  *    `touched` guard (mirroring `datasetsAtom`) prevents an in-flight load
  *    from clobbering a write the user made first. */
-const contentAtom = <T>(
+const contentAtomParts = <T>(
 	bootstrap: () => T,
 	remoteLoad: (adapter: StorageContentAdapter) => Promise<T>,
 	save: (adapter: StorageContentAdapter, value: T) => Promise<void>
 ) => {
-	const base = atom<{ value: T | Unset; touched: boolean }>({
+	const base = atom<{ value: T | Unset; touched: boolean; fromStore: boolean }>({
 		value: UNSET,
 		touched: false,
+		fromStore: false,
 	})
 	base.onMount = (setSelf) => {
 		const adapter = getStorageAdapter()
 		if (!adapter.capabilities.remoteLoad) return
 		void remoteLoad(adapter).then((value) => {
-			setSelf((prev) => (prev.touched ? prev : { ...prev, value }))
+			setSelf((prev) => (prev.touched ? prev : { ...prev, value, fromStore: true }))
 		})
 	}
-	return atom(
+	const content = atom(
 		(get) => {
 			const s = get(base)
 			return s.value === UNSET ? bootstrap() : s.value
@@ -246,14 +257,27 @@ const contentAtom = <T>(
 				update,
 				s.value === UNSET ? bootstrap() : s.value
 			)
-			set(base, { value: next, touched: true })
+			set(base, { ...s, value: next, touched: true })
 			// Returned, not awaited: callers that care whether the write landed
 			// (a bundle import reporting success) await the `set`; everyone else
 			// ignores it, exactly as before.
 			return save(getStorageAdapter(), next)
 		}
 	)
+	/** True once what `content` holds came from the store: browser-local
+	 *  from the first read; on a server, once the load landed before any
+	 *  write (a write first keeps the bootstrap, and this stays false). */
+	const readFromStore = atom(
+		(get) => get(base).fromStore || !getStorageAdapter().capabilities.remoteLoad
+	)
+	return { content, readFromStore }
 }
+
+const contentAtom = <T>(
+	bootstrap: () => T,
+	remoteLoad: (adapter: StorageContentAdapter) => Promise<T>,
+	save: (adapter: StorageContentAdapter, value: T) => Promise<void>
+) => contentAtomParts(bootstrap, remoteLoad, save).content
 
 /** Visuals persist to localStorage, but their thumbnails live in IndexedDB
  * (inline PNG data URLs are what used to blow the shared ~5MB quota and get
@@ -279,7 +303,22 @@ const thumbnailsHydrated = new Promise<void>((resolve) => {
 	markThumbnailsHydrated = resolve
 })
 
-const visualsBaseAtom = atom<Visual[] | Unset>(UNSET)
+const visualsListAtom = atom<Visual[] | Unset>(UNSET)
+/** True once the server's visuals list has landed in this store. */
+const visualsFromStoreAtom = atom(false)
+/** The visuals list, with the load's own write marking it as the store's. */
+const visualsBaseAtom = atom(
+	(get) => get(visualsListAtom),
+	(
+		_get,
+		set,
+		update: Visual[] | Unset | ((prev: Visual[] | Unset) => Visual[] | Unset),
+		fromStore = false
+	) => {
+		set(visualsListAtom, update)
+		if (fromStore) set(visualsFromStoreAtom, true)
+	}
+)
 visualsBaseAtom.onMount = (setSelf) => {
 	const adapter = getStorageAdapter()
 	// Hosted build: the backend is authoritative and carries thumbnails inline,
@@ -288,7 +327,7 @@ visualsBaseAtom.onMount = (setSelf) => {
 		void adapter
 			.loadVisuals()
 			.then((visuals) => {
-				setSelf(() => visuals)
+				setSelf(() => visuals, true)
 				markThumbnailsHydrated()
 			})
 			.catch((error) => {
@@ -386,6 +425,17 @@ export const adoptStoredVisualAtom = atom(
 export const visualsHydratedAtom = atom((get) => {
 	const v = get(visualsBaseAtom)
 	return v !== UNSET || !getStorageAdapter().capabilities.remoteLoad
+})
+
+/** True once the visuals list is what the store holds: browser-local from
+ * the first read; on a server, once its list has landed. Stricter than
+ * `visualsHydratedAtom`, which is also true when the server's list could
+ * not be read and the list fell back to this browser's copy: anything that
+ * reads "no visual has this id" as "no such visual exists" anywhere (a
+ * published link whose visual is gone) must wait for this. */
+export const visualsReadFromStoreAtom = atom((get) => {
+	get(visualsBaseAtom)
+	return get(visualsFromStoreAtom) || !getStorageAdapter().capabilities.remoteLoad
 })
 
 /** The visuals the user sees: everything not in the Trash. Every listing
@@ -582,11 +632,13 @@ export const loadedDatasetsAtom = atom(
 		// against the bare base atom would hand functional updates an empty
 		// record in bootstrap-only environments and silently drop datasets.
 		// Reading our own atom guarantees the two can never drift.
-		const next = resolveUpdate(update, get(loadedDatasetsAtom))
+		const prev = get(loadedDatasetsAtom)
+		const next = resolveUpdate(update, prev)
 		set(loadedDatasetsBaseAtom, next)
 		// Returned so a caller that must know the write landed can await it
-		// (see `contentAtom`); ordinary callers ignore it.
-		return getStorageAdapter().saveDatasets(next)
+		// (see `contentAtom`); ordinary callers ignore it. `prev` tells the
+		// store which copy each changed data set was changed from.
+		return getStorageAdapter().saveDatasets(next, prev)
 	}
 )
 
@@ -609,21 +661,163 @@ export const getDatasetBody = (
  * the server holds (see `mutateDatasetBodyAtom`). So it must work from the
  * data set it is handed, never from one read earlier, and a version it adds
  * must get the same id on every run — mint ids outside it, or remember them
- * across runs. */
+ * across runs. The copy it is handed the second time may ALREADY hold what
+ * it added the first time (a save can be refused after its body was stored);
+ * `applyDatasetChange` is what keeps that from being stored twice. */
 export type DatasetMutation = (d: Dataset) => Dataset
+
+/** Run one change on a data set — the ONE place a `DatasetMutation` is
+ * called. A version id the result lists more than once is kept once, at its
+ * first place: that is a change being made again on a copy that already
+ * holds the version it adds, and a version is stored once. (The server
+ * refuses metadata that lists an id twice, so a path that skipped this
+ * would fail loudly rather than store the repeat.) */
+export const applyDatasetChange = (d: Dataset, change: DatasetMutation): Dataset => {
+	const next = change(d)
+	const seen = new Set<string>()
+	const versions = next.versions.filter((v) => {
+		if (seen.has(v.id)) return false
+		seen.add(v.id)
+		return true
+	})
+	return versions.length === next.versions.length ? next : { ...next, versions }
+}
+
+/** A promise settled from outside: what a caller waiting on one change
+ * follows. */
+type Outcome = {
+	promise: Promise<void>
+	resolve: () => void
+	reject: (error: unknown) => void
+}
+
+const newOutcome = (): Outcome => {
+	let resolve: () => void = () => undefined
+	let reject: (error: unknown) => void = () => undefined
+	const promise = new Promise<void>((res, rej) => {
+		resolve = res
+		reject = rej
+	})
+	// Followed by callers that ask; never an unhandled rejection otherwise.
+	promise.catch(() => undefined)
+	return { promise, resolve, reject }
+}
+
+/** One change made in memory whose save has not landed. */
+type UnsavedChange = {
+	change: DatasetMutation
+	/** Every version id the change took out, on any of its runs: what a
+	 * store's refusal to delete data in use (`DatasetInUseError`) is matched
+	 * against, so only the change that removes a refused version is taken
+	 * back. */
+	removes: Set<string>
+	/** Resolved when the change is stored; rejected when it is not going to
+	 * be. A change whose save failed stays in memory, unsaved and flagged,
+	 * and a later save can still store it: it then gets a fresh outcome for
+	 * whoever waits next (the user's "Try again"). */
+	outcome: Outcome
+}
+
+const unsavedChange = (change: DatasetMutation): UnsavedChange => ({
+	change,
+	removes: new Set(),
+	outcome: newOutcome(),
+})
+
+/** `applyDatasetChange`, noting which versions the change took out. */
+const applyUnsavedChange = (d: Dataset, unsaved: UnsavedChange): Dataset => {
+	const next = applyDatasetChange(d, unsaved.change)
+	const kept = new Set(next.versions.map((v) => v.id))
+	for (const v of d.versions) if (!kept.has(v.id)) unsaved.removes.add(v.id)
+	return next
+}
+
+/** Why a save failed, as far as this tab can tell: the server could not be
+ * reached (`unreachable`), it answered with an error (`refused`), this
+ * build is behind the server's and may not write until the page reloads
+ * (`stale`; `StaleBuildBanner` says so), or none of those (`unknown`). */
+export type DatasetSaveFailure = "unreachable" | "refused" | "stale" | "unknown"
+
+export const datasetSaveFailureOf = (error: unknown): DatasetSaveFailure => {
+	if (error instanceof StaleBuildError) return "stale"
+	if (error instanceof ServerRefusedError) return "refused"
+	// What `fetch` rejects with when no answer came back at all.
+	if (error instanceof TypeError) return "unreachable"
+	return "unknown"
+}
+
+/** A change to a data set this session could not get saved.
+ *  - `conflict`: other people kept saving the data set and this session's
+ *    change could not be made on their copy in time.
+ *  - `error`: the save, or the read before a catch-up, failed (`reason`).
+ *    `bodyStored` when the change itself is stored (its body landed) and
+ *    only a later step of the save failed: a reload then keeps it.
+ *  - `deleted`: someone else deleted the data set, so the change was
+ *    dropped and the data set left this tab; `name` is what it was called. */
+export type DatasetSaveProblem =
+	| { kind: "conflict" }
+	| { kind: "error"; reason: DatasetSaveFailure; bodyStored?: boolean }
+	| { kind: "deleted"; name: string }
+
+/** Data sets holding a change that is in this session's memory but NOT
+ * saved, by id, and data sets whose change was dropped because someone else
+ * deleted them. Shown to the user (`DatasetSaveBanner`), because the chart
+ * on screen draws the unsaved data and a reload would lose it. An entry is
+ * dropped when a later save of that data set lands, when a catch-up leaves
+ * memory holding the store's copy with nothing to make again, when the data
+ * set is deleted from this tab, and (`deleted`) when the user dismisses it. */
+export const datasetSaveProblemsAtom = atom<Readonly<Record<string, DatasetSaveProblem>>>({})
+
+/** The banner's Dismiss: forget the `deleted` entries, which nothing can
+ * retry. */
+export const dismissDeletedDatasetProblemsAtom = atom(null, (_get, set) => {
+	set(datasetSaveProblemsAtom, (prev) =>
+		Object.values(prev).some((p) => p.kind === "deleted")
+			? Object.fromEntries(Object.entries(prev).filter(([, p]) => p.kind !== "deleted"))
+			: prev
+	)
+})
+
+const setDatasetSaveProblem = (
+	set: Setter,
+	id: string,
+	problem: DatasetSaveProblem | null
+): void => {
+	set(datasetSaveProblemsAtom, (prev) => {
+		if (problem === null) {
+			if (!(id in prev)) return prev
+			const { [id]: _gone, ...rest } = prev
+			return rest
+		}
+		return { ...prev, [id]: problem }
+	})
+}
 
 /** One data set's changes on a shared store. */
 type DatasetChanges = {
 	/** The end of the queue of turns (`inDatasetTurn`). Never rejects. */
 	tail: Promise<void>
 	/** The changes made in memory whose save has not landed, oldest first:
-	 * what a catch-up makes again on the server's copy. */
-	unsaved: DatasetMutation[]
+	 * what a catch-up makes again on the server's copy. A change leaves
+	 * this list once a copy holding it is stored, or once that copy's body
+	 * landed (the rest of that save is the adapter's to finish). The copy
+	 * in memory always holds every one of them. */
+	unsaved: UnsavedChange[]
 	/** Counts catch-ups. A save refused in an earlier round was already
 	 * answered by the catch-up that followed it. */
 	round: number
 	/** Catch-ups since the user's last change that ended refused again. */
 	refusals: number
+	/** A data set this tab created (`addNewDatasetsAtom`) that no answer has
+	 * shown to be stored yet. Only a guess: a first save whose answer never
+	 * came may have landed, and someone else may store the same id (a
+	 * bundle imported in two tabs). While it holds, trying again means
+	 * saving the copy again. Any answer that shows the data set stored — a
+	 * save landing, a refusal (428, 412, 423), a body stored before a later
+	 * step failed — ends it, and from then on a refusal is caught up like
+	 * any other: the server's copy is read and the unsaved changes are made
+	 * again on it. */
+	unstored: boolean
 }
 
 /** Per store, by data set id. A holder, not state: nothing renders from it. */
@@ -633,10 +827,29 @@ const datasetChangesFor = (get: Getter, id: string): DatasetChanges => {
 	const all = get(datasetChangesAtom)
 	let changes = all.get(id)
 	if (!changes) {
-		changes = { tail: Promise.resolve(), unsaved: [], round: 0, refusals: 0 }
+		changes = { tail: Promise.resolve(), unsaved: [], round: 0, refusals: 0, unstored: false }
 		all.set(id, changes)
 	}
 	return changes
+}
+
+/** `stored` are in the store now: no longer unsaved, and whoever waits on
+ * them hears so. */
+const changesStored = (changes: DatasetChanges, stored: readonly UnsavedChange[]): void => {
+	if (stored.length === 0) return
+	const done = new Set(stored)
+	changes.unsaved = changes.unsaved.filter((c) => !done.has(c))
+	for (const c of stored) c.outcome.resolve()
+}
+
+/** `failed` are not going to be stored by the save that carried them. They
+ * stay in memory, unsaved; whoever waits on them hears now, and whoever
+ * waits next waits on a later save. */
+const changesFailed = (failed: readonly UnsavedChange[], error: unknown): void => {
+	for (const c of failed) {
+		c.outcome.reject(error)
+		c.outcome = newOutcome()
+	}
 }
 
 /** Run `work` after every earlier turn of this data set. A turn is short —
@@ -660,91 +873,491 @@ const inDatasetTurn = <T>(
  * the seconds between this session's read and its write. */
 const MAX_DATASET_CATCH_UPS = 3
 
-/** Put `next` in memory as data set `id`, save it, and follow the save: once
- * the store holds it, the changes through `through` are no longer unsaved;
- * if the store refused it as made from an older copy, catch up. */
-const saveDatasetChange = (
+/** Each data set's catch-up round as of now. One save sends every data set
+ * in memory that is not stored, so its answer can concern several; each is
+ * judged against its own round at the time the save was asked for. */
+const roundsNow = (get: Getter): ReadonlyMap<string, number> =>
+	new Map([...get(datasetChangesAtom)].map(([other, c]) => [other, c.round] as const))
+
+/** Each data set's unsaved changes as of now: what a save asked for now
+ *  carries of each, since the copy in memory holds every one of them. A
+ *  change made later is not this save's, whatever its answer says. */
+const unsavedNow = (get: Getter): ReadonlyMap<string, readonly UnsavedChange[]> =>
+	new Map([...get(datasetChangesAtom)].map(([other, c]) => [other, [...c.unsaved]] as const))
+
+/** Every data set this session holds a change to (or has flagged) whose copy
+ * in memory is now stored whole (`isDatasetSaved`: it is the stored body,
+ * and no part of its save is left to write): its unsaved changes are
+ * stored, because memory holds every one of them (each change is made on
+ * memory, and a read that replaces memory has them made again on the copy
+ * read, `mutateDatasetBodyAtom`, `catchUpDataset`), and its flag goes.
+ * Every save sends each copy in memory that is not stored (`saveDatasets`),
+ * so a copy whose own save failed can land on a later save of another data
+ * set; this is where that is noticed. */
+const settleStoredDatasets = (get: Getter, set: Setter): void => {
+	const adapter = getStorageAdapter()
+	if (!adapter.isDatasetSaved) return
+	const memory = get(loadedDatasetsAtom)
+	const problems = get(datasetSaveProblemsAtom)
+	const ids = new Set([...get(datasetChangesAtom).keys(), ...Object.keys(problems)])
+	for (const id of ids) {
+		const held = memory[id]
+		if (!held || !adapter.isDatasetSaved(held)) continue
+		const changes = datasetChangesFor(get, id)
+		changesStored(changes, [...changes.unsaved])
+		changes.unstored = false
+		changes.refusals = 0
+		if (problems[id]?.kind !== "deleted") setDatasetSaveProblem(set, id, null)
+	}
+}
+
+/** The answers a rejected save gives when the adapter attached none: the
+ * error is taken as the answer for `ids`. */
+const fallbackOutcomes = (ids: readonly string[], error: unknown): DatasetSaveOutcomes => {
+	if (error instanceof DatasetConflictError) {
+		return Object.fromEntries(error.datasetIds.map((id) => [id, { kind: "conflict" } as const]))
+	}
+	const outcome: DatasetSaveOutcome =
+		error instanceof DatasetInUseError
+			? {
+					kind: "in-use",
+					versionIds: error.versionIds,
+					...(error instanceof DatasetUncheckedError ? { unchecked: true } : {}),
+				}
+			: { kind: "failed", error, bodyStored: false }
+	return Object.fromEntries(ids.map((id) => [id, outcome]))
+}
+
+/** What follows one data set's answer to a save. `carried` is the
+ * changes of this data set the copy that save sent held: every one unsaved
+ * when the save was asked for. */
+const followDatasetOutcome = async (
 	get: Getter,
 	set: Setter,
 	id: string,
-	changes: DatasetChanges,
-	next: (held: Dataset | undefined) => Dataset,
-	through: DatasetMutation | undefined
+	outcome: DatasetSaveOutcome,
+	round: number,
+	carried: readonly UnsavedChange[]
+): Promise<void> => {
+	const changes = datasetChangesFor(get, id)
+	const stillUnsaved = (): UnsavedChange[] => carried.filter((c) => changes.unsaved.includes(c))
+	// Every answer but a failure before any body landed shows the data set
+	// is stored: a refusal of a save that named no copy (428) means someone
+	// stored it, maybe this tab on a try whose answer was lost. From here a
+	// refusal is caught up by reading the server's copy, never by sending
+	// this one again.
+	if (outcome.kind !== "failed" || outcome.bodyStored) changes.unstored = false
+	// The body of the copy this save sent landed, and something after it
+	// did not: every change that copy held is stored. None is made again —
+	// made on a later copy (someone else's save, made from this body), it
+	// would undo what they changed since. What is left is the save's rows
+	// and metadata, which the adapter finishes when the stored body is
+	// still this one, and which a later save wrote when it is not.
+	const landed =
+		(outcome.kind === "failed" || outcome.kind === "conflict") && outcome.bodyStored === true
+	switch (outcome.kind) {
+		case "stored":
+			return
+		case "conflict":
+			if (landed) changesStored(changes, stillUnsaved())
+			void catchUpDataset(get, set, id, round).catch(() => undefined)
+			return
+		case "in-use": {
+			// Take back only what was refused. With no version named, any
+			// removal this save carried may be the one.
+			const refused = new Set(outcome.versionIds)
+			const dropped = stillUnsaved().filter((c) =>
+				refused.size === 0
+					? c.removes.size > 0
+					: [...c.removes].some((versionId) => refused.has(versionId))
+			)
+			changes.unsaved = changes.unsaved.filter((c) => !dropped.includes(c))
+			void catchUpDataset(get, set, id, round, { undo: true }).catch(() => undefined)
+			// Their callers hear once memory is the store's copy again with
+			// the rest made on it: after that catch-up's turn. (The queue of
+			// turns never rejects, and no turn waits on a save.)
+			await changes.tail
+			const error = outcome.unchecked
+				? new DatasetUncheckedError(undefined, outcome.versionIds)
+				: new DatasetInUseError(undefined, outcome.versionIds)
+			for (const c of dropped) c.outcome.reject(error)
+			return
+		}
+		case "failed":
+			// eslint-disable-next-line no-console
+			console.error(`[vis-components] data set ${id} failed to save:`, outcome.error)
+			setDatasetSaveProblem(set, id, {
+				kind: "error",
+				reason: datasetSaveFailureOf(outcome.error),
+				...(outcome.bodyStored ? { bodyStored: true } : {}),
+			})
+			if (landed) changesStored(changes, stillUnsaved())
+			else changesFailed(stillUnsaved(), outcome.error)
+			return
+	}
+}
+
+/** Follow a save of `loadedDatasetsAtom` to its end: every data set it
+ * answered for gets its own follow-up (`followDatasetOutcome`), so a
+ * refusal or failure of one never leaves another's callers waiting or its
+ * failure unshown. `own` is the data set whose change asked for the save. */
+const followDatasetSave = (
+	get: Getter,
+	set: Setter,
+	saving: Promise<void>,
+	rounds: ReadonlyMap<string, number>,
+	ids: readonly string[],
+	own: { id: string; applied: Dataset | undefined; carried: readonly UnsavedChange[] } | null
 ): void => {
-	const adapter = getStorageAdapter()
-	// The save covers every data set in memory, so a refusal can name
-	// others; each is judged against its own round as of now.
-	const rounds = new Map(
-		[...get(datasetChangesAtom)].map(([other, c]) => [other, c.round] as const)
-	)
-	const saving = set(loadedDatasetsAtom, (prev) => ({ ...prev, [id]: next(prev[id]) }))
-	const applied = get(loadedDatasetsAtom)[id]
+	const carriedNow = unsavedNow(get)
 	void saving
 		.then(
 			() => null,
 			(error: unknown) => error
 		)
-		.then((error) => {
-			if (applied && adapter.isDatasetSaved?.(applied)) {
-				const at = through ? changes.unsaved.indexOf(through) : -1
-				changes.unsaved.splice(0, at + 1)
-				changes.refusals = 0
-			}
-			if (error === null) return
-			if (!(error instanceof DatasetConflictError)) {
-				// eslint-disable-next-line no-console
-				console.error(`[vis-components] data set ${id} failed to save:`, error)
+		.then(async (error) => {
+			const adapter = getStorageAdapter()
+			if (error === null && !adapter.isDatasetSaved) {
+				// Browser-local: one writer, and the write IS the store, so a
+				// save that resolved stored everything it was asked to.
+				for (const id of ids) {
+					const changes = datasetChangesFor(get, id)
+					changesStored(changes, [...changes.unsaved])
+					changes.unstored = false
+					setDatasetSaveProblem(set, id, null)
+				}
 				return
 			}
-			for (const refused of error.datasetIds) {
-				catchUpDataset(get, set, refused, rounds.get(refused) ?? 0)
+			if (own) {
+				const changes = datasetChangesFor(get, own.id)
+				// `applied`, not what memory holds now: a change made since is
+				// not this save's, but the ones this save carried are stored.
+				if (own.applied && adapter.isDatasetSaved?.(own.applied)) {
+					changesStored(
+						changes,
+						own.carried.filter((c) => changes.unsaved.includes(c))
+					)
+					changes.refusals = 0
+					changes.unstored = false
+					setDatasetSaveProblem(set, own.id, null)
+				}
 			}
+			settleStoredDatasets(get, set)
+			if (error === null) {
+				// Every data set this save was asked for is stored now, even if
+				// memory has moved on since.
+				for (const id of ids) datasetChangesFor(get, id).unstored = false
+				return
+			}
+			const outcomes = saveOutcomesOf(error) ?? fallbackOutcomes(ids, error)
+			await Promise.all(
+				Object.entries(outcomes).map(([id, outcome]) =>
+					followDatasetOutcome(
+						get,
+						set,
+						id,
+						outcome,
+						rounds.get(id) ?? 0,
+						own?.id === id ? own.carried : (carriedNow.get(id) ?? [])
+					)
+				)
+			)
 		})
+}
+
+/** Put `next` in memory as data set `id`, save it, and follow the save.
+ *
+ * The copy in memory holds every unsaved change, so this save carries all
+ * of them: when the store holds it, every one is stored. When the store
+ * refused it as made from an older copy, a catch-up makes them again on
+ * the store's copy. When it refused to remove data something still uses
+ * (`DatasetInUseError`), only the changes that remove a refused version are
+ * taken back — out of memory, their callers rejected with that error — and
+ * the rest are made again on the store's copy, so a removal nobody holds,
+ * queued beside a refused one, still goes. Any other failure flags the data
+ * set (`datasetSaveProblemsAtom`) and rejects the carried changes' callers.
+ * The save also sends any other data set whose copy in memory is not
+ * stored; each of those gets the same follow-up from its own answer.
+ *
+ * Resolves when every change it carried is stored (by this save or by a
+ * catch-up that made it again); rejects when one of them is not going to
+ * be. Callers that only need the change in memory ignore the promise. */
+const saveDatasetChange = (
+	get: Getter,
+	set: Setter,
+	id: string,
+	changes: DatasetChanges,
+	next: (held: Dataset | undefined) => Dataset
+): Promise<void> => {
+	const rounds = roundsNow(get)
+	const saving = set(loadedDatasetsAtom, (prev) => ({ ...prev, [id]: next(prev[id]) }))
+	const applied = get(loadedDatasetsAtom)[id]
+	const carried = [...changes.unsaved]
+	const outcome = Promise.all(carried.map((c) => c.outcome.promise)).then(() => undefined)
+	outcome.catch(() => undefined)
+	followDatasetSave(get, set, saving, rounds, [id], { id, applied, carried })
+	return outcome
+}
+
+/** The creation of a data set, as a change: it keeps whatever copy it is
+ * made on. Recorded with a new data set (`addNewDatasetsAtom`) so the
+ * creation is answered like any change: stored once the store holds a copy
+ * of the data set, whether this tab's own save put it there or a catch-up
+ * finds it already stored (a first save whose answer was lost, or the same
+ * bundle imported in another tab). It never adds or removes anything, so
+ * made again on the store's copy it leaves that copy as it is. */
+const createdDataset: DatasetMutation = (d) => d
+
+/** Put data sets that are new to the store into memory and save them: the
+ * one way an upload, a copy or an import adds a data set. A first save that
+ * fails is shown (`datasetSaveProblemsAtom`), never only logged: the new
+ * data set is in this tab's memory alone, and a reload would lose it. The
+ * banner's Try again saves it again (`retryDatasetSaveAtom`); once any
+ * answer shows the store holds the data set, the store's copy is read
+ * instead (`DatasetChanges.unstored`). Resolves when every one is stored
+ * (by this tab or found stored); rejects when one is not going to be, for a
+ * caller that reports it (an import). */
+export const addNewDatasetsAtom = atom(
+	null,
+	(get, set, datasets: readonly Dataset[]): Promise<void> => {
+		if (datasets.length === 0) return Promise.resolve()
+		const ids = datasets.map((d) => d.id)
+		const created: Promise<void>[] = []
+		for (const id of ids) {
+			const changes = datasetChangesFor(get, id)
+			changes.unstored = true
+			const creation = unsavedChange(createdDataset)
+			changes.unsaved.push(creation)
+			created.push(creation.outcome.promise)
+		}
+		const rounds = roundsNow(get)
+		const saving = set(loadedDatasetsAtom, (prev) => ({
+			...prev,
+			...Object.fromEntries(datasets.map((d) => [d.id, d])),
+		}))
+		saving.catch(() => undefined)
+		followDatasetSave(get, set, saving, rounds, ids, null)
+		const outcome = Promise.all(created).then(() => undefined)
+		outcome.catch(() => undefined)
+		return outcome
+	}
+)
+
+/** Forget data sets in this tab once they are gone from the store: their
+ * index entries, bodies, rows and load states. What a delete does after
+ * the store has deleted them, and what a catch-up does when it finds
+ * someone else deleted one. */
+const forgetDatasets = (get: Getter, set: Setter, ids: readonly string[]): void => {
+	if (ids.length === 0) return
+	const doomed = new Set(ids)
+	// The bootstrap blob is read-only, so ids it holds are tombstoned —
+	// without this the boot merge resurfaced the dataset and the next
+	// write re-persisted it.
+	const boot = get(bootDatasetsAtom)
+	const bootDoomed = ids.filter((id) => id in boot)
+	if (bootDoomed.length > 0) {
+		set(deletedBootIdsAtom, (prev) => {
+			const next = new Set(prev)
+			for (const id of bootDoomed) next.add(id)
+			return next
+		})
+	}
+	set(ensureLoadedBodiesAtom, (prev) => {
+		if (!ids.some((id) => prev.has(id))) return prev
+		const next = new Map(prev)
+		for (const id of ids) next.delete(id)
+		return next
+	})
+	set(datasetIndexAtom, (prev) =>
+		Object.fromEntries(Object.entries(prev).filter(([id]) => !doomed.has(id)))
+	)
+	set(loadedDatasetsBaseAtom, (prev) =>
+		Object.fromEntries(Object.entries(prev).filter(([id]) => !doomed.has(id)))
+	)
+	set(datasetLoadStatesAtom, (prev) =>
+		Object.fromEntries(Object.entries(prev).filter(([id]) => !doomed.has(id)))
+	)
+	set(loadedVersionRowsBaseAtom, (prev) =>
+		Object.fromEntries(
+			Object.entries(prev).filter(([key]) => !doomed.has(datasetIdOfRowsKey(key)))
+		)
+	)
+}
+
+/** Someone else deleted data set `id` while this tab held a change to it.
+ * The change cannot be saved (there is nothing to save it into, and putting
+ * the data set back would undo their delete), so it is dropped, its callers
+ * hear why, the data set leaves this tab as a delete would take it, and the
+ * banner says so until dismissed. */
+const datasetDeletedElsewhere = (
+	get: Getter,
+	set: Setter,
+	id: string,
+	changes: DatasetChanges,
+	error: DatasetGoneError
+): void => {
+	const name = get(datasetIndexAtom)[id]?.name ?? get(loadedDatasetsAtom)[id]?.name ?? id
+	const dropped = changes.unsaved
+	changes.unsaved = []
+	for (const c of dropped) c.outcome.reject(error)
+	forgetDatasets(get, set, [id])
+	setDatasetSaveProblem(set, id, { kind: "deleted", name })
 }
 
 /** The store refused this session's save of data set `id` because someone
  * else saved it first. Read what the store holds now and make this
  * session's unsaved changes again on that copy, so both people's work is
- * kept: for a data set that is two charts each adding their own version. */
+ * kept: for a data set that is two charts each adding their own version.
+ * A change whose body landed is not unsaved (`followDatasetOutcome`), so
+ * it is never made again here: on someone else's later copy it would undo
+ * what they changed since.
+ *
+ * Resolves when the changes that were unsaved are stored (or another
+ * catch-up of the same round answers for them); rejects when they are not
+ * going to be, with the data set flagged in `datasetSaveProblemsAtom`.
+ * `undo`: the store refused to remove data in use, and the changes that
+ * removed it were dropped; the store's copy replaces the one in memory even
+ * when nothing is left to make again, and the round does not count as a
+ * refusal. A data set this tab created that no answer has shown stored yet
+ * (`unstored`) is saved again instead; once one does, it is caught up like
+ * any other. When the store's copy is this tab's own body with its rows or
+ * metadata not written, and nothing is left to make again, the save is
+ * finished. */
 const catchUpDataset = (
 	get: Getter,
 	set: Setter,
 	id: string,
-	refusedInRound: number
-): void => {
+	refusedInRound: number,
+	{ undo = false }: { undo?: boolean } = {}
+): Promise<void> => {
 	const changes = datasetChangesFor(get, id)
-	if (refusedInRound < changes.round) return
+	if (refusedInRound < changes.round) return Promise.resolve()
 	// Claimed before the turn starts: every other save of this round that
 	// comes back refused is answered by this one catch-up.
 	changes.round += 1
-	void inDatasetTurn(changes, async () => {
+	// The turn ends once the save is STARTED. Its outcome is followed
+	// outside the turn: it can itself need another catch-up, which takes
+	// the next turn.
+	return inDatasetTurn(changes, async (): Promise<{ saved: Promise<void> } | null> => {
 		const adapter = getStorageAdapter()
+		if (!adapter.refreshDataset && !changes.unstored) return null
 		const held = get(loadedDatasetsAtom)[id]
-		if (!held || !adapter.refreshDataset || adapter.isDatasetSaved?.(held)) return
-		if (changes.refusals >= MAX_DATASET_CATCH_UPS) {
-			// eslint-disable-next-line no-console
-			console.error(
-				`[vis-components] data set ${id} kept changing on the server; ` +
-					`this session's changes to it are not saved`
-			)
-			return
+		if (!held) {
+			// Nothing of it in memory, so nothing unsaved to show.
+			if (get(datasetSaveProblemsAtom)[id]?.kind !== "deleted") {
+				setDatasetSaveProblem(set, id, null)
+			}
+			return null
 		}
-		changes.refusals += 1
-		const current = await adapter.refreshDataset(held, { force: true })
+		if (adapter.isDatasetSaved?.(held)) {
+			// The copy in memory holds every unsaved change, and the store
+			// holds that copy: a save landed before its answer was read.
+			changesStored(changes, [...changes.unsaved])
+			changes.unstored = false
+			setDatasetSaveProblem(set, id, null)
+			return null
+		}
+		if (!undo && changes.refusals >= MAX_DATASET_CATCH_UPS) {
+			setDatasetSaveProblem(set, id, { kind: "conflict" })
+			const error = new Error(
+				`data set ${id} kept changing on the server; this session's changes to it are not saved`
+			)
+			changesFailed(changes.unsaved, error)
+			throw error
+		}
+		if (!undo) changes.refusals += 1
+		if (changes.unstored) {
+			// No answer has shown it stored: the copy in memory may be the
+			// only one. Send it again. If the store turns out to hold it
+			// already (428), that answer ends `unstored` and the catch-up it
+			// starts reads the store's copy; the changes it carried are
+			// answered then.
+			const saving = set(loadedDatasetsAtom, (prev) => ({ ...prev }))
+			saving.catch(() => undefined)
+			const carried = [...changes.unsaved]
+			const outcome = Promise.all(carried.map((c) => c.outcome.promise)).then(() => undefined)
+			outcome.catch(() => undefined)
+			followDatasetSave(get, set, saving, roundsNow(get), [id], {
+				id,
+				applied: held,
+				carried,
+			})
+			return { saved: outcome }
+		}
+		if (!adapter.refreshDataset) return null
+		let current: Dataset
+		try {
+			current = await adapter.refreshDataset(held, { force: true })
+		} catch (error) {
+			if (error instanceof DatasetGoneError) {
+				datasetDeletedElsewhere(get, set, id, changes, error)
+			} else {
+				// A flag that said the change is stored (its body landed)
+				// still says so when nothing unsaved has been made since:
+				// a read that failed stores nothing and loses nothing.
+				const before = get(datasetSaveProblemsAtom)[id]
+				const stillStored =
+					before?.kind === "error" && before.bodyStored === true && changes.unsaved.length === 0
+				setDatasetSaveProblem(set, id, {
+					kind: "error",
+					reason: datasetSaveFailureOf(error),
+					...(stillStored ? { bodyStored: true } : {}),
+				})
+				changesFailed(changes.unsaved, error)
+			}
+			throw error
+		}
+		// The store's copy first, by itself: it is saved, so this sends
+		// nothing, and the changes made again below are then changes FROM
+		// it, which is what their save names.
+		set(loadedDatasetsBaseAtom, (prev) => ({ ...prev, [id]: current }))
 		const again = [...changes.unsaved]
-		saveDatasetChange(
-			get,
-			set,
-			id,
-			changes,
-			() => again.reduce((d, change) => change(d), current),
-			again.at(-1)
-		)
-	}).catch((error: unknown) => {
-		// eslint-disable-next-line no-console
-		console.error(`[vis-components] could not catch data set ${id} up:`, error)
+		if (again.length === 0) {
+			if (adapter.isDatasetSaved?.(current) === false) {
+				// The store's body is this tab's own, and the rest of that save
+				// (its rows, its metadata) never landed: nothing to make again,
+				// but the save is finished, or the data set stays flagged.
+				const saving = set(loadedDatasetsAtom, (prev) => ({ ...prev, [id]: prev[id] ?? current }))
+				saving.catch(() => undefined)
+				followDatasetSave(get, set, saving, roundsNow(get), [id], {
+					id,
+					applied: current,
+					carried: [],
+				})
+				return { saved: saving }
+			}
+			// Memory is the store's copy and nothing is left to make again
+			// (a refused removal was taken back, say): nothing is unsaved, so
+			// the flag goes, or the banner would ask to try again forever.
+			setDatasetSaveProblem(set, id, null)
+			return null
+		}
+		return {
+			saved: saveDatasetChange(get, set, id, changes, (prev) =>
+				again.reduce(applyUnsavedChange, prev ?? current)
+			),
+		}
 	})
+		.then((started) => started?.saved)
+		.catch((error: unknown) => {
+			// eslint-disable-next-line no-console
+			console.error(`[vis-components] could not catch data set ${id} up:`, error)
+			throw error
+		})
 }
+
+/** Try once more to save a data set flagged in `datasetSaveProblemsAtom`:
+ * read the store's copy and make this session's unsaved changes on it (or,
+ * for a new data set no answer has shown stored, save it again; a 428 then
+ * shows it stored, and its copy is read). The flag goes once memory holds
+ * what the store holds whole, even when nothing was left to make again; a
+ * read that fails leaves it. Nothing to try for one someone else deleted. */
+export const retryDatasetSaveAtom = atom(null, (get, set, id: string): Promise<void> => {
+	if (get(datasetSaveProblemsAtom)[id]?.kind === "deleted") return Promise.resolve()
+	const changes = datasetChangesFor(get, id)
+	changes.refusals = 0
+	return catchUpDataset(get, set, id, changes.round)
+})
 
 /** Apply `mutate` to a dataset's full body, loading it first when this
  * session holds only the lazy per-version rows. The freshly-read body is only
@@ -762,40 +1375,85 @@ const catchUpDataset = (
  * change is in memory, as before; the save and any catch-up follow. */
 export const mutateDatasetBodyAtom = atom(
 	null,
-	async (get, set, id: string, mutate: DatasetMutation): Promise<boolean> => {
+	async (
+		get,
+		set,
+		id: string,
+		mutate: DatasetMutation,
+		/** `stored`: resolve only once the store holds the change, and reject
+		 *  when it is not going to (see `saveDatasetChange`) — for a change
+		 *  the store may refuse outright, like deleting versions. Rejects with
+		 *  `DatasetInUseError` only when a version THIS change removes is in
+		 *  use; another change's refused removal, saved alongside, is not
+		 *  this one's. Browser-local, the write is the store, so this changes
+		 *  nothing there. */
+		{ stored = false }: { stored?: boolean } = {}
+	): Promise<boolean> => {
 		const adapter = getStorageAdapter()
 		const refresh = adapter.refreshDataset?.bind(adapter)
 		if (!refresh) {
 			const body = await getDatasetBody(get, id)
 			if (!body) return false
-			set(loadedDatasetsAtom, (prev) => ({ ...prev, [id]: mutate(prev[id] ?? body) }))
+			const saving = set(loadedDatasetsAtom, (prev) => ({
+				...prev,
+				[id]: applyDatasetChange(prev[id] ?? body, mutate),
+			}))
+			if (stored) await saving
 			return true
 		}
 		const changes = datasetChangesFor(get, id)
-		return inDatasetTurn(changes, async () => {
+		const pending = unsavedChange(mutate)
+		// Taken now: a failed save gives the change a fresh outcome for
+		// whoever waits next, and this caller must hear the first.
+		const outcome = pending.outcome.promise
+		const found = await inDatasetTurn(changes, async () => {
 			const held = get(loadedDatasetsAtom)[id]
 			let body: Dataset | null
+			/** Unsaved changes the copy read does not hold, to make again. */
+			let again: UnsavedChange[] = []
 			if (held) {
+				// Asked before the read, which may replace `held`: whether the
+				// changes it holds are in the store.
+				const heldStored = adapter.isDatasetSaved?.(held) === true
 				body = await refresh(held)
 				const current = body
 				if (current !== held) {
 					// What the store holds now. Straight into the base atom:
 					// it is already saved, so there is nothing to send.
 					set(loadedDatasetsBaseAtom, (prev) => ({ ...prev, [id]: current }))
+					// `held` was not stored (a copy whose origin was unknown, a
+					// new data set whose first answer was lost): the changes it
+					// held are not in the copy read. They are made again on it,
+					// never taken as stored.
+					if (!heldStored) again = [...changes.unsaved]
 				}
 			} else {
 				body = await getDatasetBody(get, id)
+				const read = body
+				if (read) {
+					// Into memory as read, before the change: the change is
+					// then a change FROM this copy, which is what its save
+					// names. Already stored, so this sends nothing.
+					set(loadedDatasetsBaseAtom, (prev) => (prev[id] ? prev : { ...prev, [id]: read }))
+				}
 			}
 			if (!body) return false
 			const base = body
-			if (adapter.isDatasetSaved?.(get(loadedDatasetsAtom)[id] ?? base)) {
-				changes.unsaved.length = 0
+			if (again.length === 0 && adapter.isDatasetSaved?.(get(loadedDatasetsAtom)[id] ?? base)) {
+				// The copy in memory is stored and holds every unsaved change
+				// (memory always does), so every one of them is stored.
+				changesStored(changes, [...changes.unsaved])
 			}
 			changes.refusals = 0
-			changes.unsaved.push(mutate)
-			saveDatasetChange(get, set, id, changes, (prev) => mutate(prev ?? base), mutate)
+			changes.unsaved.push(pending)
+			void saveDatasetChange(get, set, id, changes, (prev) =>
+				[...again, pending].reduce(applyUnsavedChange, prev ?? base)
+			)
 			return true
 		})
+		if (!found) return false
+		if (stored) await outcome
+		return true
 	}
 )
 
@@ -924,10 +1582,16 @@ export const ensureDatasetLoadedAtom = atom(
 		// version is the one the open visual draws — from its own list — when
 		// this is its data set.
 		const inEditor = get(currentDatasetIdAtom) === id
+		const held = inEditor ? get(currentVisualVersionIdsAtom) : []
+		// The open visual holds none of the versions the index lists: it
+		// draws nothing, so there is nothing to fetch. Asked with its empty
+		// list, the resolver below reads "no list of its own" and would
+		// fetch the last unscoped version's rows, which are never shown.
+		if (inEditor && meta && meta.versions.length > 0 && held.length === 0) return
 		const versionId = resolveVersionIdFromMeta(
 			meta,
 			inEditor ? get(currentDrawnVersionIdAtom) : null,
-			inEditor ? get(currentVisualVersionIdsAtom) : []
+			held
 		)
 		const key = versionId ? versionRowsKey(id, versionId) : id
 		if (versionId && get(loadedVersionRowsBaseAtom)[key]) return
@@ -1032,65 +1696,52 @@ export const ensureVersionRowsLoadedAtom = atom(
 
 /** Delete datasets outright — the only path that removes them from storage.
  * Explicit because absence from `loadedDatasetsAtom` means "not loaded", not
- * "deleted". */
+ * "deleted". Waits for the store's answer and forgets only the data sets it
+ * deleted: a shared store may keep some (in use, or changed since this tab
+ * read them) or not be reached, and a data set it kept stays in this tab as
+ * it was. Resolves with every data set's outcome; never rejects. */
 export const deleteDatasetsAtom = atom(
 	null,
-	(get, set, ids: readonly string[]) => {
-		if (ids.length === 0) return
-		const doomed = new Set(ids)
-		// The bootstrap blob is read-only, so ids it holds are tombstoned —
-		// without this the boot merge resurfaced the dataset and the next
-		// write re-persisted it.
-		const boot = get(bootDatasetsAtom)
-		const bootDoomed = ids.filter((id) => id in boot)
-		if (bootDoomed.length > 0) {
-			set(deletedBootIdsAtom, (prev) => {
-				const next = new Set(prev)
-				for (const id of bootDoomed) next.add(id)
-				return next
-			})
+	async (
+		get,
+		set,
+		requested: readonly string[]
+	): Promise<Record<string, DatasetDeleteOutcome>> => {
+		if (requested.length === 0) return {}
+		let answers: Readonly<Record<string, DatasetDeleteOutcome>>
+		try {
+			answers = await getStorageAdapter().deleteDatasets(requested)
+		} catch (error) {
+			// eslint-disable-next-line no-console
+			console.error("[vis-components] data sets could not be deleted:", error)
+			answers = {}
 		}
-		set(ensureLoadedBodiesAtom, (prev) => {
-			if (!ids.some((id) => prev.has(id))) return prev
-			const next = new Map(prev)
-			for (const id of ids) next.delete(id)
-			return next
-		})
-		set(datasetIndexAtom, (prev) =>
-			Object.fromEntries(
-				Object.entries(prev).filter(([id]) => !doomed.has(id))
-			)
-		)
-		set(loadedDatasetsBaseAtom, (prev) =>
-			Object.fromEntries(
-				Object.entries(prev).filter(([id]) => !doomed.has(id))
-			)
-		)
-		set(datasetLoadStatesAtom, (prev) =>
-			Object.fromEntries(
-				Object.entries(prev).filter(([id]) => !doomed.has(id))
-			)
-		)
-		set(loadedVersionRowsBaseAtom, (prev) =>
-			Object.fromEntries(
-				Object.entries(prev).filter(
-					([key]) => !doomed.has(datasetIdOfRowsKey(key))
-				)
-			)
-		)
-		void getStorageAdapter().deleteDatasets(ids)
+		const outcomes: Record<string, DatasetDeleteOutcome> = {}
+		for (const id of requested) outcomes[id] = answers[id] ?? "failed"
+		const ids = requested.filter((id) => outcomes[id] === "deleted")
+		if (ids.length === 0) return outcomes
+		forgetDatasets(get, set, ids)
+		// Nothing of a deleted data set is left to save.
+		for (const id of ids) setDatasetSaveProblem(set, id, null)
+		return outcomes
 	}
+)
+
+const embedInstancesParts = contentAtomParts<Record<string, EmbedInstance>>(
+	loadEmbedInstances,
+	(adapter) => adapter.loadEmbedInstances(),
+	(adapter, instances) => adapter.saveEmbedInstances(instances)
 )
 
 /** Every published link (and copied-snippet row) of every visual. Keyed by
  * the instance's own id, never by its pin: a link's pin (`versionId`) is a
  * setting changed in place (`recordEmbedPublishOn`), so two instances may
  * share one — see lib/embedInstances.ts. */
-export const embedInstancesAtom = contentAtom<Record<string, EmbedInstance>>(
-	loadEmbedInstances,
-	(adapter) => adapter.loadEmbedInstances(),
-	(adapter, instances) => adapter.saveEmbedInstances(instances)
-)
+export const embedInstancesAtom = embedInstancesParts.content
+
+/** True once `embedInstancesAtom` holds the store's records, not this
+ * browser's bootstrap copy (see `contentAtomParts`). */
+export const embedInstancesReadFromStoreAtom = embedInstancesParts.readFromStore
 
 /** Last-exported dimensions per visual id — the Export modal restores these
  * on open so a figure comes back at the size it was exported at last time. */

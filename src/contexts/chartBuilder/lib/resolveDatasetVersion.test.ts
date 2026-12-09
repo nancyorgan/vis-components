@@ -195,6 +195,22 @@ describe("resolvers given a visual's version list (scope)", () => {
 		expect(resolveDatasetView(shared(), null)?.versionId).toBe("v4")
 	})
 
+	it("resolves nothing for a visual that holds none of the versions: never the data set's latest", () => {
+		// A list none of whose entries survives.
+		expect(resolveDatasetView(shared(), null, ["gone"])).toBeUndefined()
+		expect(resolveDatasetView(shared(), "v4", ["gone"])).toBeUndefined()
+		expect(resolveVersionIdFromMeta(datasetMetaFrom(shared()), "v4", ["gone"])).toBeNull()
+		// No list, and every version is another visual's.
+		const allScoped = dataset(fields, [
+			{ ...version("v3", [{ x: "3" }]), scoped: true },
+			{ ...version("v4", [{ x: "4" }]), scoped: true },
+		])
+		expect(resolveDatasetView(allScoped, null, [])).toBeUndefined()
+		expect(resolveDatasetView(allScoped, "v4", [])).toBeUndefined()
+		// Outside any visual, the data set's latest as before.
+		expect(resolveDatasetView(allScoped, null)?.versionId).toBe("v4")
+	})
+
 	it("honors a pick inside the list and ignores one outside it", () => {
 		expect(resolveDatasetView(shared(), "v1", ["v1", "v3"])?.versionId).toBe("v1")
 		expect(resolveDatasetView(shared(), "v4", ["v1", "v3"])?.versionId).toBe("v3")

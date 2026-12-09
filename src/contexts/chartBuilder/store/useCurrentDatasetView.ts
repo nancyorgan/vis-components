@@ -54,6 +54,10 @@ export const currentRawDatasetViewAtom = atom(
 		if (!datasetId) return undefined
 		const drawn = get(currentDrawnVersionIdAtom)
 		const scope = get(currentVisualVersionIdsAtom)
+		// The visual holds none of its data set's versions (its listed ones
+		// were deleted): no view. An empty scope would otherwise read as "no
+		// list of its own" below and draw versions the visual doesn't hold.
+		if (scope.length === 0) return undefined
 
 		// A whole body in memory wins — a just-uploaded or just-imported
 		// dataset is here before anything has been persisted, let alone split
@@ -219,16 +223,28 @@ export const useCurrentDatasetView = (): DatasetView | undefined =>
  *  Derived from the SAME view the canvas renders, so the two can never
  *  disagree — a status computed from raw ingredients drifted from the view
  *  resolution once already. "loading" is the window this whole design
- *  creates: the visualization is known but its rows are still in flight. The
+ *  creates: the visualization is known but its rows are still in flight.
+ *  "no-versions" is a visual that holds none of its data set's versions
+ *  (they were deleted): terminal, like "missing", until one is added. The
  *  canvas MUST render a distinct loading state through it rather than an
  *  empty chart — `chartLayoutReady` only checks that the plot SVG exists at
  *  a non-zero size, so a data-less chart reads as "ready and stable" to the
  *  thumbnail capture pipeline and gets saved as a blank preview. */
 export const currentDatasetStatusAtom = atom(
-	(get): DatasetLoadState | "absent" | "loading" | "ready" => {
+	(get): DatasetLoadState | "absent" | "loading" | "ready" | "no-versions" => {
 		const datasetId = get(currentDatasetIdAtom)
 		if (!datasetId) return "absent"
 		if (get(currentRawDatasetViewAtom)) return "ready"
+		// The data set is here but the visual holds none of its versions
+		// (`visualHoldsNoData`): nothing is in flight and nothing will
+		// arrive, and no other version is drawn in its place.
+		const known = get(datasetIndexAtom)[datasetId] ?? get(loadedDatasetsAtom)[datasetId]
+		if (
+			known &&
+			known.versions.length > 0 &&
+			get(currentVisualVersionIdsAtom).length === 0
+		)
+			return "no-versions"
 		const state = get(datasetLoadStatesAtom)[datasetId]
 		if (state) return state
 		// A body in memory that still resolves no view is a dataset with no

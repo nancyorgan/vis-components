@@ -166,6 +166,35 @@ describe("diffTemplate", () => {
 	})
 })
 
+describe("the accessibility description", () => {
+	const described = (description: string | null) => ({
+		accessibilityConfig: { description },
+	})
+	/** A template saved before templates stopped carrying a description. */
+	const OLD = side(
+		body({ x: "Date" }, described("ACME sales fell 12%.")),
+		[src("Date", "temporal")],
+	)
+	const CHART = side(body({ x: "Date" }, described(null)), [src("Date", "temporal")])
+
+	it("is not reported as a difference, whichever side holds one", () => {
+		expect(diffTemplate(OLD, CHART).sections).toEqual([])
+		const written = side(body({ x: "Date" }, described("Mine.")), CHART.meta.sourceFields)
+		expect(diffTemplate(CHART, written).sections).toEqual([])
+	})
+
+	it("is never pushed into the template by an update", () => {
+		const written = side(body({ x: "Date" }, described("Mine.")), CHART.meta.sourceFields)
+		const all = applyTemplateUpdate(CHART, written, ALL_TEMPLATE_SECTIONS)
+		expect(all.body.accessibilityConfig).toEqual({ description: null })
+	})
+
+	it("is dropped from an older template by any update, even one that skips Accessibility", () => {
+		const some = applyTemplateUpdate(OLD, CHART, new Set(["titles"] as const))
+		expect(some.body.accessibilityConfig).toEqual({ description: null })
+	})
+})
+
 describe("applyTemplateUpdate", () => {
 	it("with every section pushes the whole design and merges all formats", () => {
 		const out = applyTemplateUpdate(TEMPLATE, VISUAL, ALL_TEMPLATE_SECTIONS)

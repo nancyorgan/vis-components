@@ -31,9 +31,18 @@ import {
 	loadedDatasetsAtom,
 	visualsAtom,
 } from "../../chartBuilder/store/atoms"
-import { useDeleteDatasetVersions } from "../hooks/useDatasetActions"
+import {
+	DatasetGoneError,
+	DatasetInUseError,
+	DatasetUncheckedError,
+} from "../../chartBuilder/lib/storage/datasetConflict"
+import {
+	useDeleteDatasetVersions,
+	type DeleteVersionsResult,
+} from "../hooks/useDatasetActions"
 import { DataFolderTree } from "./DataFolderTree"
 import { DataPreviewModal } from "./DataPreviewModal"
+import { inUseText } from "./VersionUsage"
 
 // Link as an anchor whose href spells out the target, so a test can read
 // where a name goes.
@@ -439,12 +448,12 @@ describe("deleting stored versions", () => {
 				</TestProvider>
 			),
 		})
-		let deleted: string[] = []
+		let deleted: DeleteVersionsResult | null = null
 		await act(async () => {
 			deleted = await result.current("ds", ["v1", "v2", "v3", "v4"])
 		})
 		// v1 and v4 are held, v2 is pinned: only v3 goes.
-		expect(deleted).toEqual(["v3"])
+		expect(deleted).toEqual({ outcome: "deleted", ids: ["v3"] })
 		expect(store!.get(loadedDatasetsAtom).ds.versions.map((v) => v.id)).toEqual([
 			"v1",
 			"v2",
@@ -456,6 +465,82 @@ describe("deleting stored versions", () => {
 		const saved = save.mock.calls.at(-1)![0] as Record<string, Dataset>
 		expect(saved.ds!.versions.map((v) => v.id)).toEqual(["v1", "v2", "v4"])
 		save.mockRestore()
+	})
+
+	it("says so when the store refuses because something uses a version now", async () => {
+		const dialog = mount({ visuals: [mkVisual("Alpha")], versionId: "v4" })
+		// A chart this tab never loaded (another person's, saved since) uses
+		// it: the store knows, the panel cannot.
+		const save = vi
+			.spyOn(getStorageAdapter(), "saveDatasets")
+			.mockRejectedValueOnce(new DatasetInUseError())
+		fireEvent.click(deleteItem(dialog))
+		fireEvent.click(within(dialog).getByRole("button", { name: "Delete version" }))
+		const warning = await within(dialog).findByText(
+			"Nothing was deleted: a visualization or a published copy started using this version. Reload the page to see what uses it."
+		)
+		expect(warning.classList.contains("vc-notice-warning")).toBe(true)
+		expect(document.activeElement).toBe(warning)
+		expect(within(dialog).queryByText(/^Deleted/)).toBeNull()
+		save.mockRestore()
+	})
+
+	it("says so when the server could not check what uses a version, and what to do", async () => {
+		const dialog = mount({ visuals: [mkVisual("Alpha")], versionId: "v4" })
+		// The data set's list of versions is not stored, and a chart with no
+		// list of its own is on it: nothing is known to use the version, but
+		// the store cannot check.
+		const save = vi
+			.spyOn(getStorageAdapter(), "saveDatasets")
+			.mockRejectedValueOnce(new DatasetUncheckedError(undefined, ["v4"]))
+		fireEvent.click(deleteItem(dialog))
+		fireEvent.click(within(dialog).getByRole("button", { name: "Delete version" }))
+		const warning = await within(dialog).findByText(
+			"Nothing was deleted: the server could not check what uses this data set's versions right now. Reload the page and try again."
+		)
+		expect(warning.classList.contains("vc-notice-warning")).toBe(true)
+		expect(within(dialog).queryByText(/started using/)).toBeNull()
+		save.mockRestore()
+	})
+
+	it("points to the page's Try again when the delete could not be saved", async () => {
+		const dialog = mount({
+			visuals: [mkVisual("Alpha", { dataVersionIds: ["v1", "v3"] })],
+			versionId: "v1",
+		})
+		const save = vi
+			.spyOn(getStorageAdapter(), "saveDatasets")
+			.mockRejectedValueOnce(new Error("offline"))
+		fireEvent.click(menuItem(dialog, "Delete unused versions (2)…"))
+		fireEvent.click(within(dialog).getByRole("button", { name: "Delete 2 versions" }))
+		const error = await within(dialog).findByText(
+			"The delete was not saved. Use Try again at the top of the page."
+		)
+		expect(error.classList.contains("vc-notice-error")).toBe(true)
+		save.mockRestore()
+	})
+
+	it("says so when someone else deleted the data set meanwhile, not to try again", async () => {
+		const dialog = mount({
+			visuals: [mkVisual("Alpha", { dataVersionIds: ["v1", "v3"] })],
+			versionId: "v1",
+		})
+		const save = vi
+			.spyOn(getStorageAdapter(), "saveDatasets")
+			.mockRejectedValueOnce(new DatasetGoneError("ds"))
+		fireEvent.click(menuItem(dialog, "Delete unused versions (2)…"))
+		fireEvent.click(within(dialog).getByRole("button", { name: "Delete 2 versions" }))
+		await within(dialog).findByText(
+			"Nothing was deleted here: someone else deleted this data set."
+		)
+		expect(within(dialog).queryByText(/Use Try again/)).toBeNull()
+		save.mockRestore()
+	})
+
+	it("names more than one version in the refusal", () => {
+		expect(inUseText(2)).toBe(
+			"Nothing was deleted: a visualization or a published copy started using one of these versions. Reload the page to see what uses it."
+		)
 	})
 })
 

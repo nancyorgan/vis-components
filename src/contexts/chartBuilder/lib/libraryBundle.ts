@@ -40,7 +40,7 @@ import {
 import { getStorageAdapter } from "./storage/registry"
 import { normalizeSavedTheme } from "./systemThemes"
 import type { Dataset, Folder, SavedTheme, Visual } from "./types"
-import { remapVisualVersionIds } from "./visualDataVersions"
+import { remapVisualVersionIds, type VisualVersionRef } from "./visualDataVersions"
 
 /** Filename the Sharing page downloads a whole-library bundle as. */
 export const LIBRARY_BUNDLE_FILENAME = "library-bundle.json"
@@ -761,16 +761,21 @@ export const mergeBundleIntoLibrary = (
 				? pinnedVersionId
 				: null
 		// The visual's own list and pick follow the same remap; ids the
-		// (possibly deduped-onto) data set doesn't carry are dropped, and a
-		// visual with no data set holds no versions at all.
+		// (possibly deduped-onto) data set doesn't carry are dropped, but a
+		// visual whose listed versions are ALL missing keeps its list and
+		// holds nothing (never the data set's other versions; APPLICATION.md
+		// §2.4b, rule 4). A visual with no data set holds no versions at all.
 		const carried = new Set(
 			datasetId !== null ? (datasets[datasetId]?.versions.map((ver) => ver.id) ?? []) : []
 		)
-		const versionSelection = remapVisualVersionIds(
-			{ dataVersionIds: v.dataVersionIds, dataVersionId: v.dataVersionId },
-			(vid) => versionIdMap.get(vid) ?? vid,
-			(vid) => carried.has(vid)
-		)
+		const versionSelection: VisualVersionRef =
+			datasetId === null
+				? {}
+				: remapVisualVersionIds(
+						{ dataVersionIds: v.dataVersionIds, dataVersionId: v.dataVersionId },
+						(vid) => versionIdMap.get(vid) ?? vid,
+						(vid) => carried.has(vid)
+					)
 		const folderId =
 			v.folderId != null
 				? folderIdMap.get(v.folderId) ?? destination
@@ -937,17 +942,19 @@ export const buildBundleFromSource = (
 
 /** Read the library and build a bundle containing ONLY `visualIds` (plus
  *  everything those visuals need). Reads through the storage adapter, so it
- *  is correct in server mode as well as browser-local mode. */
+ *  is correct in server mode as well as browser-local mode — and through
+ *  its `snapshot`, because this only looks: a download must not change what
+ *  the session's next save is compared against. */
 export const buildBundleForVisuals = async (
 	visualIds: readonly string[]
 ): Promise<SeedBundle> => {
 	const adapter = getStorageAdapter()
 	const [visuals, thumbnails, datasets, folders, themes] = await Promise.all([
-		adapter.loadVisuals(),
+		adapter.snapshot.visuals(),
 		adapter.loadThumbnails(),
-		adapter.loadDatasets(),
-		adapter.loadFolders(),
-		adapter.loadThemes(),
+		adapter.snapshot.datasets(),
+		adapter.snapshot.folders(),
+		adapter.snapshot.themes(),
 	])
 	return buildBundleFromSource(
 		{

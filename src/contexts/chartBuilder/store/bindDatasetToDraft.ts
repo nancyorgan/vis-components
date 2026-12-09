@@ -5,7 +5,11 @@ import { DEFAULT_RESHAPE_CONFIG } from "../lib/reshape"
 import { resolveDatasetView } from "../lib/resolveDatasetVersion"
 import { rebindTemplate } from "../lib/templates/rebind"
 import { emptyEncodings, type Dataset, type Field } from "../lib/types"
-import { visualVersionId } from "../lib/visualDataVersions"
+import {
+	newVisualStartVersionId,
+	visualVersionIds,
+	type DatasetVersionsRef,
+} from "../lib/visualDataVersions"
 import { isTemplate } from "../lib/visualTrash"
 
 import {
@@ -17,6 +21,8 @@ import {
 	currentFieldOverridesAtom,
 	currentReshapeConfigAtom,
 	currentTemplateIdAtom,
+	datasetIndexAtom,
+	loadedDatasetsAtom,
 	previewVersionIdAtom,
 	templatePendingAtom,
 	templateRebindNoticeAtom,
@@ -26,8 +32,9 @@ import { readFieldConfigs, writeFieldConfigs } from "./useRenameField"
 
 /** The fields a fresh data set shows at the version the new draft starts
  * on — `versionId` when the data set has it (the Data tab's data set
- * window, the header's "keep this data set"), else the version a visual
- * with no list of its own draws (its last version that isn't `scoped`) —
+ * window, the header's "keep this data set"), else the version a new
+ * visual starts on (`newVisualStartVersionId`: the last version that isn't
+ * `scoped`, else the data set's latest) —
  * with the view-time cell conversions applied so dollar / percent columns
  * carry their `formatHint` (the data kind the snap matches on). No live
  * reshape or derived stage: a data set just attached has none, and columns
@@ -36,7 +43,7 @@ const startViewFields = (body: Dataset, versionId: string | null): Field[] => {
 	const startId =
 		versionId !== null && body.versions.some((v) => v.id === versionId)
 			? versionId
-			: visualVersionId({}, body)
+			: newVisualStartVersionId(body)
 	return applyCellConversions(resolveDatasetView(body, startId), {})?.fields ?? []
 }
 
@@ -48,7 +55,11 @@ const startViewFields = (body: Dataset, versionId: string | null): Field[] => {
  * The new fields are those of `startVersionId` when the draft is about to
  * start on a particular version (versions of one data set can differ in
  * their columns); the caller still puts the draft on that version, since
- * this bind leaves it with no list.
+ * this bind leaves it with no list. The one exception: with no version to
+ * start on and a data set that has no unscoped version, a draft with no
+ * list would hold nothing, so the bind puts the data set's latest version
+ * on the draft's own list — the user attaching the data set chose it;
+ * nothing is substituted later for a saved visual.
  * Otherwise the draft's data-bound state is wiped as a data set change
  * always has: empty encodings, no type overrides, no reshape or derived
  * variables.
@@ -97,6 +108,15 @@ export const bindDatasetToDraft = (
 	set(currentDatasetIdAtom, datasetId)
 	// A different data set: no list of its own (it holds the versions the
 	// data set isn't keeping for other visuals) and draws the last of them.
-	set(currentDataVersionIdsAtom, null)
+	const known: DatasetVersionsRef | undefined =
+		body ?? get(datasetIndexAtom)[datasetId] ?? get(loadedDatasetsAtom)[datasetId]
+	const startsOnGivenVersion =
+		startVersionId !== null &&
+		(known?.versions.some((v) => v.id === startVersionId) ?? true)
+	const seed =
+		!startsOnGivenVersion && known && visualVersionIds({}, known).length === 0
+			? newVisualStartVersionId(known)
+			: undefined
+	set(currentDataVersionIdsAtom, seed === undefined ? null : [seed])
 	set(previewVersionIdAtom, null)
 }

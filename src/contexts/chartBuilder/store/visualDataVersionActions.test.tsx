@@ -28,7 +28,10 @@ import {
 } from "./atoms"
 import { COALESCE_MS, useEditorHistory, useRedo, useUndo } from "./editorHistory"
 import { useLoadVisual, useSaveVisual } from "./saveVisual"
-import { currentRawDatasetViewAtom } from "./useCurrentDatasetView"
+import {
+	currentDatasetStatusAtom,
+	currentRawDatasetViewAtom,
+} from "./useCurrentDatasetView"
 import { useSaveEditedData } from "./useEditDataset"
 import {
 	useAddDataVersionsToVisual,
@@ -483,5 +486,70 @@ describe("binding another data set", () => {
 		expect(store.get(previewVersionIdAtom)).toBeNull()
 		// o2 is another visual's: not the data set's latest for this one.
 		expect(store.get(currentDrawnVersionIdAtom)).toBe("o1")
+	})
+})
+
+/** Data is never substituted: a visual holds its own versions or nothing. */
+describe("a visual whose data versions were deleted", () => {
+	/** v1 came with the data set; o1 is another visual's (scoped) and the
+	 *  data set's latest. */
+	const withOther = (): Dataset => {
+		const base = shared()
+		return {
+			...base,
+			versions: [
+				...base.versions,
+				{
+					id: "o1",
+					filename: "other.csv",
+					rows: [{ city: "Quito", sales: "99" }],
+					createdAt: 2,
+					scoped: true,
+				},
+			],
+			latestVersionId: "o1",
+		}
+	}
+
+	it("draws nothing — not the unscoped versions, not the data set's latest — until a version is added", async () => {
+		const { result, store } = mount((s) => {
+			s.set(loadedDatasetsAtom, { [ID]: withOther() })
+			s.set(visualsAtom, [visual("A", { dataVersionIds: ["gone"] })])
+		})
+		await act(async () => {
+			await result.current.load("A")
+		})
+		expect(store.get(currentVisualVersionIdsAtom)).toEqual([])
+		expect(store.get(currentDrawnVersionIdAtom)).toBeNull()
+		expect(store.get(currentRawDatasetViewAtom)).toBeUndefined()
+		expect(store.get(currentDatasetStatusAtom)).toBe("no-versions")
+
+		// The recovery: a version from the data library joins its list.
+		act(() => {
+			result.current.add(["v1"], "v1")
+		})
+		expect(store.get(currentDataVersionIdsAtom)).toEqual(["v1"])
+		expect(store.get(currentRawDatasetViewAtom)?.versionId).toBe("v1")
+		expect(store.get(currentDatasetStatusAtom)).toBe("ready")
+	})
+
+	it("a new draft bound to a data set with only scoped versions takes its latest onto its own list", () => {
+		const onlyScoped: Dataset = {
+			...withOther(),
+			versions: withOther().versions.filter((v) => v.id === "o1"),
+		}
+		const { result, store } = mount((s) => {
+			s.set(loadedDatasetsAtom, { [ID]: onlyScoped })
+		})
+		act(() => {
+			result.current.bind(ID, onlyScoped)
+		})
+		expect(store.get(currentDataVersionIdsAtom)).toEqual(["o1"])
+		expect(store.get(currentDrawnVersionIdAtom)).toBe("o1")
+		// With unscoped versions the draft keeps no list, as before.
+		act(() => {
+			result.current.bind(ID, withOther())
+		})
+		expect(store.get(currentDataVersionIdsAtom)).toBeNull()
 	})
 })

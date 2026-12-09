@@ -50,7 +50,6 @@ import {
 	currentTooltipConfigAtom,
 	currentVisualIdAtom,
 	currentVisualNameAtom,
-	datasetIndexAtom,
 	previewVersionIdAtom,
 	saveStatusAtom,
 	templateRebindNoticeAtom,
@@ -75,10 +74,6 @@ export const assembleDraftVisual = (get: Getter): DraftVisual => {
 	const visuals = get(visualsAtom)
 	const currentId = get(currentVisualIdAtom)
 	const datasetId = get(currentDatasetIdAtom)
-	// The INDEX, not the loaded bodies: `latestVersionId` is metadata,
-	// and the loaded-bodies map is empty for a dataset opened lazily —
-	// reading it here stamped `createdAtVersionId: null` permanently.
-	const datasets = get(datasetIndexAtom)
 	const annotationsConfig = get(currentAnnotationsAtom)
 	const reshapeConfig = get(currentReshapeConfigAtom)
 	const derivedVariablesConfig = get(currentDerivedVariablesAtom)
@@ -93,8 +88,9 @@ export const assembleDraftVisual = (get: Getter): DraftVisual => {
 		: undefined
 
 	// Stamp `createdAtVersionId` once at first save with the version the
-	// visual draws (its own list's — not the data set's latest, which may
-	// belong to another visual). Preserved across subsequent
+	// visual draws (its own list's — never the data set's latest, which may
+	// belong to another visual; a visual that holds nothing stamps none).
+	// Preserved across subsequent
 	// saves so it always reflects the data shape the visual was authored
 	// against, even after the dataset advances to newer versions — but
 	// only while the visual stays on that data set. A visual rebound to
@@ -109,11 +105,7 @@ export const assembleDraftVisual = (get: Getter): DraftVisual => {
 		(existing && existing.datasetId === boundDatasetId
 			? existing.createdAtVersionId
 			: null) ??
-		(datasetId
-			? (get(currentDrawnVersionIdAtom) ??
-				datasets[datasetId]?.latestVersionId ??
-				null)
-			: null)
+		(datasetId ? get(currentDrawnVersionIdAtom) : null)
 
 	return {
 		name: get(currentVisualNameAtom).trim() || UNTITLED_VISUAL_NAME,
@@ -523,7 +515,17 @@ export const applyTemplateToDraft = (
 	set: Setter,
 	template: Visual
 ): void => {
-	hydrateDraftFromVisual(get, set, { ...template, datasetId: null })
+	hydrateDraftFromVisual(get, set, {
+		...template,
+		datasetId: null,
+		// A written description is prose about the chart the template was
+		// saved from. Templates saved since leave it automatic
+		// (`buildTemplateBody`); one saved before may still carry it, so it
+		// is dropped here, where the template becomes a new chart.
+		...(template.accessibilityConfig
+			? { accessibilityConfig: { ...template.accessibilityConfig, description: null } }
+			: {}),
+	})
 	set(currentVisualIdAtom, null)
 	set(currentTemplateIdAtom, template.id)
 	set(currentDatasetIdAtom, null)

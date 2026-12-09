@@ -186,6 +186,18 @@ const blankFormats = <T extends FormatConfigs>(configs: T): T => {
 	return out
 }
 
+/** A template never carries a written accessibility description: it is
+ * prose about one chart (`buildTemplateBody` sets it back to automatic).
+ * A template saved before that rule may still hold one; it is neither a
+ * difference to report nor something an update keeps. */
+const withoutDescription = (body: TemplateBody): TemplateBody =>
+	typeof body.accessibilityConfig?.description === "string"
+		? {
+				...body,
+				accessibilityConfig: { ...body.accessibilityConfig, description: null },
+			}
+		: body
+
 // --- diff -------------------------------------------------------------------
 
 /** Changed leaf paths under `a` → `b`, arrays compared whole. */
@@ -302,8 +314,10 @@ export const diffTemplate = (
 	visual: TemplateSide,
 ): TemplateDiff => {
 	const mapping = matchTemplateFields(template, visual)
-	const base = blankFormats(normalizeTemplate(template, mapping))
-	const next = blankFormats(visual.body)
+	const base = withoutDescription(
+		blankFormats(normalizeTemplate(template, mapping)),
+	)
+	const next = withoutDescription(blankFormats(visual.body))
 	const formats = formatChanges(template.meta.formatMemory, visual.meta.formatMemory)
 	const sections: TemplateSectionDiff[] = []
 	for (const { id, label } of TEMPLATE_SECTIONS) {
@@ -383,7 +397,7 @@ export const applyTemplateUpdate = (
 		else channelConfigs[sub] = v
 	}
 	body.channelConfigs = channelConfigs
-	const out = body as unknown as TemplateBody
+	const out = withoutDescription(body as unknown as TemplateBody)
 
 	const formatMemory: TemplateMeta["formatMemory"] = {
 		...template.meta.formatMemory,

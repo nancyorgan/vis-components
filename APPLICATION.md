@@ -1076,7 +1076,9 @@ its `v2 of 3` form). The labels come from `visualEntryLabelParts` /
 - **Removing a version** — a quiet "Remove" text link sits at the right
   of EVERY row, always visible (not revealed on hover), the drawn entry
   included, whenever the list holds more than one entry; the only entry
-  has none (a visual always holds at least one version). It takes the
+  has none (a removal never empties a visual's list; a visual holds
+  nothing only when the versions on its list were deleted, §2.4b,
+  rule 4). It takes the
   entry off THIS visual's list (`useRemoveDataVersionFromVisual`) and
   touches nothing else: the data set keeps the version, other visuals
   and duplicates holding it are unaffected, and it can be put back with
@@ -1265,10 +1267,14 @@ not an entry of the list = the last entry). THE rule is
 `visualVersionId` for the version drawn — and the editor, publishing,
 thumbnails, embeds and library rows all resolve through it; nothing
 re-derives it. A visual's list is its own ids minus any the data set
-no longer stores. A visual with no list — every visual saved before
+no longer stores, and nothing else: when none of them is stored, the
+visual holds nothing. A visual with no list — every visual saved before
 lists existed, and one that never changed its data — holds every
-version of its data set that is not `scoped`; failing even one, the
-data set's latest. `DatasetVersion.scoped` is set on every version
+version of its data set that is not `scoped`, and nothing when there is
+none. There is no fallback to the unscoped versions or to the data
+set's latest, which may be another visual's data. A visual that holds
+nothing shows that its data is missing and can't be published as
+"latest" (`visualHoldsNoData`; §2.4b, rule 4). `DatasetVersion.scoped` is set on every version
 APPENDED from the app — an upload or a library copy, a hand edit, a
 reshape, a derived variable, a Data-tab edit, a step re-done for an
 accepted offer (below) — and absent on the versions a data set is
@@ -1305,23 +1311,33 @@ over it: the versions the other session added would be dropped, their
 rows deleted, and that session's chart would quietly go back to drawing
 an older version. In server mode a data set save is therefore
 conditional. The server names each stored body with an entity tag
-(`ETag` on `GET /api/datasets/<id>` and on every body `PUT`), the body
-`PUT` carries the tag of the copy the change was made from in
-`If-Match`, and the metadata `PUT` carries the tag of the body just
-written; a save from an older copy is refused whole with 412, nothing
-written or deleted (`server/src/routes.ts`, `storage/datasetTriplet.ts`,
+(`ETag` on `GET /api/datasets/<id>` and on every body `PUT`), and every
+request that writes or deletes any part of a stored data set — the
+version deletes that go first, the body, the version rows, the
+metadata, the data set's own delete — names in `If-Match` the stored
+body it was made from. A save from an older copy is refused whole with
+412, and one that names no copy with 428, nothing written or deleted
+(`server/src/routes.ts`, `storage/datasetTriplet.ts`,
 `storage/httpAdapter.ts`). Every change to a stored data set goes
 through `mutateDatasetBodyAtom`, which first asks the server whether
 the data set moved on (a conditional read: a 304 when it has not, the
-newer copy when it has) and makes the change on that. If another
+newer copy when it has) and makes the change on that — except while a
+save of that data set is still on its way, or when the copy in memory
+is a change not saved yet from a stored body this tab knows: then the
+change is made on that copy, whose save names that body. If another
 session's save still lands in the moment between that read and the
 write, the save comes back refused and the change is made again on the
-server's copy and saved again, up to three times; the change is in
-memory at once either way, and nobody is asked anything. A change can
-therefore run twice, so it works from the data set it is handed and
-gives a version it adds the same id each time (`DatasetMutation`). A
-write that sends no `If-Match` (a program, an older build) is
-last-write-wins as before. Browser-local mode has one writer and does
+server's copy and saved again, up to three times in a row; the change
+is in memory at once either way, and nobody is asked anything unless
+those three fail, when a banner says the change is not saved and
+offers Try again (`DatasetSaveBanner`). A change can therefore run
+twice, so it works from the data set it is handed and gives a version
+it adds the same id each time (`DatasetMutation`), and a version it
+added is kept once (`applyDatasetChange`). The server, not the tab,
+decides whether a version or a data set may be deleted: it refuses
+(423) while a stored chart or a published copy uses it. The rules, where
+each is enforced, the tests, and every path that reads or writes a data
+set are in §2.4b. Browser-local mode has one writer per tab and does
 none of this. Visuals went to content version 17 with this, with
 nothing to migrate: it stops a tab still on the build before per-chart
 versions from saving (it would drop a chart's version list) until it
@@ -1673,19 +1689,40 @@ finding a visual that happens to use it.
   store as it is then (`useDeleteDatasetVersions`,
   `hooks/useDatasetActions.ts`): only versions nothing holds go, the data
   set keeps one, and nothing goes while the visuals list isn't
-  authoritative. The box then gives way to the outcome, "Deleted 3
-  versions." or "Nothing was deleted: it's in use now." ("Couldn't load
-  this data set to delete from it. Check your connection and try
-  again." in a red box when its rows can't be loaded), and focus moves
-  to that line — not to the grid, which redraws for the version shown
-  next and would take the first Escape — so one Escape closes the
+  authoritative. The delete waits for the store's answer
+  (`mutateDatasetBodyAtom` with `{ stored: true }`). The box then gives
+  way to the outcome, "Deleted 3 versions." or "Nothing was deleted:
+  it's in use now." (this tab's own check refused); in server mode the
+  server can refuse too, judging from every stored chart and published
+  copy, including ones this tab never loaded (§2.4b, rule 3): then, in
+  an amber box, "Nothing was deleted: a visualization or a published
+  copy started using this version. Reload the page to see what uses it."
+  ("… one of these versions …" for several; `inUseText`,
+  `components/VersionUsage.tsx`), and the data set in memory is the
+  stored one again; when the server cannot check what uses them (the
+  data set's list of versions is not stored, and a visualization with
+  no list of its own is on it; 424), "Nothing was deleted: the server
+  could not check what uses this data set's versions right now. Reload
+  the page and try again." in the same amber box. A delete whose body
+  landed and whose last steps did not counts as deleted (the page's
+  banner then says saving did not finish). A delete made in memory whose save did not land
+  reads "The delete was not saved. Use Try again at the top of the
+  page." in a red box (the page's `DatasetSaveBanner`, §2.4b, rule 6);
+  one whose data set someone else deleted meanwhile reads "Nothing was
+  deleted here: someone else deleted this data set." in an amber box;
+  "Couldn't load this data set to delete from it. Check your connection
+  and try again." in a red box when its rows can't be loaded. Focus
+  moves to that line — not to the grid, which redraws for the version
+  shown next and would take the first Escape — so one Escape closes the
   window. The data set is rewritten through
   `mutateDatasetBodyAtom` with `withoutDatasetVersions`
   (`lib/deleteDatasetVersions.ts`): the latest moves to the newest
   remaining version, the field list becomes that version's
   (`normalizeVersionFields`), columns only a deleted version carried are
   pruned (`pruneOrphanFields`, §2.4), and the save removes the versions'
-  stored rows in both storage modes. A version made from a deleted one
+  stored rows in both storage modes — in server mode with a `DELETE`
+  per version BEFORE the body is replaced, so a refused one stops the
+  save with nothing replaced. A version made from a deleted one
   keeps an `editedFrom` that dangles (§2.4).
 - **Lineage.** A data set forked off imported data by a first change in
   the past records its source (`Dataset.derivedFrom`); one forked before
@@ -1819,7 +1856,28 @@ finding a visual that happens to use it.
   restores it to the folder it was in (`Folder.trashedFrom`; no folder
   when that one is gone) and says where it went, or deletes it for good — the only place a
   whole data set's rows are removed (single versions go only through the
-  preview's "Deleting stored versions", above). The trash is a reserved data folder
+  preview's "Deleting stored versions", above). Delete forever and Empty
+  trash (`useDeleteDatasetsForGood`, `hooks/useDatasetActions.ts`) send
+  one delete per data set and wait for each answer; the buttons are
+  disabled and Empty trash's reads "Deleting…" meanwhile. A trashed data
+  set that a visualization this tab knows has come into use since (only
+  an old tab could do that) is restored rather than deleted. A data set
+  leaves the trash, and this tab's memory (`deleteDatasetsAtom`), only
+  once the store has deleted it. One the store keeps stays in the trash,
+  and an amber line at the top of the panel says why, one sentence per
+  reason (`notDeletedText`, `components/DataTrashButton.tsx`): "“sales”
+  was not deleted because a visualization or a published copy uses it."
+  (the server judges from every stored chart, Trash included, and every
+  published copy, so it may be one this tab never loaded; §2.4b, rule
+  3), "… because it changed since this page was loaded. Reload the page
+  and try again." (412 or 428), "… because this page could not check
+  which copy of it is stored. Reload the page and try again." (428 when
+  the page could not read the stored copies' tags, §2.4b, rule 1), "…
+  because the server could not check what uses it. Reload the page and
+  try again." (424: its list of versions is not stored, §2.4b, rule 3),
+  or "… because the server could not be reached. Try again."; several read "“A” and “B” were not deleted
+  because …". Empty trash then closes only when every data set went. The
+  trash is a reserved data folder
   (`library/lib/dataTrash.ts`) that nothing shows, so trashing rewrites
   no rows either. The preview's More → **Move data set to trash** is the
   same move (`useMoveDatasetsToTrash`, the one test of "used",
@@ -1839,6 +1897,1023 @@ finding a visual that happens to use it.
   forever names such a data set afterwards, with a **Move it to the Data
   trash** button that moves it the same way. Purging a visual
   never deletes a data set.
+
+### 2.4b Data set safety rules
+A data set is shared by every chart drawn from it, and each chart adds
+its own versions to it (§2.4). One person's save can therefore remove
+another person's data unless every write is checked. This section is
+the list a data-safety review checks: each rule, where it is enforced,
+what a refused request gets, and the tests that cover it; then every
+path that reads or writes a data set; then what no rule covers yet.
+Each rule is enforced in one place: on the server where it can be,
+otherwise in a client that refuses rather than guesses. It describes
+server mode; browser-local mode has none of the server's checks
+("Known limits", below).
+
+**Terms.** The server stores a data set in three parts: the whole
+**body** (one gzipped JSON file; `PUT /api/datasets/<id>`), its
+**metadata** (the row-free list of its versions; `PUT
+/api/datasets/<id>/meta`), and each **version's rows**
+(`/api/datasets/<id>/versions/<vid>`), a cache of the body: a reader
+that finds no rows for a version reads the body instead. The body's **tag** is its strong
+entity tag, `"<updated_at>-<byte_size>"` (`stampTag`,
+`server/src/routes.ts`), sent as `ETag` on `GET /api/datasets/<id>` and
+on every body `PUT`. Every body write gets a new tag
+(`upsertDatasetRow` moves the time on by a millisecond when two writes
+would share one). Nothing else moves it: not metadata or version
+writes, not version `DELETE`s, not a refused request. A read also says
+whether the body's metadata is stored with it (`x-vis-dataset-meta:
+stored` or `missing`, on the 200 and the 304).
+
+**The save sequence.** Every data set save — the editor's, and a
+program's (README, "Programs and MCP clients") — is `writeDatasetTriplet`
+(`lib/storage/datasetTriplet.ts`), in this order:
+Every save gets an id of its own (`newSaveId`: 32 hex digits, minted
+by the client for each save, known to no one else).
+1. `DELETE` each version the save removes, under the base tag, each
+   naming the save (`x-vis-save: <save id>`), six at a time
+   (`VERSION_REQUESTS_AT_ONCE`, `syncDatasetVersions.ts`). This only
+   asks: the server refuses (423) a version something holds, or (424)
+   one it cannot check (rule 3), and otherwise accepts the removal under
+   that save and deletes nothing. First, so a refusal stops the save
+   before anything is replaced. Every delete is answered before the save
+   stops (`deleteRemovedVersions`), so the editor's adapter learns every
+   version refused, not only the first (`putDatasetTriplet`).
+2. `PUT` the whole body under the base tag, with
+   `x-vis-versions-managed: 1`, naming the save again with how many
+   versions it asked to remove (`x-vis-save`, `x-vis-removal-count`):
+   two short headers however many versions it removes. (One token per
+   removed version, as before, made a header past Node's 16 KB at a
+   few hundred versions — a 431 that Try again repeated forever.) The
+   server checks those removals, this save's and no one else's, again,
+   and refuses (423) if something took one up since. The answer carries
+   the new tag.
+3. `PUT` the rows of each version not yet written from this process,
+   under the new tag, six at a time.
+4. `PUT` the metadata under the new tag. Last: a save cut off before it
+   leaves the metadata empty (`null`), which the next boot repairs from
+   the body (§14), never metadata that lists rows that are not stored.
+   This write is where a removed version's rows are deleted: the server
+   purges the rows of every version this save's accepted removals took
+   out (checked again at step 2), and of every other version the
+   metadata no longer lists that nothing holds, judged with what the
+   metadata said of it before step 2 (rule 3). So a save stopped at any
+   step before its end has deleted no rows.
+
+One data set's requests take turns on the server (`inDatasetTurn`), and
+one data set's saves take turns in the tab (`datasetWriteTails`,
+`httpAdapter.ts`), so neither ever compares against a write half done.
+
+#### Rule 1. Every write names the copy it was made from
+Every request that writes or deletes any part of a stored data set
+names, in `If-Match`, the stored body the change was made from. A save
+is checked against the body its change was applied to, not against the
+newest tag the tab has seen for that id. A copy that cannot name its
+body is read again before a change is made on it.
+
+- **Server.** `assertDatasetAt` (`server/src/routes.ts`), called first
+  on the body `PUT`, the metadata `PUT`, the version `PUT` and
+  `DELETE`, and the data set `DELETE`, inside the data set's turn, so
+  the compare and the write are one step: of two saves made from one
+  tag, exactly one lands. Only a strong tag in the header's list
+  matches; `*` and `W/"…"` never do. A data set that is not stored
+  needs no tag: a body `PUT` creates it; a metadata or version `PUT`
+  writes nothing and answers 204, so a write trailing a delete can't
+  bring it back; a `DELETE` answers 204.
+- **Client.** `httpAdapter.ts`. A body read from the server is recorded
+  as stored at its tag (`adoptDatasetBody` → `storedAs`); so is a copy
+  whose save landed (`markStored`), and a copy whose body landed but
+  whose later steps failed (`bodyStoredAs`). `saveDatasets(datasets,
+  previous)` links each changed copy to the copy it was made from
+  (`changedFrom`, through `linkChange`), and `baseOf` follows those
+  links back to the nearest stored body, whose tag and version ids
+  become the save's `baseTag` and `priorVersionIds`. Only what a later
+  save needs is kept: a link points at the nearest copy that is a stored
+  body, whose body landed, or whose own save is still queued or on its
+  way (`writesPending`, since it may yet land) — an unsaved copy whose
+  save failed or was never sent, and that a newer copy replaced, is
+  skipped, and `baseOf` skips again any such copy whose save ended
+  since the link was made. A copy's link is cut the moment it becomes a
+  stored body (`settled`). So while saves keep failing (offline, say)
+  the tab holds the copy in memory and the stored body it was made
+  from, not one copy and its text per edit. A queued save of an older
+  copy keeps its own links and still names its body. `datasetTags` (the
+  last tag read or saved per id) only tells whether a copy's text IS
+  the stored body (`storedCopy`); a save never names it, because a read
+  that never reached memory (a preview, a publish) moves it while the
+  tab still holds an older copy. A copy is never taken as stored by its
+  text while a save of an earlier copy of that data set is still to
+  land (`earlierWritePending`; every copy a save is asked for counts as
+  on its way from that moment): an edit undone while the edit's own
+  save was queued matched the old body, counted as stored and was never
+  sent, and the queued save then stored the edit.
+  `refreshDataset` reads a copy of unknown origin again, whole; a
+  stored body whose text is exactly the copy in memory is answered as
+  that copy, now recorded as stored.
+  A save whose body landed and whose rows or metadata did not is not
+  finished: the adapter records the body's tag (`metaPending`), the
+  copy does not count as saved (`isDatasetSaved` is false), and the
+  next save of it writes the missing rows and the metadata under that
+  tag without sending the body again (`finishDatasetSave`). A save whose
+  answer never came (or a server error a proxy may have sent after the
+  body landed) leaves it unknown whether its body is stored
+  (`uncertainSaves`); the next read of that data set asks, through
+  `x-vis-dataset-meta`, and a stored body without metadata is finished
+  the same way. So is one the read finds to be exactly the copy in
+  memory: a body of this tab's that landed though the tab heard a
+  refusal (a retrying proxy sent it again, and the repeat got the 412).
+  So after any failed step that follows a landed body, the tab ends
+  with the metadata written or the data set flagged (rule 6).
+  `mutateDatasetBodyAtom` (`store/atoms.ts`) asks the server before a
+  change (a conditional `GET`: 304 when the copy is current, the newer
+  body otherwise), and puts a body it had to read into memory before
+  changing it, so the change is a change FROM that copy. It does not
+  ask while a save of that data set is still on its way, or when the
+  copy in memory is a change not saved yet from a stored body this tab
+  knows (`refreshDataset` answers the copy itself): replacing it would
+  drop work, and its save names that body, so the server refuses it
+  (412) if the body has moved on and the change is made again on the
+  server's copy (below).
+  A data set delete (`deleteDatasets`) names the last body this tab read
+  or saved (`datasetTags`), else the tag the library index was read with
+  (`indexTags`, from `GET /api/dataset-tags`, read before `?view=index`
+  so a data set saved between the two reads is refused, not deleted);
+  knowing neither, it names none and is refused (428): "changed" when
+  the tags were read and it was not among them (stored since), and
+  "untagged" when the read of the tags failed (`indexTagsFailed`), since
+  then the tab could not learn which copy is stored and nothing says it
+  changed. The tags have a path of their own because a server from
+  before it answers that path 404 (one request, no rows), where it
+  answers an unknown view of `/api/datasets` with every body; with no
+  tags, a delete of a data set this tab never opened is refused
+  ("untagged") until a reload reads them.
+  The content-migration write-back (`migrateStoredDatasets`, when the
+  server's datasets stamp is behind this build) reads each data set on
+  its own, with its tag, and saves a body the migration changed as a
+  change from that read, so the save names it; the collection is
+  stamped current only once every data set is in the new shape. Several
+  tabs can run it at once. A save the server refuses — someone saved
+  that data set first (412, 428), or the save would remove a version in
+  use (423) or one the server cannot check (424) — is read again:
+  counted done when the body read no longer needs the migration (the
+  other tab brought it forward), else brought forward and saved again,
+  three tries at most (`MAX_MIGRATION_ATTEMPTS`). A data set still
+  refused after that is left behind for the session (`leftBehind`):
+  logged, still listed in the library, its reads refused ("… stored in
+  an older format that this page could not bring forward …"), the
+  stamp left for the next session's pass; the rest of the library loads
+  and reads as usual. Any other failure (no answer, a server error)
+  fails the pass, and with it every lazy data set read, until a later
+  read's pass succeeds.
+- **Refused.** No `If-Match` on a stored data set: **428**, "This save
+  does not say which copy of the data set it was made from, so it was
+  not applied. Reload the page and make the change again." A tag that is
+  not the stored body's: **412**, "The data set changed since this copy
+  was read; the save was not applied." ("No such data set is stored; the
+  save was not applied." for a tag on a data set that is not stored).
+  Nothing is written before either. The adapter reports both as
+  `DatasetConflictError`. The editor's store then reads the server's
+  copy (`refreshDataset(…, { force: true })`), makes again on it, in
+  order, every change whose body never landed (`catchUpDataset`; a
+  change whose body landed is stored, rule 2), and saves again, up to
+  three times in a row (`MAX_DATASET_CATCH_UPS`). The user sees nothing
+  unless that fails (rule 6).
+- **Tests.** `server/src/routes.test.ts`, "conditional data set saves":
+  "answers a body PUT with the tag a read of that body carries", "gives
+  every body write its own tag, even an identical one", "two clients
+  each add a version from the same copy, and both survive", "of two
+  saves sent at once from one tag, exactly one lands", "refuses metadata
+  and version rows derived from a body that has since been replaced",
+  "refuses a conditional save of a data set that is not stored",
+  "matches neither * nor a weak tag", "refuses every write to a stored
+  data set that names no copy, writing nothing", "a write for a data set
+  that is not stored creates nothing but the body", "lists every stored
+  body's tag, the one a read carries, without its rows" (`GET
+  /api/dataset-tags`), "says whether a stored body's metadata is stored
+  with it". `lib/storage/httpAdapter.test.ts`, "conditional data set
+  saves": "names
+  the tag of the body it read, then the tag each save returns", "names a
+  tag a proxy marked weak in its strong form", "names the body it was
+  made from, not the last body read", "saves a data set it has no tag
+  for without a condition", "reports a refused save as a conflict and
+  keeps it out of the baseline", "hydrates metadata only for the body it
+  read", its "what a save remembers of a data set's earlier copies"
+  block ("lets every earlier copy go once a later one is stored, however
+  many edits", "while saves keep failing, keeps no copy between the one
+  in hand and the stored body", both with a forced garbage collection,
+  and "a queued save of an older copy still names its body, and a copy
+  equal to the stored one is not taken as stored before it lands"), its
+  "deleting data sets" block ("names the tag of the body it last read or
+  saved, else the library index's", "on a server from before the tags
+  path: one cheap 404, no corpus read, and deletes of unopened data sets
+  refused", "when the tags could not be read, a refused delete is one
+  this page could not check, not one that changed", "sends no tag for a
+  data set it knows none for, and the refusal comes back as changed")
+  and its "refreshDataset" block ("reads a copy of
+  unknown origin again, whole", "forced, reads the server's copy over an
+  unsaved one and stops sending that one", …); "datasets": "runs two
+  saves of one data set in order, never interleaved"; "per-version
+  dataset bodies": "does not write metadata over a failed version sync"
+  (and the same copy saved again finishes the save, body not resent);
+  "data set content migrations write back one data set at a time":
+  "saves each migrated data set under the tag of the body it read, then
+  stamps", "does not stamp while a write failed, and tries again on the
+  next read", and, on the real server, "two tabs bringing the data sets
+  forward at once (the real server)": "the tab refused because the other
+  brought a data set forward first counts it done", "a body still in the
+  old shape after a refusal is brought forward and saved again", "a data
+  set whose save stays refused is left behind, and the library still
+  loads" (423 three times, a fresh read each). `store/datasetConflict.test.ts` (the
+  editor's store and adapter against the real server handler): "keeps
+  both when this session's copy is older than the server's", "keeps both
+  when the other session's save lands between this one's read and
+  write", "makes every change not yet saved again, in order, after a
+  refusal", "a refused save writes nothing", "names the copy it holds
+  after a separate whole-body read", "refuses a copy of unknown origin,
+  and reads it again before a change", "holds on to no earlier copy of
+  the data set once later edits are saved", "a save whose body landed
+  and whose metadata did not ends with the metadata written", "finishes
+  a save whose body a retrying proxy sent twice, though the second was
+  refused". `DataTrashButton.smoke.test.tsx`: "says when this page could
+  not check which copy is stored, not that it changed". The two-editor
+  test (below).
+
+#### Rule 2. A retry stores a version once, and never redoes a stored change
+What is guaranteed, exactly: a version id is stored at most once in a
+data set's metadata (and, through the client, in its body); and a
+change whose body landed is stored, so it is never made again — not on
+this tab's copy, not on someone else's later one. Only a change whose
+body never landed is made again after a refusal or a failure. A save
+refused at step 3 or 4 has already stored its body; made again on
+someone else's copy, made since from that body, the change would undo
+whatever they changed after it (a rename of theirs put back to this
+tab's), and on any copy it could add a version a second time.
+
+- **Client.** The store (`store/atoms.ts`) records which changes each
+  save's copy held (every change unsaved when the save was asked for,
+  `unsavedNow`, since the copy in memory holds them all). When the
+  adapter answers that this copy's body landed and a later step did
+  not (`DatasetSaveOutcome` `failed` or `conflict` with `bodyStored`),
+  those changes are stored (`changesStored`): their callers hear so,
+  and no catch-up makes them again (`followDatasetOutcome`). What is
+  left is only the save's rows and metadata: when the stored body is
+  still this one, the next save or Try again writes them
+  (`finishDatasetSave`); when someone has saved since, their save wrote
+  complete rows and metadata, and there is nothing left to do. Of a run
+  of changes, some whose body landed and some not, only the ones whose
+  body never landed are made again. A change whose save's answer never
+  came may have landed, and is made again; `applyDatasetChange`, the
+  one place a `DatasetMutation` is run, keeps the first of any version
+  id its result lists twice, and a change mints its version ids outside
+  the mutation or remembers them across runs (`commitDatasetVersion`,
+  `appendImportVersion`, `acceptDataOffer`), so a second run adds the
+  same id and the dedupe catches it. A change made from a copy whose
+  body already landed names that body's tag (`bodyStoredAs`), so the
+  save is not refused because of its own earlier body write; the same
+  copy saved again sends only what is missing, its rows and metadata
+  (`finishDatasetSave`, rule 1), not the body a second time.
+- **Server.** `assertDatasetMetaJson` refuses metadata that lists a
+  version id more than once, so a client that skipped the client step
+  fails loudly instead of storing the repeat. The server never parses a
+  body, so the body itself is not checked.
+- **Refused.** **400**, "Dataset meta lists a version id more than
+  once". That save's body is stored and its metadata is not, which
+  reads as un-hydrated (§14). The editor reports it as a save that
+  failed, its body stored (rule 6).
+- **Tests.** `routes.test.ts`: "refuses metadata that lists a version
+  twice". `datasetConflict.test.ts`: "stores each version once when
+  another edit lands before the metadata save", "flags a change it could
+  not save, and saves it on a retry" (each stored id once), "a change
+  whose body landed is not made again over someone else's later edit"
+  (their name stays, here and on the server, the flag goes, nothing is
+  sent), "of a run of changes, makes again only those whose body never
+  landed". `httpAdapter.test.ts`: "retries a save whose body landed under
+  that body's tag". The two-editor test.
+
+#### Rule 3. The server decides what can be deleted
+The server refuses every removal it is asked for, and every data set
+delete, that what is stored at that moment shows in use: a version
+`DELETE` while a stored chart or a published copy holds the version; a
+save's body `PUT` when a chart took up, since its `DELETE`, a version
+that save asked to remove; a data set `DELETE` while a stored chart is on
+the data set or a published copy is pinned to one of its versions. It
+judges from what is stored at the moment of the request, not from the
+asking tab's list of charts, which can be hours old. A removal it
+cannot judge (the data set's metadata is missing, and a chart with no
+list of its own is on it) is refused as unchecked (424), not as in use.
+What this guarantees: a version something holds when its removal is
+asked, and still holds when the save's body is written, is not removed.
+What it does NOT guarantee ("Known limits"): a chart that takes a
+version up after the body that dropped it landed, before that save's
+metadata, loses the version's rows (that metadata purges every version
+its save's accepted removals took out); a body that drops a version
+without asking (a client that skips the `DELETE`, or whose body does
+not name the save) is stored unchecked, and the held version's rows
+are then kept, but the body and the metadata no longer list it; and a
+body `PUT` without `x-vis-versions-managed` (a client from before
+version rows) clears every version's rows, held or not ("Not
+covered"). The server can't see the deleting tab's unsaved editor
+draft, so the client's own check stays too.
+
+- **What "uses" means** (`server/src/datasetUse.ts`: `heldVersionIds`,
+  `versionHolds`, `visualsOnDataset`, `pinnedVersionIds`). A version is
+  held by every stored chart on the data set that lists it
+  (`dataVersionIds`), a chart in the Trash included; for a chart with no
+  list of its own, by that chart for every version the stored metadata
+  does not mark `scoped` (when the metadata is missing, whether a
+  version is scoped is unknown: `versionHolds` answers it as `unknown`,
+  and `heldVersionIds` counts it held); and by every published-embed
+  record pinned to it (`versionId`, with `publishId` and
+  `publishedUrls` set; matched on the version id alone). A template
+  holds nothing. A data set is in use while any stored chart other than
+  a template is bound to it, Trash included, or a published copy is
+  pinned to any of its versions. The browser makes the same judgement
+  before it offers a delete (`library/lib/versionUsage.ts` over
+  `lib/visualDataVersions.ts`, plus the editor's draft through
+  `editorDraftUse`; `datasetUseCounts` for a whole data set; §2.4a).
+- **Server, per removal path** (`server/src/routes.ts`):
+  - `DELETE /api/datasets/<id>/versions/<vid>` (`handleDatasetVersion`)
+    deletes nothing. It names the save it belongs to (`x-vis-save`;
+    without it, 400). It is refused while the version is held (423), or
+    while the server cannot tell (424, `assertRemovable`); otherwise the
+    server accepts the removal and remembers in its memory that this
+    version is to leave the data set at this body's tag, as part of that
+    save (`AcceptedRemovals`, one group per save id, holding the data
+    set, the tag and the versions). No file or row is touched. A save id
+    already holding removals of another data set or tag is refused
+    (400).
+  - The body `PUT` names its save and how many versions that save asked
+    to remove (`x-vis-save`, `x-vis-removal-count`): constant in size,
+    however many versions go. The save's group is taken out of the
+    server's memory as the request arrives, so it is used once, by that
+    save, whatever then becomes of the request. In the data set's turn
+    and before anything is written, the server checks those removals,
+    and no others, against what is stored now: a chart may have taken
+    one up since its `DELETE`, while the body was on its way (an upload
+    can take minutes). One held: refused (423), nothing written, and
+    nothing else changes — the tag stays, so no one else's save is
+    refused for this one, and a save whose body already landed still
+    finishes. Removals the server does not hold in full — no group for
+    that save, one of another data set or tag, or fewer removals than
+    counted (they lapsed: a save's removals wait ten minutes from its
+    first `DELETE`, `REMOVAL_LIFETIME_MS`, for its body to arrive; or a
+    restart lost some or all of them) — cannot be checked: refused
+    (412), nothing written, and the client reads again and asks again.
+    A body that counts no removals is checked against none: a save
+    whose body never comes (a closed tab, a body refused for its size)
+    lapses unseen, and since no other client knows its id, never
+    refuses anyone else's body. Before save ids, each removal had a
+    token of its own and the body `PUT` listed them all, one header
+    that a few hundred removals pushed past what Node (16 KB) and many
+    proxies (8 KB) accept; before tokens, removals were kept per data
+    set, so another client's body at the same tag was refused for them.
+    The body write records, for the metadata write that follows it
+    (`LastBodyWrites`): the new tag, the versions its accepted removals
+    took out (with those of a body it replaced whose metadata never
+    came), and the scoped flags the metadata held just before (the
+    body write clears the metadata).
+  - `PUT /api/datasets/<id>/meta`: the metadata write purges the stored
+    rows of versions it no longer lists. This is the only place a
+    removed version's rows are deleted, so a save stopped before its
+    end has lost no rows. The versions the body write at this tag took
+    out through its accepted removals, checked again in that write's
+    turn, go. Any other version the metadata drops (a client skipped
+    the `DELETE`, or its body named no save) is judged now: one held is
+    kept and logged ("metadata no longer lists version(s) … that a chart
+    or published copy holds; their rows were kept"); whether a chart
+    with no list holds it comes from the scoped flags the metadata had
+    before the body write, never from the new metadata, which no longer
+    lists it (judged from that, every dropped version read as unscoped,
+    held by every such chart, kept, and logged again on every later
+    metadata write). A version neither knows of counts as held. The
+    metadata still lands, because refusing it would leave the data set
+    with none.
+  - `DELETE /api/datasets/<id>`: refused while a stored chart is on the
+    data set, or a published copy is pinned to a version its metadata
+    lists or holds rows for. With the metadata missing (a save cut
+    off), the server cannot list every version — one whose rows were
+    never split has no row of its own, and the server does not read
+    bodies — so the delete is also refused while any published copy is
+    pinned to a version no other data set's metadata or rows account for
+    (version ids are unique in a library). A reload repairs the metadata
+    (the boot's index read, §14), and the delete can be asked again. A
+    data set deleted takes with it every save's removals asked of it,
+    and what its last body write recorded.
+- **Refused.** **423** (not 409, which the browser reads as "this build
+  is behind", §14). A version delete, or a body `PUT` refused for one of
+  its own accepted removals, answers `{ "error": "A visualization or a
+  published copy uses this data version, so it was not deleted.",
+  "versionIds": ["<vid>"] }` ("… started using this data version …" from
+  the body `PUT`, naming every held one). A removal the server cannot
+  check answers **424**, `{ "error": "This data set's list of versions
+  is not stored, so the server cannot tell whether a visualization uses
+  this data version. It was not deleted. Reload the page and try
+  again.", "versionIds": [...] }`. A body `PUT` whose save's removals
+  the server does not hold in full answers **412**, "The removal of a
+  data version this save asked for is no longer on record, so the save
+  was not applied. Read the data set again and make the change again.",
+  which the adapter reports like any 412 (rule 1). A data set delete
+  answers "1 visualization uses this data set, so it was not deleted."
+  ("2 visualizations use …") or "A published copy is pinned to a
+  version of this data set, so it was not deleted.", naming no version;
+  one the server cannot check answers **424**, "This data set's list
+  of versions is not stored, so the server cannot tell whether a
+  published copy uses one of them. It was not deleted. Reload the page
+  and try again." On a save, the adapter throws `DatasetInUseError`
+  carrying the versions refused (`refusedVersionIds`; empty when none
+  was named), whichever of the two requests answered 423, or
+  `DatasetUncheckedError` (a kind of it) when every refusal was a 424.
+  One save sends every data set in memory that is not stored, and each
+  gets its own answer (`DatasetSaveOutcome`: stored, conflict, in use
+  with the ids and whether it was unchecked, failed), carried on the
+  error the save rejects with (`withSaveOutcomes`, `saveOutcomesOf`);
+  the store follows each data set from its own answer
+  (`followDatasetOutcome`), so a refusal or failure of one never leaves
+  another's caller waiting. A data set delete never throws:
+  `deleteDatasets` answers each data set's outcome by id (`deleted`,
+  `in-use`, `changed` for a 412 or 428, `untagged` for a 428 when the
+  tags could not be read (rule 1), `unchecked` for a 424, `failed`),
+  and `deleteDatasetsAtom` forgets only the ones deleted, after the
+  answer, and hands the outcomes to its caller. One save carries every
+  change the tab has not saved yet, so in the editor's store
+  `saveDatasetChange` takes back only the changes that removed a
+  refused version (each unsaved change records the versions it
+  removed, `UnsavedChange.removes`; when the server named none, every
+  unsaved removal), reads the server's copy and makes the rest again on
+  it (`catchUpDataset` with `undo`), so a removal of a version nothing
+  holds, queued beside a refused one, still goes — and, since an
+  accepted removal deletes nothing, nothing of the refused save was lost
+  on the way. A caller that asked with `{ stored: true }` gets the
+  `DatasetInUseError` (or `DatasetUncheckedError`) only when a version
+  its own change removed was refused. The user sees, in the Data tab,
+  "Nothing was deleted: a visualization or a published copy started
+  using this version. Reload the page to see what uses it." ("Nothing
+  was deleted: the server could not check what uses this data set's
+  versions right now. Reload the page and try again." for a 424;
+  §2.4a, "Deleting stored versions"), or, in the Data trash, "“sales”
+  was not deleted because a visualization or a published copy uses
+  it." ("… because the server could not check what uses it. Reload the
+  page and try again." for a 424; "… because this page could not check
+  which copy of it is stored. Reload the page and try again." for
+  `untagged`; §2.4a, "The Data trash").
+- **Tests.** `routes.test.ts`, "the server decides what can be deleted":
+  "keeps a version on a chart's own list", "a version delete removes
+  nothing by itself; the metadata that leaves it out does", "refuses the
+  body that drops a version a chart took up after its delete was
+  accepted" (the tag stays; the save's removals are used up), "another
+  client's body at that tag is checked against no removal but its own",
+  "a removal is presented by the save that asked for it, once, for this
+  data set only" (also: a body counting more removals than its save
+  holds is refused, a save id reused for another data set is refused,
+  and a removal naming no save is refused), "one save's removals,
+  however many, are named by its one save id", "a removal whose body
+  never comes refuses no one else's body", "a body refused for its own
+  removal leaves the tag, so a save whose body already landed
+  finishes", "a mixed removal refused in part leaves every version's
+  rows stored", "an accepted delete is checked only against the body it
+  was made at", "keeps a version a chart attached after the deleting
+  tab loaded", "a chart with no list holds the versions that are not
+  scoped", "a version removed through its save loses its rows, though
+  a chart with no list is on the data set" (and nothing logged about
+  rows kept), "a version
+  dropped without a removal is judged by whether it was scoped, not
+  kept for not knowing", "refuses a removal it cannot check as
+  unchecked, not as in use", "a chart in the Trash still holds its
+  data; a template holds none", "keeps a version a published copy is
+  pinned to", "does not delete a data set whose versions it cannot list
+  while a pin may be on one", "a pin another data set's metadata
+  accounts for does not keep one with none", "metadata that drops a
+  held version lands, and the version's rows stay", "after a restart
+  between the delete and the body, the body naming the lost removal is
+  refused" (and one naming none is caught by the metadata, which keeps
+  the held rows), "a removal never presented lapses: no one's body is
+  refused for it, and its own late body is", "a data set's delete drops
+  the removals asked of it", "keeps a data set a chart is on, Trash
+  included"; "per-version dataset bodies": "a version delete is
+  accepted without touching any version's rows".
+  `httpAdapter.test.ts`: "DELETEs a removed version's body first, and
+  the metadata last", "stops a save whose version delete the server
+  refuses, before the body", "names every version the server refused,
+  and none when one refusal named none", "answers each data set's
+  outcome, one request each, and never rejects"; "a save that removes
+  many versions (the real server)": "removes 600 versions in one save,
+  naming the save once however many it removes" (and never more than
+  six deletes at once).
+  `datasetConflict.test.ts`: "does not delete a version another person
+  just attached to a chart", "does not delete a version a chart takes up
+  while the removal's save is on its way", "a removal the server cannot
+  check is taken back, and its caller told so, not that it is in use",
+  "a removal refused in part keeps every version's rows, and the rest
+  still goes", "takes back only the refused removal when another
+  removal is saved with it", and "one save carrying two data sets
+  answers each on its own": "a refused removal of X is answered though
+  Y's save was refused as older".
+  `store/datasetLoading.test.tsx`, "deleting data sets for good":
+  "forgets only the data sets the store deleted, and answers each one's
+  outcome", "keeps every data set when the store cannot be asked".
+  `library/hooks/useDatasetActions.server.test.tsx` (real server):
+  "deletes what it may, and says which the server kept and why" (one
+  request per data set), "deletes nothing when another person's chart
+  took a version up since".
+  `library/components/VersionUsage.smoke.test.tsx`: "says so when the
+  store refuses because something uses a version now", "says so when
+  the server could not check what uses a version, and what to do".
+  `library/components/DataTrashButton.smoke.test.tsx`, "the Data trash
+  deletes for good": "Empty trash: keeps what the store refused, says
+  why, and stays open", "Delete forever: once the store has deleted it,
+  it leaves the trash", "says when the server could not check what uses
+  a data set, and what to do", "says when this page could not check
+  which copy is stored, not that it changed". The client's own check:
+  `library/lib/versionUsage.test.ts`. The server's judgement against the
+  browser's: `lib/storage/datasetUse.parity.test.ts`, "the server's 'in
+  use' never holds less than the browser's" (400 random libraries, with
+  the metadata stored and missing). The two-editor test (the held
+  version survives every attempt on it, including a version taken up
+  while its removal is on its way).
+
+#### Rule 4. Never substitute data
+A chart draws, previews and publishes only the versions it holds. When
+none of them survive, it shows that its data is missing and can't be
+published as "latest"; no other version — not the data set's unscoped
+versions, not its latest, which may be another chart's — is drawn in
+its place. A chart saved before charts had their own lists still holds
+the data set's unscoped versions.
+
+- **Client.** `lib/visualDataVersions.ts` is the rule.
+  `visualVersionIds` gives a chart's own list minus the versions the
+  data set lost, and nothing else even when that leaves none, or, for a
+  chart with no list, the unscoped versions; `visualHoldsNoData` is true
+  when the data set has versions and the chart holds none of them. The
+  resolvers in `lib/resolveDatasetVersion.ts`, given a chart's list,
+  return no version rather than the data set's. In the editor
+  `currentRawDatasetViewAtom` gives no view for an empty list and
+  `currentDatasetStatusAtom` answers `"no-versions"`; the row fetch
+  (`ensureDatasetLoadedAtom`) fetches nothing for it; the canvas says
+  "This visualization's data versions were deleted." over "Add a version
+  from the data library or upload one." (`ChartCanvas.tsx`). A chart
+  keeps that state through a bundle import and the duplicate-data-set
+  cleanup: `remapVisualVersionIds` keeps a chart's own list even when
+  none of its ids survive (an empty list would read as "no list" and
+  draw the unscoped versions). In the
+  library the card and the table row add "· data versions deleted" after
+  the data set's name, the card offers no preview refresh, and the
+  thumbnail refresh skips the chart (`renderSource`,
+  `thumbnailBackfill.ts`). `usePublishEmbed` (`store/publishEmbed.ts`,
+  behind Publish and Republish) takes a "latest" link's version from
+  `visualVersionId` alone and refuses a chart that holds nothing:
+  "This visualization's data versions were deleted. Add a version from
+  the data library or upload one." ("This data set has no data to
+  publish." for a data set with no versions), shown in the Publish tab;
+  nothing is sent. A first save stamps no `createdAtVersionId` for such
+  a chart (`assembleDraftVisual`).
+  A NEW chart is different: when the user attaches a data set that has
+  no unscoped version, the draft takes the data set's latest onto its
+  own list (`newVisualStartVersionId`, `bindDatasetToDraft`,
+  `newVisualSearch`). That is the user choosing data, once; nothing is
+  ever substituted for a saved chart.
+- **Server.** Not enforced. The publish route checks which fields a
+  page may hold (`server/src/publicEmbed.ts`), not which version its
+  rows came from ("Not covered", below).
+- **Refused.** The publish error above; no request is made.
+- **Tests.** `lib/visualDataVersions.test.ts`: "is every unscoped
+  version, in data set order, for a visual with no list", "is empty when
+  none of the visual's own list survives: no unscoped or latest
+  stand-in", "is empty with no list when every version is another
+  visual's (scoped): never the latest", "says a visual holds no data
+  only when its data set has versions it holds none of", "starts a
+  brand-new visual on the last unscoped version, else the data set's
+  latest", "lets a visual that holds nothing take a version back onto
+  its list", "keeps a list none of whose ids survive, so the visual
+  holds nothing rather than the unscoped versions".
+  `lib/libraryBundle.test.ts`: "drops listed versions the data set
+  doesn't carry, and a pick left off the list; a visual left with none
+  holds nothing". `lib/datasetDedupe.test.ts`: "keeps the list of a
+  visual whose versions were all deleted, so it still holds nothing".
+  `store/datasetLoading.test.tsx`: "fetches nothing for a visual that
+  holds none of the versions". `library/components/VisualsTable.smoke.test.tsx`:
+  "says a visual's data versions were deleted beside its data set's
+  name". `library/components/LibraryPage.smoke.test.tsx`: "the card says
+  so after the data set's name and offers no preview refresh".
+  `library/lib/thumbnailBackfill.test.ts`: "skips a visual that holds
+  none of its data set's versions: it would draw nothing".
+  `lib/resolveDatasetVersion.test.ts`: "resolves nothing for
+  a visual that holds none of the versions: never the data set's
+  latest". `store/visualDataVersionActions.test.tsx`, "a visual whose
+  data versions were deleted": "draws nothing — not the unscoped
+  versions, not the data set's latest — until a version is added", "a
+  new draft bound to a data set with only scoped versions takes its
+  latest onto its own list". `store/publishEmbed.test.tsx`: "refuses a
+  visual whose listed versions were all deleted: no request, never the
+  data set's latest", "refuses a visual with no list when every version
+  is another visual's". `lib/newVisualSearch.test.ts`: "names the data
+  set's latest when it has no unscoped version, so the new visual holds
+  it". `routes.test.ts`: "a chart with no list holds the versions that
+  are not scoped" (the server's side of the unscoped rule).
+
+#### Rule 5. A read never changes what a save is compared against
+The adapter's whole-collection `load*` methods are the store's boot
+reads: what they answer becomes the baseline the next save of that
+collection is diffed against, and that save DELETEs what the baseline
+has and the saved list lacks (§14, "Saves send only what changed"). A read that
+moved the baseline without the list following made the next save delete
+what other people had created since the tab loaded, and put back the
+tab's older copy of what they had edited. A bundle download did exactly
+that. Anything that only looks reads `adapter.snapshot` instead.
+
+- **Client.** `StorageContentAdapter.snapshot`
+  (`lib/storage/adapter.ts`). In `httpAdapter.ts` each whole-collection
+  read (`readVisuals`, `readFolders`, `readThemes`, `readEmbedInstances`)
+  takes the baseline it records into: the session's own for `load*`,
+  none for `snapshot`. A snapshot read changes nothing a later save
+  consults and writes nothing: no baseline; not which previews the
+  server is known to hold (`uploadedThumbnails` — a read without
+  previews emptied it, and every visual then re-uploaded its preview on
+  its next save, possibly over another tab's newer one); not which
+  example rows the server holds (`adoptPersistedSeedIds` — an adopted
+  example is saved as the user's own, so this session's untouched copy
+  would be sent over the stored one); not `loaded.*` (which lets a save
+  skip the boot read that records those); and no content-migration
+  write-back or stamp — a collection stamped behind this build, or not
+  stamped, is brought forward in memory only (`upgraded` with no
+  baseline). `loadDatasets` is gone from the adapter; `snapshot.datasets`
+  (`readDatasets`, which records nothing) is the one full-corpus read,
+  used by a bundle download (`buildBundleForVisuals`,
+  `lib/libraryBundle.ts`) and by import's collision checks
+  (`useImportLibraryBundle`, `store/importBundle.ts`). Its bodies carry
+  no tags, so none is a copy a change may be made on: import puts only
+  the data sets it ADDS into memory, and a stored data set put into
+  memory from it is refused (428) when saved. For data sets, a
+  whole-body read that never reaches memory does move `datasetTags`;
+  that is why a save names `baseOf`, not `datasetTags` (rule 1).
+  `snapshot.embedInstances` is how a purge (`usePurgeVisuals`) finds
+  links another tab published since this one loaded; it enters those
+  records into the atom before removing them, so their removal is
+  saved. `snapshot.visuals` is how the Trash checks that a published
+  link's visual is really gone before offering to remove it (rule 6).
+- **Policing the callers.** `lib/storage/adapterReadCallers.test.ts`,
+  "only the store reads whole collections through the adapter's load
+  methods", fails when a source file outside its `STORE_READERS` list
+  (`store/atoms.ts`, `lib/exampleSeed.ts` and the two adapters) calls
+  `loadVisuals`, `loadFolders` or `loadThemes` on an adapter.
+- **Tests.** `httpAdapter.test.ts`, "snapshot reads never change what a
+  save is compared against": "visuals: a chart someone else created is
+  not deleted by the next save", "visuals: a chart someone else edited is
+  not put back to this session's copy", "folders and themes: the same",
+  "published-link records: one published elsewhere is seen, and neither
+  deleted nor kept", "visuals: a snapshot leaves alone which previews
+  the server is known to hold", "a collection not stamped, or stamped
+  behind: the snapshot writes no migration and no stamp", "data sets:
+  the whole-corpus read leaves an opened data set's baseline alone";
+  "the example sandbox in server mode": "a snapshot that finds an example
+  on the server adopts nothing a save would act on", "a snapshot of
+  folders does not stand in for the read a save needs first"; "data set
+  content migrations write back one data set at a time":
+  "snapshot.datasets migrates in memory and writes nothing". `datasetConflict.test.ts`: "refuses a copy of unknown
+  origin, and reads it again before a change".
+  `store/useDeleteVisuals.test.tsx`, "usePurgeVisuals and links published
+  from another tab": "takes them down too, entering their records first
+  so their removal is saved".
+
+#### Rule 6. A change that could not be saved is shown
+A change to a data set that is in the tab's memory but not stored is
+shown to the user, never only logged: the chart on screen draws the
+unsaved data, so a reload would lose it.
+
+- **Client.** `datasetSaveProblemsAtom` (`store/atoms.ts`), by data set
+  id: `{ kind: "conflict" }` after three refused catch-ups in a row;
+  `{ kind: "error", reason }` when a save, or the read before a
+  catch-up, fails — `reason` is what the tab can tell
+  (`datasetSaveFailureOf`): the server could not be reached
+  (`unreachable`, no answer at all), it answered with an error
+  (`refused`, `ServerRefusedError`), this build is behind the server's
+  (`stale`), or none of those (`unknown`); with `bodyStored` when the
+  change's body landed and a later step (a version's rows, the metadata)
+  did not, so the change itself is stored (rule 2: its caller hears it
+  stored, and it is never made again; a Try again whose read then fails
+  keeps `bodyStored` while no unsaved change has been made since); and `{ kind: "deleted",
+  name }` when someone else deleted the data set while this tab held a
+  change to it (the save is refused, 412, and the read before the
+  catch-up finds nothing, 404: `DatasetGoneError`). One save sends every
+  data set in memory that is not stored, and each is flagged, cleared or
+  caught up from its own answer (rule 3, "Refused"). A new data set — an
+  upload, a copy, an import — enters memory and is saved through one
+  helper (`addNewDatasetsAtom`), so a first save that fails is flagged
+  like any other. Its creation is recorded as a change that keeps
+  whatever copy it is made on (`createdDataset`), answered like any
+  other. That it is not stored yet (`DatasetChanges.unstored`) is only a
+  guess: a first save whose answer was lost may have landed, and another
+  tab may store the same id (one bundle imported twice). While the guess
+  holds, Try again saves the copy again. Any answer that shows the data
+  set stored ends it — a save landing, a refusal (428, 412, 423), a body
+  stored before a later step failed — and from then on it is caught up
+  like any other: the stored copy is read and this tab's unsaved changes
+  are made again on it. When that copy is this tab's own body (its text
+  is the copy in memory), nothing is made again and only what the
+  server says is missing is sent, its rows and metadata (rule 1); when
+  it is someone else's, an edit queued here is made on theirs. The
+  import that found its data set already stored resolves once memory
+  holds the stored copy. A change is marked stored when the copy that
+  holds it is stored whole (`isDatasetSaved`), or when that copy's body
+  landed (rule 2); a read that replaces a copy that was not stored has
+  the changes it held whose body never landed made again on the copy
+  read (`mutateDatasetBodyAtom`), never taken as stored. A later save of a data set that lands clears its flag (even a
+  save asked for by a change to another data set); so does a catch-up
+  (Try again included) that leaves memory holding the store's copy whole
+  with nothing left to make again (a refused removal taken back, or a
+  change whose body landed before someone else saved over it), and
+  deleting the data set. A Try again whose read fails leaves it. A
+  deleted one is dropped from this tab as a delete would drop it
+  (`forgetDatasets`, shared with `deleteDatasetsAtom`), its unsaved
+  changes with it, their callers told why.
+  `DatasetSaveBanner` (`components/DatasetSaveBanner.tsx`, mounted in
+  `RootLayout` beside the stale-build and sign-in banners, not on embed
+  pages) says one sentence per reason, every data set named: "Your last
+  change to the data set “sales” was not saved because someone else was
+  saving it at the same time." ("… because the server could not be
+  reached.", "… because the server refused it.", "Your last change to
+  the data set “sales” could not be saved."; "… was saved, but saving did
+  not finish because the server could not be reached." when its body
+  landed; "The data set “sales” was deleted by someone else, so your
+  last change to it was not saved."), then "It will be lost if you
+  reload the page." — said only of changes that are not stored ("Your
+  change to the data set “sales” will be lost if you reload the page."
+  when only some are) — with **Try again** (`retryDatasetSaveAtom`: read
+  the stored copy and make again on it the changes whose body never
+  landed, finish the rows and metadata of a body of this tab's that is
+  still the stored one, or save a new data set no answer has shown
+  stored again) for all but the
+  deleted ones, which get
+  **Dismiss**. A save refused because this build is behind
+  (`stale`) is left to `StaleBuildBanner`, which asks for the reload and
+  names the data set as the one unsaved change a reload loses ("…your
+  unsaved changes are kept, except your last change to the data set
+  “sales”: make it again after reloading."). Deletes answer their own
+  caller: the Data tab and the Data trash say what the store kept (rule
+  3). The visuals' Trash does the same for published links: a link
+  whose unpublish failed during a purge keeps its record, and every such
+  record is listed in the Trash panel from the stored records, so a
+  reload loses none, with **Remove link** (§14, "Trash").
+- **Tests.** `datasetConflict.test.ts`: "flags a change it could not
+  save, and saves it on a retry", "Try again clears the flag once memory
+  is the stored copy, even with nothing left to save", "drops a change to
+  a data set someone else deleted, says so, and forgets the data set",
+  "flags a new data set whose first save failed, and Try again saves
+  it", "a save whose body landed and whose metadata did not ends with the
+  metadata written" (its caller waiting with `{ stored: true }` hears
+  it stored), "a Try again whose read fails still says the change is
+  stored", "a change whose body landed is not made again over someone
+  else's later edit", "one save carrying two data sets answers each on
+  its own": "a failed save of X is shown though Y's save was refused as
+  older", and "a new data set the server turns out to hold": "its first
+  save landed though the answer was lost: Try again finds it stored and
+  finishes it", "an edit made while its first save was on its way
+  survives that save's lost answer", "someone else saves it before this
+  tab's queued edit lands: the edit is made on their copy", "two tabs
+  importing one bundle: the second finds the data set stored and holds
+  the stored copy".
+  `components/DatasetSaveBanner.smoke.test.tsx`: "names the data set,
+  says why the change was not saved, and what a reload costs", "one
+  sentence per reason, every data set named", "says what it can tell
+  about why, and claims no reason it cannot", "says a reload loses a
+  change only when the change is not stored", "says when someone else
+  deleted the data set, offers only Dismiss, and goes when dismissed",
+  "leaves a save refused as this tab being out of date to the reload
+  banner, which names it", "Try again saves the change once the server
+  answers, and the banner goes". `useDatasetActions.server.test.tsx`, "a
+  new data set whose first save fails": "a copy is flagged, not only
+  logged, and Try again saves it". `VersionUsage.smoke.test.tsx`: "points
+  to the page's Try again when the delete could not be saved", "says so
+  when someone else deleted the data set meanwhile, not to try again".
+  `DataTrashButton.smoke.test.tsx`: "a delete that did not reach the
+  server keeps the data set and says to try again".
+  `store/useDeleteVisuals.test.tsx`: "keeps the record of a link whose
+  unpublish failed, names it, and still deletes the visual".
+  `library/components/TrashButton.smoke.test.tsx`: "Empty trash reopens
+  the panel with the warning; Remove link clears it once the link comes
+  down", "lists a link an earlier purge left online from its stored
+  record, after a reload", "never offers a link whose visual the store
+  holds, though this tab does not", "offers nothing until the visuals
+  have come from the store".
+
+#### The two-editor test
+`store/twoEditors.random.test.ts`, "two editors, one data set, random
+order, the real server", one case per seed ("seed 1", "seed 2", "seed
+3", … eighteen in all). Editor A is the editor's own store over the HTTP
+adapter; editor B is a second adapter doing what a second browser does:
+read, change, save, and on a refusal read again and make the change
+again. Both write to the real server handler
+(`src/testSupport/realDatasetServer.ts`: `createHandler` with its SQLite
+index and files in temporary directories, behind the global `fetch`),
+and B's saves land at random points inside A's requests (between A's
+read and write, and between the requests of one save). Each editor adds,
+removes and renames at random, and both keep trying to remove a version
+a chart holds; and just before one of A's body writes, B sometimes puts
+the version A is removing on a chart of its own (after A's version
+`DELETE` was accepted, before the body that drops it lands), so that
+removal must be refused too. At the end: every version either editor added and nobody
+deleted is stored, once; the body, the metadata's list and the stored
+rows agree; every held version is still there; no request got a 5xx. The
+random choices come from a seeded generator, so a failing seed can be
+run again on its own. `store/datasetConflict.test.ts` and
+`library/hooks/useDatasetActions.server.test.tsx` run on the same real
+server.
+
+#### Every path that reads or writes a data set
+Found by searching for every caller of the adapter's data set methods,
+every writer of `loadedDatasetsAtom` and `loadedDatasetsBaseAtom`, every
+caller of `mutateDatasetBodyAtom`, and every route under
+`/api/datasets`. "Server" means the server refuses; "client" means the
+browser does.
+
+*Server routes* (`server/src/routes.ts`):
+
+| Path | Reads or writes | Rules | Enforced where |
+|---|---|---|---|
+| `GET /api/datasets` (`listDatasets`) | Reads every body, no tags | 5 | Client: only `snapshot.datasets` calls it, and writes nothing from it |
+| `GET /api/datasets?view=index` (`composeDatasetIndex`) | Reads every data set's metadata; the content-migration pass reads its ids | — (read only) | — |
+| `GET /api/dataset-tags` | Reads every body's tag, without opening a file (a server from before it: 404) | 1 | Server answers; the client names these when it deletes a data set it never opened |
+| `GET /api/datasets/<id>` (`getDataset`) | Reads one body, its tag, and whether its metadata is stored (`x-vis-dataset-meta`); 304 on `If-None-Match` | 1 | Server issues the tag |
+| `PUT /api/datasets/<id>` | Writes the body; without `x-vis-versions-managed`, clears every version's rows | 1, 3 | Server: `assertDatasetAt` (428, 412); `assertClientCurrent` (409); the removals of the save it names (`x-vis-save`, `x-vis-removal-count`), checked again (`assertRemovable`, 423, 424); removals not held in full (412) |
+| `PUT /api/datasets/<id>/meta` | Writes the metadata; purges the rows of versions it doesn't list (the only place a removed version's rows go): those its body's save removed, and any other nothing holds | 1, 2, 3 | Server: `assertDatasetAt`; `assertDatasetMetaJson` (400); `LastBodyWrites`, `heldVersions` (held rows kept, logged) |
+| `GET /api/datasets/<id>/versions/<vid>` | Reads one version's rows | — (read only) | — |
+| `PUT /api/datasets/<id>/versions/<vid>` (`handleDatasetVersion`) | Writes one version's rows; nothing without the data set | 1 | Server: `assertDatasetAt` |
+| `DELETE /api/datasets/<id>/versions/<vid>` (`handleDatasetVersion`) | Deletes nothing: accepts the version's removal at the body's tag, in server memory, under the save it names (`x-vis-save`; none: 400); lapses ten minutes after that save's first | 1, 3 | Server: `assertDatasetAt`; `assertRemovable` (423, 424) |
+| `DELETE /api/datasets/<id>` | Deletes the data set and every version, and the removals asked of it | 1, 3 | Server: `assertDatasetAt`; `visualsOnDataset`, `heldVersionIds` (423); with no metadata, a pin no other data set accounts for (424) |
+| `PUT`/`DELETE /api/visuals/<id>`, `/api/embed-instances/<id>` | Change which versions a chart holds and which a published copy pins | 3 (they are what the server reads when it judges a delete) | Not a data set write; unconditional per item |
+
+*The storage adapter* (`lib/storage/httpAdapter.ts`) and its callers:
+
+| Path | Reads or writes | Rules | Enforced where |
+|---|---|---|---|
+| `loadDatasetIndex`, from `store/atoms.ts` `datasetIndexBaseAtom.onMount` and the adapter's `ensureSeedAdoptionsKnown` | Reads `GET /api/dataset-tags`, then `?view=index`. A data set with no metadata: reads the body, writes its version rows and metadata (`hydrateDatasetMeta`) | 1 | Server; the writes name the tag of the body just read |
+| `loadDataset`, from `atoms.ts` `getDatasetBody` (used by `mutateDatasetBodyAtom`, `commitDatasetVersion`, `appendImportVersion`, `acceptDataOffer`, `addLibraryData`, `VisualLoader`, `EditDataModal`, `useEditDataset`, `useCreateNewDataset`, `useDatasetActions`) and `ensureDatasetLoadedAtom`; `usePublishEmbed`; `DataPreviewModal`; `useDatasetSizes` | Reads one body, recorded with its tag (`storedAs`) | 1, 5 | Client |
+| `loadDatasetVersion`, from `atoms.ts` `ensureDatasetLoadedAtom` and `ensureVersionRowsLoadedAtom`; `usePublishEmbed`; `addLibraryData` (`loadVersionView`); `findStoredCopyOfUpload`; `useUploadDatasetToLibrary`; `DataPreviewModal`; `useDatasetSizes` | Reads one version's rows. On a 404, reads the body and writes its version rows (`splitDatasetVersions`) | 1 | Server; the writes name the tag of the body just read |
+| `saveDatasets(datasets, previous)`, from `atoms.ts` `loadedDatasetsAtom` (every memory write below) | The save sequence (`putDatasetTriplet` → `writeDatasetTriplet`), or, for a copy whose body is stored and whose rows or metadata are not, those alone (`finishDatasetSave`); rejects with every data set's own answer (`withSaveOutcomes`) | 1, 2, 3, 6 | Server and client |
+| `saveDatasets(seed.datasets)`, from `lib/exampleSeed.ts` `applyExampleSeed` (first run, empty library) | Creates the example data sets | 1 | Server: a stored one is refused (428); the failure is logged and the seed retried next boot |
+| `persistSeedPromotions` (inside the adapter: a user's own chart points at an example data set) | Creates that data set (`putDatasetTriplet`) | 1 | Server: refused (428) if someone stored it meanwhile |
+| `migrateStoredDatasets`, the content-migration write-back (`ensureDatasetsCurrent`, before every lazy read) when the stored datasets stamp is behind | Reads each data set on its own with its tag (`GET /api/datasets/<id>`), four at a time; saves each body the migration changed through the save sequence; on a refusal (412, 428, 423, 424) reads it again (done if already brought forward, else again, three tries), then leaves it behind for the session; stamps the collection only when every data set is in the new shape | 1 | Server; each save names the tag of the body it read |
+| `refreshDataset`, from `atoms.ts` `mutateDatasetBodyAtom` and `catchUpDataset` | Conditional read; the answer replaces the copy in memory (a body whose text is that copy's is answered as the copy itself); forced, a 404 is `DatasetGoneError` (someone else deleted it) | 1, 6 | Client |
+| `isDatasetSaved`, from `atoms.ts` | Nothing; says whether a copy is the stored one, whole (false while its rows or metadata are this tab's to finish) | 1, 6 | Client |
+| `deleteDatasets`, from `atoms.ts` `deleteDatasetsAtom`, behind `useDatasetActions.ts` `useDeleteDatasetsForGood` (Data trash) | Deletes whole data sets, one request each, naming the last tag known (`datasetTags`, else `indexTags` from `GET /api/dataset-tags`); answers each one's outcome, never rejects | 1, 3, 6 | Server (423, 424, 412, 428); the atom forgets only what was deleted, and the Data trash says which were kept and why (`untagged` when the tags could not be read) |
+| `snapshot.datasets`, from `libraryBundle.ts` `buildBundleForVisuals` and `importBundle.ts` `useImportLibraryBundle` | Reads every body; a corpus stamped behind is migrated in memory, nothing written | 5 | Client |
+| `snapshot.visuals` / `folders` / `themes`, from `buildBundleForVisuals`; `snapshot.visuals`, from `useDeleteVisuals.ts` `confirmOrphanedLinks`; `snapshot.embedInstances`, from `usePurgeVisuals` | Read whole collections; change no adapter state and write nothing (a collection stamped behind is brought forward in memory only) | 5 | Client; `adapterReadCallers.test.ts` |
+
+*Memory writes* (`store/atoms.ts` and its callers). Every write to
+`loadedDatasetsAtom` saves (`saveDatasets(next, prev)`); a write to
+`loadedDatasetsBaseAtom` only changes memory and sends nothing.
+
+| Path | Reads or writes | Rules | Enforced where |
+|---|---|---|---|
+| `saveDatasetChange` / `catchUpDataset`, behind `mutateDatasetBodyAtom` | Changes an existing data set | 1, 2, 3, 6 | Server and client |
+| `mutateDatasetBodyAtom`, browser-local branch (no `refreshDataset`) | Changes an existing data set in memory and the local store | — | None ("Known limits") |
+| `addNewDatasetsAtom`, from `importBundle.ts` `useImportLibraryBundle` (the data sets a bundle brings, new ids only), `useDatasetActions.ts` `useDuplicateDatasets` and `useUploadDatasetToLibrary`, `useCreateNewDataset.ts` `useCreateNewDataset` | Adds new data sets (new ids); a failed first save is flagged, and Try again saves it again until an answer shows it stored, then reads the stored copy | 1, 5, 6 | Server creates; a stored id is refused (428), and the client then reads it |
+| `loadedDatasetsBaseAtom` from `mutateDatasetBodyAtom` (a copy just read or refreshed), `catchUpDataset` (the server's copy), `ensureDatasetLoadedAtom` (a body read), `evictColdDatasets` and `forgetDatasets` (drop copies: from `deleteDatasetsAtom`, only those the store answered as deleted; from a catch-up, one someone else deleted) | Memory only | 1 (a copy read carries its tag) | Client |
+
+*Changes to an existing data set* — every one through
+`mutateDatasetBodyAtom`:
+
+| Path | Reads or writes | Rules | Enforced where |
+|---|---|---|---|
+| `VersionBadge.tsx` (`editVersionNote`) | A version's note | 1, 2, 6 | Server and client |
+| `DatasetNameEditor.tsx` | The data set's name | 1, 2, 6 | Server and client |
+| `useRenameField.ts` `useRenameField` | A field's name, in every version | 1, 2, 6 | Server and client |
+| `commitDatasetVersion.ts` `commitDatasetVersion` | Appends a version (hand edit, reshape, derived variable, Data-tab edit) | 1, 2, 6 | Server and client |
+| `appendImportVersion.ts` `appendImportVersion` | Appends an imported version and the versions its replay makes | 1, 2, 6 | Server and client |
+| `dataOffer.ts` `acceptDataOffer` | Appends the versions an accepted offer re-does | 1, 2, 6 | Server and client |
+| `useDatasetActions.ts` `useDeleteDatasetVersions` (`{ stored: true }`) | Removes versions | 1, 2, 3, 6 | Server and client |
+
+*Publishing, import and export*:
+
+| Path | Reads or writes | Rules | Enforced where |
+|---|---|---|---|
+| `store/publishEmbed.ts` `usePublishEmbed` (the Publish tab, `useRepublishVisual`) | Reads one version's rows; writes the public files (`PUT /api/embeds/<publishId>`) and the link's record, whose pin then holds its version | 4, 3 | Client (rule 4); server (rule 3, through the record) |
+| `store/useDeleteVisuals.ts` `usePurgeVisuals`, `useRetryUnpublish`, `useRemoveOrphanedLinks` | Read every link record through `snapshot.embedInstances` (a purge also takes down links another tab published); remove public files and link records; list every kept record whose visual is gone, checked through `snapshot.visuals` before it is offered or removed | 3, 5, 6 | Client: a record whose unpublish failed is kept, still pins its version on the server, and stays listed in the Trash panel |
+| `lib/libraryBundle.ts` `buildBundleForVisuals` (the library's Download) | Reads through `snapshot` | 5 | Client |
+| `store/importBundle.ts` `useImportLibraryBundle` (Import) | Reads through `snapshot.datasets`; adds new data sets | 1, 5 | Server and client |
+| `lib/exampleSeed.ts` `buildSeedBundle` (Settings → Sharing → Download bundle) | Reads this browser's own store directly, not the adapter | — | See "Not covered" |
+
+*Browser-local only*: `localStorageAdapter` (`lib/storage/adapter.ts`
+over `lib/storage.ts`, IndexedDB), `runDatasetStoreCleanup`
+(`lib/datasetSweep.ts`, refuses to run in server mode) — one writer per
+tab, no rule ("Known limits").
+
+#### Not covered
+- **A body `PUT` without `x-vis-versions-managed`** clears every stored
+  version's rows (`clearDatasetVersionRows`), held or not: the one path
+  on which a held version's rows go without any check (rule 3 says so).
+  The rows are a cache of the body, so data is lost only when that body
+  also dropped the version ("Known limits", a body not checked), but
+  the held check does not see this path. Every client in this repo
+  sends the header; one from before version rows does not.
+- **Rule 4 has no server check.** A program can publish any rows under
+  a "latest" link; only the editor refuses.
+- **Rule 2 on the body.** The server never parses a body, so a body that
+  lists a version twice is stored; only its metadata is refused.
+- **The whole-library Download bundle** (Settings → Sharing,
+  `buildSeedBundle`) reads this browser's local store, not the adapter;
+  in server mode that is not the server's library.
+- **The in-app embed page's `?v=`** (`contexts/embed/components/
+  EmbedPage.tsx`, the Export dialog's preview and thumbnail capture)
+  draws whichever version of the bound data set it names, for that
+  render: a version the visual does not hold joins its list for the
+  render only. Rule 4 is not checked there; nothing is saved from it.
+
+#### Known limits
+- **Browser-local mode** has no checks between two tabs of one browser.
+  There is no `refreshDataset` or `isDatasetSaved`, so
+  `mutateDatasetBodyAtom` changes the copy in memory and the IndexedDB
+  save replaces the whole data set: a second tab's older copy drops the
+  versions the first added.
+- **Visuals, folders, themes, fonts, published-link records and
+  settings** are saved per item and unconditionally: the last write to
+  an item wins (the server takes `If-Match` on a visual, but the editor
+  sends none). Rule 5 keeps a read from turning that into deletes; it
+  does not stop two people overwriting one chart.
+- **A body that drops a held version and is not checked** lands: the
+  server does not parse bodies, so it checks a body only against the
+  removals of the save it names. That is a client that skips the
+  version `DELETE`, or whose body does not name the save (an
+  implementation of `StorageRequest` that drops the headers it is
+  given, or a proxy that strips `x-vis-save` or `x-vis-removal-count`).
+  The metadata write then keeps the held version's rows and logs it,
+  but the body — what export, the whole-body fallback and an old client
+  read — no longer has it, and the metadata no longer lists it, so a
+  chart that holds it shows its data as missing. The rows stay on disk
+  under `/versions/<vid>`, recoverable by hand.
+- **A chart that takes a version up after the body that dropped it
+  landed**, in the moment before that save's metadata (the version
+  rows are written in between), loses the version: the removal was
+  checked when the body was written, and the metadata write purges
+  every version its save's accepted removals took out, without asking
+  again. The body and the metadata no longer list it, so the chart
+  shows its data as missing, and its rows are gone. (They used to be
+  kept and logged; that also kept, and logged on every later metadata
+  write, the rows of correctly removed versions whenever a chart with
+  no list was on the data set.)
+- **A save's accepted removals live ten minutes, in server memory.**
+  They are claimed when the body `PUT` arrives, not when the upload
+  ends, so a slow upload is not cut off; but a body `PUT` that starts
+  more than ten minutes after its save's first `DELETE` (queued behind
+  other uploads), or after a server restart, is refused (412) and its
+  change made again from a fresh read, the removals asked again. Three
+  in a row and the change is flagged "conflict", whose banner says
+  someone else was saving the data set, though no one was. What the
+  last body write took out (`LastBodyWrites`) is in memory too: after a
+  restart between a body and its metadata, the versions that save
+  removed are judged again by the metadata write, as any dropped
+  version is, and one whose scoped flag is unknown counts as held by a
+  chart with no list (kept, and logged).
+- **A proxy that strips `ETag`** (or rewrites it into something that is
+  not the server's tag) blocks every write to a stored data set: a read
+  then carries no tag, so a change made from it names none and is
+  refused (428), and a body `PUT`'s answer carries none, so its rows and
+  metadata name none and are refused; every such save ends flagged.
+  Before these checks, such writes went through unconditionally. (A
+  proxy that only marks the tag weak is fine: the client sends it back
+  in its strong form.)
+- **A server rolled back** to the build before `GET /api/dataset-tags`
+  answers that path 404 (one cheap request; it never sends the corpus),
+  so the tab has no index tags, and a delete of a data set it never
+  opened is refused ("untagged": the Data trash says this page could
+  not check which copy is stored) until the server is current again.
+  The same when the tags read fails for any other reason, until a
+  reload reads them.
+  That build also sends no `x-vis-dataset-meta`, so a save of this
+  tab's whose answer was lost is not finished from a read; the next
+  boot's index read repairs the missing metadata (§14).
+- **A data set whose metadata is missing** (a save cut off after its
+  body) can't be deleted while any published copy is pinned to a version
+  no other data set accounts for (424), because the server cannot list
+  that data set's versions without reading its body. A reload repairs
+  the metadata and the delete works again.
+- **Old-build tabs.** The data sets content version was not bumped when
+  these checks arrived, so a tab still on the build before them passes
+  the 409 check. What stops it is the 428: that build sent no `If-Match`
+  on version rows, version deletes or data set deletes (nor a save id on
+  version deletes: 400). Its body `PUT` still names
+  the tag when it knows it, so it can land; its version requests are
+  then refused, its metadata never follows, and the data set reads as
+  un-hydrated until the next boot repairs it from that body (held rows
+  kept, as above). A version that build removed is gone from the body.
+- **The server can't see an unsaved draft**, in the deleting tab or any
+  other. The deleting tab's own draft is guarded by the client check;
+  another tab's unsaved draft is not guarded at all.
+- **One server process.** The turns that make each compare-and-write one
+  step are in memory (`inDatasetTurn`); two replicas over one data dir
+  would break them (README: run exactly one replica).
+- **A pin is matched on its version id alone**, across data sets (ids
+  are unique within a library).
+- **A data set content migration can run twice over one body.** The
+  stamp is per collection, so a write-back pass that failed for some
+  data sets (a dropped connection) runs again over all of them on the
+  next read, one that left a data set behind (refused three times) runs
+  again in the next session, and several tabs can run it at once. A step
+  must leave a body already in the new shape as it is (`migrations.ts`
+  asks for that): that is how a pass knows another tab already brought a
+  data set forward, and a body it leaves unchanged is not sent again. A
+  data set left behind cannot be opened in that session, and a step
+  that removes a version a chart holds leaves its data set behind every
+  session until the chart lets the version go.
 
 ---
 
@@ -1907,7 +2982,11 @@ the SAME draft the autosave reads (`buildTemplateBody`,
   subtitle → "Subtitle", caption text and title-prefix text cleared, axis
   and legend titles back to automatic (the field name, so they read the
   NEW field names after the snap), text annotations dropped and the text
-  on shape / line annotations cleared.
+  on shape / line annotations cleared, and the written accessibility
+  description set back to automatic (`accessibilityConfig.description:
+  null`, §10d): it is prose about the source chart, so a chart made from
+  the template describes itself from its own title and subtitle, and its
+  published page says nothing of the chart the template came from.
 
 `TemplateMeta` records `sourceFields` — every view field at save time
 with its effective type and **data kind** — and `formatMemory`. Kinds
@@ -1948,8 +3027,11 @@ say what differs, not the old and new values. Before comparing, the template is 
 the visual's field names (same name, then former name, then whatever sits
 in the same slot), and format strings are set aside, so a snap's renames
 and per-kind formats never show as changes; custom prose was stripped by
-the template build. A visual that matches says so. Only sections with a
-difference are listed.
+the template build. The accessibility description is set aside on both
+sides (`withoutDescription`): a visual's written description is never a
+difference, and a template saved before descriptions were stripped is
+not compared on its own. A visual that matches says so. Only sections
+with a difference are listed.
 
 Pushing applies the chosen sections (`applyTemplateUpdate`,
 `lib/templates/templateDiff.ts`): each chosen slice replaces the
@@ -1963,7 +3045,9 @@ from the template with percents on y and the template now formats both
 dollars and percents on y. `sourceFields` become the visual's plus any
 template field a kept section still references; id, name, folder and
 creation time are kept; the thumbnail is refreshed from the visual. With
-every section chosen this is a full update.
+every section chosen this is a full update. No update writes a
+description into a template, and any update — even one that leaves
+Accessibility unchecked — drops one an older template still holds.
 
 **Starting from one.** New visualization ▾ → **New from template…**
 (unavailable until a template exists: the whole item fades, takes no
@@ -1978,7 +3062,10 @@ on the right the thumbnail cards; click selects, double-click / Enter /
 titled "New from template: <name>" with the name box at "Untitled" (the
 template's own name would collide), and the editor opens on
 `/editor/new?templateId=` with the design loaded and every encoding slot
-still naming the template's OLD fields. The draft is
+still naming the template's OLD fields. Its accessibility description
+starts automatic, even from a template saved before templates stopped
+carrying a written one (`applyTemplateToDraft` drops it, so no migration
+is needed). The draft is
 **template-pending**: a template id is set, no visual id, no data set.
 Pending is derived from those three atoms plus "the template row still
 exists live" — nothing new is persisted, and a reload re-applies the
@@ -8185,7 +9272,11 @@ duplicate ids.
 }`, `null` = automatic), draft key `vis-components:currentAccessibility`,
 covered by undo. Optional: a visual saved before it existed (or a
 malformed value) loads as automatic via `migrateAccessibilityConfig`, so
-there is no content-version bump.
+there is no content-version bump. A template never carries a written
+description: saving one sets it back to automatic (`buildTemplateBody`),
+updating one never writes one in, and a chart started from an older
+template that still holds one starts automatic (`applyTemplateToDraft`;
+§2.5).
 
 ---
 
@@ -8997,21 +10088,24 @@ others faded — and that must never be stored as the visual's preview.
 Saves are upsert-only — the in-memory record is a subset of
 the store, so absence never implies deletion; deleting a dataset is an
 explicit operation that removes its body, its per-version rows, and
-its index entry together. Deleting a single VERSION (nothing in the app
-does since visuals keep their own lists, §2.4, but the store still
-honors it) propagates too: a
+its index entry together. Deleting a single VERSION (only the Data
+tab's "Deleting stored versions" does, §2.4a) propagates too: a
 save diffs the dataset's versions against what the store held before
 the write and deletes the removed versions' stored rows (one shared
 implementation, `lib/storage/syncDatasetVersions.ts`, serves both the
 IndexedDB layer and the HTTP adapter — its skip-cache keys on the rows
 array, so a metadata-only edit like a version note never re-writes
-rows). Any mutation that changes a dataset's content (append a
+rows). The IndexedDB layer writes first and deletes after; the HTTP
+adapter asks to delete FIRST, because the server may refuse a delete,
+and the server removes the rows only with the save's last write, the
+metadata (§2.4b, "The save sequence"). Any mutation that changes a dataset's content (append a
 version, or a rename — the name is part of the hash) recomputes the
 cached `contentHash`, which the upload-time duplicate hint compares
-against. The full-corpus read
-(`loadDatasetsAsync`, sanctioned for bundle export/import only) is
-all-or-nothing: an index-listed dataset whose body can't be read makes
-it throw rather than silently produce an incomplete backup.
+against. The full-corpus read (`adapter.snapshot.datasets`: in
+browser-local mode `loadDatasetsAsync`, in server mode the bare
+`GET /api/datasets`; for bundle export and import only, §2.4b, rule 5)
+is all-or-nothing: an index-listed dataset whose body can't be read
+makes it throw rather than silently produce an incomplete backup.
 
 Storage layout, browser-local mode: one **body key** per dataset (the
 authoritative, versioned, migratable record), one **index key**
@@ -9042,7 +10136,8 @@ body write — the server never parses dataset bodies. A missing
 metadata row (pre-upgrade data, or a body written without its
 follow-ups, e.g. by an old bundle mid-deploy) is served as `null`,
 which means "derive me", never "deleted": the client reads the body,
-derives, re-splits the versions, and writes all three back — metadata
+derives, re-splits the versions, and writes the version rows and the
+metadata back under the tag of the body it read — metadata
 strictly LAST, and only after the version sync succeeded, so a crash
 or failed sync reads as un-hydrated (repaired next boot), never as
 stale-but-trusted. Two write-path guards keep deleted rows from
@@ -9051,10 +10146,32 @@ header (an old bundle mid-deploy, which issues no version follow-ups)
 makes the server purge that dataset's stored per-version rows — they
 describe the previous body — and a version PUT whose parent dataset
 does not exist is a silent no-op (mirroring the meta route), so a PUT
-racing the dataset's DELETE can't resurrect it. Every lazy read first
+racing the dataset's DELETE can't resurrect it. Every write to a stored
+data set — body, metadata, version rows, deletes — names the body it
+was made from in `If-Match` and is refused (428 without one, 412 with
+an old one) otherwise, and the server refuses (423) to delete what a
+stored chart or a published copy uses; §2.4b has the rules, the save
+order and every path. Every lazy read first
 consults the content-version gate below, so migrations and the
 newer-than-this-build refusal apply to the lazy paths exactly as they
 do to the eager one (one shared stamp-policy helper enforces both).
+
+**Saves send only what changed.** The server-mode adapter keeps, per
+collection, a baseline: each item's text as last read or saved. A
+whole-collection save (`saveVisuals`, `saveFolders`, `saveThemes`, …)
+PUTs the items whose text differs from the baseline and DELETEs the
+items the baseline has and the saved list lacks
+(`lib/storage/httpAdapter.ts`, `syncCollection`). Only the store's boot
+reads (`loadVisuals`, `loadFolders`, `loadThemes`, …) set a baseline,
+because only their answer becomes what the session holds. A read that
+only looks — a bundle download, import's collision checks — goes
+through `adapter.snapshot`, which records into a throwaway map; a
+download that once reset the visuals baseline made the next save delete
+every chart other people had created since the tab loaded
+(`adapterReadCallers.test.ts` holds the list of files allowed to call
+the `load*` methods; §2.4b, rule 5). Data sets are the exception: their
+saves are upsert-only, conditional and in a fixed order (§2.4b), and a
+data set is deleted only by an explicit `deleteDatasets`.
 
 **Thumbnails travel as files in server mode.** A visual's thumbnail is
 a PNG data URL everywhere in memory, but the base64 run inside the
@@ -9103,7 +10220,18 @@ collection, the client applies any missing migrations on load, then
 writes the upgraded items and the new stamp once — so the upgrade
 happens once per server, not once per page load. Folders are the one
 collection with no version (they have never needed a migration) and
-are passed through untouched.
+are passed through untouched. Data sets are brought forward one at a
+time, before the first lazy read: each is read with its tag, and a body
+the migration changed is saved under that tag like any other save
+(§2.4b, rule 1); the stamp moves only once every one of those saves
+landed. A data set whose save failed outright (no answer, a server
+error) fails every lazy data set read, and the next one tries the pass
+again; one whose save the server refused three times running is left
+behind for the session instead (logged, still listed, its own reads
+refused), so the rest of the library loads, and the next session tries
+again. The whole-corpus read (bundle download and
+import, `adapter.snapshot.datasets`) migrates in memory and writes
+nothing.
 
 Two cases deliberately refuse to load rather than guess. A collection
 stamped NEWER than the running build means an older bundle is looking
@@ -9286,7 +10414,35 @@ Purge — Delete forever / Empty trash — is where the old delete cascade
 runs: unpublish embeds, drop embed instances, hard-delete the row, and
 start the editor's draft over (`resetEditorDraft`, what New
 visualization runs) when it is a draft of a purged visual, so nothing
-sees a draft of a visual that no longer exists. Trashing leaves that
+sees a draft of a visual that no longer exists. The rows go at once;
+the unpublish requests are awaited — for the links this tab holds and
+for every other link the store holds for those visuals (read through
+`adapter.snapshot.embedInstances`: one published, or republished under
+a new publish id, from another tab since this one loaded; its record is
+entered into this tab first so its removal is saved; when the store
+cannot be read, the purge goes ahead with the links this tab holds) —
+and a link whose public files could not be removed KEEPS its record — its
+`publishId` is the only way to remove them later, and it still pins its
+data version on the server (§2.4b, rule 3). The panel then opens (again,
+after Empty trash closed it). Every such record is listed there, worked
+out from the stored records rather than remembered by the page, so a
+reload, another page or another tab's purge loses none: a published
+record whose visual is in no list this tab holds, Trash included
+(`orphanedLinkCandidatesAtom`, `store/useDeleteVisuals.ts`), counted
+only once the visuals and the records have both come from the store,
+and offered only once a fresh read of the stored visuals
+(`confirmOrphanedLinks`, `snapshot.visuals`) has no visual of its
+either — a visual created in another tab since this one loaded looks
+missing from here, and removing its link would take down a live page.
+An amber box says "The published page of a deleted visualization is
+still online. Remove its link to take it down." ("3 published pages of
+deleted visualizations are still online. Remove their links to take
+them down."; `linksLeftPublicText`) and lists each page, by the
+visualization's name when this tab purged it, else by its address, with
+a **Remove link** text button (`useRemoveOrphanedLinks`: the store is
+asked again, then the page is unpublished and the record dropped once
+it is down; "It could not be removed. Try again." beside it when not).
+Trashing leaves that
 draft as it is: the visual still exists and counts on its own, and
 `/editor/<id>` won't open it until it is restored.
 Purging never deletes a data set by itself: data sets live in the Data
@@ -9349,7 +10505,9 @@ library bundles"), so a single chart can be handed to a colleague
 without exporting the whole library. One checked visual downloads as
 its own name sanitized to a filename (`q3-revenue.json`); any other
 count downloads as `library-bundle.json`. The bundle is read through
-the storage adapter, so it is correct in server mode as well; the
+the storage adapter's `snapshot` (`buildBundleForVisuals`), so it is
+correct in server mode as well and changes nothing the next save is
+compared against (§2.4b, rule 5); the
 button reads "Downloading…" while it builds and reports a failure
 beside itself rather than losing the selection. Selection is scoped to
 what's visible: changing folder, filter or search drops any checked
@@ -9519,7 +10677,11 @@ becomes **Republish** once the link has them: same URLs, fresh snapshot
 of the saved visual, with the staged data setting if there is one. A
 link set to latest publishes the version the saved
 visual draws: its own pick from its own list (`visualVersionId`), not the
-data set's latest, which may be another visual's. A published page is PUBLIC, so it holds only what
+data set's latest, which may be another visual's. A visual that holds
+none of its data set's versions publishes nothing: the publish is
+refused before any request with "This visualization's data versions
+were deleted. Add a version from the data library or upload one."
+(§2.4b, rule 4). A published page is PUBLIC, so it holds only what
 the chart is drawn from — the visual's name and settings, the columns
 and rows of the one data version it draws, the theme's style values and
 the fonts its text uses — picked field by field from a fixed list
@@ -9882,7 +11044,14 @@ in the library:
   the alternative is silently overwriting the user's edits.
 - **Data sets** dedupe byte-identically against the store (same rule
   as upload dedup), so re-shared data never multiplies; visuals
-  repoint to whichever copy won, version pin included.
+  repoint to whichever copy won, version pin included. An incoming data
+  set whose id is taken gets a fresh one; a stored data set is never
+  changed. The store is read for this through `adapter.snapshot.datasets`,
+  which changes nothing a later save is compared against, and only the
+  data sets the import ADDS go into memory: the stored ones it read
+  carry no tag and must not become copies this tab edits from (§2.4b,
+  rule 5). The library's per-visual Download reads through `snapshot`
+  for the same reason.
 - **Themes** merge by id: an id the recipient already has is skipped,
   never overwritten. System themes are ignored — every build ships
   them. The starred default theme is adopted only when the recipient

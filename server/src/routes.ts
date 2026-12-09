@@ -16,20 +16,30 @@
  *     `If-Match: *` only over an existing one; anything else is a 412 with
  *     nothing written (a weak `W/` tag never matches). The compare and the
  *     write are one synchronous step, so of two saves at one tag exactly one
- *     lands. A PUT without If-Match is last-write-wins, as for every other
- *     item. Every landed visual PUT answers 204 with the new body's ETag.
- *     Other items keep item-level last-write-wins with no ETags.
- *   - a dataset can be saved conditionally too, so a session holding an
- *     older copy cannot overwrite a newer one (and so delete the versions
- *     it never saw). GET /api/datasets/:id answers the body with a strong
- *     ETag that every body write changes. `PUT /api/datasets/:id` with
- *     `If-Match: "<tag>"` lands only over the body at that tag, and answers
- *     204 with the new body's ETag; `PUT /api/datasets/:id/meta` with
- *     `If-Match: "<tag>"` lands only while the stored body is still the one
- *     that tag names, i.e. the one this metadata was derived from. Anything
- *     else is a 412 with nothing written or deleted. One dataset's body and
- *     meta writes run one at a time, so of two saves at one tag exactly one
- *     lands. Without If-Match both stay last-write-wins.
+ *     lands. A visual PUT without If-Match is last-write-wins. Every landed
+ *     visual PUT answers 204 with the new body's ETag. Items other than
+ *     visuals and datasets keep item-level last-write-wins with no ETags.
+ *   - every write to a STORED dataset is conditional, so a session holding
+ *     an older copy cannot overwrite a newer one (and so delete the
+ *     versions it never saw). GET /api/datasets/:id answers the body with a
+ *     strong ETag that every body write changes (GET /api/dataset-tags lists
+ *     every dataset's, without opening a file) and says whether its metadata
+ *     is stored (`x-vis-dataset-meta`). The body PUT, the meta PUT, each
+ *     version PUT and DELETE, and the dataset DELETE must name in
+ *     `If-Match: "<tag>"` the stored body the change was made from
+ *     (`assertDatasetAt`): without the header 428, with any other tag 412,
+ *     nothing written or deleted either way. A body PUT answers 204 with
+ *     the new body's ETag. A dataset that is not stored needs no tag: a
+ *     body PUT creates it. One dataset's requests run one at a time
+ *     (`inDatasetTurn`), so of two saves at one tag exactly one lands. A
+ *     delete of a version, or of the dataset, that a stored chart or a
+ *     published copy uses is refused with 423 (`datasetUse.ts`). A version
+ *     DELETE deletes nothing: it is accepted under the save it names
+ *     (`x-vis-save`), and the body PUT of that save, naming it and how many
+ *     removals it asked for (`x-vis-removal-count`), is refused with 423
+ *     too if a chart took one of them up in between; the rows go with the
+ *     metadata PUT that no longer lists the version.
+ *     APPLICATION.md §2.4b has the rules.
  *   - a visual's thumbnail travels as a multipart PNG file
  *     (PUT /api/visuals/:id/thumbnail), never as base64 inside the JSON —
  *     the base64 run trips the WAF's SQL-injection rules in front of the
@@ -54,12 +64,17 @@ import {
 	deleteBody,
 	deleteDatasetRow,
 	getBody,
+	getDatasetMeta,
+	listEmbedInstanceBodies,
+	listVisualBodiesOnDataset,
 	isContentVersionCollection,
 	isJsonCollection,
 	listContentVersions,
 	listDatasetIds,
 	listDatasetMeta,
+	listDatasetStamps,
 	listDatasetVersionIds,
+	listEveryDatasetVersionId,
 	listRows,
 	setContentVersion,
 	setVisualThumbnail,
@@ -71,6 +86,15 @@ import {
 	type JsonCollection,
 } from "./db.js"
 import type { DatabaseSync } from "node:sqlite"
+import {
+	heldVersionIds,
+	pinnedVersionIds,
+	versionHolds,
+	visualsOnDataset,
+	type UseInstance,
+	type UseVersion,
+	type UseVisual,
+} from "./datasetUse.js"
 import {
 	deleteDatasetFile,
 	deleteDatasetVersionFile,
@@ -135,17 +159,131 @@ export type HandlerDeps = {
 	 *  routes wait here for room before they read. Defaults to the limits in
 	 *  limits.ts; tests pass one with small numbers. */
 	bodyGate?: BodyGate
+	/** The clock accepted removals expire by (`AcceptedRemovals`). Defaults
+	 *  to `Date.now`; tests pass their own. */
+	now?: () => number
 }
 
 type ApiDeps = HandlerDeps & {
 	presence: PresenceTracker
 	gate: BodyGate
 	datasetTurns: DatasetTurns
+	removals: AcceptedRemovals
+	lastBodyWrites: LastBodyWrites
+	now: () => number
 }
 
 /** The end of each dataset's queue of body and meta writes. An entry is
  *  dropped once its queue drains. */
 type DatasetTurns = Map<string, Promise<void>>
+
+/** Version removals the server has accepted but not carried out, grouped
+ *  by the save that asked for them. A client names each save with an id of
+ *  its own making (`x-vis-save`, 32 hex digits, fresh for every save) on
+ *  every version DELETE of that save and on its body PUT. A version DELETE
+ *  only checks and records here, under (that save, the dataset, the body
+ *  tag it was asked at); the body PUT of the SAME save names it again, with
+ *  how many removals the save asked for (`x-vis-removal-count`), and those
+ *  removals, and only those, are checked again in the dataset's turn before
+ *  the body is written, because a chart may take a version up between the
+ *  two requests (and the body's upload can take minutes). The rows go only
+ *  with the metadata write that no longer lists the version. However many
+ *  versions a save removes, its body PUT carries the same two short
+ *  headers: one value per removed version did not fit in a request's
+ *  headers past a few hundred (431).
+ *
+ *  A save's removals are used once: the body PUT that names the save takes
+ *  them out as soon as the request arrives, whatever then becomes of that
+ *  request. A group never claimed lapses `REMOVAL_LIFETIME_MS` after its
+ *  first DELETE (swept on every version DELETE and body PUT), so a save
+ *  that never sends its body (a closed tab, a body refused for its size)
+ *  leaves nothing that could refuse anyone else's body; no other client
+ *  knows the id, so no one else's body is checked against it. A body PUT
+ *  that counts no removals is checked against none. One whose count the
+ *  server cannot match — no group held for that save, or one of another
+ *  data set or tag, or one holding fewer removals than counted (some
+ *  lapsed, or a restart lost them) — is refused (412) with nothing
+ *  written: its removals can no longer all be checked, so the client reads
+ *  again and asks again.
+ *
+ *  In memory, like the turns. */
+type AcceptedRemovals = Map<
+	string,
+	{ datasetId: string; tag: string; versionIds: Set<string>; expires: number }
+>
+
+/** How long a save's accepted removals wait for the body PUT that names
+ *  that save. Counted from the first of its DELETEs to that request's
+ *  arrival, not to the end of its upload. */
+const REMOVAL_LIFETIME_MS = 10 * 60 * 1000
+
+/** Drop every save's accepted removals that have lapsed. */
+const sweepRemovals = (removals: AcceptedRemovals, now: number): void => {
+	for (const [saveId, group] of removals) {
+		if (group.expires <= now) removals.delete(saveId)
+	}
+}
+
+/** The header naming the save a version DELETE belongs to, on each DELETE
+ *  and on that save's body PUT; and the one on the body PUT saying how many
+ *  versions that save asked to remove. */
+const SAVE_HEADER = "x-vis-save"
+const REMOVAL_COUNT_HEADER = "x-vis-removal-count"
+
+/** A save id: what a client mints per save. Anything else is refused, so a
+ *  header cannot grow the server's memory past one short key per save. */
+const SAVE_ID = /^[0-9a-f]{32}$/
+
+/** The save a request names (`x-vis-save`), null when it names none;
+ *  400 for one that is not a save id. */
+const saveIdOf = (req: IncomingMessage): string | null => {
+	const raw = req.headers[SAVE_HEADER]
+	if (raw === undefined) return null
+	if (typeof raw !== "string" || !SAVE_ID.test(raw)) {
+		throw new HttpError(400, `${SAVE_HEADER} must be 32 hexadecimal digits`)
+	}
+	return raw
+}
+
+/** How many removals a body PUT says its save asked for; 0 when it says
+ *  nothing. 400 for anything that is not a count. */
+const removalCountOf = (req: IncomingMessage): number => {
+	const raw = req.headers[REMOVAL_COUNT_HEADER]
+	if (raw === undefined) return 0
+	if (typeof raw !== "string" || !/^\d{1,9}$/.test(raw)) {
+		throw new HttpError(400, `${REMOVAL_COUNT_HEADER} must be a count`)
+	}
+	return Number(raw)
+}
+
+/** What the last body write of each dataset took out on purpose, for the
+ *  metadata write that follows it (`PUT …/meta`, the only place rows are
+ *  deleted): the tag that body write answered; the versions its save's
+ *  accepted removals took out, checked again in that write's turn, whose
+ *  rows the metadata write at that tag deletes; and the versions the
+ *  metadata listed just before that write (which clears it), so a version
+ *  the new metadata no longer lists is judged from what was true of it —
+ *  scoped or not — rather than from nothing. In memory: after a restart,
+ *  a version the metadata drops is judged with what is stored, and kept
+ *  when that is not enough to tell. */
+type LastBodyWrites = Map<
+	string,
+	{ tag: string; removed: ReadonlySet<string>; previous: readonly UseVersion[] | null }
+>
+
+/** The status of a removal the server cannot check right now: the data
+ *  set's metadata is missing (a save was cut off after its body, or one is
+ *  between its body and its metadata), so whether a version is scoped is
+ *  unknown, and a chart with no list of its own may hold it. A reload
+ *  repairs the metadata (the boot's index read). Also what a data set
+ *  delete answers when its versions cannot be listed. */
+const DATASET_VERSIONS_UNKNOWN_STATUS = 424
+
+/** On a dataset GET: whether the stored body's metadata is stored too
+ *  ("stored") or not ("missing": a save cut off after its body, or one whose
+ *  last step is still on its way). A client that wrote that body, or may
+ *  have, finishes the save when it is missing. */
+const DATASET_META_HEADER = "x-vis-dataset-meta"
 
 /** Run `work` once every earlier body or meta write of dataset `id` has
  *  finished. A body write is a compare, a file write and an index write with
@@ -176,25 +314,161 @@ const inDatasetTurn = <T>(
 const stampTag = (stamp: { updated_at: string; byte_size: number }): string =>
 	`"${stamp.updated_at}-${stamp.byte_size}"`
 
-/** 412 unless an If-Match header names the dataset's stored body: one
- *  STRONG tag in its comma-separated list must equal the body's. `*` and a
- *  weak tag (`W/"…"`) never match here, because the point is to name the
- *  exact body the caller read. No header: nothing to check. Synchronous, so
- *  inside a dataset's turn nothing can land between this and the write. */
-const assertDatasetAt = (req: IncomingMessage, db: DatabaseSync, id: string): void => {
+/** The check every write to a STORED dataset passes first: the request
+ *  names, in If-Match, the stored body it was made from.
+ *
+ *   - No such dataset: nothing to compare. Returns false. (With an If-Match
+ *     the caller believed one was stored: 412.)
+ *   - Stored, no If-Match: 428. A save that cannot say which copy it was
+ *     made from is refused, because it may have been made from an old one
+ *     and this write replaces the whole body.
+ *   - Stored, If-Match: one STRONG tag in its comma-separated list must
+ *     equal the body's, else 412. `*` and a weak tag (`W/"…"`) never match,
+ *     because the point is to name the exact body the caller read.
+ *
+ *  Nothing is written before it throws. Synchronous, so inside a dataset's
+ *  turn nothing can land between this and the write. Every route that
+ *  writes or deletes any part of a dataset calls it: the body, the
+ *  metadata, each version, and the dataset's own delete. */
+const assertDatasetAt = (req: IncomingMessage, db: DatabaseSync, id: string): boolean => {
 	const ifMatch = req.headers["if-match"]
-	if (ifMatch === undefined) return
 	const stamp = datasetStamp(db, id)
-	const current = stamp === null ? null : stampTag(stamp)
-	if (current !== null && ifMatch.split(",").some((entry) => entry.trim() === current)) {
-		return
+	if (stamp === null) {
+		if (ifMatch === undefined) return false
+		throw new HttpError(412, "No such data set is stored; the save was not applied.")
 	}
+	if (ifMatch === undefined) {
+		throw new HttpError(
+			428,
+			"This save does not say which copy of the data set it was made from, " +
+				"so it was not applied. Reload the page and make the change again."
+		)
+	}
+	const current = stampTag(stamp)
+	if (ifMatch.split(",").some((entry) => entry.trim() === current)) return true
 	throw new HttpError(
 		412,
-		stamp === null
-			? "No such data set is stored; the save was not applied."
-			: "The data set changed since this copy was read; the save was not applied."
+		"The data set changed since this copy was read; the save was not applied."
 	)
+}
+
+/** The status of a delete refused because the data is in use. Not 409:
+ *  the browser reads every 409 from this API as "this build is behind the
+ *  stored content" and asks for a reload (`assertClientCurrent`). */
+const DATASET_IN_USE_STATUS = 423
+
+/** A delete refused because the data is in use. A version delete names its
+ *  version, sent as `{ error, versionIds }`: one client save carries every
+ *  change that tab has not saved yet, and the client takes back only the
+ *  removal that was refused, keeping the rest. A whole data set's delete
+ *  names none. */
+const inUse = (message: string, versionIds?: readonly string[]): HttpError =>
+	new HttpError(
+		DATASET_IN_USE_STATUS,
+		message,
+		versionIds === undefined ? undefined : { versionIds }
+	)
+
+const parseRecord = (body: string): Record<string, unknown> | null => {
+	try {
+		const parsed: unknown = JSON.parse(body)
+		return typeof parsed === "object" && parsed !== null
+			? (parsed as Record<string, unknown>)
+			: null
+	} catch {
+		return null
+	}
+}
+
+/** The versions a dataset's stored metadata lists, null when it has none
+ *  stored (an interrupted save) or it cannot be read. */
+const storedVersions = (db: DatabaseSync, id: string): UseVersion[] | null => {
+	const raw = getDatasetMeta(db, id)
+	const versions = raw === null ? null : parseRecord(raw)?.versions
+	if (!Array.isArray(versions)) return null
+	return versions.filter(
+		(v): v is UseVersion =>
+			typeof v === "object" && v !== null && typeof (v as UseVersion).id === "string"
+	)
+}
+
+/** Every version id another data set's metadata lists or holds rows for. */
+const versionsOfOtherDatasets = (db: DatabaseSync, datasetId: string): Set<string> => {
+	const out = new Set<string>()
+	for (const row of listDatasetMeta(db)) {
+		if (row.id === datasetId) continue
+		const versions = row.meta === null ? null : parseRecord(row.meta)?.versions
+		if (!Array.isArray(versions)) continue
+		for (const v of versions) {
+			if (typeof v === "object" && v !== null && typeof (v as UseVersion).id === "string") {
+				out.add((v as UseVersion).id)
+			}
+		}
+	}
+	for (const row of listEveryDatasetVersionId(db)) {
+		if (row.dataset_id !== datasetId) out.add(row.version_id)
+	}
+	return out
+}
+
+const visualsOn = (db: DatabaseSync, datasetId: string): UseVisual[] =>
+	listVisualBodiesOnDataset(db, datasetId)
+		.map(parseRecord)
+		.filter((v): v is Record<string, unknown> => v !== null)
+
+const embedInstances = (db: DatabaseSync): UseInstance[] =>
+	listEmbedInstanceBodies(db)
+		.map(parseRecord)
+		.filter((v): v is Record<string, unknown> => v !== null)
+
+/** Which of `versionIds` of a dataset a stored chart or a published copy
+ *  still holds (`datasetUse.ts`), judged from what is stored right now
+ *  (`versions`: what the metadata lists, by default the stored metadata). */
+const heldVersions = (
+	db: DatabaseSync,
+	datasetId: string,
+	versionIds: readonly string[],
+	versions: readonly UseVersion[] | null = storedVersions(db, datasetId)
+): Set<string> =>
+	versionIds.length === 0
+		? new Set()
+		: heldVersionIds(
+				datasetId,
+				versions,
+				versionIds,
+				visualsOn(db, datasetId),
+				embedInstances(db)
+			)
+
+/** A removal of `versionIds` asked now: 423 naming every one something
+ *  holds; else 424 when one is held only because the metadata is missing
+ *  (a chart with no list of its own holds every unscoped version, and
+ *  without the metadata the server cannot tell which are scoped). Passes
+ *  when nothing holds any of them. */
+const assertRemovable = (
+	db: DatabaseSync,
+	datasetId: string,
+	versionIds: readonly string[],
+	heldMessage: string
+): void => {
+	if (versionIds.length === 0) return
+	const { held, unknown } = versionHolds(
+		datasetId,
+		storedVersions(db, datasetId),
+		versionIds,
+		visualsOn(db, datasetId),
+		embedInstances(db)
+	)
+	if (held.size > 0) throw inUse(heldMessage, [...held])
+	if (unknown.size > 0) {
+		throw new HttpError(
+			DATASET_VERSIONS_UNKNOWN_STATUS,
+			"This data set's list of versions is not stored, so the server cannot tell " +
+				"whether a visualization uses this data version. It was not deleted. " +
+				"Reload the page and try again.",
+			{ versionIds: [...unknown] }
+		)
+	}
 }
 
 export const createHandler = (deps: HandlerDeps) => {
@@ -203,6 +477,9 @@ export const createHandler = (deps: HandlerDeps) => {
 		...deps,
 		presence: createPresenceTracker(),
 		datasetTurns: new Map(),
+		removals: new Map(),
+		lastBodyWrites: new Map(),
+		now: deps.now ?? Date.now,
 		gate:
 			deps.bodyGate ??
 			createBodyGate({
@@ -244,7 +521,7 @@ export const createHandler = (deps: HandlerDeps) => {
 			return await serveStatic(deps.distDir, path, res)
 		} catch (error) {
 			if (error instanceof HttpError) {
-				if (!res.headersSent) sendError(res, error.status, error.message)
+				if (!res.headersSent) sendError(res, error.status, error.message, error.detail)
 				return
 			}
 			logError(`${method} ${path} failed: ${String(error)}`)
@@ -257,12 +534,39 @@ export const createHandler = (deps: HandlerDeps) => {
 const handleApi = async (
 	req: IncomingMessage,
 	res: ServerResponse,
-	{ config, db, distDir, identify, presence, gate, datasetTurns }: ApiDeps
+	{
+		config,
+		db,
+		distDir,
+		identify,
+		presence,
+		gate,
+		datasetTurns,
+		removals,
+		lastBodyWrites,
+		now,
+	}: ApiDeps
 ): Promise<void> => {
 	const method = req.method ?? "GET"
 	const [rawPath, rawQuery] = (req.url ?? "/").split("?")
 	const [, , collection, id, ...rest] = rawPath.split("/")
 	if (!collection) throw new HttpError(404, "Not found")
+	// Every dataset's body tag, without opening a file: what a client that
+	// has only the index names when it deletes a dataset. Its own path, not
+	// a view of `/api/datasets`: a server from before it answers this path
+	// 404, where it would answer an unknown view of the collection with
+	// every body, rows and all.
+	if (collection === "dataset-tags") {
+		if (id || rest.length > 0) throw new HttpError(404, "Not found")
+		if (method !== "GET") throw new HttpError(405, "Method not allowed")
+		return sendJson(
+			res,
+			200,
+			JSON.stringify(
+				Object.fromEntries(listDatasetStamps(db).map((row) => [row.id, stampTag(row)]))
+			)
+		)
+	}
 	// A write from a build BEHIND the collection's content schema is refused
 	// outright — see `assertClientCurrent`. Published embeds carry a visual
 	// as their payload, so they are judged against the visuals stamp.
@@ -295,7 +599,8 @@ const handleApi = async (
 			// returning full bodies, unchanged, so a browser still running the
 			// previous bundle is unaffected by this deploy. Retire it only once
 			// no such client can remain.
-			if (new URLSearchParams(rawQuery ?? "").get("view") === "index") {
+			const view = new URLSearchParams(rawQuery ?? "").get("view")
+			if (view === "index") {
 				return sendJson(res, 200, composeDatasetIndex(db))
 			}
 			return listDatasets(req, res, db, config.dataDir)
@@ -308,12 +613,12 @@ const handleApi = async (
 				const raw = (await readBody(req, res, JSON_BODY_CAP_BYTES)).toString("utf-8")
 				const listedVersionIds = assertDatasetMetaJson(raw, id)
 				await inDatasetTurn(datasetTurns, id, async () => {
-					// With If-Match, only while the stored body is still the one
-					// this metadata describes. Metadata derived from a body that
-					// has since been replaced lists that older body's versions,
-					// and the purge below would delete the versions the newer
-					// body added.
-					assertDatasetAt(req, db, id)
+					// Only while the stored body is still the one this metadata
+					// describes. Metadata derived from a body that has since been
+					// replaced lists that older body's versions, and the purge
+					// below would delete the versions the newer body added.
+					// (No such dataset: the write below is a no-op.)
+					const stored = assertDatasetAt(req, db, id)
 					upsertDatasetMeta(db, id, raw)
 					// The meta PUT is the LAST write of a client's sync, so its
 					// version list is authoritative: any stored version it does not
@@ -321,11 +626,52 @@ const handleApi = async (
 					// landed, which a later hydration (it re-splits the whole body
 					// without knowing the prior version set) can never repair. Purge
 					// those here or the server serves the deleted rows forever.
+					//
+					// This is where a removed version's rows go: the version
+					// DELETE before the body only asks (`handleDatasetVersion`).
+					// A version the body write at this tag took out through its
+					// save's accepted removals, checked again in that write's
+					// turn, goes. Any other unlisted version something still
+					// holds is kept, and the gap logged: a client skipped the
+					// delete (or the save id that ties it to its body), so no
+					// check was made. Refusing the whole metadata would leave
+					// the dataset without any. Whether a chart with no list
+					// holds it depends on whether it is scoped, which the
+					// metadata just written no longer says: that is taken from
+					// the metadata as it stood when the body was written.
+					const last = lastBodyWrites.get(id)
+					const tag = stored ? datasetStamp(db, id) : null
+					const ofThisBody = last !== undefined && tag !== null && last.tag === stampTag(tag)
 					if (listedVersionIds !== null) {
 						const listed = new Set(listedVersionIds)
-						const stale = listDatasetVersionIds(db, id).filter(
+						const unlisted = listDatasetVersionIds(db, id).filter(
 							(versionId) => !listed.has(versionId)
 						)
+						const removed = ofThisBody ? last.removed : new Set<string>()
+						const listedNow = storedVersions(db, id) ?? []
+						const listedNowIds = new Set(listedNow.map((v) => v.id))
+						// A version neither list names is taken as not scoped, so a
+						// chart with no list holds it: never less than the truth.
+						const known = [
+							...listedNow,
+							...(ofThisBody ? (last.previous ?? []) : []).filter(
+								(v) => !listedNowIds.has(v.id)
+							),
+						]
+						const held = heldVersions(
+							db,
+							id,
+							unlisted.filter((versionId) => !removed.has(versionId)),
+							known
+						)
+						if (held.size > 0) {
+							logError(
+								`dataset ${id}: metadata no longer lists version(s) ` +
+									`${[...held].join(", ")} that a chart or published copy ` +
+									`holds; their rows were kept`
+							)
+						}
+						const stale = unlisted.filter((versionId) => !held.has(versionId))
 						for (const versionId of stale) {
 							deleteDatasetVersionRow(db, id, versionId)
 						}
@@ -334,6 +680,9 @@ const handleApi = async (
 								deleteDatasetVersionFile(config.dataDir, id, versionId)
 							)
 						)
+						// What that body write took out is gone now; nothing later
+						// needs it.
+						if (ofThisBody) lastBodyWrites.delete(id)
 					}
 				})
 				return sendEmpty(res, 204)
@@ -350,7 +699,10 @@ const handleApi = async (
 					config.dataDir,
 					id,
 					versionId,
-					gate
+					gate,
+					datasetTurns,
+					removals,
+					now
 				)
 			}
 			throw new HttpError(404, "Not found")
@@ -358,13 +710,82 @@ const handleApi = async (
 
 		if (method === "GET") return await getDataset(req, res, db, config.dataDir, id)
 		if (method === "PUT") {
+			// The removals this save asked for (its version DELETEs, grouped
+			// under the save id it names), taken out as the request arrives:
+			// they are this save's alone and used once, whatever becomes of
+			// the request, and their lifetime ends here, not when the upload
+			// below finishes.
+			const at = now()
+			sweepRemovals(removals, at)
+			const saveId = saveIdOf(req)
+			const counted = removalCountOf(req)
+			if (counted > 0 && saveId === null) {
+				throw new HttpError(400, `${REMOVAL_COUNT_HEADER} needs ${SAVE_HEADER}`)
+			}
+			const claimed = saveId === null ? undefined : removals.get(saveId)
+			if (saveId !== null) removals.delete(saveId)
 			const gzipped = await readGzippedDatasetBody(req, res, gate)
 			const written = await inDatasetTurn(datasetTurns, id, async () => {
-				// With If-Match, only over the body the caller read: a save made
-				// from an older copy is refused whole, before anything is written.
-				assertDatasetAt(req, db, id)
+				// Only over the body the caller read: a save made from an older
+				// copy, or one that names no copy, is refused whole, before
+				// anything is written. A dataset not stored yet is created.
+				const stored = assertDatasetAt(req, db, id)
+				const stamp = stored ? datasetStamp(db, id) : null
+				// Removals this save asked for that the server does not hold
+				// in full (some lapsed, a restart lost them, or they were
+				// asked of another data set or another copy) cannot be
+				// checked: the body is refused, and the client reads again
+				// and asks again.
+				if (
+					(counted > 0 || claimed !== undefined) &&
+					(claimed === undefined ||
+						claimed.datasetId !== id ||
+						stamp === null ||
+						claimed.tag !== stampTag(stamp) ||
+						claimed.versionIds.size !== counted)
+				) {
+					throw new HttpError(
+						412,
+						"The removal of a data version this save asked for is no longer on record, " +
+							"so the save was not applied. Read the data set again and make the change again."
+					)
+				}
+				const asked = claimed?.versionIds ?? new Set<string>()
+				// This save's removals, checked again now against what is
+				// stored: a chart may have taken one up since its DELETE, while
+				// this body was on its way. Nothing is written when one is
+				// held (or when the server cannot tell, 424), and nothing else
+				// changes: the tag stays, so no one else's save is refused for
+				// this one.
+				assertRemovable(
+					db,
+					id,
+					[...asked],
+					"A visualization or a published copy started using this data version, " +
+						"so it was not deleted."
+				)
+				// What the metadata write after this body needs (see
+				// `LastBodyWrites`), read before the write below clears the
+				// metadata. A body written over one whose metadata never came
+				// carries that one's forward: its removals were checked when
+				// it landed, and this body, made from it, lacks them too.
+				const replacing = lastBodyWrites.get(id)
+				const carried =
+					replacing !== undefined && stamp !== null && replacing.tag === stampTag(stamp)
+						? replacing
+						: undefined
+				const previousMeta = storedVersions(db, id)
+				const previous =
+					previousMeta === null
+						? (carried?.previous ?? null)
+						: previousMeta.map((v) => ({ id: v.id, scoped: v.scoped }))
+				const removed = new Set([...(carried?.removed ?? []), ...asked])
 				await writeDatasetFile(config.dataDir, id, gzipped)
 				upsertDatasetRow(db, id, gzipped.length)
+				const landed = datasetStamp(db, id)
+				if (landed !== null) {
+					lastBodyWrites.set(id, { tag: stampTag(landed), removed, previous })
+				}
 				// A body write from a client that does NOT manage the per-version
 				// bodies (no x-vis-versions-managed header — the previous bundle
 				// during a rolling deploy) leaves the stored per-version rows
@@ -391,17 +812,67 @@ const handleApi = async (
 			return
 		}
 		if (method === "DELETE") {
-			// Every per-version body goes with the dataset. Collected BEFORE the
-			// index rows are cleared, or the file names would be unknowable and
-			// the bodies would linger in the data dir forever.
-			const versionIds = listDatasetVersionIds(db, id)
-			deleteDatasetRow(db, id)
-			await deleteDatasetFile(config.dataDir, id)
-			await Promise.all(
-				versionIds.map((versionId) =>
-					deleteDatasetVersionFile(config.dataDir, id, versionId)
+			await inDatasetTurn(datasetTurns, id, async () => {
+				// Nothing stored: already gone, and deleting it again is fine.
+				if (!assertDatasetAt(req, db, id)) return
+				// The server decides: a dataset a stored chart is on (Trash
+				// included) or a published copy is pinned to stays, whatever
+				// the tab that asked believed.
+				const visuals = visualsOn(db, id)
+				const charts = visualsOnDataset(id, visuals)
+				if (charts > 0) {
+					throw inUse(
+						`${charts} visualization${charts === 1 ? " uses" : "s use"} this data set, ` +
+							"so it was not deleted."
+					)
+				}
+				const listed = storedVersions(db, id)
+				const known = [
+					...new Set([...(listed ?? []).map((v) => v.id), ...listDatasetVersionIds(db, id)]),
+				]
+				const instances = embedInstances(db)
+				if (heldVersionIds(id, null, known, [], instances).size > 0) {
+					throw inUse(
+						"A published copy is pinned to a version of this data set, so it was not deleted."
+					)
+				}
+				// Without its metadata the data set's versions are not all
+				// known: the server does not read bodies, and a version whose
+				// rows were never split has no row of its own. A pin on one of
+				// those would be missed, so unless every pin is placed in
+				// another data set (version ids are unique in a library), the
+				// delete waits for the metadata, which the next boot repairs.
+				if (listed === null) {
+					const pins = pinnedVersionIds(instances)
+					const elsewhere = pins.size === 0 ? new Set<string>() : versionsOfOtherDatasets(db, id)
+					if ([...pins].some((versionId) => !elsewhere.has(versionId))) {
+						throw new HttpError(
+							DATASET_VERSIONS_UNKNOWN_STATUS,
+							"This data set's list of versions is not stored, so the server cannot " +
+								"tell whether a published copy uses one of them. It was not deleted. " +
+								"Reload the page and try again."
+						)
+					}
+				}
+				// Every per-version body goes with the dataset. Collected BEFORE
+				// the index rows are cleared, or the file names would be
+				// unknowable and the bodies would linger in the data dir forever.
+				const versionIds = listDatasetVersionIds(db, id)
+				deleteDatasetRow(db, id)
+				// Removals asked of it, and what its last body write took out,
+				// go with it: a data set stored under this id later starts
+				// with none.
+				for (const [saveId, group] of removals) {
+					if (group.datasetId === id) removals.delete(saveId)
+				}
+				lastBodyWrites.delete(id)
+				await deleteDatasetFile(config.dataDir, id)
+				await Promise.all(
+					versionIds.map((versionId) =>
+						deleteDatasetVersionFile(config.dataDir, id, versionId)
+					)
 				)
-			)
+			})
 			return sendEmpty(res, 204)
 		}
 		throw new HttpError(405, "Method not allowed")
@@ -958,7 +1429,10 @@ const handleDatasetVersion = async (
 	dataDir: string,
 	datasetId: string,
 	versionId: string,
-	gate: BodyGate
+	gate: BodyGate,
+	datasetTurns: DatasetTurns,
+	removals: AcceptedRemovals,
+	now: () => number
 ): Promise<void> => {
 	const method = req.method ?? "GET"
 
@@ -974,28 +1448,75 @@ const handleDatasetVersion = async (
 		)
 	}
 
+	// A version's rows are part of its dataset: written and deleted in the
+	// dataset's turn, and only by a request naming the dataset's stored body
+	// (`assertDatasetAt`). The tag is the BODY's; version writes don't move it.
 	if (method === "PUT") {
 		const gzipped = await readGzippedDatasetBody(req, res, gate)
-		await writeDatasetVersionFile(dataDir, datasetId, versionId, gzipped)
-		const indexed = upsertDatasetVersionRow(
-			db,
-			datasetId,
-			versionId,
-			gzipped.length
-		)
-		if (!indexed) {
-			// The parent dataset doesn't exist — this PUT is racing (or
-			// trailing) the dataset's DELETE, and indexing it would resurrect
-			// rows the user deleted. Remove the file just written and no-op
-			// with a 204, mirroring the meta route's anti-resurrection rule.
-			await deleteDatasetVersionFile(dataDir, datasetId, versionId)
-		}
+		await inDatasetTurn(datasetTurns, datasetId, async () => {
+			// No such dataset: this PUT is racing (or trailing) the dataset's
+			// DELETE, and indexing it would resurrect rows the user deleted.
+			// Nothing is written; a 204, mirroring the meta route's
+			// anti-resurrection rule.
+			if (!assertDatasetAt(req, db, datasetId)) return
+			await writeDatasetVersionFile(dataDir, datasetId, versionId, gzipped)
+			if (!upsertDatasetVersionRow(db, datasetId, versionId, gzipped.length)) {
+				await deleteDatasetVersionFile(dataDir, datasetId, versionId)
+			}
+		})
 		return sendEmpty(res, 204)
 	}
 
+	// Asks to remove a version; removes nothing. The server decides: a
+	// version a stored chart holds or a published copy is pinned to stays,
+	// whatever the tab that asked believed (423, naming it); one it cannot
+	// check (no metadata, and a chart with no list on the data set) stays
+	// too (424). Otherwise the removal is accepted at this body's tag, under
+	// the save the request names (`x-vis-save`); the body PUT of that save
+	// names it again, and its removals are checked again before that body is
+	// written (see `AcceptedRemovals`). The rows themselves go with the
+	// metadata write that no longer lists the version, so a save stopped
+	// anywhere before its end has lost no rows.
 	if (method === "DELETE") {
-		deleteDatasetVersionRow(db, datasetId, versionId)
-		await deleteDatasetVersionFile(dataDir, datasetId, versionId)
+		const saveId = saveIdOf(req)
+		if (saveId === null) {
+			throw new HttpError(
+				400,
+				`A version removal names the save it belongs to (${SAVE_HEADER}), ` +
+					"so that save's body can have it checked again."
+			)
+		}
+		await inDatasetTurn(datasetTurns, datasetId, async () => {
+			// No such dataset: nothing to remove.
+			if (!assertDatasetAt(req, db, datasetId)) return
+			assertRemovable(
+				db,
+				datasetId,
+				[versionId],
+				"A visualization or a published copy uses this data version, so it was not deleted."
+			)
+			const stamp = datasetStamp(db, datasetId)
+			if (stamp === null) return
+			const at = now()
+			sweepRemovals(removals, at)
+			const tag = stampTag(stamp)
+			const group = removals.get(saveId)
+			if (group === undefined) {
+				removals.set(saveId, {
+					datasetId,
+					tag,
+					versionIds: new Set([versionId]),
+					expires: at + REMOVAL_LIFETIME_MS,
+				})
+			} else if (group.datasetId === datasetId && group.tag === tag) {
+				group.versionIds.add(versionId)
+			} else {
+				// One save is of one data set at one tag. A save id reused for
+				// another is a client fault: its body could not be checked.
+				removals.delete(saveId)
+				throw new HttpError(400, `${SAVE_HEADER} names a save of another data set or copy`)
+			}
+		})
 		return sendEmpty(res, 204)
 	}
 
@@ -1103,6 +1624,8 @@ const getDataset = async (
 ): Promise<void> => {
 	const stamp = datasetStamp(db, id)
 	if (!stamp) throw new HttpError(404, "Not found")
+	// Merged into whichever answer follows (200 or 304).
+	res.setHeader(DATASET_META_HEADER, getDatasetMeta(db, id) === null ? "missing" : "stored")
 	return sendStoredGzip(req, res, stamp, `dataset ${id}`, () =>
 		readDatasetFile(dataDir, id)
 	)
@@ -1221,6 +1744,11 @@ const assertDatasetMetaJson = (body: string, id: string): string[] | null => {
 			throw new HttpError(400, "Dataset meta must not carry version rows")
 		}
 		ids.push((v as { id: string }).id)
+	}
+	// One version, one entry. A change made again after a refused save must
+	// not add what is already there; this is where a client that did is told.
+	if (new Set(ids).size !== ids.length) {
+		throw new HttpError(400, "Dataset meta lists a version id more than once")
 	}
 	return ids
 }

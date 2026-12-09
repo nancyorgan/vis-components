@@ -25,6 +25,11 @@ import { CSV_BOM } from "../../chartBuilder/lib/csvBom"
 import { withoutDatasetVersions } from "../../chartBuilder/lib/deleteDatasetVersions"
 import { resolveDatasetView } from "../../chartBuilder/lib/resolveDatasetVersion"
 import { downloadBlob } from "../../chartBuilder/lib/saveFile"
+import {
+	DatasetGoneError,
+	DatasetInUseError,
+	DatasetUncheckedError,
+} from "../../chartBuilder/lib/storage/datasetConflict"
 import { getStorageAdapter } from "../../chartBuilder/lib/storage/registry"
 import {
 	findStoredCopy,
@@ -32,8 +37,10 @@ import {
 } from "../../chartBuilder/lib/storedCopy"
 import type { Dataset, DatasetMeta } from "../../chartBuilder/lib/types"
 import {
+	addNewDatasetsAtom,
 	dataFoldersAtom,
 	datasetIndexAtom,
+	deleteDatasetsAtom,
 	embedInstancesAtom,
 	getDatasetBody,
 	loadedDatasetsAtom,
@@ -67,6 +74,63 @@ export const useMoveDatasetsToTrash = () =>
 			if (free.length > 0) void set(dataFoldersAtom, (prev) => trashDatasets(prev, free))
 			return free
 		}, [])
+	)
+
+/** What deleting data sets for good came to, by id. */
+export type DeleteDatasetsResult = {
+	/** Gone from the store, and from this tab. */
+	deleted: string[]
+	/** Refused: a visualization or a published copy uses it. A shared store
+	 *  judges that from every saved chart, so it may be one this tab did not
+	 *  load. */
+	inUse: string[]
+	/** Refused: it changed since this page loaded (someone else saved it),
+	 *  or this page never learned which copy is stored. */
+	changed: string[]
+	/** Refused: this page could not learn which copy is stored, because
+	 *  reading the stored copies' tags failed. Reloading the page reads
+	 *  them again. */
+	untagged: string[]
+	/** Refused: the store could not tell what uses it, because its list of
+	 *  versions is not stored (a save was cut off). Reloading the page
+	 *  repairs the list. */
+	unchecked: string[]
+	/** Not deleted for another reason, such as the server not answering. */
+	failed: string[]
+}
+
+/** Delete data sets for good: the Data trash's Delete forever and Empty
+ *  trash, the only place a data set's rows are removed. One request per
+ *  data set (`deleteDatasetsAtom`), because a shared store may keep some
+ *  and delete others; this tab forgets only the ones that went. Never
+ *  rejects. */
+export const useDeleteDatasetsForGood = () =>
+	useAtomCallback(
+		useCallback(
+			async (_get, set, datasetIds: readonly string[]): Promise<DeleteDatasetsResult> => {
+				const result: DeleteDatasetsResult = {
+					deleted: [],
+					inUse: [],
+					changed: [],
+					untagged: [],
+					unchecked: [],
+					failed: [],
+				}
+				if (datasetIds.length === 0) return result
+				const outcomes = await set(deleteDatasetsAtom, datasetIds)
+				for (const id of datasetIds) {
+					const outcome = outcomes[id]
+					if (outcome === "deleted") result.deleted.push(id)
+					else if (outcome === "in-use") result.inUse.push(id)
+					else if (outcome === "changed") result.changed.push(id)
+					else if (outcome === "untagged") result.untagged.push(id)
+					else if (outcome === "unchecked") result.unchecked.push(id)
+					else result.failed.push(id)
+				}
+				return result
+			},
+			[]
+		)
 	)
 
 /** A copy of a data set that is a data set of its own: a new id, new
@@ -119,10 +183,9 @@ export const useDuplicateDatasets = () =>
 					if (body) copies.push(duplicateDataset(body, Date.now()))
 				}
 				if (copies.length === 0) return 0
-				void set(loadedDatasetsAtom, (prev) => ({
-					...prev,
-					...Object.fromEntries(copies.map((c) => [c.id, c])),
-				}))
+				// A failed save is flagged for the page's banner, whose Try
+				// again saves the copies again; nothing waits on it here.
+				void set(addNewDatasetsAtom, copies).catch(() => undefined)
 				if (folderId !== null) {
 					void set(dataFoldersAtom, (prev) =>
 						moveDatasetsToFolder(
@@ -138,6 +201,30 @@ export const useDuplicateDatasets = () =>
 		)
 	)
 
+/** What deleting versions came to. */
+export type DeleteVersionsResult =
+	/** Stored without them: `ids` are gone for good (none when nothing
+	 *  could go). */
+	| { outcome: "deleted"; ids: string[] }
+	/** The store refused: a visualization or a published copy uses one of
+	 *  them now. It knows every saved chart, this tab only the ones it
+	 *  loaded, so the use may be one this tab cannot show. Nothing was
+	 *  deleted, and the data set in memory is the stored one again. */
+	| { outcome: "in-use" }
+	/** The store refused because it cannot check right now what uses
+	 *  them: the data set's list of versions is not stored (a save was cut
+	 *  off), and a visualization with no list of its own is on it. Nothing
+	 *  was deleted; a reload repairs the list. */
+	| { outcome: "unchecked" }
+	/** Gone in this tab but not saved (the server could not be reached, or
+	 *  others kept saving the data set): `DatasetSaveBanner` says so and
+	 *  offers to try again. */
+	| { outcome: "not-saved"; ids: string[] }
+	/** Someone else deleted the whole data set meanwhile: there is nothing
+	 *  to delete from, and it has left this tab (`DatasetSaveBanner` says
+	 *  so). */
+	| { outcome: "gone" }
+
 /** Delete stored versions of a data set for good — the Data tab's cleanup
  *  of versions no visualization holds. Every guard is checked again against
  *  the store as it is NOW (a visual may have picked a version up since the
@@ -145,8 +232,10 @@ export const useDuplicateDatasets = () =>
  *  (`lib/versionUsage.ts`), the data set always keeps one, and nothing goes
  *  while the visuals list isn't authoritative yet. The data set is rewritten
  *  through `mutateDatasetBodyAtom` (`withoutDatasetVersions`), whose save
- *  removes the versions' stored rows in both storage modes. Resolves the
- *  ids actually deleted; rejects when the data set's rows can't be loaded. */
+ *  removes the versions' stored rows in both storage modes. Waits for the
+ *  store's answer, since on a shared store it may refuse (see
+ *  {@link DeleteVersionsResult}); rejects when the data set's rows can't be
+ *  loaded. */
 export const useDeleteDatasetVersions = () =>
 	useAtomCallback(
 		useCallback(
@@ -155,10 +244,11 @@ export const useDeleteDatasetVersions = () =>
 				set,
 				datasetId: string,
 				versionIds: readonly string[]
-			): Promise<string[]> => {
-				if (!get(visualsHydratedAtom)) return []
+			): Promise<DeleteVersionsResult> => {
+				const none: DeleteVersionsResult = { outcome: "deleted", ids: [] }
+				if (!get(visualsHydratedAtom)) return none
 				const meta = get(datasetIndexAtom)[datasetId]
-				if (!meta) return []
+				if (!meta) return none
 				const usage = datasetVersionUsage(
 					meta,
 					get(visualsAtom),
@@ -166,15 +256,32 @@ export const useDeleteDatasetVersions = () =>
 					get(editorDraftRefAtom)
 				)
 				const { ids } = deletableVersionIds(meta, usage, versionIds)
-				if (ids.length === 0) return []
+				if (ids.length === 0) return none
 				let deleted: string[] = []
-				const found = await set(mutateDatasetBodyAtom, datasetId, (d) => {
-					const next = withoutDatasetVersions(d, ids)
-					const kept = new Set(next.versions.map((v) => v.id))
-					deleted = d.versions.map((v) => v.id).filter((id) => !kept.has(id))
-					return next
-				})
-				return found ? deleted : []
+				// Whether the change was made in memory: a rejection before it
+				// is a failed load, after it a save that did not land.
+				let made = false
+				try {
+					const found = await set(
+						mutateDatasetBodyAtom,
+						datasetId,
+						(d) => {
+							made = true
+							const next = withoutDatasetVersions(d, ids)
+							const kept = new Set(next.versions.map((v) => v.id))
+							deleted = d.versions.map((v) => v.id).filter((id) => !kept.has(id))
+							return next
+						},
+						{ stored: true }
+					)
+					return found ? { outcome: "deleted", ids: deleted } : none
+				} catch (error) {
+					if (error instanceof DatasetUncheckedError) return { outcome: "unchecked" }
+					if (error instanceof DatasetInUseError) return { outcome: "in-use" }
+					if (error instanceof DatasetGoneError) return { outcome: "gone" }
+					if (made) return { outcome: "not-saved", ids: deleted }
+					throw error
+				}
 			},
 			[]
 		)
@@ -305,10 +412,9 @@ export const useUploadDatasetToLibrary = () =>
 							name,
 						}
 				}
-				void set(loadedDatasetsAtom, (prev) => ({
-					...prev,
-					[candidate.id]: candidate,
-				}))
+				// A failed save is flagged for the page's banner, whose Try
+				// again saves it again; nothing waits on it here.
+				void set(addNewDatasetsAtom, [candidate]).catch(() => undefined)
 				if (folderId !== null) {
 					void set(dataFoldersAtom, (prev) =>
 						moveDatasetsToFolder(prev, [candidate.id], folderId)

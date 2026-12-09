@@ -10,6 +10,7 @@ import {
 	visualsAtom,
 } from "../../chartBuilder/store/atoms"
 import { duplicateVisual } from "../../chartBuilder/lib/duplicateVisual"
+import { NO_DATA_VERSIONS_SHORT } from "../../chartBuilder/lib/visualDataVersions"
 import { isTemplate } from "../../chartBuilder/lib/visualTrash"
 import {
 	loadLibrarySelectedFolderId,
@@ -606,7 +607,9 @@ const VisualsLibrary = () => {
 															d.visual.template.sourceFields.length === 1 ? "" : "s"
 														}`
 													: d.datasetName
-														? `Data set: ${d.datasetName}`
+														? `Data set: ${d.datasetName}${
+																d.dataMissing ? ` · ${NO_DATA_VERSIONS_SHORT}` : ""
+															}`
 														: "No data set"}
 											</div>
 											<div className="text-sm vc-muted">
@@ -639,6 +642,7 @@ const VisualsLibrary = () => {
 										 *  copied from its source visual and never recaptured. */}
 										{!isTemplate(d.visual) &&
 											d.visual.datasetId !== null &&
+											!d.dataMissing &&
 											datasets[d.visual.datasetId] && (
 												<RegeneratePreviewButton
 													visualId={d.visual.id}

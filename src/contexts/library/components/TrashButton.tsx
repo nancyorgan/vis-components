@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import { useAtomValue } from "jotai"
 import type { DatasetMeta, Folder, Visual } from "../../chartBuilder/lib/types"
 import {
@@ -10,8 +10,13 @@ import {
 	visualsAtom,
 } from "../../chartBuilder/store/atoms"
 import {
+	confirmOrphanedLinks,
+	orphanedLinkCandidatesAtom,
 	usePurgeVisuals,
+	useRemoveOrphanedLinks,
 	useRestoreVisuals,
+	type OrphanedLink,
+	type PurgeOutcome,
 } from "../../chartBuilder/store/useDeleteVisuals"
 
 import { Button } from "../../../components/ui/Button"
@@ -105,6 +110,14 @@ export const movedNoteText = (
 	return `Moved ${quoted(moved)} to the Data trash (${quoted(kept)} ${inUse}). ${restorable}`
 }
 
+/** The warning over the published links whose visualization was deleted
+ *  for good but whose page could not be taken down: they are still online
+ *  until their links are removed. */
+export const linksLeftPublicText = (count: number): string =>
+	count === 1
+		? "The published page of a deleted visualization is still online. Remove its link to take it down."
+		: `${count} published pages of deleted visualizations are still online. Remove their links to take them down.`
+
 /** What the last single-row Delete forever did, said in the panel until it
  *  closes or another delete happens. */
 type DeletedNote = {
@@ -113,7 +126,7 @@ type DeletedNote = {
 	/** The data sets that purge left unused, worked out before it. */
 	freed: DatasetMeta[]
 	/** The purge's save: the move waits for it, as Empty trash's does. */
-	purged: Promise<void>
+	purged: Promise<unknown>
 	/** null until "Move … to the Data trash" is pressed; "moving" while it
 	 *  waits on the purge's save; "failed" when that save failed (nothing
 	 *  moves); then the ids it moved. */
@@ -124,7 +137,9 @@ type DeletedNote = {
  * (badge = how many visuals it holds) that opens the Trash panel. Deleting
  * a visual anywhere in the library moves it here; the panel restores it or
  * purges it for good — purge is the only place the old delete cascade
- * (unpublish embeds) still runs. Data sets stay, in the Data tab: Empty
+ * (unpublish embeds) still runs; a public link it could not take down keeps
+ * its record, and every such record (whatever tab or session the purge ran
+ * in) is listed in a warning with "Remove link". Data sets stay, in the Data tab: Empty
  * trash's confirmation names any that only the trashed visualizations use
  * (`datasetsFreedByPurge`) and offers, unchecked, to move them to the Data
  * trash as well — the Data tab's own Move to trash, restorable there. A
@@ -140,13 +155,44 @@ export const TrashButton = () => {
 	const visualFolders = useAtomValue(foldersAtom)
 	const restoreVisuals = useRestoreVisuals()
 	const purgeVisuals = usePurgeVisuals()
+	const removeOrphanedLinks = useRemoveOrphanedLinks()
 	const moveDatasetsToTrash = useMoveDatasetsToTrash()
+	const candidates = useAtomValue(orphanedLinkCandidatesAtom)
 	const [open, setOpen] = useState(false)
 	const [confirmEmpty, setConfirmEmpty] = useState(false)
 	// The data sets checked to go to the Data trash with the purge. None by
 	// default: keeping the data is what a purge does.
 	const [alsoTrash, setAlsoTrash] = useState<ReadonlySet<string>>(new Set())
 	const [deletedNote, setDeletedNote] = useState<DeletedNote | null>(null)
+	// Published links whose visualization is gone (a purge, in any tab and
+	// at any time, could not take their page down). Worked out from the
+	// stored records, not remembered here, so a reload or another page
+	// loses none of them; offered only once the store confirms no visual of
+	// theirs exists (`confirmOrphanedLinks`).
+	const [confirmed, setConfirmed] = useState<readonly OrphanedLink[]>([])
+	const [recheck, setRecheck] = useState(0)
+	// The names of visualizations this tab purged, to say which page is
+	// which; a link found after a reload is named by its address.
+	const [purgedNames, setPurgedNames] = useState<ReadonlyMap<string, string>>(new Map())
+	const [removing, setRemoving] = useState<ReadonlySet<string>>(new Set())
+	const [notRemoved, setNotRemoved] = useState<ReadonlySet<string>>(new Set())
+
+	useEffect(() => {
+		if (candidates.length === 0) return
+		let current = true
+		void confirmOrphanedLinks(candidates).then((links) => {
+			if (current) setConfirmed(links)
+		})
+		return () => {
+			current = false
+		}
+	}, [candidates, recheck, open])
+	// Confirmed AND still a candidate: a link whose record is gone (removed
+	// here or elsewhere) leaves at once, before the store is asked again.
+	const leftPublic = useMemo(() => {
+		const stillCandidates = new Set(candidates.map((c) => c.instanceId))
+		return confirmed.filter((l) => stillCandidates.has(l.instanceId))
+	}, [candidates, confirmed])
 
 	const count = trashed.length
 	const publishedCount = trashed.filter((v) =>
@@ -187,6 +233,48 @@ export const TrashButton = () => {
 		setDeletedNote(null)
 	}
 
+	/** When a purge left public links online, open the panel again (Empty
+	 *  trash has closed it: the warning must be seen) and ask the store
+	 *  again, now that the purged visuals are gone from it too. */
+	const reportLeftPublic = ({ linksLeftPublic }: PurgeOutcome) => {
+		if (linksLeftPublic.length === 0) return
+		setPurgedNames((prev) => {
+			const next = new Map(prev)
+			for (const l of linksLeftPublic) next.set(l.visualId, l.visualName)
+			return next
+		})
+		setRecheck((n) => n + 1)
+		setOpen(true)
+	}
+
+	const removeLink = (link: OrphanedLink) => {
+		const id = link.instanceId
+		setRemoving((prev) => new Set(prev).add(id))
+		setNotRemoved((prev) => {
+			const next = new Set(prev)
+			next.delete(id)
+			return next
+		})
+		void removeOrphanedLinks([link])
+			.then((stillUp) => {
+				if (stillUp.length > 0) setNotRemoved((prev) => new Set(prev).add(id))
+			})
+			.finally(() => {
+				setRemoving((prev) => {
+					const next = new Set(prev)
+					next.delete(id)
+					return next
+				})
+				setRecheck((n) => n + 1)
+			})
+	}
+
+	const linkLabel = (link: OrphanedLink): string => {
+		const name = purgedNames.get(link.visualId)
+		if (name) return `“${name}”`
+		return link.url ?? "A published page"
+	}
+
 	/** One row's Delete forever: no question asked. What it left unused is
 	 *  worked out first and said after, with a button to move it on — never
 	 *  moved without that press. */
@@ -200,7 +288,7 @@ export const TrashButton = () => {
 		})
 		const purged = purgeVisuals([visual.id])
 		// Handled here; the move reads the outcome again if it is pressed.
-		purged.catch(() => undefined)
+		purged.then(reportLeftPublic, () => undefined)
 		setDeletedNote({
 			visualId: visual.id,
 			visualName: visual.name,
@@ -231,11 +319,13 @@ export const TrashButton = () => {
 		const purged = purgeVisuals(trashed.map((v) => v.id))
 		// Only once the visuals are really gone, and only the ones nothing
 		// uses even then (the move checks again). A failed purge moves none.
-		if (chosen.length > 0)
-			void purged.then(
-				() => moveDatasetsToTrash(chosen),
-				() => undefined
-			)
+		void purged.then(
+			(outcome) => {
+				if (chosen.length > 0) moveDatasetsToTrash(chosen)
+				reportLeftPublic(outcome)
+			},
+			() => undefined
+		)
 		close()
 	}
 
@@ -340,6 +430,36 @@ export const TrashButton = () => {
 				widthClass="max-w-lg"
 			>
 				<div className="flex flex-col gap-4">
+					{leftPublic.length > 0 && (
+						<div
+							role="alert"
+							className="vc-notice-warning flex flex-col gap-1"
+							data-testid="trash-links-left-public"
+						>
+							<span>{linksLeftPublicText(leftPublic.length)}</span>
+							<ul className="flex flex-col gap-1">
+								{leftPublic.map((link) => (
+									<li
+										key={link.instanceId}
+										className="flex min-w-0 flex-wrap items-center gap-x-2"
+									>
+										<span className="min-w-0 truncate">{linkLabel(link)}</span>
+										<button
+											type="button"
+											className={TEXT_ACTION}
+											disabled={removing.has(link.instanceId)}
+											onClick={() => removeLink(link)}
+										>
+											Remove link
+										</button>
+										{notRemoved.has(link.instanceId) && (
+											<span>It could not be removed. Try again.</span>
+										)}
+									</li>
+								))}
+							</ul>
+						</div>
+					)}
 					{deletedNote !== null && (
 						<div
 							role="status"

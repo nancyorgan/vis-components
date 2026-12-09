@@ -119,6 +119,35 @@ describe("VisualsTable Pin State · auto", () => {
 		expect(screen.getByText("Published")).toBeTruthy()
 	})
 
+	it("says a visual's data versions were deleted beside its data set's name", () => {
+		const dataset = {
+			id: "ds-1",
+			name: "Quarterly",
+			fields: [],
+			versions: [{ id: "v1", filename: "q.csv", createdAt: 1, rowCount: 1 }],
+			latestVersionId: "v1",
+			createdAt: 1,
+		}
+		const unexported = (visual: Visual): DecoratedRow => ({
+			kind: "unexported",
+			visual,
+			dataset,
+			pinState: "unexported",
+			folderName: "",
+			folderPath: "",
+			rowCreatedAt: 1,
+			visualUpdatedAt: 1,
+			datasetName: dataset.name,
+		})
+		renderTable(unexported({ ...VISUAL, datasetId: "ds-1", dataVersionIds: ["gone"] }), [])
+		expect(screen.getByText("· data versions deleted")).toBeTruthy()
+		cleanup()
+		// A visual that holds a version says nothing more.
+		renderTable(unexported({ ...VISUAL, datasetId: "ds-1", dataVersionIds: ["v1"] }), [])
+		expect(screen.getByText("Quarterly")).toBeTruthy()
+		expect(screen.queryByText(/data versions deleted/)).toBeNull()
+	})
+
 	it("leaves an unflagged visual, and an unpublished pin, alone", () => {
 		renderTable(row(true), [])
 		expect(screen.getByText("Published · latest")).toBeTruthy()

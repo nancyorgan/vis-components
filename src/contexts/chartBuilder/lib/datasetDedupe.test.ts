@@ -189,6 +189,19 @@ describe("dedupeDatasetStores", () => {
 		expect(out.visuals[1]).toBe(legacy)
 	})
 
+	it("keeps the list of a visual whose versions were all deleted, so it still holds nothing", () => {
+		const versions = (a: string) => [{ id: a, filename: "iris.csv", rows: [{ a: "1" }], createdAt: 1 }]
+		const datasets = {
+			"ds-old": ds({ id: "ds-old", createdAt: 1, latestVersionId: "dv-old", versions: versions("dv-old") }),
+			"ds-new": ds({ id: "ds-new", createdAt: 2, latestVersionId: "dv-new", versions: versions("dv-new") }),
+		}
+		const emptied = mkVisual({ id: "v1", datasetId: "ds-new", createdAtVersionId: null, dataVersionIds: ["dv-gone"] })
+		const out = dedupeDatasetStores({ datasets, visuals: [emptied], embeds: {} })
+		// Onto the survivor, still listing only the deleted version: never
+		// "no list", which would draw the survivor's unscoped dv-old.
+		expect(out.visuals[0]).toMatchObject({ datasetId: "ds-old", dataVersionIds: ["dv-gone"] })
+	})
+
 	it("does not mutate input objects", () => {
 		const input = {
 			datasets: {

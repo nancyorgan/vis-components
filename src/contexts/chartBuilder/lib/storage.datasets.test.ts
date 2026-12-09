@@ -177,7 +177,7 @@ describe("datasets IndexedDB persistence", () => {
 
 	it("deletes bodies and index entries only when asked explicitly", async () => {
 		await saveDatasetsAsync({ d1: makeDataset("d1"), d2: makeDataset("d2") })
-		await deleteDatasetsAsync(["d2"])
+		expect(await deleteDatasetsAsync(["d2"])).toBe(true)
 		expect(idb.store.has("vis-components:dataset:d2")).toBe(false)
 		expect(Object.keys(await loadDatasetIndexAsync())).toEqual(["d1"])
 	})
@@ -294,13 +294,14 @@ describe("datasets IndexedDB persistence", () => {
 		])
 	})
 
-	it("a delete that cannot read the index deletes nothing", async () => {
+	it("a delete that cannot read the index deletes nothing, and says so", async () => {
 		await saveDatasetsAsync({ d1: makeDataset("d1"), d2: makeDataset("d2") })
 		idb.setFailingReadKeys([INDEX_KEY])
 
 		// Deleting rewrites the index as "everything but the doomed ids"; with
 		// the index unreadable that rewrite would erase every other entry too.
-		await deleteDatasetsAsync(["d1"])
+		// The answer lets the browser's adapter report each as not deleted.
+		expect(await deleteDatasetsAsync(["d1"])).toBe(false)
 		expect(await loadDatasetAsync("d1")).not.toBeNull()
 
 		idb.setFailingReadKeys([])

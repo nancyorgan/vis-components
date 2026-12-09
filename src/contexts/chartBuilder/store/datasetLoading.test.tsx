@@ -20,6 +20,7 @@ import { installInMemoryLocalStorage } from "../../../testSupport/localStorageSh
 import { stringifyJsonDangerous } from "../../../lib/json"
 import { DATASETS_VERSION } from "../lib/storage/migrations"
 import {
+	currentDataVersionIdsAtom,
 	currentDatasetIdAtom,
 	datasetIndexAtom,
 	datasetIndexReadyAtom,
@@ -173,6 +174,27 @@ describe("cold open of a saved visualization", () => {
 		)
 		expect(store.get(currentRawDatasetViewAtom)?.rows).toEqual([{ a: "1" }])
 	})
+
+	it("fetches nothing for a visual that holds none of the versions", async () => {
+		// Its list names only a version the data set no longer has. It draws
+		// nothing, so no rows are worth fetching: not the last unscoped
+		// version's (what its empty list would read as), not the body.
+		const adapter = stubAdapter({ "ds-1": dataset("ds-1", 3) })
+		install(adapter)
+		const store = createStore()
+		store.set(currentDatasetIdAtom, "ds-1")
+		store.set(currentDataVersionIdsAtom, ["gone"])
+		store.sub(datasetIndexAtom, () => {})
+		mountEnsure(store)
+		await waitFor(() => expect(store.get(datasetIndexReadyAtom)).toBe(true))
+		await waitFor(() =>
+			expect(store.get(currentDatasetStatusAtom)).toBe("no-versions")
+		)
+		store.set(ensureDatasetLoadedAtom, "ds-1")
+		await new Promise((resolve) => setTimeout(resolve, 0))
+		expect(adapter.log).toEqual(["index"])
+		expect(store.get(loadedVersionRowsAtom)).toEqual({})
+	})
 })
 
 describe("failure states", () => {
@@ -255,7 +277,7 @@ describe("failure states", () => {
 })
 
 describe("deletion vs the bootstrap blob", () => {
-	it("a deleted bootstrap dataset stays deleted through later writes", () => {
+	it("a deleted bootstrap dataset stays deleted through later writes", async () => {
 		// Browser-local mode: the synchronous bootstrap blob is read-only, so
 		// deletion tombstones its ids. Without that, the boot merge resurfaced
 		// the dataset and the next functional write copied it back into the
@@ -269,7 +291,7 @@ describe("deletion vs the bootstrap blob", () => {
 		const store = createStore()
 		expect(store.get(loadedDatasetsAtom)["d-boot"]).toBeTruthy()
 
-		store.set(deleteDatasetsAtom, ["d-boot"])
+		expect(await store.set(deleteDatasetsAtom, ["d-boot"])).toEqual({ "d-boot": "deleted" })
 		expect(store.get(loadedDatasetsAtom)["d-boot"]).toBeUndefined()
 		expect(store.get(datasetIndexAtom)["d-boot"]).toBeUndefined()
 
@@ -279,6 +301,44 @@ describe("deletion vs the bootstrap blob", () => {
 		}))
 		expect(Object.keys(store.get(loadedDatasetsAtom))).toEqual(["d-new"])
 		expect(store.get(datasetIndexAtom)["d-boot"]).toBeUndefined()
+	})
+})
+
+describe("deleting data sets for good", () => {
+	it("forgets only the data sets the store deleted, and answers each one's outcome", async () => {
+		const adapter = stubAdapter({})
+		const asked: string[][] = []
+		adapter.deleteDatasets = async (ids) => {
+			asked.push([...ids])
+			return { a: "deleted", b: "in-use", c: "changed" }
+		}
+		install(adapter)
+		const store = createStore()
+		store.set(loadedDatasetsAtom, {
+			a: dataset("a"),
+			b: dataset("b"),
+			c: dataset("c"),
+			d: dataset("d"),
+		})
+		const outcomes = await store.set(deleteDatasetsAtom, ["a", "b", "c", "d"])
+		// One request; an id the store did not answer for counts as failed.
+		expect(asked).toEqual([["a", "b", "c", "d"]])
+		expect(outcomes).toEqual({ a: "deleted", b: "in-use", c: "changed", d: "failed" })
+		expect(Object.keys(store.get(loadedDatasetsAtom)).sort()).toEqual(["b", "c", "d"])
+		expect(Object.keys(store.get(datasetIndexAtom)).sort()).toEqual(["b", "c", "d"])
+	})
+
+	it("keeps every data set when the store cannot be asked", async () => {
+		vi.spyOn(console, "error").mockImplementation(() => {})
+		const adapter = stubAdapter({})
+		adapter.deleteDatasets = async () => {
+			throw new Error("offline")
+		}
+		install(adapter)
+		const store = createStore()
+		store.set(loadedDatasetsAtom, { a: dataset("a") })
+		expect(await store.set(deleteDatasetsAtom, ["a"])).toEqual({ a: "failed" })
+		expect(store.get(loadedDatasetsAtom).a).toBeDefined()
 	})
 })
 

@@ -7,8 +7,8 @@ import {
 import { loadUserDefaultThemeId } from "../lib/storage"
 import { getStorageAdapter } from "../lib/storage/registry"
 import {
+	addNewDatasetsAtom,
 	foldersAtom,
-	loadedDatasetsAtom,
 	themesAtom,
 	userDefaultThemeIdAtom,
 	visualsAtom,
@@ -74,10 +74,11 @@ export const useImportLibraryBundle = () => {
 			// Import needs the WHOLE dataset store: its id-collision and
 			// content-dedupe guards must see datasets this session never opened,
 			// or an imported bundle can silently overwrite a stored dataset's
-			// rows. `loadDatasets` is the deliberate full-corpus read — import
-			// is the second of the two callers (export is the other) allowed to
-			// pay for it.
-			const existingDatasets = await getStorageAdapter().loadDatasets()
+			// rows. `snapshot.datasets` is the deliberate full-corpus read —
+			// import is the second of the two callers (export is the other)
+			// allowed to pay for it. It is only looked at: these copies are
+			// not the ones a later edit may be made on.
+			const existingDatasets = await getStorageAdapter().snapshot.datasets()
 			// A rename applies to a ONE-visual bundle only (a single "Download
 			// JSON"); a library bundle has nothing to call by one name.
 			const rename = visualName?.trim() ?? ""
@@ -104,7 +105,16 @@ export const useImportLibraryBundle = () => {
 			try {
 				if (merged.added.folders > 0) await set(foldersAtom, merged.folders)
 				if (merged.added.datasets > 0) {
-					await set(loadedDatasetsAtom, merged.datasets)
+					// Only the data sets the import ADDS go into memory. The
+					// merge passes the stored ones through untouched, and
+					// putting those in memory too would make every one of them
+					// a copy this session edits from, as old as this read.
+					const added = Object.fromEntries(
+						Object.entries(merged.datasets).filter(
+							([id, dataset]) => existingDatasets[id] !== dataset
+						)
+					)
+					await set(addNewDatasetsAtom, Object.values(added))
 				}
 				if (merged.added.themes > 0) await set(themesAtom, merged.themes)
 				if (merged.added.visuals > 0) await set(visualsAtom, merged.visuals)

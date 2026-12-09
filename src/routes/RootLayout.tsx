@@ -2,6 +2,7 @@ import { useEffect } from "react"
 import { useAtomValue } from "jotai"
 import { Outlet, useRouterState } from "@tanstack/react-router"
 
+import { DatasetSaveBanner } from "../components/DatasetSaveBanner"
 import { Footer } from "../components/Footer"
 import { Header } from "../components/Header"
 import { SignInLapsedBanner } from "../components/SignInLapsedBanner"
@@ -100,6 +101,7 @@ export const RootLayout = () => {
 			{!isEmbed && <SkipLink />}
 			{!isEmbed && <StaleBuildBanner />}
 			{!isEmbed && <SignInLapsedBanner />}
+			{!isEmbed && <DatasetSaveBanner />}
 			{!isEmbed && <Header />}
 			<main id={MAIN_ID} className="flex-1">
 				<Outlet />

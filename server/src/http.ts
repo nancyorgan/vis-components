@@ -8,9 +8,13 @@ import type { BodyGate } from "./bodyGate.js"
 
 export class HttpError extends Error {
 	readonly status: number
-	constructor(status: number, message: string) {
+	/** Fields sent beside `error` in the JSON answer, for a client that
+	 *  acts on more than the status (which version a 423 refused, say). */
+	readonly detail: Readonly<Record<string, unknown>> | undefined
+	constructor(status: number, message: string, detail?: Readonly<Record<string, unknown>>) {
 		super(message)
 		this.status = status
+		this.detail = detail
 	}
 }
 
@@ -134,10 +138,13 @@ export const sendEmpty = (res: ServerResponse, status: number): void => {
 	res.end()
 }
 
+/** `{ error: message, ...detail }`. `error` is always the message: a detail
+ *  never replaces it. */
 export const sendError = (
 	res: ServerResponse,
 	status: number,
-	message: string
+	message: string,
+	detail?: Readonly<Record<string, unknown>>
 ): void => {
-	sendJson(res, status, JSON.stringify({ error: message }))
+	sendJson(res, status, JSON.stringify({ ...detail, error: message }))
 }

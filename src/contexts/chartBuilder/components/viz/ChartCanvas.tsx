@@ -30,6 +30,10 @@ import {
 } from "../../lib/plotLayout"
 import { resolveCanvasMargins } from "../../lib/themeConfig"
 import { ALL_ENCODING_CHANNELS } from "../../lib/types"
+import {
+	NO_DATA_VERSIONS_HINT,
+	NO_DATA_VERSIONS_TITLE,
+} from "../../lib/visualDataVersions"
 import { useCurrentTheme } from "../../store/useCurrentTheme"
 import {
 	currentEncodingsAtom,
@@ -141,6 +145,11 @@ export const ChartBody = ({
 							It may have been deleted from another session.
 						</div>
 					</>
+				) : status === "no-versions" ? (
+					<div role="status" data-no-data-versions>
+						<div className="text-sm">{NO_DATA_VERSIONS_TITLE}</div>
+						<div className="text-sm">{NO_DATA_VERSIONS_HINT}</div>
+					</div>
 				) : (
 					<>
 						<div className="text-sm">No data set loaded.</div>

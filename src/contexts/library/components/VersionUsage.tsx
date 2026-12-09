@@ -255,6 +255,8 @@ export type VersionCleanup = {
 		message: string
 		busy: boolean
 		status: string | null
+		/** The store kept the versions (see `inUseText`). */
+		warning: string | null
 		error: string | null
 		/** Counts finished deletes (done or failed), so the notice can
 		 *  take focus after each one, the same words twice included. */
@@ -265,6 +267,30 @@ export type VersionCleanup = {
 }
 
 const DELETING = "Deleting…"
+
+/** When the store refused a delete because something uses a version now:
+ *  a chart or published copy this tab did not load (another person's, or
+ *  one saved after the page loaded), so the panel cannot show it until a
+ *  reload. */
+export const inUseText = (count: number): string =>
+	`Nothing was deleted: a visualization or a published copy started using ${
+		count === 1 ? "this version" : "one of these versions"
+	}. Reload the page to see what uses it.`
+
+/** When the store could not check what uses the versions: the data set's
+ *  list of versions is not stored (a save was cut off), and a
+ *  visualization with no list of its own is on it. A reload repairs the
+ *  list. */
+const UNCHECKED =
+	"Nothing was deleted: the server could not check what uses this data set's versions right now. Reload the page and try again."
+
+/** When the delete was made here but not saved; the page's banner
+ *  (`DatasetSaveBanner`) offers to try again. */
+const NOT_SAVED = "The delete was not saved. Use Try again at the top of the page."
+
+/** When someone else deleted the whole data set while this delete was on
+ *  its way: nothing is left to delete from. */
+const GONE = "Nothing was deleted here: someone else deleted this data set."
 
 /** Delete the version shown for good, or every version nothing holds — as
  *  menu actions (`actions`) whose confirmation, outcome and error show in
@@ -287,6 +313,7 @@ export const useVersionCleanup = ({
 	const [pending, setPending] = useState<Pending | null>(null)
 	const [busy, setBusy] = useState(false)
 	const [status, setStatus] = useState<string | null>(null)
+	const [warning, setWarning] = useState<string | null>(null)
 	const [error, setError] = useState<string | null>(null)
 	const [outcome, setOutcome] = useState(0)
 
@@ -310,17 +337,23 @@ export const useVersionCleanup = ({
 	const ask = (next: Pending) => {
 		setPending(next)
 		setStatus(null)
+		setWarning(null)
 		setError(null)
 	}
 	const run = async (ids: string[]) => {
 		setBusy(true)
 		try {
-			const deleted = await deleteVersions(meta.id, ids)
-			setStatus(
-				deleted.length === 0
-					? "Nothing was deleted: it's in use now."
-					: `Deleted ${plural(deleted.length, "version")}.`
-			)
+			const result = await deleteVersions(meta.id, ids)
+			if (result.outcome === "in-use") setWarning(inUseText(ids.length))
+			else if (result.outcome === "unchecked") setWarning(UNCHECKED)
+			else if (result.outcome === "not-saved") setError(NOT_SAVED)
+			else if (result.outcome === "gone") setWarning(GONE)
+			else
+				setStatus(
+					result.ids.length === 0
+						? "Nothing was deleted: it's in use now."
+						: `Deleted ${plural(result.ids.length, "version")}.`
+				)
 		} catch {
 			setError(
 				"Couldn't load this data set to delete from it. Check your connection and try again."
@@ -386,6 +419,7 @@ export const useVersionCleanup = ({
 			message,
 			busy,
 			status,
+			warning,
 			error,
 			outcome,
 			cancel: () => setPending(null),
@@ -396,7 +430,7 @@ export const useVersionCleanup = ({
 	}
 }
 
-/** The cleanup's question (Cancel / Delete), its outcome and its error, in
+/** The cleanup's question (Cancel / Delete), its outcome, warning and error, in
  *  the panel under the preview's header. Opening a question moves focus to
  *  its Cancel, so a keyboard user who chose it from the menu lands there;
  *  a finished delete moves it to the outcome line — not the grid, which
@@ -404,7 +438,7 @@ export const useVersionCleanup = ({
  *  the first Escape clearing its selection) — so one Escape closes the
  *  window. */
 export const VersionCleanupNotice = ({ cleanup }: { cleanup: VersionCleanup }) => {
-	const { asked, message, busy, status, error, outcome, cancel, confirm } =
+	const { asked, message, busy, status, warning, error, outcome, cancel, confirm } =
 		cleanup.notice
 	const cancelRef = useRef<HTMLButtonElement>(null)
 	const outcomeRef = useRef<HTMLParagraphElement>(null)
@@ -415,7 +449,7 @@ export const VersionCleanupNotice = ({ cleanup }: { cleanup: VersionCleanup }) =
 	useEffect(() => {
 		if (outcome > 0) outcomeRef.current?.focus()
 	}, [outcome])
-	if (!asked && status === null && error === null) return null
+	if (!asked && status === null && warning === null && error === null) return null
 	return (
 		<div className="flex flex-col gap-2">
 			{asked && (
@@ -443,6 +477,11 @@ export const VersionCleanupNotice = ({ cleanup }: { cleanup: VersionCleanup }) =
 					className="text-sm outline-none vc-muted"
 				>
 					{status}
+				</p>
+			)}
+			{warning !== null && (
+				<p ref={outcomeRef} tabIndex={-1} className="vc-notice-warning outline-none">
+					{warning}
 				</p>
 			)}
 			{error !== null && (

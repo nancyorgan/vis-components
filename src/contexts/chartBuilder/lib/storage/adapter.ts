@@ -54,6 +54,23 @@ import type {
 	Visual,
 } from "../types"
 
+/** What became of one data set `deleteDatasets` was asked to delete:
+ *  `deleted`; kept because a visualization or a published copy uses it
+ *  (`in-use`); kept because it changed since this session read it, or this
+ *  session never knew which copy it was (`changed`); kept because this
+ *  session could not learn which copy is stored (the read of the stored
+ *  copies' tags failed; a reload tries again, `untagged`); kept because the
+ *  store could not tell what uses it (its list of versions is not stored; a
+ *  reload repairs that, `unchecked`); or not deleted for another reason,
+ *  such as the store not answering (`failed`). */
+export type DatasetDeleteOutcome =
+	| "deleted"
+	| "in-use"
+	| "changed"
+	| "untagged"
+	| "unchecked"
+	| "failed"
+
 /** Capabilities that change how the content atoms bootstrap. */
 export interface StorageAdapterCapabilities {
 	/** When true, the content atoms perform an authoritative async load on
@@ -69,6 +86,13 @@ export interface StorageAdapterCapabilities {
 export interface StorageContentAdapter {
 	readonly capabilities: StorageAdapterCapabilities
 
+	/** The whole-collection `load*` methods are the STORE's boot reads: what
+	 *  they answer becomes what this session holds, and the next `save*` of
+	 *  that collection sends the difference from it (and deletes what it has
+	 *  and the saved list lacks). Only the store's atoms and the boot seeding
+	 *  call them. Anything that only needs to LOOK at the library — export,
+	 *  import's collision guards — reads `snapshot` instead
+	 *  (`adapterReadCallers.test.ts` holds the list of callers). */
 	loadVisuals(): Promise<Visual[]>
 	/** Thumbnails are handled inline by `saveVisuals`; a backend may split them
 	 *  out, but the read side is addressable here for the mount-time merge. */
@@ -101,15 +125,21 @@ export interface StorageContentAdapter {
 		id: string,
 		versionId: string
 	): Promise<Array<Record<string, string>> | null>
-	/** EVERY dataset, rows included. Deliberately retained for the one caller
-	 *  that genuinely needs the whole corpus — library bundle export, which is
-	 *  a full backup. Nothing on a render path may call this. */
-	loadDatasets(): Promise<Record<string, Dataset>>
 	/** Upsert the given datasets. Deliberately NOT a whole-collection replace:
 	 *  bodies load lazily, so the record handed here is normally a subset of
 	 *  the store and inferring deletions from what's missing would destroy
-	 *  every dataset the session simply hadn't opened. */
-	saveDatasets(datasets: Record<string, Dataset>): Promise<void>
+	 *  every dataset the session simply hadn't opened.
+	 *
+	 *  `previous` is the record the session held before this change: a
+	 *  copy here that differs from `previous[id]` was changed FROM it. On a
+	 *  shared store that is how a save knows which stored copy it was made
+	 *  from, and the store refuses it (`DatasetConflictError`) when that is
+	 *  no longer the stored one. The store's atom passes it on every write;
+	 *  omit it only when saving data sets the store does not hold yet. */
+	saveDatasets(
+		datasets: Record<string, Dataset>,
+		previous?: Readonly<Record<string, Dataset>>
+	): Promise<void>
 	/** On a shared store: the stored copy of a data set this session holds
 	 *  in memory, when it is newer than `local` — someone else (or another
 	 *  tab) saved it since. The result is what the adapter now considers
@@ -121,23 +151,56 @@ export interface StorageContentAdapter {
 	 *  `force` is for after a `DatasetConflictError`: `local` was refused,
 	 *  so the stored copy is read whatever `local` holds, no save of `local`
 	 *  is sent any more, and a failed read rejects. The caller makes its
-	 *  unsaved changes again on the result.
+	 *  unsaved changes again on the result. Either way, a stored body whose
+	 *  text is exactly `local`'s (its own save landed, its answer lost) is
+	 *  answered as `local` itself, now recorded as stored.
 	 *
 	 *  Optional, with `isDatasetSaved`: an adapter without them is the only
 	 *  writer of its store (browser-local), where the in-memory copy is
 	 *  never behind. */
 	refreshDataset?(local: Dataset, options?: { force?: boolean }): Promise<Dataset>
-	/** Whether the store holds exactly this copy of the data set: its last
-	 *  save landed, or it is as it was read. */
+	/** Whether the store holds exactly this copy of the data set, whole: its
+	 *  last save landed, or it is as it was read. False for a copy whose body
+	 *  is stored but whose save this session still has to finish (its
+	 *  version rows or metadata did not land); its next save finishes it. */
 	isDatasetSaved?(dataset: Dataset): boolean
-	/** Remove datasets outright. The only path that deletes them. */
-	deleteDatasets(ids: readonly string[]): Promise<void>
+	/** Remove datasets outright. The only path that deletes them. Every
+	 *  delete is attempted, and each data set's outcome is answered by id
+	 *  (`DatasetDeleteOutcome`); never rejects. A shared store may keep
+	 *  some: "in-use" when a visualization or a published copy still uses
+	 *  the data set (judged from everything stored, not from what this
+	 *  session has loaded), "changed" when it changed since this session
+	 *  last read it, "untagged" when this session could not learn which
+	 *  copy is stored, "unchecked" when the store cannot tell what uses
+	 *  it. */
+	deleteDatasets(ids: readonly string[]): Promise<Record<string, DatasetDeleteOutcome>>
 
 	loadEmbedInstances(): Promise<Record<string, EmbedInstance>>
 	saveEmbedInstances(instances: Record<string, EmbedInstance>): Promise<void>
 
 	loadThemes(): Promise<SavedTheme[] | null>
 	saveThemes(themes: SavedTheme[]): Promise<void>
+
+	/** Read-only reads of whole collections, as the store holds them right
+	 *  now. They never change what this session's saves are compared
+	 *  against, so a caller may read them at any time without a later save
+	 *  deleting or overwriting what someone else did since this session
+	 *  loaded. `datasets` is EVERY data set, rows included: one request for
+	 *  the whole corpus, for export (a full backup) and import's collision
+	 *  guards only; nothing on a render path may call it, and its bodies
+	 *  must never be put into the store's memory as data sets to edit.
+	 *  `embedInstances` is every published-link record, including ones
+	 *  another tab published since this session loaded (a purge takes those
+	 *  down too). To change or remove one this session does not hold, put it
+	 *  into the store's atom FIRST: a record the session never loaded gets no
+	 *  DELETE when it is merely absent from what the atom saves. */
+	readonly snapshot: {
+		visuals(): Promise<Visual[]>
+		folders(): Promise<Folder[]>
+		themes(): Promise<SavedTheme[] | null>
+		datasets(): Promise<Record<string, Dataset>>
+		embedInstances(): Promise<Record<string, EmbedInstance>>
+	}
 
 	loadUserFonts(): Promise<UserFont[]>
 	saveUserFonts(fonts: UserFont[]): Promise<void>
@@ -151,6 +214,14 @@ export interface StorageContentAdapter {
  *  build runs with unless a host installs another adapter. */
 export const localStorageAdapter: StorageContentAdapter = {
 	capabilities: { remoteLoad: false },
+
+	snapshot: {
+		visuals: async () => loadVisuals(),
+		folders: async () => loadFolders(),
+		themes: async () => loadThemes(),
+		datasets: () => loadDatasetsAsync(),
+		embedInstances: async () => loadEmbedInstances(),
+	},
 
 	loadVisuals: async () => loadVisuals(),
 	loadThumbnails: () => loadThumbnailsAsync(),
@@ -166,9 +237,18 @@ export const localStorageAdapter: StorageContentAdapter = {
 	loadDataset: (id) => loadDatasetAsync(id),
 	loadDatasetVersion: (id, versionId) =>
 		loadDatasetVersionAsync(id, versionId),
-	loadDatasets: () => loadDatasetsAsync(),
 	saveDatasets: (datasets) => saveDatasetsAsync(datasets),
-	deleteDatasets: (ids) => deleteDatasetsAsync(ids),
+	// One writer, so nothing is ever "in use" or "changed": every data set
+	// went, or none did (the local store could not be read).
+	deleteDatasets: async (ids) => {
+		const deleted = await deleteDatasetsAsync(ids).catch((error: unknown) => {
+			// eslint-disable-next-line no-console
+			console.error("[vis-components] data sets could not be deleted:", error)
+			return false
+		})
+		const outcome: DatasetDeleteOutcome = deleted ? "deleted" : "failed"
+		return Object.fromEntries(ids.map((id) => [id, outcome]))
+	},
 
 	loadEmbedInstances: async () => loadEmbedInstances(),
 	saveEmbedInstances: async (instances) => {

@@ -1,5 +1,9 @@
 import { UNTITLED_VISUAL_NAME } from "./nameUniqueness"
-import { visualVersionId, type DatasetVersionsRef } from "./visualDataVersions"
+import {
+	newVisualStartVersionId,
+	visualVersionId,
+	type DatasetVersionsRef,
+} from "./visualDataVersions"
 
 /** The `/editor/new` search params (`routes.tsx`; read back by
  *  `VisualLoaderForNew`). */
@@ -20,7 +24,11 @@ export type NewVisualSearch = {
  *  only rides along when it isn't the version a visual with no list of its
  *  own would draw anyway (`visualVersionId({}, dataset)`), and `name` only
  *  when it isn't the default the editor's reset produces. A version is
- *  never passed without its data set. Pure. */
+ *  never passed without its data set. A data set with no unscoped version
+ *  gives such a visual nothing to draw, so with no `versionId` asked for
+ *  the link names the one a new visual starts on
+ *  (`newVisualStartVersionId`: the data set's latest), which the loader
+ *  puts on the new visual's own list. Pure. */
 export const newVisualSearch = ({
 	templateId,
 	dataset,
@@ -36,12 +44,15 @@ export const newVisualSearch = ({
 	versionId?: string | null
 	folderId?: string | null
 	name?: string | null
-}): NewVisualSearch => ({
-	...(templateId ? { templateId } : {}),
-	...(dataset ? { datasetId: dataset.id } : {}),
-	...(dataset && versionId && versionId !== visualVersionId({}, dataset)
-		? { versionId }
-		: {}),
-	...(folderId ? { folderId } : {}),
-	...(name && name !== UNTITLED_VISUAL_NAME ? { name } : {}),
-})
+}): NewVisualSearch => {
+	const start = dataset ? versionId || newVisualStartVersionId(dataset) : undefined
+	return {
+		...(templateId ? { templateId } : {}),
+		...(dataset ? { datasetId: dataset.id } : {}),
+		...(dataset && start && start !== visualVersionId({}, dataset)
+			? { versionId: start }
+			: {}),
+		...(folderId ? { folderId } : {}),
+		...(name && name !== UNTITLED_VISUAL_NAME ? { name } : {}),
+	}
+}

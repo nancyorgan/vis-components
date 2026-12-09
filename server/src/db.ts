@@ -348,6 +348,15 @@ export const upsertDatasetRow = (
 	).run(id, byteSize, now)
 }
 
+/** Every dataset's stored version rows, as (dataset, version) pairs. */
+export const listEveryDatasetVersionId = (
+	db: DatabaseSync
+): { dataset_id: string; version_id: string }[] =>
+	db.prepare("SELECT dataset_id, version_id FROM dataset_versions").all() as {
+		dataset_id: string
+		version_id: string
+	}[]
+
 /** Store one dataset's metadata. Only ever called with client-derived JSON —
  *  the server treats it as an opaque string, exactly as it does item bodies
  *  and content-version numbers. No-ops when the dataset has no index row, so
@@ -368,6 +377,46 @@ export const datasetStamp = (
 	(db
 		.prepare("SELECT updated_at, byte_size FROM datasets WHERE id = ?")
 		.get(id) as { updated_at: string; byte_size: number } | undefined) ?? null
+
+/** One dataset's stored metadata JSON: null when it has none (an
+ *  interrupted save) or isn't indexed. */
+export const getDatasetMeta = (db: DatabaseSync, id: string): string | null =>
+	(
+		db.prepare("SELECT meta FROM datasets WHERE id = ?").get(id) as
+			| { meta: string | null }
+			| undefined
+	)?.meta ?? null
+
+/** The stored bodies of every visual bound to one dataset (Trash and
+ *  templates included; the caller tells them apart). Selected inside
+ *  SQLite, so a library's other visuals are never parsed here. */
+export const listVisualBodiesOnDataset = (
+	db: DatabaseSync,
+	datasetId: string
+): string[] =>
+	(
+		db
+			.prepare(
+				"SELECT body FROM visuals WHERE json_extract(body, '$.datasetId') = ?"
+			)
+			.all(datasetId) as { body: string }[]
+	).map((r) => r.body)
+
+/** Every published-embed record's stored body. */
+export const listEmbedInstanceBodies = (db: DatabaseSync): string[] =>
+	(db.prepare("SELECT body FROM embed_instances").all() as { body: string }[]).map(
+		(r) => r.body
+	)
+
+/** Every dataset's cache validators (see `datasetStamp`). */
+export const listDatasetStamps = (
+	db: DatabaseSync
+): { id: string; updated_at: string; byte_size: number }[] =>
+	db.prepare("SELECT id, updated_at, byte_size FROM datasets").all() as {
+		id: string
+		updated_at: string
+		byte_size: number
+	}[]
 
 export type DatasetMetaRow = { id: string; meta: string | null }
 

@@ -1,6 +1,10 @@
 import { useRef } from "react"
 import { useAtomValue } from "jotai"
 
+import {
+	NO_DATA_VERSIONS_SHORT,
+	visualHoldsNoData,
+} from "../../chartBuilder/lib/visualDataVersions"
 import { isTemplate } from "../../chartBuilder/lib/visualTrash"
 import {
 	republishOnSaveFor,
@@ -320,6 +324,11 @@ export const VisualsTable = ({
 									) : row.dataset ? (
 										<>
 											{row.dataset.name}
+											{visualHoldsNoData(row.visual, row.dataset) && (
+												<span className="ml-1 vc-muted">
+													· {NO_DATA_VERSIONS_SHORT}
+												</span>
+											)}
 											{row.kind === "instance" && (
 												<span className="ml-1 vc-muted">
 													· {row.versionLabel} · exported{" "}

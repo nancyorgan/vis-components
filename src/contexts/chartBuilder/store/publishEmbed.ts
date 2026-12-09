@@ -51,7 +51,11 @@ import type { ExportSize } from "../lib/storage"
 import type { Visual } from "../lib/types"
 import { getStorageAdapter } from "../lib/storage/registry"
 import type { Dataset, EmbedInstance, SavedTheme } from "../lib/types"
-import { visualVersionId } from "../lib/visualDataVersions"
+import {
+	NO_DATA_VERSIONS_HINT,
+	NO_DATA_VERSIONS_TITLE,
+	visualVersionId,
+} from "../lib/visualDataVersions"
 import { isTemplate } from "../lib/visualTrash"
 import { buildPublicEmbedPayload, type EmbedPart } from "../../../embedRuntime/payload"
 import {
@@ -207,9 +211,17 @@ export const usePublishEmbed = () =>
 						throw new Error("The data set could not be loaded. Try again.")
 					}
 					// "Latest" is the visual's: the entry it draws from its own
-					// list. The data set's latest may belong to another visual.
-					const versionId =
-						args.versionId ?? visualVersionId(visual, meta) ?? meta.latestVersionId
+					// list. The data set's latest may belong to another visual,
+					// so a visual that holds nothing publishes NOTHING — never
+					// `meta.latestVersionId` under its public link.
+					const versionId = args.versionId ?? visualVersionId(visual, meta)
+					if (versionId === undefined) {
+						throw new Error(
+							meta.versions.length === 0
+								? "This data set has no data to publish."
+								: `${NO_DATA_VERSIONS_TITLE} ${NO_DATA_VERSIONS_HINT}`
+						)
+					}
 					publishedVersionId = versionId
 					const adapter = getStorageAdapter()
 					let rows = await adapter.loadDatasetVersion(visual.datasetId, versionId)

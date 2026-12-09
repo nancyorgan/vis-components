@@ -751,15 +751,18 @@ const readStoredIndex = async (): Promise<StoredIndexRead> => {
 
 /** Remove datasets outright: their bodies and their index entries. The only
  *  path that deletes datasets — a whole-map save never does, because the map
- *  it is given holds only the bodies this session happened to load. */
-export const deleteDatasetsAsync = (ids: readonly string[]): Promise<void> => {
-	if (!idbAvailable() || ids.length === 0) return Promise.resolve()
+ *  it is given holds only the bodies this session happened to load.
+ *  Resolves false when the stored index could not be read whole, so
+ *  nothing was deleted; true otherwise (also with no IndexedDB, where
+ *  nothing is stored to delete). */
+export const deleteDatasetsAsync = (ids: readonly string[]): Promise<boolean> => {
+	if (!idbAvailable() || ids.length === 0) return Promise.resolve(true)
 	return enqueueDatasetIndexWrite(() => deleteDatasetsFromStore(ids))
 }
 
 const deleteDatasetsFromStore = async (
 	ids: readonly string[]
-): Promise<void> => {
+): Promise<boolean> => {
 	const doomed = new Set(ids)
 	let read = await readStoredIndex()
 	if (read.state === "absent") {
@@ -781,7 +784,7 @@ const deleteDatasetsFromStore = async (
 		console.error(
 			"[vis-components] the stored dataset index could not be fully read — nothing was deleted"
 		)
-		return
+		return false
 	}
 	const storedIndex = read.index
 	await Promise.all(
@@ -796,7 +799,7 @@ const deleteDatasetsFromStore = async (
 			persistedBodies.delete(id)
 		})
 	)
-	await idbSet(KEY_DATASET_INDEX, {
+	return idbSet(KEY_DATASET_INDEX, {
 		_v: DATASETS_VERSION,
 		data: Object.fromEntries(
 			Object.entries(storedIndex).filter(([id]) => !doomed.has(id))

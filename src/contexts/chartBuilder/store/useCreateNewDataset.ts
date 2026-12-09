@@ -16,10 +16,10 @@ import { parseCsvFile, parseCsvText } from "../lib/parseCsv"
 import type { ParsedUpload } from "../lib/types"
 
 import {
+	addNewDatasetsAtom,
 	datasetIndexAtom,
 	currentVisualIdAtom,
 	getDatasetBody,
-	loadedDatasetsAtom,
 	pendingUploadAtom,
 } from "./atoms"
 import { bindDatasetToDraft } from "./bindDatasetToDraft"
@@ -119,7 +119,9 @@ export const useCreateNewDataset = () =>
 						`couldn't be compared against it. Check your connection and try again.`
 				)
 			}
-			set(loadedDatasetsAtom, (prev) => ({ ...prev, [candidate.id]: candidate }))
+			// A failed save is flagged for the page's banner, whose Try again
+			// saves it again; the draft binds to it at once either way.
+			void set(addNewDatasetsAtom, [candidate]).catch(() => undefined)
 			bindDatasetToDraft(get, set, candidate.id, candidate)
 			return candidate.id
 		}, [])

@@ -229,7 +229,8 @@ const stripLabelsText = (l: LabelsConfig): LabelsConfig => {
 }
 
 /** A visual's design with everything tied to its data stripped (decision
- * 2) and its custom text replaced by placeholders (decision 7). Per-
+ * 2) and its custom text replaced by placeholders (decision 7; the
+ * accessibility description goes back to automatic). Per-
  * category styling keyed by value (hue colors, shapes, dashes, facet-title
  * colors…) is KEPT, as are fonts, positions, theme, type overrides, the
  * tooltip template and data-label templates. */
@@ -272,6 +273,15 @@ export const buildTemplateBody = (draft: TemplateDraft): TemplateBody => {
 		body.dataTableConfig = stripDataTable(rest.dataTableConfig)
 	if (rest.captionConfig)
 		body.captionConfig = { ...rest.captionConfig, text: "" }
+	// The written description is prose about the SOURCE chart; null =
+	// automatic, so a chart made from the template describes itself from
+	// its own title and subtitle (and its published page says nothing of
+	// the chart the template came from).
+	if (rest.accessibilityConfig)
+		body.accessibilityConfig = {
+			...rest.accessibilityConfig,
+			description: null,
+		}
 	// Same intake normalization a save runs. No data set → no rendered
 	// panels, so only the certain readings are taken (facet-keyed state was
 	// stripped above anyway).

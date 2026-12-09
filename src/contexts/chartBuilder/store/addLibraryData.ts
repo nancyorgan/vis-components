@@ -135,7 +135,7 @@ export const bindLibraryVersionToDraft = async (
 	// The body is what a pending template snaps onto; a failed load binds
 	// without it (no snap, the plain bind), as the new-visual loader does.
 	const body = await getDatasetBody(get, dataset.id).catch(() => null)
-	bindDatasetToDraft(get, set, dataset.id, body)
+	bindDatasetToDraft(get, set, dataset.id, body, versionId)
 	startOnVersion(get, set, dataset, versionId)
 }
 

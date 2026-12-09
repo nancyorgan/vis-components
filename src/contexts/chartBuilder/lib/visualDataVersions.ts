@@ -13,6 +13,12 @@
  *  this model, and the ones it is created with — so they draw exactly what
  *  they drew before, and nothing another visual adds ever reaches them.
  *
+ *  Data is NEVER substituted. A visual whose listed versions were all
+ *  deleted holds nothing, and so does a visual with no list on a data set
+ *  with no unscoped version: neither draws (or publishes) the data set's
+ *  other versions, which belong to other visuals. It shows as "data
+ *  missing" ({@link visualHoldsNoData}) until a version is added to it.
+ *
  *  THE rule, in one place. The editor, publishing, thumbnails, embeds and
  *  library rows all resolve through {@link visualVersionIds} and
  *  {@link visualVersionId}; nothing else re-derives it. Pure: no React, no
@@ -42,13 +48,13 @@ export type VisualVersionSelection = {
 /** The versions a visual holds, oldest entry first, every one a version the
  * data set still has:
  *  - its own list, in list order, minus ids the data set no longer has (and
- *    any repeat);
- *  - with no list — or a list none of whose versions survive — every
- *    version of the data set that isn't `scoped`, in data set order;
- *  - and when not even one of those survives, the data set's latest
- *    version, so a data set with versions never leaves a visual drawing
- *    nothing.
- * Empty only when the data set is missing or has no versions. */
+ *    any repeat) — nothing else, even when none of them survives;
+ *  - with no list, every version of the data set that isn't `scoped`, in
+ *    data set order.
+ * Empty when the data set is missing or has no versions, AND when the
+ * visual holds none of the versions it has ({@link visualHoldsNoData}).
+ * There is no fallback to the unscoped versions or to the data set's
+ * latest: those may be another visual's data. Callers must not add one. */
 export const visualVersionIds = (
 	visual: VisualVersionRef,
 	dataset: DatasetVersionsRef | null | undefined
@@ -64,19 +70,53 @@ export const visualVersionIds = (
 			seen.add(id)
 			kept.push(id)
 		}
-		if (kept.length > 0) return kept
+		return kept
 	}
-	const unscoped = dataset.versions.filter((v) => !v.scoped).map((v) => v.id)
-	if (unscoped.length > 0) return unscoped
-	const latest =
-		dataset.versions.find((v) => v.id === dataset.latestVersionId) ??
-		dataset.versions.at(-1)
-	return latest ? [latest.id] : []
+	return dataset.versions.filter((v) => !v.scoped).map((v) => v.id)
+}
+
+/** True when the data set exists and stores versions, but the visual holds
+ * none of them: every version on its list was deleted, or it has no list
+ * and the data set has no unscoped version. The visual then draws nothing
+ * — "data missing" in the editor and the library — and a "latest" publish
+ * of it is refused. False for a missing or empty data set (that is the
+ * data set's own missing state). */
+export const visualHoldsNoData = (
+	visual: VisualVersionRef,
+	dataset: DatasetVersionsRef | null | undefined
+): boolean =>
+	!!dataset &&
+	dataset.versions.length > 0 &&
+	visualVersionIds(visual, dataset).length === 0
+
+/** What the editor and the library say for {@link visualHoldsNoData}. */
+export const NO_DATA_VERSIONS_TITLE = "This visualization's data versions were deleted."
+/** The same, beside a data set's name in a library row. */
+export const NO_DATA_VERSIONS_SHORT = "data versions deleted"
+export const NO_DATA_VERSIONS_HINT =
+	"Add a version from the data library or upload one."
+
+/** The version a brand-new visual starts on when it is bound to a data
+ * set: the one a visual with no list draws (its last unscoped version),
+ * else — a data set that keeps only versions visuals added — the data
+ * set's latest, which the new visual then takes onto its OWN list. This is
+ * a choice made once, when the user attaches the data set; it is not a
+ * fallback for a saved visual. Undefined for a data set with no versions. */
+export const newVisualStartVersionId = (
+	dataset: DatasetVersionsRef | null | undefined
+): string | undefined => {
+	if (!dataset || dataset.versions.length === 0) return undefined
+	return (
+		visualVersionId({}, dataset) ??
+		(dataset.versions.find((v) => v.id === dataset.latestVersionId) ??
+			dataset.versions.at(-1))?.id
+	)
 }
 
 /** The version a visual draws: its pick when that is one of the versions it
- * holds, else the last entry of its list. Undefined only when the data set is
- * missing or has no versions. Pass a saved `Visual` and its data set's
+ * holds, else the last entry of its list. Undefined when the data set is
+ * missing or has no versions, or the visual holds none of them
+ * ({@link visualHoldsNoData}). Pass a saved `Visual` and its data set's
  * `DatasetMeta` (or body) to answer "which version does this saved chart
  * draw" — publishing's "latest", thumbnails, the in-app embed, library
  * rows. */
@@ -128,7 +168,7 @@ export const addVisualVersionIds = (
 
 /** Take one id off a visual's list — its legacy list materialized first.
  * Null (refused) when the id isn't in the list or is its only entry: a
- * visual always holds at least one version. Removing the entry it draws
+ * visual is never emptied by a removal. Removing the entry it draws
  * falls back to its last remaining entry; removing any other keeps it
  * drawing the same entry. Never touches the data set. */
 export const removeVisualVersionId = (
@@ -167,9 +207,11 @@ export const withVisualVersionSelection = <V extends VisualVersionRef>(
 /** A saved visual's list and pick with every id passed through `map` (a
  * dedupe or a bundle import repointing version ids), and the ids `keep`
  * rejects dropped (a version the data set doesn't carry). The pick is
- * dropped when it no longer names an entry; the list is dropped when
- * nothing is left, so the visual reads as "no list" rather than empty.
- * Same reference when nothing changes. */
+ * dropped when it no longer names an entry. A visual that had a list keeps
+ * one even when `keep` rejects every id: it keeps them all, mapped, so it
+ * still holds none of the data set's versions ({@link visualHoldsNoData})
+ * rather than reading as "no list" and drawing the unscoped versions
+ * instead. Same reference when nothing changes. */
 export const remapVisualVersionIds = <V extends VisualVersionRef>(
 	visual: V,
 	map: (id: string) => string,
@@ -182,6 +224,15 @@ export const remapVisualVersionIds = <V extends VisualVersionRef>(
 	for (const id of ids) {
 		const next = map(id)
 		if (keep(next) && !nextIds.includes(next)) nextIds.push(next)
+	}
+	if (ids.length > 0 && nextIds.length === 0) {
+		// None survives. An empty list would be dropped (it reads as "no
+		// list"), so the list keeps the ids it had, which the data set
+		// doesn't carry: the visual holds nothing, and says so.
+		for (const id of ids) {
+			const next = map(id)
+			if (!nextIds.includes(next)) nextIds.push(next)
+		}
 	}
 	const mappedPick = pick ? map(pick) : null
 	// A pick has to name an entry of the list; with no list at all (a

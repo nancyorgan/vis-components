@@ -10,6 +10,7 @@ import {
 	type LibraryCollections,
 } from "./libraryBundle"
 import type { Dataset, Folder, SavedTheme, Visual } from "./types"
+import { visualHoldsNoData } from "./visualDataVersions"
 
 /* --------------------------------- fixtures ------------------------------ */
 
@@ -578,7 +579,7 @@ describe("mergeBundleIntoLibrary — visuals", () => {
 		expect(result.datasets["ds-2"]?.versions[1]?.scoped).toBe(true)
 	})
 
-	it("drops listed versions the data set doesn't carry, and a pick left off the list", () => {
+	it("drops listed versions the data set doesn't carry, and a pick left off the list; a visual left with none holds nothing", () => {
 		const result = merge(
 			bundle({
 				datasets: { "ds-2": twoVersions("ds-2", "dv") },
@@ -592,9 +593,11 @@ describe("mergeBundleIntoLibrary — visuals", () => {
 		)
 		expect(result.visuals[0]?.dataVersionIds).toEqual(["dv-1"])
 		expect(result.visuals[0]).not.toHaveProperty("dataVersionId")
-		// Nothing left: no list of its own, rather than an empty one.
-		expect(result.visuals[1]).not.toHaveProperty("dataVersionIds")
+		// None of its versions came along: it keeps its list and holds
+		// nothing, never the data set's unscoped dv-1 in their place.
+		expect(result.visuals[1]?.dataVersionIds).toEqual(["dv-stale"])
 		expect(result.visuals[1]).not.toHaveProperty("dataVersionId")
+		expect(visualHoldsNoData(result.visuals[1]!, result.datasets["ds-2"])).toBe(true)
 		// No data set: no versions at all.
 		expect(result.visuals[2]).not.toHaveProperty("dataVersionIds")
 		expect(result.visuals[2]).not.toHaveProperty("dataVersionId")

@@ -7,7 +7,7 @@ import {
 	waitFor,
 	within,
 } from "@testing-library/react"
-import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { buildDataset } from "../../../testSupport/fixtures"
 import { TestProvider, type TestStore } from "../../../testSupport/TestProvider"
@@ -21,16 +21,28 @@ import {
 	currentVisualIdAtom,
 	dataFoldersAtom,
 	datasetIndexAtom,
+	embedInstancesAtom,
 	loadedDatasetsAtom,
 	visualsAtom,
 } from "../../chartBuilder/store/atoms"
+import { saveVisuals } from "../../chartBuilder/lib/storage"
+import { localStorageAdapter } from "../../chartBuilder/lib/storage/adapter"
+import { setStorageAdapter } from "../../chartBuilder/lib/storage/registry"
 import { trashedDatasetIds } from "../lib/dataTrash"
-import { TrashButton, deletedNoteText, movedNoteText } from "./TrashButton"
+import {
+	TrashButton,
+	deletedNoteText,
+	linksLeftPublicText,
+	movedNoteText,
+} from "./TrashButton"
 
 beforeEach(() => {
 	installInMemoryLocalStorage()
 })
-afterEach(cleanup)
+afterEach(() => {
+	cleanup()
+	vi.unstubAllGlobals()
+})
 
 const visual = (id: string, over: Partial<Visual> = {}): Visual => ({
 	id,
@@ -389,5 +401,132 @@ describe("TrashButton: Delete forever on one row", () => {
 		expect(movedNoteText(["A"], ["B"])).toBe(
 			"Moved “A” to the Data trash (“B” is in use now). It can be restored from the Data tab."
 		)
+	})
+})
+
+describe("TrashButton: a public link that could not be removed", () => {
+	const record = (visualId: string, id = "ei-1", publishId = "pub-1") => ({
+		id,
+		visualId,
+		versionId: null,
+		createdAt: 1,
+		lastExportedAt: 1,
+		publishId,
+		publishedAt: 2,
+		publishedParts: ["full" as const],
+		publishedUrls: { full: `https://pub.example/embeds/${publishId}/index.html` },
+		publishedVersionId: null,
+	})
+	const published = (store: TestStore, visualId: string) => {
+		void store.set(embedInstancesAtom, { "ei-1": record(visualId) })
+	}
+	const serverAnswers = (status: () => number) => {
+		const mock = vi.fn(async () => new Response(null, { status: status() }))
+		vi.stubGlobal("fetch", mock)
+		return mock
+	}
+
+	it("words the warning for one link and for several", () => {
+		expect(linksLeftPublicText(1)).toBe(
+			"The published page of a deleted visualization is still online. Remove its link to take it down."
+		)
+		expect(linksLeftPublicText(3)).toBe(
+			"3 published pages of deleted visualizations are still online. Remove their links to take them down."
+		)
+	})
+
+	it("Empty trash reopens the panel with the warning; Remove link clears it once the link comes down", async () => {
+		let status = 500
+		serverAnswers(() => status)
+		const store = mount([visual("Sales", { deletedAt: 5 })])
+		act(() => published(store, "Sales"))
+		fireEvent.click(screen.getByRole("button", { name: /open trash/i }))
+		fireEvent.click(screen.getByRole("button", { name: "Empty trash…" }))
+		fireEvent.click(screen.getByRole("button", { name: "Yes, empty the trash" }))
+		const notice = await screen.findByTestId("trash-links-left-public")
+		expect(notice.className).toContain("vc-notice-warning")
+		expect(notice.textContent).toContain("The published page of a deleted visualization is still online.")
+		expect(notice.textContent).toContain("“Sales”")
+		expect(store.get(visualsAtom)).toEqual([])
+		expect(store.get(embedInstancesAtom)["ei-1"]?.publishId).toBe("pub-1")
+
+		// Still failing: it stays, and says so.
+		fireEvent.click(within(notice).getByRole("button", { name: "Remove link" }))
+		await within(notice).findByText("It could not be removed. Try again.")
+		expect(store.get(embedInstancesAtom)["ei-1"]).toBeDefined()
+
+		status = 204
+		fireEvent.click(within(notice).getByRole("button", { name: "Remove link" }))
+		await waitFor(() =>
+			expect(screen.queryByTestId("trash-links-left-public")).toBeNull()
+		)
+		expect(store.get(embedInstancesAtom)).toEqual({})
+	})
+
+	it("lists a link an earlier purge left online from its stored record, after a reload", async () => {
+		const fetchMock = serverAnswers(() => 204)
+		// What a reload finds: the record is stored, its visual is not.
+		const store = mount([visual("Kept")])
+		act(() => {
+			void store.set(embedInstancesAtom, { "ei-1": record("vs-purged") })
+		})
+		fireEvent.click(screen.getByRole("button", { name: /open trash/i }))
+		const notice = await screen.findByTestId("trash-links-left-public")
+		expect(notice.textContent).toContain("https://pub.example/embeds/pub-1/index.html")
+		fireEvent.click(within(notice).getByRole("button", { name: "Remove link" }))
+		await waitFor(() => expect(store.get(embedInstancesAtom)).toEqual({}))
+		expect(fetchMock).toHaveBeenCalled()
+		expect(screen.queryByTestId("trash-links-left-public")).toBeNull()
+	})
+
+	it("never offers a link whose visual the store holds, though this tab does not", async () => {
+		const fetchMock = serverAnswers(() => 204)
+		const store = mount([visual("Kept")])
+		// Another tab created "Theirs" and published it; this tab's list of
+		// visuals is older than that.
+		saveVisuals([visual("Kept"), visual("Theirs")])
+		act(() => {
+			void store.set(embedInstancesAtom, { "ei-1": record("Theirs") })
+		})
+		fireEvent.click(screen.getByRole("button", { name: /open trash/i }))
+		// Give the check against the store time to answer.
+		await act(async () => {
+			await new Promise((resolve) => setTimeout(resolve, 20))
+		})
+		expect(screen.queryByTestId("trash-links-left-public")).toBeNull()
+		expect(fetchMock).not.toHaveBeenCalled()
+	})
+
+	it("offers nothing until the visuals have come from the store", async () => {
+		serverAnswers(() => 204)
+		const records = { "ei-1": record("vs-purged") }
+		setStorageAdapter({
+			...localStorageAdapter,
+			capabilities: { remoteLoad: true },
+			// The server's list never arrives.
+			loadVisuals: () => new Promise(() => undefined),
+			loadEmbedInstances: async () => records,
+			snapshot: { ...localStorageAdapter.snapshot, visuals: async () => [] },
+		})
+		try {
+			mount([])
+			fireEvent.click(screen.getByRole("button", { name: /open trash/i }))
+			await act(async () => {
+				await new Promise((resolve) => setTimeout(resolve, 20))
+			})
+			expect(screen.queryByTestId("trash-links-left-public")).toBeNull()
+		} finally {
+			setStorageAdapter(localStorageAdapter)
+		}
+	})
+
+	it("shows no warning when the link comes down", async () => {
+		serverAnswers(() => 204)
+		const store = mount([visual("Sales", { deletedAt: 5 })])
+		act(() => published(store, "Sales"))
+		fireEvent.click(screen.getByRole("button", { name: /open trash/i }))
+		fireEvent.click(screen.getByRole("button", { name: "Delete forever" }))
+		await waitFor(() => expect(store.get(embedInstancesAtom)).toEqual({}))
+		expect(screen.queryByTestId("trash-links-left-public")).toBeNull()
 	})
 })

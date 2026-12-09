@@ -1,8 +1,15 @@
-import { afterEach, describe, expect, it, vi } from "vitest"
+import { setFlagsFromString } from "node:v8"
+import { runInNewContext } from "node:vm"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { stringifyJsonDangerous } from "../../../../lib/json"
+import type { Dataset } from "../types"
 import { datasetContentHash } from "../datasetDedupe"
 import { approxCsvBytes } from "../datasetMeta"
 import { clearExampleOverlay, installExampleOverlay } from "../exampleOverlay"
+import {
+	startRealDatasetServer,
+	type RealDatasetServer,
+} from "../../../../testSupport/realDatasetServer"
 import { createHttpStorageAdapter } from "./httpAdapter"
 import { CONTENT_MIGRATIONS } from "./migrations"
 import { CONTENT_VERSION_HEADER } from "./contentVersionHeader"
@@ -188,14 +195,14 @@ describe("datasets", () => {
 
 	it("diffs the record and sends uncompressed bodies", async () => {
 		const ds1 = { id: "ds-1", name: "One" }
-		const mock = stubFetch((path) =>
-			path === "/api/datasets" ? okJson({ "ds-1": ds1 }) : okEmpty()
+		const mock = stubFetch((path, init) =>
+			path === "/api/datasets/ds-1" && !init?.method ? okJson(ds1) : okEmpty()
 		)
 		const adapter = createHttpStorageAdapter()
-		await adapter.loadDatasets()
+		const held = await adapter.loadDataset("ds-1")
 		mock.mockClear()
 		await adapter.saveDatasets({
-			"ds-1": ds1,
+			"ds-1": held,
 			"ds-2": { id: "ds-2", name: "Two" },
 		} as never)
 		// The unchanged ds-1 is not transmitted at all. The new ds-2 sends its
@@ -220,8 +227,6 @@ describe("datasets", () => {
 			path === "/api/datasets" ? okJson({}) : okEmpty()
 		)
 		const adapter = createHttpStorageAdapter()
-		await adapter.loadDatasets()
-		mock.mockClear()
 		await adapter.saveDatasets({ "ds-1": ds } as never)
 
 		const writes = mock.mock.calls.filter(
@@ -256,9 +261,10 @@ describe("datasets", () => {
 		const adapter = createHttpStorageAdapter()
 		expect(await adapter.loadDatasetIndex()).toEqual({ "ds-1": meta })
 		// The content-version gate runs first — the lazy paths must consult
-		// the migration seam — then the index; never a body.
+		// the migration seam — then the body tags and the index; never a body.
 		expect(calls(mock)).toEqual([
 			"GET /api/content-versions",
+			"GET /api/dataset-tags",
 			"GET /api/datasets?view=index",
 		])
 	})
@@ -306,6 +312,7 @@ describe("datasets", () => {
 		// follow-ups.
 		expect(calls(mock)).toEqual([
 			"GET /api/content-versions",
+			"GET /api/dataset-tags",
 			"GET /api/datasets?view=index",
 			"GET /api/datasets/ds-old",
 			"PUT /api/datasets/ds-old/versions/dv-1",
@@ -592,38 +599,94 @@ describe("per-version dataset bodies", () => {
 	// record of what the server holds BEFORE diffing against it, so the
 	// removed set was always empty and deleted versions' rows stayed on the
 	// server (servable) forever.
-	it("DELETEs a removed version's body on save", async () => {
-		const meta = {
+	it("DELETEs a removed version's body first, and the metadata last", async () => {
+		const v = (id: string) => ({ id, filename: `${id}.csv`, createdAt: 0, rows: [{ a: id }] })
+		const stored = {
 			id: "ds-1",
 			name: "One",
 			fields: [],
-			versions: [
-				{ id: "dv-1", filename: "a.csv", createdAt: 0, rowCount: 1 },
-				{ id: "dv-2", filename: "b.csv", createdAt: 1, rowCount: 1 },
-			],
+			latestVersionId: "dv-1",
+			versions: [v("dv-1"), v("dv-2")],
 		}
-		const mock = stubFetch((path) =>
-			path === "/api/datasets?view=index" ? okJson({ "ds-1": meta }) : okEmpty()
+		const mock = stubFetch((path, init) =>
+			path === "/api/datasets/ds-1" && !init?.method ? okJson(stored) : okEmpty()
 		)
 		const adapter = createHttpStorageAdapter()
-		await adapter.loadDatasetIndex() // the server is known to hold dv-1+dv-2
+		const held = (await adapter.loadDataset("ds-1")) as never as typeof stored
 		mock.mockClear()
-		await adapter.saveDatasets({
-			"ds-1": {
-				id: "ds-1",
-				name: "One",
-				fields: [],
-				latestVersionId: "dv-1",
-				versions: [
-					{ id: "dv-1", filename: "a.csv", createdAt: 0, rows: [{ a: "1" }] },
-				],
-			},
-		} as never)
+		const without = { ...held, versions: held.versions.slice(0, 1) }
+		await adapter.saveDatasets({ "ds-1": without } as never, { "ds-1": held } as never)
 		const made = calls(mock)
-		expect(made).toContain("DELETE /api/datasets/ds-1/versions/dv-2")
+		// The delete goes BEFORE the body: the server may refuse it (a chart
+		// still uses the version), and nothing must have been replaced then.
+		expect(made[0]).toBe("DELETE /api/datasets/ds-1/versions/dv-2")
+		expect(made[1]).toBe("PUT /api/datasets/ds-1")
 		// Metadata still goes LAST — a crash mid-sequence must read as
 		// un-hydrated, never as stale.
 		expect(made[made.length - 1]).toBe("PUT /api/datasets/ds-1/meta")
+	})
+
+	it("stops a save whose version delete the server refuses, before the body", async () => {
+		const v = (id: string) => ({ id, filename: `${id}.csv`, createdAt: 0, rows: [{ a: id }] })
+		const stored = { id: "ds-1", name: "One", fields: [], versions: [v("dv-1"), v("dv-2")] }
+		const mock = stubFetch((path, init) => {
+			if (path === "/api/datasets/ds-1" && !init?.method) return okJson(stored)
+			if (init?.method === "DELETE") return { ok: false, status: 423 } as unknown as Response
+			return okEmpty()
+		})
+		const adapter = createHttpStorageAdapter()
+		const held = (await adapter.loadDataset("ds-1")) as never as typeof stored
+		mock.mockClear()
+		const without = { ...held, versions: held.versions.slice(0, 1) }
+		await expect(
+			adapter.saveDatasets({ "ds-1": without } as never, { "ds-1": held } as never)
+		).rejects.toMatchObject({ name: "DatasetInUseError" })
+		expect(calls(mock)).toEqual(["DELETE /api/datasets/ds-1/versions/dv-2"])
+		expect(adapter.isDatasetSaved?.(without as never)).toBe(false)
+	})
+
+	it("names every version the server refused, and none when one refusal named none", async () => {
+		const v = (id: string) => ({ id, filename: `${id}.csv`, createdAt: 0, rows: [{ a: id }] })
+		const stored = {
+			id: "ds-1",
+			name: "One",
+			fields: [],
+			versions: [v("dv-1"), v("dv-2"), v("dv-3"), v("dv-4")],
+		}
+		const refuse = (named: boolean) => {
+			stubFetch((path, init) => {
+				if (path === "/api/datasets/ds-1" && !init?.method) return okJson(stored)
+				if (init?.method !== "DELETE") return okEmpty()
+				const versionId = path.split("/").pop() ?? ""
+				// dv-4 goes; the server keeps the other two, each naming itself
+				// (or, from an older server, naming nothing).
+				if (versionId === "dv-4") return okEmpty()
+				return {
+					ok: false,
+					status: 423,
+					json: async () => (named ? { error: "in use", versionIds: [versionId] } : {}),
+				} as unknown as Response
+			})
+		}
+		refuse(true)
+		const adapter = createHttpStorageAdapter()
+		const held = (await adapter.loadDataset("ds-1")) as never as typeof stored
+		const without = { ...held, versions: held.versions.slice(0, 1) }
+		const error = await adapter
+			.saveDatasets({ "ds-1": without } as never, { "ds-1": held } as never)
+			.catch((e: unknown) => e)
+		expect(error).toMatchObject({ name: "DatasetInUseError" })
+		expect([...(error as { versionIds: string[] }).versionIds].sort()).toEqual(["dv-2", "dv-3"])
+
+		refuse(false)
+		const again = createHttpStorageAdapter()
+		const copy = (await again.loadDataset("ds-1")) as never as typeof stored
+		await expect(
+			again.saveDatasets(
+				{ "ds-1": { ...copy, versions: copy.versions.slice(0, 1) } } as never,
+				{ "ds-1": copy } as never
+			)
+		).rejects.toMatchObject({ name: "DatasetInUseError", versionIds: [] })
 	})
 
 	it("re-uploads no rows for a metadata-only version edit", async () => {
@@ -678,16 +741,19 @@ describe("per-version dataset bodies", () => {
 		).rejects.toThrow(/500/)
 		expect(calls(mock)).not.toContain("PUT /api/datasets/ds-1/meta")
 
-		// And the failed save stayed out of the baseline: the retry re-runs
-		// the full body + versions + meta sequence.
+		expect(adapter.isDatasetSaved?.(ds as never)).toBe(false)
+
+		// And the failed save stayed out of the baseline: the retry of the
+		// same copy finishes it — its body is the stored one already, so the
+		// version rows and the metadata go, and the body is not sent again.
 		failVersionPuts = false
 		mock.mockClear()
 		await adapter.saveDatasets({ "ds-1": ds } as never)
 		expect(calls(mock)).toEqual([
-			"PUT /api/datasets/ds-1",
 			"PUT /api/datasets/ds-1/versions/dv-1",
 			"PUT /api/datasets/ds-1/meta",
 		])
+		expect(adapter.isDatasetSaved?.(ds as never)).toBe(true)
 	})
 
 	it("marks body PUTs as versions-managed so the server keeps version rows", async () => {
@@ -729,6 +795,61 @@ describe("per-version dataset bodies", () => {
 	})
 })
 
+describe("a save that removes many versions (the real server)", () => {
+	let real: RealDatasetServer
+	beforeEach(async () => {
+		real = await startRealDatasetServer()
+	})
+	afterEach(async () => {
+		await real.close()
+	})
+
+	it("removes 600 versions in one save, naming the save once however many it removes", { timeout: 60_000 }, async () => {
+		const ver = (id: string) => ({ id, filename: `${id}.csv`, createdAt: 0, rows: [{ a: id }] })
+		const all = Array.from({ length: 601 }, (_, i) => ver(`v${i}`))
+		const full = {
+			id: "ds-many",
+			name: "Many",
+			fields: [],
+			latestVersionId: "v600",
+			versions: all,
+		} as never as Dataset
+		const adapter = createHttpStorageAdapter()
+		await adapter.saveDatasets({ "ds-many": full })
+		expect(real.listedVersionIds("ds-many")).toHaveLength(601)
+
+		// Version DELETEs in flight at once, and the body PUT's headers.
+		let deleting = 0
+		let mostDeleting = 0
+		let bodyHeaders: Record<string, string> = {}
+		real.hooks.before = (method, path, init) => {
+			if (method === "DELETE") mostDeleting = Math.max(mostDeleting, ++deleting)
+			if (method === "PUT" && path === "/api/datasets/ds-many") {
+				bodyHeaders = (init?.headers ?? {}) as Record<string, string>
+			}
+		}
+		real.hooks.after = (method) => {
+			if (method === "DELETE") deleting--
+		}
+		const kept = { ...full, latestVersionId: "v0", versions: all.slice(0, 1) } as never as Dataset
+		await adapter.saveDatasets({ "ds-many": kept }, { "ds-many": full })
+
+		expect(real.statuses.filter((s) => s.status >= 400)).toEqual([])
+		expect((await real.body("ds-many"))?.versions.map((v) => v.id)).toEqual(["v0"])
+		expect(real.listedVersionIds("ds-many")).toEqual(["v0"])
+		expect(real.storedVersionIds("ds-many")).toEqual(["v0"])
+		expect(adapter.isDatasetSaved?.(kept)).toBe(true)
+		// One short value names the save's removals, however many there are.
+		const removalHeaders = Object.entries(bodyHeaders).filter(([name]) => name.startsWith("x-vis-"))
+		expect(removalHeaders.reduce((n, [name, value]) => n + name.length + value.length, 0)).toBeLessThan(
+			120
+		)
+		// Not hundreds at once.
+		expect(mostDeleting).toBeGreaterThan(1)
+		expect(mostDeleting).toBeLessThanOrEqual(8)
+	})
+})
+
 describe("the migration gate on lazy reads", () => {
 	it("refuses a lazy read when the server's datasets are stamped newer", async () => {
 		stubFetch(() => okEmpty(), { datasets: 999 })
@@ -750,6 +871,252 @@ describe("the migration gate on lazy reads", () => {
 			c.startsWith("PUT /api/content-versions/datasets")
 		)
 		expect(stamps).toHaveLength(1)
+	})
+})
+
+describe("data set content migrations write back one data set at a time", () => {
+	// No data set migration has shipped since the format was versioned, so a
+	// temporary one stands in: v1 → v2 adds " (v2)" to the name, and leaves a
+	// name that has it alone (idempotent, as `migrations.ts` asks).
+	const original = CONTENT_MIGRATIONS.datasets
+	const renaming = (raw: unknown): unknown =>
+		Object.fromEntries(
+			Object.entries(raw as Record<string, { name: string }>).map(([id, d]) => [
+				id,
+				d.name.endsWith(" (v2)") ? d : { ...d, name: `${d.name} (v2)` },
+			])
+		)
+	beforeEach(() => {
+		CONTENT_MIGRATIONS.datasets = { currentVersion: 2, migrations: [(raw) => raw, renaming] }
+	})
+	afterEach(() => {
+		CONTENT_MIGRATIONS.datasets = original
+	})
+
+	const v1 = { id: "dv-1", filename: "a.csv", createdAt: 0, rows: [{ a: "1" }] }
+	const tagged = (body: unknown, etag: string, status = 200) =>
+		({
+			ok: status >= 200 && status < 300,
+			status,
+			headers: new Headers({ etag }),
+			json: async () => body,
+			text: async () => stringifyJsonDangerous(body as never),
+		}) as unknown as Response
+
+	/** A server holding three data sets stamped at v1; "c" is already in the
+	 *  v2 shape. A body PUT is stored and answers a new tag; `refuse` names a
+	 *  data set whose next body PUT fails (500). */
+	const server = () => {
+		const held: Record<string, { body: { id: string; name: string }; tag: string }> = {
+			a: { body: { id: "a", name: "A", versions: [v1] } as never, tag: '"ta"' },
+			b: { body: { id: "b", name: "B", versions: [v1] } as never, tag: '"tb"' },
+			c: { body: { id: "c", name: "C (v2)", versions: [v1] } as never, tag: '"tc"' },
+		}
+		const refuse = new Set<string>()
+		let n = 0
+		const mock = stubFetch(
+			(path, init) => {
+				if (path === "/api/datasets?view=index") {
+					return okJson(Object.fromEntries(Object.keys(held).map((id) => [id, null])))
+				}
+				const body = /^\/api\/datasets\/([^/?]+)$/.exec(path)
+				const entry = body ? held[body[1]!] : undefined
+				if (!body || !entry) return okEmpty()
+				if (!init?.method) return tagged(entry.body, entry.tag)
+				if (init.method !== "PUT") return okEmpty()
+				if (refuse.delete(body[1]!)) return failed()
+				entry.body = JSON.parse(init.body as string) as never
+				entry.tag = `"new-${++n}"`
+				return tagged(null, entry.tag, 204)
+			},
+			{ datasets: 1 }
+		)
+		const ifMatchOf = (call: string): string | undefined => {
+			const found = mock.mock.calls.find(
+				([path, init]) => `${(init as RequestInit | undefined)?.method ?? "GET"} ${path}` === call
+			)
+			return ((found?.[1] as RequestInit | undefined)?.headers as Record<string, string>)?.[
+				"if-match"
+			]
+		}
+		return { held, refuse, mock, ifMatchOf }
+	}
+
+	it("saves each migrated data set under the tag of the body it read, then stamps", async () => {
+		const { held, mock, ifMatchOf } = server()
+		const adapter = createHttpStorageAdapter()
+		const read = await adapter.loadDataset("a")
+		expect(read?.name).toBe("A (v2)")
+		expect(ifMatchOf("PUT /api/datasets/a")).toBe('"ta"')
+		expect(ifMatchOf("PUT /api/datasets/b")).toBe('"tb"')
+		expect(held.b.body.name).toBe("B (v2)")
+		// "c" was already in shape: read, and not written.
+		expect(calls(mock)).toContain("GET /api/datasets/c")
+		expect(calls(mock)).not.toContain("PUT /api/datasets/c")
+		// One data set at a time, never the whole corpus; the stamp comes
+		// after every write.
+		expect(calls(mock)).not.toContain("GET /api/datasets")
+		const stamp = calls(mock).indexOf("PUT /api/content-versions/datasets")
+		expect(stamp).toBeGreaterThan(calls(mock).lastIndexOf("PUT /api/datasets/b/meta"))
+		expect(stamp).toBeGreaterThan(calls(mock).lastIndexOf("PUT /api/datasets/a/meta"))
+	})
+
+	it("does not stamp while a write failed, and tries again on the next read", async () => {
+		const { held, refuse, mock, ifMatchOf } = server()
+		refuse.add("b")
+		const adapter = createHttpStorageAdapter()
+		const quiet = vi.spyOn(console, "error").mockImplementation(() => undefined)
+		await expect(adapter.loadDataset("a")).rejects.toThrow(/not stamped/)
+		quiet.mockRestore()
+		expect(calls(mock)).not.toContain("PUT /api/content-versions/datasets")
+		expect(held.a.body.name).toBe("A (v2)")
+		expect(held.b.body.name).toBe("B")
+
+		mock.mockClear()
+		await adapter.loadDataset("a")
+		// "a" landed the first time and is not sent again; "b" is, under the
+		// tag of the body this pass read.
+		expect(calls(mock)).not.toContain("PUT /api/datasets/a")
+		expect(ifMatchOf("PUT /api/datasets/b")).toBe('"tb"')
+		expect(held.b.body.name).toBe("B (v2)")
+		expect(calls(mock)).toContain("PUT /api/content-versions/datasets")
+	})
+
+	describe("two tabs bringing the data sets forward at once (the real server)", () => {
+		const v1Body = (id: string, name: string) => ({
+			id,
+			name,
+			fields: [],
+			createdAt: 0,
+			latestVersionId: "dv-1",
+			versions: [v1],
+		})
+		let real: RealDatasetServer
+		beforeEach(async () => {
+			real = await startRealDatasetServer()
+			// Two data sets in the old shape, on a server stamped at v1.
+			await createHttpStorageAdapter().saveDatasets({
+				a: v1Body("a", "A") as never,
+				b: v1Body("b", "B") as never,
+			})
+			const stamped = await fetch("/api/content-versions/datasets", {
+				method: "PUT",
+				headers: { "content-type": "application/json" },
+				body: '{"v":1}',
+			})
+			expect(stamped.status).toBe(204)
+		})
+		afterEach(async () => {
+			await real.close()
+		})
+
+		it("the tab refused because the other brought a data set forward first counts it done", async () => {
+			const first = createHttpStorageAdapter()
+			const second = createHttpStorageAdapter()
+			// The second tab's whole pass runs just before the first tab's
+			// write of "a" reaches the server, so that write names a body the
+			// second tab has replaced.
+			let raced = false
+			real.hooks.before = async (method, path) => {
+				if (raced || method !== "PUT" || path !== "/api/datasets/a") return
+				raced = true
+				await second.loadDatasetIndex()
+			}
+			const index = await first.loadDatasetIndex()
+			expect(raced).toBe(true)
+			expect(real.statuses).toContainEqual({ request: "PUT /api/datasets/a", status: 412 })
+			expect(Object.keys(index).sort()).toEqual(["a", "b"])
+			expect((await real.body("a"))?.name).toBe("A (v2)")
+			expect((await real.body("b"))?.name).toBe("B (v2)")
+			const stamps = (await (await fetch("/api/content-versions")).json()) as Record<string, number>
+			expect(stamps.datasets).toBe(2)
+		})
+
+		it("a body still in the old shape after a refusal is brought forward and saved again", async () => {
+			const tab = createHttpStorageAdapter()
+			// An older build saves "a" (still the old shape, with a version of
+			// its own) between this tab's read and its write.
+			const old = createHttpStorageAdapter()
+			let raced = false
+			real.hooks.before = async (method, path) => {
+				if (raced || method !== "PUT" || path !== "/api/datasets/a") return
+				raced = true
+				const current = await old.loadDataset("a")
+				if (!current) throw new Error("no a")
+				const added = {
+					...current,
+					name: "A",
+					versions: [...current.versions, { ...v1, id: "dv-old" }],
+				}
+				await old.saveDatasets({ a: added }, { a: current })
+			}
+			await tab.loadDatasetIndex()
+			expect(raced).toBe(true)
+			const a = await real.body("a")
+			expect(a?.name).toBe("A (v2)")
+			expect(a?.versions.map((v) => v.id)).toEqual(["dv-1", "dv-old"])
+		})
+
+		it("a data set whose save stays refused is left behind, and the library still loads", async () => {
+			// A step that also drops version "dv-drop", which a chart holds:
+			// that data set's save is refused (423) every time it is tried.
+			CONTENT_MIGRATIONS.datasets = {
+				currentVersion: 2,
+				migrations: [
+					(raw) => raw,
+					(raw) =>
+						Object.fromEntries(
+							Object.entries(renaming(raw) as Record<string, { versions: { id: string }[] }>).map(
+								([id, d]) => [id, { ...d, versions: d.versions.filter((v) => v.id !== "dv-drop") }]
+							)
+						),
+				],
+			}
+			await createHttpStorageAdapter().saveDatasets({
+				c: { ...v1Body("c", "C"), versions: [v1, { ...v1, id: "dv-drop" }] } as never,
+			})
+			await real.putVisual({ id: "vs-drop", name: "Holds it", datasetId: "c", dataVersionIds: ["dv-drop"] })
+
+			const tab = createHttpStorageAdapter()
+			const errors: unknown[] = []
+			const quiet = vi.spyOn(console, "error").mockImplementation((...args) => {
+				errors.push(args)
+			})
+			const index = await tab.loadDatasetIndex()
+			quiet.mockRestore()
+			// Every data set is listed; the two that could be brought forward
+			// were, and the one refused each time is left as it was.
+			expect(Object.keys(index).sort()).toEqual(["a", "b", "c"])
+			expect((await real.body("a"))?.name).toBe("A (v2)")
+			expect((await real.body("b"))?.name).toBe("B (v2)")
+			expect((await real.body("c"))?.versions.map((v) => v.id)).toEqual(["dv-1", "dv-drop"])
+			// Tried a few times, each a fresh read; no more.
+			const tries = real.statuses.filter((s) => s.request === "DELETE /api/datasets/c/versions/dv-drop")
+			expect(tries.map((s) => s.status)).toEqual([423, 423, 423])
+			expect(
+				errors.some((args) => String((args as unknown[])[0]).includes("data set c could not"))
+			).toBe(true)
+			// Not stamped current: the next session tries again.
+			const stamps = (await (await fetch("/api/content-versions")).json()) as Record<string, number>
+			expect(stamps.datasets).toBe(1)
+			// The others open; the one left behind is not handed out in a shape
+			// this build does not read.
+			expect((await tab.loadDataset("a"))?.name).toBe("A (v2)")
+			await expect(tab.loadDataset("c")).rejects.toThrow(/older format/)
+		})
+	})
+
+	it("snapshot.datasets migrates in memory and writes nothing", async () => {
+		const mock = stubFetch(
+			(path) =>
+				path === "/api/datasets"
+					? okJson({ a: { id: "a", name: "A", versions: [v1] } })
+					: okEmpty(),
+			{ datasets: 1 }
+		)
+		const all = await createHttpStorageAdapter().snapshot.datasets()
+		expect(all.a?.name).toBe("A (v2)")
+		expect(calls(mock)).toEqual(["GET /api/datasets", "GET /api/content-versions"])
 	})
 })
 
@@ -835,6 +1202,40 @@ describe("the example sandbox in server mode", () => {
 		expect(await adapter.loadDataset("ds-seed")).toEqual(seedDs)
 		expect(await adapter.loadDatasetVersion("ds-seed", "dv-seed")).toEqual([{ a: "1" }])
 		expect(calls(mock)).toEqual([])
+	})
+
+	it("a snapshot that finds an example on the server adopts nothing a save would act on", async () => {
+		installSandbox()
+		const mock = server({})
+		const adapter = createHttpStorageAdapter()
+		await boot(adapter)
+		const list = await adapter.loadVisuals()
+		// Another tab has since kept the example as its own, and edited it.
+		const theirs = { ...seedVisual, name: "Edited elsewhere" }
+		server({ visuals: [theirs], folders: [seedFolder], themes: [seedTheme] })
+		expect((await adapter.snapshot.visuals()).find((v) => v.id === "seed-1")?.name).toBe(
+			"Edited elsewhere"
+		)
+		await adapter.snapshot.folders()
+		await adapter.snapshot.themes()
+		// This session's copy of the example is still its own sandbox copy:
+		// a save never sends it over theirs.
+		const sent = server({ visuals: [theirs], folders: [seedFolder], themes: [seedTheme] })
+		await adapter.saveVisuals(list)
+		expect(calls(sent).filter((c) => !c.startsWith("GET"))).toEqual([])
+		void mock
+	})
+
+	it("a snapshot of folders does not stand in for the read a save needs first", async () => {
+		installSandbox()
+		const mock = server({ folders: [seedFolder] })
+		const adapter = createHttpStorageAdapter()
+		await adapter.snapshot.folders()
+		mock.mockClear()
+		await adapter.saveFolders([])
+		// The save first reads what the server holds (the boot read), which
+		// the snapshot did not count as.
+		expect(calls(mock)).toContain("GET /api/folders")
 	})
 
 	it("never writes an edited or deleted example to the server", async () => {
@@ -1343,14 +1744,18 @@ describe("conditional data set saves", () => {
 		const loaded = await adapter.loadDataset("ds-1")
 
 		mock.mockClear()
-		await adapter.saveDatasets({ "ds-1": { ...loaded, versions: [v1, v2] } } as never)
-		// The body lands only over the body that was read; the meta only
-		// while the body just written is still the stored one.
+		const first = { ...loaded, versions: [v1, v2] }
+		await adapter.saveDatasets({ "ds-1": first } as never, { "ds-1": loaded } as never)
+		// The body lands only over the body that was read; the new version's
+		// rows and the meta only while the body just written is still the
+		// stored one.
 		expect(ifMatch(mock, "PUT /api/datasets/ds-1")).toBe('"t1"')
+		expect(ifMatch(mock, "PUT /api/datasets/ds-1/versions/dv-2")).toBe('"t2"')
 		expect(ifMatch(mock, "PUT /api/datasets/ds-1/meta")).toBe('"t2"')
 
 		mock.mockClear()
-		await adapter.saveDatasets({ "ds-1": { ...loaded, versions: [v1, v2], name: "Two" } } as never)
+		const second = { ...first, name: "Two" }
+		await adapter.saveDatasets({ "ds-1": second } as never, { "ds-1": first } as never)
 		expect(ifMatch(mock, "PUT /api/datasets/ds-1")).toBe('"t2"')
 		expect(ifMatch(mock, "PUT /api/datasets/ds-1/meta")).toBe('"t3"')
 	})
@@ -1362,9 +1767,64 @@ describe("conditional data set saves", () => {
 		})
 		const adapter = createHttpStorageAdapter()
 		const loaded = await adapter.loadDataset("ds-1")
-		await adapter.saveDatasets({ "ds-1": { ...loaded, versions: [v1, v2] } } as never)
+		await adapter.saveDatasets(
+			{ "ds-1": { ...loaded, versions: [v1, v2] } } as never,
+			{ "ds-1": loaded } as never
+		)
 		expect(ifMatch(mock, "PUT /api/datasets/ds-1")).toBe('"t1"')
 		expect(ifMatch(mock, "PUT /api/datasets/ds-1/meta")).toBe('"t2"')
+	})
+
+	it("names the body it was made from, not the last body read", async () => {
+		// The session holds the copy read at t1. A second whole-body read
+		// that never reaches the session's memory (the fallback for a version
+		// with no rows of its own, a publish) sees t2. A change to the copy
+		// the session holds was made from t1, and must say so: under t2 it
+		// would land over the other person's body.
+		const held = { body: ds([v1]) as unknown, tag: '"t1"' }
+		const mock = stubFetch((path, init) => {
+			if (path !== "/api/datasets/ds-1") return okEmpty()
+			if (init?.method === "PUT") return withEtag(null, '"t3"', 204)
+			return withEtag(held.body, held.tag)
+		})
+		const adapter = createHttpStorageAdapter()
+		const inMemory = await adapter.loadDataset("ds-1")
+		held.body = ds([v1, v2])
+		held.tag = '"t2"'
+		await adapter.loadDataset("ds-1")
+		mock.mockClear()
+		await adapter.saveDatasets(
+			{ "ds-1": { ...inMemory, name: "Renamed" } } as never,
+			{ "ds-1": inMemory } as never
+		)
+		expect(ifMatch(mock, "PUT /api/datasets/ds-1")).toBe('"t1"')
+	})
+
+	it("retries a save whose body landed under that body's tag", async () => {
+		let failMeta = true
+		const mock = stubFetch((path, init) => {
+			if (path === "/api/datasets/ds-1/meta") {
+				if (!failMeta) return okEmpty()
+				failMeta = false
+				return failed()
+			}
+			if (path !== "/api/datasets/ds-1") return okEmpty()
+			return init?.method === "PUT" ? withEtag(null, '"t2"', 204) : withEtag(ds([v1]), '"t1"')
+		})
+		const adapter = createHttpStorageAdapter()
+		const loaded = await adapter.loadDataset("ds-1")
+		const edited = { ...loaded, versions: [v1, v2] }
+		await expect(
+			adapter.saveDatasets({ "ds-1": edited } as never, { "ds-1": loaded } as never)
+		).rejects.toThrow()
+		expect(adapter.isDatasetSaved?.(edited as never)).toBe(false)
+		// The stored body is now this copy's. The retry, and a change made
+		// from this copy, name it — the tag read at the start would be refused.
+		mock.mockClear()
+		const again = { ...edited, name: "Two" }
+		await adapter.saveDatasets({ "ds-1": again } as never, { "ds-1": edited } as never)
+		expect(ifMatch(mock, "PUT /api/datasets/ds-1")).toBe('"t2"')
+		expect(adapter.isDatasetSaved?.(again as never)).toBe(true)
 	})
 
 	it("saves a data set it has no tag for without a condition", async () => {
@@ -1403,6 +1863,249 @@ describe("conditional data set saves", () => {
 		const adapter = createHttpStorageAdapter()
 		await adapter.loadDatasetIndex()
 		expect(ifMatch(mock, "PUT /api/datasets/ds-1/meta")).toBe('"t7"')
+	})
+
+	describe("what a save remembers of a data set's earlier copies", () => {
+		/** A full collection, between macrotasks: a WeakRef holds its target
+		 *  until the job that last read it ends. */
+		const collectGarbage = async (): Promise<void> => {
+			setFlagsFromString("--expose-gc")
+			const gc = runInNewContext("gc") as () => void
+			for (let i = 0; i < 3; i++) {
+				await new Promise((resolve) => setTimeout(resolve, 0))
+				gc()
+			}
+		}
+		let real: RealDatasetServer
+		beforeEach(async () => {
+			real = await startRealDatasetServer()
+		})
+		afterEach(async () => {
+			await real.close()
+		})
+
+		it("lets every earlier copy go once a later one is stored, however many edits", async () => {
+			const adapter = createHttpStorageAdapter()
+			const ver = (id: string) => ({ id, filename: `${id}.csv`, createdAt: 0, rows: [{ a: id }] })
+			let copy = { id: "ds-mem", name: "Mem", fields: [], versions: [ver("v0")] } as never as Dataset
+			await adapter.saveDatasets({ "ds-mem": copy })
+			const earlier: WeakRef<Dataset>[] = []
+			for (let i = 1; i <= 8; i++) {
+				// What the editor does before each change: ask whether its
+				// copy is current (a 304), then change it and save.
+				expect(await adapter.refreshDataset?.(copy)).toBe(copy)
+				const next = { ...copy, versions: [...copy.versions, ver(`v${i}`)] }
+				await adapter.saveDatasets({ "ds-mem": next }, { "ds-mem": copy })
+				earlier.push(new WeakRef(copy))
+				copy = next
+			}
+			expect(adapter.isDatasetSaved?.(copy)).toBe(true)
+			expect(real.listedVersionIds("ds-mem")).toHaveLength(9)
+			await collectGarbage()
+			// Nothing behind the stored copy is consulted again, so nothing
+			// behind it is kept: not a chain of copies, each with its text.
+			expect(earlier.map((ref) => ref.deref() !== undefined)).toEqual(earlier.map(() => false))
+			// And the copy in hand still saves as a change from itself.
+			const last = { ...copy, name: "Mem 2" }
+			await adapter.saveDatasets({ "ds-mem": last }, { "ds-mem": copy })
+			expect((await real.body("ds-mem"))?.name).toBe("Mem 2")
+		})
+
+		const ver = (id: string) => ({ id, filename: `${id}.csv`, createdAt: 0, rows: [{ a: id }] })
+
+		it("while saves keep failing, keeps no copy between the one in hand and the stored body", async () => {
+			const adapter = createHttpStorageAdapter()
+			const stored = { id: "ds-off", name: "Off", fields: [], versions: [ver("v0")] } as never as Dataset
+			await adapter.saveDatasets({ "ds-off": stored })
+			let offline = true
+			real.hooks.before = (method) => {
+				if (offline && method !== "GET") throw new TypeError("Failed to fetch")
+			}
+			const earlier: WeakRef<Dataset>[] = []
+			let copy = stored
+			for (let i = 1; i <= 8; i++) {
+				const next = { ...copy, versions: [...copy.versions, ver(`v${i}`)] }
+				// Caught by hand: `expect(…).rejects` keeps what it was given.
+				const failure = await adapter
+					.saveDatasets({ "ds-off": next }, { "ds-off": copy })
+					.then(() => null, (error: unknown) => String(error))
+				expect(failure).toMatch(/Failed to fetch/)
+				if (copy !== stored) earlier.push(new WeakRef(copy))
+				copy = next
+			}
+			await collectGarbage()
+			// Each failed copy was replaced by a newer one that holds all it
+			// held: none is needed, with or without its text.
+			expect(earlier.map((ref) => ref.deref() !== undefined)).toEqual(earlier.map(() => false))
+			// The copy in hand still saves as a change from the stored body.
+			offline = false
+			await adapter.saveDatasets({ "ds-off": copy })
+			expect(real.statuses.filter((s) => s.status >= 400)).toEqual([])
+			expect(real.listedVersionIds("ds-off")).toHaveLength(9)
+			expect(adapter.isDatasetSaved?.(copy)).toBe(true)
+		})
+
+		it("a queued save of an older copy still names its body, and a copy equal to the stored one is not taken as stored before it lands", async () => {
+			const adapter = createHttpStorageAdapter()
+			const stored = { id: "ds-queue", name: "Q", fields: [], versions: [ver("v0")] } as never as Dataset
+			await adapter.saveDatasets({ "ds-queue": stored })
+			// The first save's body waits until two later changes are asked.
+			let release: () => void = () => undefined
+			const held = new Promise<void>((resolve) => {
+				release = resolve
+			})
+			let first = true
+			real.hooks.before = async (method, path) => {
+				if (first && method === "PUT" && path === "/api/datasets/ds-queue") {
+					first = false
+					await held
+				}
+			}
+			const added = { ...stored, versions: [...stored.versions, ver("v1")] } as never as Dataset
+			const adding = adapter.saveDatasets({ "ds-queue": added }, { "ds-queue": stored })
+			const renamed = { ...added, name: "Q2" } as never as Dataset
+			const renaming = adapter.saveDatasets({ "ds-queue": renamed }, { "ds-queue": added })
+			// Back to the stored body's text: an undo of both.
+			const undone = { ...stored } as never as Dataset
+			const undoing = adapter.saveDatasets({ "ds-queue": undone }, { "ds-queue": renamed })
+			// Not stored: the saves ahead of it will change what is.
+			expect(adapter.isDatasetSaved?.(undone)).toBe(false)
+			release()
+			await Promise.all([adding, renaming, undoing])
+			expect(real.statuses.filter((s) => s.status >= 400)).toEqual([])
+			const body = await real.body("ds-queue")
+			expect(body?.name).toBe("Q")
+			expect(body?.versions.map((v) => v.id)).toEqual(["v0"])
+			expect(real.listedVersionIds("ds-queue")).toEqual(["v0"])
+			expect(adapter.isDatasetSaved?.(undone)).toBe(true)
+		})
+	})
+
+	describe("deleting data sets", () => {
+		it("names the tag of the body it last read or saved, else the library index's", async () => {
+			const mock = stubFetch((path, init) => {
+				if (path === "/api/dataset-tags")
+					return okJson({ "ds-1": '"i1"', "ds-2": '"i2"', "ds-3": '"i3"' })
+				if (path === "/api/datasets?view=index") return okJson({})
+				if (path === "/api/datasets/ds-1" && !init?.method) return withEtag(ds([v1]), '"t1"')
+				if (path === "/api/datasets/ds-1" && init?.method === "PUT")
+					return withEtag(null, '"t2"', 204)
+				if (path === "/api/datasets/ds-3" && !init?.method)
+					return withEtag({ ...ds([v1]), id: "ds-3" }, '"t3"')
+				return okEmpty()
+			})
+			const adapter = createHttpStorageAdapter()
+			await adapter.loadDatasetIndex()
+			const loaded = await adapter.loadDataset("ds-1")
+			await adapter.saveDatasets(
+				{ "ds-1": { ...loaded, name: "Two" } } as never,
+				{ "ds-1": loaded } as never
+			)
+			await adapter.loadDataset("ds-3")
+
+			expect(await adapter.deleteDatasets(["ds-1", "ds-2", "ds-3"])).toEqual({
+				"ds-1": "deleted",
+				"ds-2": "deleted",
+				"ds-3": "deleted",
+			})
+			// Saved: the tag its save answered, not the read's or the index's.
+			expect(ifMatch(mock, "DELETE /api/datasets/ds-1")).toBe('"t2"')
+			// Never opened: the index's.
+			expect(ifMatch(mock, "DELETE /api/datasets/ds-2")).toBe('"i2"')
+			// Read: the read's.
+			expect(ifMatch(mock, "DELETE /api/datasets/ds-3")).toBe('"t3"')
+		})
+
+		it("on a server from before the tags path: one cheap 404, no corpus read, and deletes of unopened data sets refused", async () => {
+			// The previous server answers an unknown path 404, and answers any
+			// view of `/api/datasets` it does not know with every body.
+			const mock = stubFetch((path, init) => {
+				if (path === "/api/dataset-tags") return { ok: false, status: 404 } as unknown as Response
+				if (path === "/api/datasets?view=index") return okJson({ "ds-2": null })
+				if (path === "/api/datasets/ds-2" && !init?.method) return withEtag(ds([v1]), '"t2"')
+				if (path.startsWith("/api/datasets?") || path === "/api/datasets") {
+					throw new Error(`the whole corpus was read: ${path}`)
+				}
+				if (init?.method === "DELETE") return { ok: false, status: 428 } as unknown as Response
+				return okEmpty()
+			})
+			const adapter = createHttpStorageAdapter()
+			expect(Object.keys(await adapter.loadDatasetIndex())).toEqual(["ds-2"])
+			expect(calls(mock).filter((c) => c.startsWith("GET /api/dataset"))).toEqual([
+				"GET /api/dataset-tags",
+				"GET /api/datasets?view=index",
+				"GET /api/datasets/ds-2",
+			])
+			// Never opened, and no tag from the index: the delete names none,
+			// and the server keeps it. A reload against a current server fixes it.
+			expect(await adapter.deleteDatasets(["ds-9"])).toEqual({ "ds-9": "untagged" })
+			expect(ifMatch(mock, "DELETE /api/datasets/ds-9")).toBeUndefined()
+		})
+
+		it("when the tags could not be read, a refused delete is one this page could not check, not one that changed", async () => {
+			let tagsDown = true
+			stubFetch((path, init) => {
+				if (path === "/api/dataset-tags") return tagsDown ? failed() : okJson({ "ds-9": '"i9"' })
+				if (path === "/api/datasets?view=index") return okJson({})
+				if (init?.method === "DELETE") {
+					const named = (init.headers as Record<string, string> | undefined)?.["if-match"]
+					return named === '"i9"' ? okEmpty() : ({ ok: false, status: 428 } as unknown as Response)
+				}
+				return okEmpty()
+			})
+			const adapter = createHttpStorageAdapter()
+			await adapter.loadDatasetIndex()
+			expect(await adapter.deleteDatasets(["ds-9"])).toEqual({ "ds-9": "untagged" })
+			// Once a read of the tags lands, the delete names the tag.
+			tagsDown = false
+			const again = createHttpStorageAdapter()
+			await again.loadDatasetIndex()
+			expect(await again.deleteDatasets(["ds-9"])).toEqual({ "ds-9": "deleted" })
+		})
+
+		it("sends no tag for a data set it knows none for, and the refusal comes back as changed", async () => {
+			const mock = stubFetch((_path, init) =>
+				init?.method === "DELETE"
+					? ({ ok: false, status: 428 } as unknown as Response)
+					: okEmpty()
+			)
+			const adapter = createHttpStorageAdapter()
+			expect(await adapter.deleteDatasets(["ds-9"])).toEqual({ "ds-9": "changed" })
+			expect(calls(mock)).toEqual(["DELETE /api/datasets/ds-9"])
+			expect(ifMatch(mock, "DELETE /api/datasets/ds-9")).toBeUndefined()
+		})
+
+		it("answers each data set's outcome, one request each, and never rejects", async () => {
+			const status: Record<string, number> = { a: 204, b: 423, c: 412, d: 500, e: 424 }
+			const mock = stubFetch((path, init) => {
+				const code = status[path.split("/").at(-1) ?? ""] ?? 204
+				return init?.method === "DELETE"
+					? ({
+							ok: code < 300,
+							status: code,
+							json: async () => ({ error: "in use" }),
+						} as unknown as Response)
+					: okEmpty()
+			})
+			const quiet = vi.spyOn(console, "error").mockImplementation(() => undefined)
+			const outcomes = await createHttpStorageAdapter().deleteDatasets(["a", "b", "c", "d", "e"])
+			quiet.mockRestore()
+			// 424: the server cannot list the data set's versions to check.
+			expect(outcomes).toEqual({
+				a: "deleted",
+				b: "in-use",
+				c: "changed",
+				d: "failed",
+				e: "unchecked",
+			})
+			expect(calls(mock).sort()).toEqual([
+				"DELETE /api/datasets/a",
+				"DELETE /api/datasets/b",
+				"DELETE /api/datasets/c",
+				"DELETE /api/datasets/d",
+				"DELETE /api/datasets/e",
+			])
+		})
 	})
 
 	describe("refreshDataset", () => {
@@ -1448,21 +2151,48 @@ describe("conditional data set saves", () => {
 			expect(calls(mock)).toEqual([])
 
 			// A change to it is conditional on the newer body.
-			await adapter.saveDatasets({ "ds-1": { ...(fresh as object), name: "Two" } } as never)
+			await adapter.saveDatasets(
+				{ "ds-1": { ...(fresh as object), name: "Two" } } as never,
+				{ "ds-1": fresh } as never
+			)
 			expect(ifMatch(mock, "PUT /api/datasets/ds-1")).toBe('"t2"')
 		})
 
 		it("keeps a local copy with a change not saved yet", async () => {
 			const held = { body: ds([v1]) as unknown, tag: '"t1"' }
-			const mock = serve(held)
+			let down = false
+			const mock = stubFetch((path, init) => {
+				if (init?.method === "PUT") return down ? failed() : okEmpty()
+				if (path !== "/api/datasets/ds-1") return okEmpty()
+				return withEtag(held.body, held.tag)
+			})
 			const adapter = createHttpStorageAdapter()
 			const loaded = (await adapter.loadDataset("ds-1")) as never as Record<string, unknown>
 			const edited = { ...loaded, name: "Edited here" } as never
+			// Its save fails: the change is in memory only.
+			down = true
+			await expect(
+				adapter.saveDatasets({ "ds-1": edited }, { "ds-1": loaded as never })
+			).rejects.toThrow()
 			held.body = ds([v1, v2])
 			held.tag = '"t2"'
 			mock.mockClear()
 			expect(await adapter.refreshDataset?.(edited)).toBe(edited)
 			expect(calls(mock)).toEqual([])
+		})
+
+		it("reads a copy of unknown origin again, whole", async () => {
+			// A copy that reached memory without the body it came from being
+			// known (nothing in the app makes one now; a whole-corpus read put
+			// into memory used to). A change must not be made on it.
+			const held = { body: ds([v1, v2]) as unknown, tag: '"t2"' }
+			const mock = serve(held)
+			const adapter = createHttpStorageAdapter()
+			const unknown = ds([v1]) as never
+			const fresh = await adapter.refreshDataset?.(unknown)
+			expect(calls(mock)).toContain("GET /api/datasets/ds-1")
+			expect(fresh).toEqual(ds([v1, v2]))
+			expect(adapter.isDatasetSaved?.(fresh as never)).toBe(true)
 		})
 
 		it("keeps the local copy when the read fails, and rejects when forced", async () => {
@@ -1493,5 +2223,168 @@ describe("conditional data set saves", () => {
 			await adapter.saveDatasets({ "ds-1": edited } as never)
 			expect(calls(mock)).toEqual([])
 		})
+	})
+})
+
+describe("snapshot reads never change what a save is compared against", () => {
+	const mine = { id: "mine", name: "Mine", thumbnail: null }
+	const theirs = { id: "theirs", name: "Theirs", thumbnail: null }
+
+	/** A server holding one list per collection, which the test replaces to
+	 *  stand for what someone else did. `sent` is every write it was asked
+	 *  for. */
+	const library = (versions: Record<string, number> = currentVersions()) => {
+		const held: Record<string, unknown> = {
+			"/api/visuals": [mine],
+			"/api/folders": [mine],
+			"/api/themes": [mine],
+			"/api/datasets": {},
+			"/api/embed-instances": { mine },
+		}
+		const sent: string[] = []
+		stubFetch((path, init) => {
+			const method = init?.method ?? "GET"
+			if (method !== "GET") {
+				sent.push(`${method} ${path}`)
+				return okEmpty()
+			}
+			const collection = path.split("?")[0] ?? path
+			return collection in held ? okJson(held[collection]) : okEmpty()
+		}, versions)
+		return { held, sent }
+	}
+
+	it("visuals: a chart someone else created is not deleted by the next save", async () => {
+		const { held, sent } = library()
+		const adapter = createHttpStorageAdapter()
+		const list = await adapter.loadVisuals()
+		held["/api/visuals"] = [mine, theirs]
+		expect((await adapter.snapshot.visuals()).map((v) => v.id)).toEqual([
+			"mine",
+			"theirs",
+		])
+		await adapter.saveVisuals(
+			list.map((v) => ({ ...v, name: "Mine, edited" })) as never
+		)
+		expect(sent).toEqual(["PUT /api/visuals/mine"])
+	})
+
+	it("visuals: a chart someone else edited is not put back to this session's copy", async () => {
+		const { held, sent } = library()
+		const adapter = createHttpStorageAdapter()
+		const list = await adapter.loadVisuals()
+		held["/api/visuals"] = [{ ...mine, name: "Edited elsewhere" }]
+		await adapter.snapshot.visuals()
+		await adapter.saveVisuals(list)
+		expect(sent).toEqual([])
+	})
+
+	it("folders and themes: the same", async () => {
+		const { held, sent } = library()
+		const adapter = createHttpStorageAdapter()
+		const folders = await adapter.loadFolders()
+		const themes = (await adapter.loadThemes()) ?? []
+		held["/api/folders"] = [{ ...mine, name: "Renamed elsewhere" }, theirs]
+		held["/api/themes"] = [{ ...mine, name: "Renamed elsewhere" }, theirs]
+		await adapter.snapshot.folders()
+		await adapter.snapshot.themes()
+		await adapter.saveFolders(folders)
+		await adapter.saveThemes(themes)
+		expect(sent).toEqual([])
+	})
+
+	it("published-link records: one published elsewhere is seen, and neither deleted nor kept", async () => {
+		const { held, sent } = library()
+		const adapter = createHttpStorageAdapter()
+		const records = await adapter.loadEmbedInstances()
+		held["/api/embed-instances"] = { mine, theirs }
+		expect(Object.keys(await adapter.snapshot.embedInstances())).toEqual(["mine", "theirs"])
+		// A save of what this session holds neither deletes theirs (it is not
+		// in this session's baseline) nor writes anything else.
+		await adapter.saveEmbedInstances(records)
+		expect(sent).toEqual([])
+		// Entered into what the session holds, its removal is then sent.
+		await adapter.saveEmbedInstances({ ...records, theirs } as never)
+		await adapter.saveEmbedInstances(records)
+		expect(sent).toEqual(["PUT /api/embed-instances/theirs", "DELETE /api/embed-instances/theirs"])
+	})
+
+	it("visuals: a snapshot leaves alone which previews the server is known to hold", async () => {
+		const png = "data:image/png;base64,iVBORw0KGgo="
+		const newer = "data:image/png;base64,iVBORw0KGgoAAAA="
+		const { held, sent } = library()
+		held["/api/visuals"] = [{ ...mine, thumbnail: png }]
+		const adapter = createHttpStorageAdapter()
+		const list = await adapter.loadVisuals()
+		// A read without previews (what `?thumbnails=0` answers), then one
+		// carrying a newer preview another tab uploaded.
+		held["/api/visuals"] = [mine]
+		await adapter.snapshot.visuals()
+		held["/api/visuals"] = [{ ...mine, thumbnail: newer }]
+		await adapter.snapshot.visuals()
+		// Renaming this session's chart sends the chart, and not this
+		// session's preview: the server holds it as far as this session
+		// knows, and sending it would put it over the newer one.
+		await adapter.saveVisuals(list.map((v) => ({ ...v, name: "Renamed" })) as never)
+		expect(sent).toEqual(["PUT /api/visuals/mine"])
+	})
+
+	it("a collection not stamped, or stamped behind: the snapshot writes no migration and no stamp", async () => {
+		const { held, sent } = library({})
+		const adapter = createHttpStorageAdapter()
+		await adapter.snapshot.visuals()
+		await adapter.snapshot.themes()
+		await adapter.snapshot.embedInstances()
+		await adapter.snapshot.folders()
+		expect(sent).toEqual([])
+
+		// Behind: brought forward in memory only.
+		const spec = CONTENT_MIGRATIONS["embed-instances"]
+		if (!spec) throw new Error("embed-instances has no migrations")
+		CONTENT_MIGRATIONS["embed-instances"] = {
+			currentVersion: spec.currentVersion + 1,
+			migrations: [
+				...spec.migrations,
+				(raw: unknown) =>
+					Object.fromEntries(
+						Object.entries(raw as Record<string, object>).map(([id, r]) => [
+							id,
+							{ ...r, name: "migrated" },
+						])
+					),
+			],
+		}
+		try {
+			library({ "embed-instances": spec.currentVersion })
+			const behind = createHttpStorageAdapter()
+			held["/api/embed-instances"] = { mine }
+			const read = await behind.snapshot.embedInstances()
+			expect((read.mine as unknown as { name: string }).name).toBe("migrated")
+		} finally {
+			CONTENT_MIGRATIONS["embed-instances"] = spec
+		}
+		expect(sent).toEqual([])
+	})
+
+	it("data sets: the whole-corpus read leaves an opened data set's baseline alone", async () => {
+		const ds = { id: "ds-1", name: "One", fields: [], versions: [] }
+		const sent: string[] = []
+		let stored: unknown = ds
+		stubFetch((path, init) => {
+			const method = init?.method ?? "GET"
+			if (method !== "GET") {
+				sent.push(`${method} ${path}`)
+				return okEmpty()
+			}
+			if (path === "/api/datasets/ds-1") return okJson(stored)
+			if (path === "/api/datasets") return okJson({ "ds-1": stored })
+			return okEmpty()
+		})
+		const adapter = createHttpStorageAdapter()
+		const held = await adapter.loadDataset("ds-1")
+		stored = { ...ds, name: "Renamed elsewhere" }
+		await adapter.snapshot.datasets()
+		await adapter.saveDatasets({ "ds-1": held } as never)
+		expect(sent).toEqual([])
 	})
 })
