@@ -3,6 +3,7 @@ import type { ReactElement, ReactNode } from "react"
 
 import { flowNodeNames, resolveFlowEndpoints } from "../../../lib/buildFlowGraph"
 import { comboPointFillResolver } from "../../../lib/comboOverlay"
+import { partMemberResolver, type PartLegendMember } from "../../../lib/partLegend"
 import { resolveGlyph } from "../../../lib/customGlyphs"
 import { effectiveType } from "../../../lib/fieldType"
 import { HEXBIN_COUNT_LABEL } from "../../../lib/hexbinMeasure"
@@ -28,6 +29,7 @@ import { makeHueScale } from "../../../lib/scales"
 import type { FieldType } from "../../../lib/types"
 import { currentFieldLevelOrdersAtom, currentFieldOverridesAtom } from "../../../store/atoms"
 import { drawnModelAtom, legendPipelineAtom, legendPlanV2Atom } from "../../../store/legendPlan"
+import { renderDataLabelsConfigAtom, renderDataLabelsEncodingsAtom } from "../../../store/renderConfigs"
 import { useAestheticScales } from "../../../store/useAestheticScales"
 import { useCurrentDatasetView } from "../../../store/useCurrentDatasetView"
 import type { LegendContext } from "../Legend"
@@ -79,6 +81,8 @@ export const usePlannedLegendNodes = (args: {
 	const levelOrders = useAtomValue(currentFieldLevelOrdersAtom)
 	const overrides = useAtomValue(currentFieldOverridesAtom)
 	const dataset = useCurrentDatasetView()
+	const labelsCfg = useAtomValue(renderDataLabelsConfigAtom)
+	const labelsEnc = useAtomValue(renderDataLabelsEncodingsAtom)
 	if (pipeline !== "new" || !plan || !model || !dataset) return null
 	const { ctx, textFont, entryColumns, orientation } = args
 	const { configs, theme, labels, legendCfg, themeNeutralStroke } = ctx
@@ -119,6 +123,7 @@ export const usePlannedLegendNodes = (args: {
 		scales: lookScales,
 		slotTheme: () => theme.connectionColor,
 		lineColor: theme.connectionColor,
+		labelColor: labelColorOf(),
 		comboPointFill: comboPointFillResolver({
 			rows: dataset.rows,
 			encodings: ctx.encodings,
@@ -127,6 +132,28 @@ export const usePlannedLegendNodes = (args: {
 			connectionColor: theme.connectionColor,
 		}),
 	})
+	// The data labels' color at a row: the labels' own resolver (their Color
+	// through its palette, linked to the chart's Color, per-level picks on
+	// top), as the labels layer draws it.
+	function labelColorOf(): ((row: Record<string, unknown>) => string) | undefined {
+		const field = labelsEnc.hue?.field
+		if (!field) return undefined
+		const member = { family: "dataLabels", part: "dataLabels", kind: "color", slot: "", field, title: "" } as PartLegendMember
+		const at = partMemberResolver(member, {
+			configs,
+			values: dataset ? dataset.rows.map((r) => r[field]) : [],
+			type: dataset ? effectiveType(dataset, field, overrides) : "categorical",
+			dataLabels: {
+				cfg: labelsCfg,
+				chartEncodings: ctx.encodings,
+				chartHueType: scales.hue?.field.type ?? null,
+			},
+		})
+		return (row) => {
+			const c = at(row[field])
+			return typeof c === "string" ? c : labelsCfg.color
+		}
+	}
 	const neutral = { fill: theme.legendSwatchColor ?? DEFAULT_SWATCH_FILL, stroke: themeNeutralStroke }
 	const size = theme.legendSwatchSize ?? 5
 	const glyphOf = (idx: number) => resolveGlyph(idx, configs.shape?.customGlyphs)

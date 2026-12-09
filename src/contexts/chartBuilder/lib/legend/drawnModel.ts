@@ -130,7 +130,7 @@ export type ModelContext = {
 	parts: PartsContext
 	render: ChannelConfigs
 	/** The Data Labels row's encodings (their Color and Size). */
-	labels?: Pick<DataLabelsEncodings, "hue" | "size">
+	labels?: Pick<DataLabelsEncodings, "hue" | "size"> & { value?: Pick<DataLabelsEncodings["value"], "field" | "multiField" | "fields"> }
 }
 
 const FORM: Record<ModelPart, { group: SwatchGroup; form: ElementForm }> = {
@@ -181,7 +181,12 @@ const ELEMENT_ORDER: readonly ModelPart[] = [
 
 /** The parts the chart paints now. Each is a tag the renderers put on what
  *  they paint (`partTags`), so the canvas test can hold this list to them. */
-export const drawnElementParts = (ctx: PartsContext, parts: DrawnParts = drawnParts(ctx)): ModelPart[] => {
+export const drawnElementParts = (
+	ctx: PartsContext,
+	parts: DrawnParts = drawnParts(ctx),
+	/** The Data Labels row draws labels (its Value names a variable). */
+	userLabels = false
+): ModelPart[] => {
 	const { modeDef } = ctx
 	const own = ownParts(modeDef)
 	const out = new Set<ModelPart>()
@@ -210,7 +215,7 @@ export const drawnElementParts = (ctx: PartsContext, parts: DrawnParts = drawnPa
 	}
 	if (parts.rug) out.add("rug")
 	if (modeDef.canvas.flowGeometry !== undefined) out.add("ribbon")
-	if (layoutLabels(modeDef.canvas)) out.add("label")
+	if (layoutLabels(modeDef.canvas) || userLabels) out.add("label")
 	// The overlays a menu row is offered for exactly while they draw.
 	for (const s of colorSections(ctx))
 		if (s.kind === "slot")
@@ -497,8 +502,11 @@ export const buildDrawnModel = ({ parts: ctx, render, labels }: ModelContext): D
 	// --- Data labels -----------------------------------------------------------
 	// A layout names its nodes itself (a treemap's tiles, a sunburst's arcs,
 	// a flow's nodes): those labels are drawn whatever the Data Labels row
-	// holds. Their color is Data Labels → Color's.
-	if (layoutLabels(modeDef.canvas))
+	// holds; on any other chart they draw once its Value names a variable.
+	// Their color is Data Labels → Color's.
+	const value = labels?.value
+	const userLabels = !!value?.field || (value?.multiField === true && (value.fields?.length ?? 0) > 0)
+	if (layoutLabels(modeDef.canvas) || userLabels)
 		set("label", "color", { source: encodingSource(labels?.hue), varyBy: "label:color" })
 
 	// --- The elements --------------------------------------------------------
@@ -515,7 +523,7 @@ export const buildDrawnModel = ({ parts: ctx, render, labels }: ModelContext): D
 		}
 		return r?.source.kind === "variable" ? r.varyBy : null
 	}
-	const elements: DrawnElement[] = drawnElementParts(ctx, drawn).map((part) => {
+	const elements: DrawnElement[] = drawnElementParts(ctx, drawn, userLabels).map((part) => {
 		const properties: DrawnProperty[] = []
 		for (const [key, row] of rows) {
 			const [p, property] = key.split(":") as [ModelPart, Property]

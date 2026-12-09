@@ -138,6 +138,19 @@ export const setSlot = (key: string, field: string | null) => (v: Visual) => {
 export const setConn = (patch: Record<string, unknown>) => (v: Visual) => {
 	cfg(v).connection = { ...(cfg(v).connection ?? {}), ...patch }
 }
+/** Data labels showing `value`, colored by `field`. */
+export const labelsBy = (field: string) => (v: Visual) => {
+	const enc = (v as unknown as { dataLabelsEncodings?: Record<string, unknown> }).dataLabelsEncodings ?? {}
+	;(v as unknown as { dataLabelsEncodings: Record<string, unknown> }).dataLabelsEncodings = {
+		...enc,
+		// Positioned as the bars are (year across, the value up).
+		x: { field: "year" },
+		y: { field: "value" },
+		value: { field: "value" },
+		hue: { field },
+	}
+}
+
 export const both =
 	(...fs: Array<(v: Visual) => void>) =>
 	(v: Visual) => {
@@ -191,6 +204,35 @@ export const CHARTS: Chart[] = [
 	{ id: "bar-stacked", variation: "Vertical stacked bars", base: { x: "year", length: "value", hue: "region" }, A: "grp", B: "sex" },
 	{ id: "bar-horizontal", variation: "Horizontal bars", base: { y: "year", length: "value" }, A: "grp", B: "sex" },
 	{
+		id: "bar-labels",
+		variation: "Vertical grouped bars",
+		base: { x: "year", length: "value", hue: "region" },
+		A: "grp",
+		B: "sex",
+		// Only its label cases: the bars' own are the grouped bars'.
+		skip: [
+			"none",
+			"color=A",
+			"shape=A",
+			"pattern=A",
+			"outlineColor=A",
+			"opacity=A",
+			"saturation=A",
+			"size=number",
+			"color=A+shape=A",
+			"color=A+shape=B",
+			"color=A+pattern=A",
+			"color=A+opacity=A",
+			"color=number",
+		],
+		extra: [
+			// Labels showing the value, colored by a variable of their own; then
+			// by the bars' own Color variable.
+			{ id: "labels by A", post: labelsBy("grp") },
+			{ id: "labels by Color", post: labelsBy("region") },
+		],
+	},
+	{
 		id: "line",
 		variation: "Line chart",
 		base: { x: "year", y: "value", connection: "grp" },
@@ -215,6 +257,22 @@ export const CHARTS: Chart[] = [
 		extra: AREA_PARTS("grp", "sex"),
 	},
 	{ id: "scatter", variation: "Scatter", base: { x: "value", y: "value2" }, A: "grp", B: "sex" },
+	{
+		id: "scatter-regression",
+		variation: "Scatter",
+		base: { x: "value", y: "value2" },
+		// A regression line and its band per Color level.
+		settings: { channelConfigs: { x: { regression: { enabled: true, perGroup: true, groupField: "grp", showCi: true } } } },
+		A: "grp",
+		B: "sex",
+		extra: [
+			{
+				id: "color=A+regression by A",
+				enc: { hue: "grp" },
+				post: both(setSlot("regressionStroke", "grp"), setSlot("regressionCiFill", "grp")),
+			},
+		],
+	},
 	{ id: "bubble", variation: "Bubble", base: { x: "value", y: "value2", area: "value" }, A: "grp", B: "sex" },
 	{ id: "dumbbell", variation: "Dumbbell", base: { y: "grp", x: "value", hue: "sex" }, A: "sex", B: "region" },
 	{

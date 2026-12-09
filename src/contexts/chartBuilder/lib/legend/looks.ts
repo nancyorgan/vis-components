@@ -58,6 +58,9 @@ export type LookContext = {
 	 *  (`comboPointFillResolver`: the Point fill slot, else its line's color
 	 *  chain). Absent on other charts. */
 	comboPointFill?: (row: Row) => string
+	/** The data labels' text color, as the labels draw it (their Color
+	 *  through its palette, its per-level picks on top). */
+	labelColor?: (row: Row) => string
 }
 
 export type Looks = {
@@ -126,6 +129,7 @@ export const makeLooks = (ctx: LookContext): Looks => {
 		// A part with no color of its own here: the marks' own fill (Color's).
 		if (!p) return hueFill(row)
 		if (p.varyBy === "hue") return hueFill(row)
+		if (part === "label") return ctx.labelColor?.(row) ?? hueFill(row)
 		if (p.varyBy === "outlineHue") return outline(row).stroke
 		const follow = p.source.kind === "follows" ? p.source.part : null
 		if (p.target === "line") {
