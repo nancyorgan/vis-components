@@ -2,6 +2,7 @@ import { useAtomValue } from "jotai"
 import type { ReactElement, ReactNode } from "react"
 
 import { flowNodeNames, resolveFlowEndpoints } from "../../../lib/buildFlowGraph"
+import { comboPointFillResolver } from "../../../lib/comboOverlay"
 import { resolveGlyph } from "../../../lib/customGlyphs"
 import { effectiveType } from "../../../lib/fieldType"
 import { HEXBIN_COUNT_LABEL } from "../../../lib/hexbinMeasure"
@@ -118,6 +119,13 @@ export const usePlannedLegendNodes = (args: {
 		scales: lookScales,
 		slotTheme: () => theme.connectionColor,
 		lineColor: theme.connectionColor,
+		comboPointFill: comboPointFillResolver({
+			rows: dataset.rows,
+			encodings: ctx.encodings,
+			channelConfigs: configs,
+			aestheticScales: lookScales,
+			connectionColor: theme.connectionColor,
+		}),
 	})
 	const neutral = { fill: theme.legendSwatchColor ?? DEFAULT_SWATCH_FILL, stroke: themeNeutralStroke }
 	const size = theme.legendSwatchSize ?? 5
@@ -199,7 +207,6 @@ export const usePlannedLegendNodes = (args: {
 					legend,
 					level,
 					row: levelRow(legend.variable, level.value, scales),
-					sample: dataset.rows[0] ?? {},
 					model,
 					looks,
 					neutral,
@@ -253,6 +260,7 @@ export const usePlannedLegendNodes = (args: {
 				data-legend-section-key={legend.entries[0]?.key ?? legend.titleKey}
 				data-legend-entries={legend.entries.map((e) => e.key).join(" ")}
 				data-legend-continuous={isContinuous(type) ? "" : undefined}
+				data-legend-targets={legend.entries.flatMap((e) => e.targets.map((t) => `${t.part}.${t.property}`)).join(" ")}
 			>
 				{title !== "" && (
 					<div

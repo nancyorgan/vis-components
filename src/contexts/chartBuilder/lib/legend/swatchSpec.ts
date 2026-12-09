@@ -27,7 +27,8 @@
  *  - a glyph + its stem: the stem runs down from the glyph;
  *  - a flow's node + its ribbon: the node a narrow bar, the ribbon a
  *    translucent band flowing out of it;
- *  - a rug's tick, the labels' "Aa": beside the mark.
+ *  - a rug's tick, the labels' "Aa": beside the mark where the mark varies
+ *    here too; alone, centered, where it doesn't (Nancy, 2026-12-09).
  *
  *  Pure. */
 
@@ -123,9 +124,6 @@ export type ComposeArgs = {
 	level: Level
 	/** The level's stand-in row (`levelRow`). */
 	row: Row
-	/** A row the chart draws (its first): what a shading legend shades
-	 *  where the color shows a variable this legend doesn't. */
-	sample: Row
 	model: DrawnModel
 	looks: Looks
 	/** The neutral paints (rule 7's third row). */
@@ -153,7 +151,7 @@ export const swatchParts = (legend: PlannedLegend, model: DrawnModel): ModelPart
 }
 
 export const composeSwatch = (args: ComposeArgs): LegendSwatchSpec => {
-	const { legend, row, sample, model, looks, neutral, size, glyphOf, patternId } = args
+	const { legend, row, model, looks, neutral, size, glyphOf, patternId } = args
 	const shown = new Set(legend.entries.flatMap((e) => e.targets.map((t) => `${t.part}:${t.property}`)))
 	const propOf = (part: ModelPart, property: Property) =>
 		model.elements.find((e) => e.part === part)?.properties.find((p) => p.property === property)
@@ -165,14 +163,14 @@ export const composeSwatch = (args: ComposeArgs): LegendSwatchSpec => {
 		const p = propOf(part, property)
 		return !p || p.resolved.kind === "constant" ? {} : null
 	}
-	// A Saturation or Brightness legend shades a color the chart paints —
-	// a gray neutral has no hue to shade.
-	const shadedHere = (part: ModelPart) => shown.has(`${part}:saturation`) || shown.has(`${part}:brightness`)
+	// A Saturation or Brightness legend whose color shows another legend's
+	// variable shades the neutral (Nancy, 2026-12-09): Saturation then shows
+	// nothing on gray — Brightness is the one that reads there.
 	const colorOf = (part: ModelPart): string =>
 		looks.color(
 			part,
 			{
-				color: rowFor(part, "color") ?? (shadedHere(part) ? sample : null),
+				color: rowFor(part, "color"),
 				saturation: rowFor(part, "saturation"),
 				brightness: rowFor(part, "brightness"),
 			},
@@ -185,7 +183,7 @@ export const composeSwatch = (args: ComposeArgs): LegendSwatchSpec => {
 		// The ink pairs with the fill's color before it is shaded.
 		const inkKey = looks.color(
 			part,
-			{ color: rowFor(part, "color") ?? (shadedHere(part) ? sample : null), saturation: null, brightness: null },
+			{ color: rowFor(part, "color"), saturation: null, brightness: null },
 			neutral.fill
 		)
 		const def = looks.pattern(part, r, bg, inkKey)
@@ -294,6 +292,8 @@ export type SwatchGeometry = {
 	glyphAt: { x: number; y: number }
 	/** A "middle" line's y; a "top" line's is `body.y`. */
 	midY: number
+	/** A tick or "Aa" with no mark: drawn centered. */
+	alone?: boolean
 }
 
 /** The swatch's box and where each layer sits in it. */
@@ -316,6 +316,9 @@ export const swatchGeometry = (spec: LegendSwatchSpec): SwatchGeometry => {
 	const stroke = (l: SwatchLayer | undefined) =>
 		l && (l.kind === "patch" || l.kind === "glyph") && l.stroke ? l.stroke.width : 0
 	const glyphR = glyph ? glyph.r + stroke(glyph) / 2 + 1 : 0
+	// A rug's tick or the labels' "Aa" with no mark beside it: alone,
+	// centered in a box of its own.
+	const alone = (tick || text) && !patch && !glyph && lines.length === 0
 	const bodyW = Math.round(BODY_W * s)
 	const bodyH = Math.round(BODY_H * s)
 	const markW = Math.ceil(
@@ -342,6 +345,10 @@ export const swatchGeometry = (spec: LegendSwatchSpec): SwatchGeometry => {
 	// above it.
 	const bodyY = topLine ? markH - bodyH - stroke(patch) / 2 - 1 : cy - bodyH / 2
 	const glyphY = topLine ? bodyY : stem ? glyphR : cy
+	if (alone) {
+		const w = Math.ceil(text ? TEXT_W : BASE_W * s)
+		return { w, h: markH, markW: 0, body: { x: 0, y: 0, w: 0, h: 0 }, glyphAt: { x: w / 2, y: cy }, midY: cy, alone: true }
+	}
 	return {
 		w: markW + (tick ? TICK_W : 0) + (text ? TEXT_W : 0),
 		h: markH,

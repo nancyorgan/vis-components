@@ -54,6 +54,10 @@ export type LookContext = {
 	slotTheme: (key: ColorSlotKey) => string
 	/** The theme's line color: an untouched line chart's line. */
 	lineColor: string
+	/** A combo's points' fill, as the combo draws it
+	 *  (`comboPointFillResolver`: the Point fill slot, else its line's color
+	 *  chain). Absent on other charts. */
+	comboPointFill?: (row: Row) => string
 }
 
 export type Looks = {
@@ -114,7 +118,10 @@ export const makeLooks = (ctx: LookContext): Looks => {
 		// A point's ring, as the points draw it (`pointStyleResolver`): the
 		// Outline variable's color, a Shape category's own, or a contrast
 		// where it would vanish into the point's fill.
-		if (part === "pointOutline") return pointStyle.colors(row, baseColor("pointFill", row, seen)).stroke
+		// The renderers resolve it against the marks' own fill (Color's).
+		if (part === "pointOutline") return pointStyle.colors(row, hueFill(row)).stroke
+		if (part === "pointFill" && ctx.comboPointFill && propOf(part, "color")?.target === "comboPointFill")
+			return ctx.comboPointFill(row)
 		const p = propOf(part, "color")
 		// A part with no color of its own here: the marks' own fill (Color's).
 		if (!p) return hueFill(row)

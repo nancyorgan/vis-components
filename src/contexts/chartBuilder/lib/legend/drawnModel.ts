@@ -349,6 +349,9 @@ export const buildDrawnModel = ({ parts: ctx, render, labels }: ModelContext): D
 	if (modeDef.canvas.flowGeometry !== undefined) {
 		set("ribbon", "color", { source: follow("markFill"), varyBy: null })
 		set("ribbon", "pattern", { source: follow("markFill", "pattern"), varyBy: null })
+		// …shaded as their node is (they reuse its fill).
+		set("ribbon", "saturation", { source: follow("markFill", "saturation"), varyBy: null })
+		set("ribbon", "brightness", { source: follow("markFill", "brightness"), varyBy: null })
 	}
 
 	// --- Opacity -------------------------------------------------------------

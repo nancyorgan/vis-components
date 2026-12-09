@@ -134,9 +134,9 @@ export const LegendSwatch = ({ spec }: { spec: LegendSwatchSpec }) => {
 							<line
 								key={key}
 								data-vc-swatch-part={l.part}
-								x1={g.markW + 4}
+								x1={g.alone ? g.w / 2 : g.markW + 4}
 								y1={2}
-								x2={g.markW + 4}
+								x2={g.alone ? g.w / 2 : g.markW + 4}
 								y2={g.h - 2}
 								stroke={l.stroke}
 								strokeOpacity={l.opacity}
@@ -148,7 +148,7 @@ export const LegendSwatch = ({ spec }: { spec: LegendSwatchSpec }) => {
 							<text
 								key={key}
 								data-vc-swatch-part={l.part}
-								x={g.w - 11}
+								x={g.alone ? g.w / 2 : g.w - 11}
 								y={g.midY}
 								textAnchor="middle"
 								dominantBaseline="central"

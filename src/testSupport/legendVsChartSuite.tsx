@@ -116,7 +116,9 @@ export const legendVsChartSuite = ({ pipeline, ledgerFile }: { pipeline: "old" |
 	type Swatch = { composite: boolean; els: SwatchEl[]; sig: string }
 	/** `continuous`: a number's or a date's legend (its swatches sample the
 	 *  scale at breaks: no painted mark need match one exactly). */
-	type Section = { key: string; title: string; levels: string[]; swatches: Swatch[]; continuous: boolean }
+	/** `targets`: what a rebuilt legend decodes, `part.property` (none for
+	 *  the old legend's sections). */
+	type Section = { key: string; title: string; levels: string[]; swatches: Swatch[]; continuous: boolean; targets: string[] }
 
 	const readSwatch = (row: Element): Swatch => {
 		const svg = row.querySelector(":scope > svg, :scope > * svg")
@@ -167,6 +169,7 @@ export const legendVsChartSuite = ({ pipeline, ledgerFile }: { pipeline: "old" |
 			return {
 				key: sec.getAttribute("data-legend-section-key") ?? "",
 				continuous: sec.hasAttribute("data-legend-continuous"),
+				targets: (sec.getAttribute("data-legend-targets") ?? "").split(" ").filter(Boolean),
 				title: sec.querySelector("[data-legend-title]")?.textContent?.trim() ?? "",
 				levels: labels.map((l) => l.getAttribute("data-legend-label") ?? ""),
 				swatches: labels.map((l) => readSwatch(l.parentElement as Element)),
@@ -251,6 +254,13 @@ export const legendVsChartSuite = ({ pipeline, ledgerFile }: { pipeline: "old" |
 			// A rebuilt swatch names each node's part: compare part by part (a
 			// level may draw fewer parts — a node that sends no ribbon).
 			const tagged = s.swatches.every((w) => w.els.length > 0 && w.els.every((e) => e.part))
+			// Rule 7: a part another legend shades (Saturation, Brightness on
+			// another variable) draws unshaded here — its fill is the color's
+			// identity, which no shaded mark paints exactly.
+			const shadedElsewhere = (part: ModelPart) =>
+				sections.some(
+					(o) => o !== s && (o.targets.includes(`${part}.saturation`) || o.targets.includes(`${part}.brightness`))
+				)
 			if (s.swatches.length >= 2 && !s.continuous && tagged) {
 				const partsHere = new Set(s.swatches.flatMap((w) => w.els.map((e) => e.part)))
 				for (const part of partsHere) {
@@ -260,6 +270,7 @@ export const legendVsChartSuite = ({ pipeline, ledgerFile }: { pipeline: "old" |
 						const vals = els.map((e) => e[paint])
 						if (new Set(vals).size < 2) continue
 						const own = paint === "stroke" ? (els[0]?.strokePart ?? part) : part
+						if (paint === "fill" && shadedElsewhere(own)) continue
 						const pool = colorsOf([own])
 						const missing = vals.filter((v): v is string => !!v && v !== "pattern" && !pool.has(v))
 						if (missing.length > 0)
@@ -292,8 +303,12 @@ export const legendVsChartSuite = ({ pipeline, ledgerFile }: { pipeline: "old" |
 				}
 			}
 
-			// Rule 3: a legend tells its levels apart.
-			if (s.swatches.length >= 2 && new Set(s.swatches.map((w) => w.sig)).size === 1)
+			// Rule 3: a legend tells its levels apart. A Saturation legend whose
+			// color shows another variable shades the gray neutral, which
+			// Saturation can't change (Nancy, 2026-12-09: Brightness is the one
+			// that reads on a neutral).
+			const saturationOnly = s.targets.length > 0 && s.targets.every((t) => t.endsWith(".saturation"))
+			if (s.swatches.length >= 2 && !saturationOnly && new Set(s.swatches.map((w) => w.sig)).size === 1)
 				out.push({ check: "decodes-nothing", subject, message: `all ${s.swatches.length} swatches look the same` })
 		}
 
@@ -309,6 +324,10 @@ export const legendVsChartSuite = ({ pipeline, ledgerFile }: { pipeline: "old" |
 			for (const [part, colors] of chart.parts) {
 				const real = [...colors].filter((c) => c !== "pattern")
 				if (real.length < 2) continue
+				// Shaded by one legend and colored by another: the two decode it
+				// together, never one alone.
+				if (sections.some((o) => o.targets.includes(`${part}.saturation`) || o.targets.includes(`${part}.brightness`)))
+					continue
 				// One color may be a constant the part also paints (a parent
 				// node's wash, a no-data fill): the legend explains the rest.
 				const explains = (set: Set<string | null>) => real.filter((c) => !set.has(c)).length <= (real.length > 2 ? 1 : 0)
