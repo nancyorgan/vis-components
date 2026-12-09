@@ -173,11 +173,14 @@ const pickColor = (button: HTMLElement, hex: string) => {
 let picks = 0
 const nextColor = () => `#${((0x123456 + ++picks * 0x0a1b2c) & 0xffffff).toString(16).padStart(6, "0")}`
 
-/** Changes every number and color row an entry offers, in turn. */
+/** Changes every number and color row an entry offers, in turn. A number
+ *  steps by `bump`, the other way where that would go below 0. */
 const tryRows = (c: HTMLElement, root: HTMLElement, at: (p: string | null) => void, erase: boolean, bump: number) => {
 	for (const row of ["Swatch size", "Outline thickness"]) {
 		const input = numberInput(root, row)
-		if (input) at(check(c, row, () => fireEvent.change(input, { target: { value: String(Number(input.value || 0) + bump) } }), erase))
+		const now = Number(input?.value || 0)
+		const next = now + bump < 0 ? now - bump : now + bump
+		if (input) at(check(c, row, () => fireEvent.change(input, { target: { value: String(next) } }), erase))
 	}
 	for (const row of ["Swatch color", "Outline color"]) {
 		const button = colorButton(root, row)
@@ -207,6 +210,9 @@ const contractBreaks = (encodings: Partial<Encodings>, configs: Record<string, u
 		// every row still showing still does something with that shape.
 		const chips = () => [...root.querySelectorAll<HTMLButtonElement>("button[aria-pressed]")]
 		const labels = chips().map((b) => b.getAttribute("aria-label") ?? "")
+		// Each shape steps the numbers back and forth (up one, down one), so
+		// no input walks into its bounds.
+		let turn = 0
 		for (const label of labels) {
 			const chip = chips().find((b) => b.getAttribute("aria-label") === label)
 			if (!chip || chip.getAttribute("aria-pressed") === "true") continue
@@ -214,7 +220,7 @@ const contractBreaks = (encodings: Partial<Encodings>, configs: Record<string, u
 			const shapeProblems: string[] = []
 			tryRows(c, root, (p) => {
 				if (p) shapeProblems.push(p)
-			}, false, 1)
+			}, false, turn++ % 2 === 0 ? 1 : -1)
 			for (const p of shapeProblems) at(`with ${label}, ${p}`)
 		}
 	}
@@ -272,6 +278,7 @@ const LINE_COLOR = {
 		},
 	},
 }
+const POINTS_OFF = { connection: { ...EMPTY_CHANNEL_CONFIGS.connection, pointSampling: "none" } }
 const THICKNESS = {
 	connection: { ...EMPTY_CHANNEL_CONFIGS.connection, thickness: 2, thicknessField: "cat", thicknessByValue: { A: 1, B: 3, C: 5, D: 8 } },
 }
@@ -282,6 +289,14 @@ const MORE: [string, Partial<Encodings>, Record<string, unknown>][] = [
 	["line: Color + Shape, the line's color varied by their variable", { ...LINE, hue: { field: "cat" }, shape: { field: "cat" } }, LINE_COLOR],
 	["line: the line's thickness varied by a variable", { ...LINE }, THICKNESS],
 	["scatter: Color + Shape + Size on one variable", { ...SCATTER, hue: { field: "cat" }, shape: { field: "cat" }, area: { field: "cat" } }, {}],
+	// An area chart: one legend per variable — the patch, its edge (the
+	// Line), the point on top while points are drawn.
+	["area: Color + Size on one variable", { ...AREA, hue: { field: "cat" }, area: { field: "cat" } }, {}],
+	["area: Color, the Line in its own colors", { ...AREA, hue: { field: "cat" } }, LINE_COLOR],
+	["area: Color, the Line and the points' fill in colors of their own", { ...AREA, hue: { field: "cat" } }, { ...LINE_COLOR, ...POINT_FILL, colorSlots: { ...LINE_COLOR.colorSlots, ...POINT_FILL.colorSlots } }],
+	["area, points off: Color + Shape on one variable", { ...AREA, hue: { field: "cat" }, shape: { field: "cat" } }, POINTS_OFF],
+	["area, points off: Color, the points' fill varied by its variable", { ...AREA, hue: { field: "cat" } }, { ...POINT_FILL, ...POINTS_OFF }],
+	["area, points off: Color + Shape on two variables", { ...AREA, hue: { field: "cat" }, shape: { field: "other" } }, POINTS_OFF],
 ]
 
 describe("legend swatch contract", () => {

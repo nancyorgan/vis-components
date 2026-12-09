@@ -72,6 +72,7 @@ import {
 	renderEntryList,
 	swatchColumnWidth,
 	SwatchCell,
+	type LayerSwatchLook,
 } from "./swatches"
 import type { ReversibleLegendProps } from "./types"
 
@@ -210,6 +211,11 @@ type CombinedGroupLegendProps = ReversibleLegendProps & {
 		/** The points' own fill (a Shape section's glyphs are the points). */
 		point?: { fill: string; opacity: number }
 	}
+	/** A layered chart's legend (`CombinedSection.layer`): each level's edge
+	 *  (the Line) and point, drawn with the patch (`ComposedSwatch`'s layer
+	 *  route) — the edge at its level's thickness where that varies here,
+	 *  else the section's Outline thickness (which starts at the Line's). */
+	layerLookFor?: (value: string) => LayerSwatchLook
 }
 
 // Exported so smoke tests can prop-drive the component without spinning
@@ -253,6 +259,7 @@ export const CombinedGroupLegend = ({
 	thicknessPaint = null,
 	thicknessPoints = false,
 	partLooksFor,
+	layerLookFor,
 }: CombinedGroupLegendProps) => {
 	const hasHue = channels.includes("hue")
 	const hasOutline = channels.includes("outlineHue")
@@ -327,8 +334,9 @@ export const CombinedGroupLegend = ({
 	// DASH_CYCLE by category position; per-category overrides win.
 	// Mirrors `dashFromPatternField` in ScatterPlot.renderConnectionLines.
 	const dashOverrides = configs.pattern?.dashOverrides ?? {}
+	// A layered chart's patch carries its Line as its edge, not across it.
 	const showDash =
-		connectionMapped && hasPat && patCategories !== null && !polygonPatternFill
+		connectionMapped && hasPat && patCategories !== null && !polygonPatternFill && !layerLookFor
 	// Which pattern state the tiles mirror: the polygon's (filled radar) or
 	// the marks' point fill. Polygon picks are opt-in per category
 	// (`defaultToNone`), exactly as the renderer resolves them.
@@ -774,6 +782,25 @@ export const CombinedGroupLegend = ({
 			else {
 				partOutlineStroke = partLooks.outline.stroke
 				outlineWidth = thicknessOutline ?? Math.max(outlineWidth ?? 0, width)
+			}
+		}
+		// A layered chart: the patch, its edge, the point on top.
+		const layerLook = layerLookFor?.(v)
+		if (layerLook) {
+			const ringWidth = foldWidth("outline", v)
+			return {
+				color,
+				opacity,
+				pattern,
+				layer: {
+					edge: layerLook.edge
+						? { ...layerLook.edge, width: lineWidth ?? swatchOutline?.width ?? 0 }
+						: null,
+					point:
+						layerLook.point && ringWidth !== null
+							? { ...layerLook.point, strokeWidth: ringWidth }
+							: layerLook.point,
+				},
 			}
 		}
 		return {

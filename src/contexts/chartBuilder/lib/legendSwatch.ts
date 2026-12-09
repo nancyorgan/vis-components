@@ -14,6 +14,12 @@
  *  for that section, the outline only while the form can carry one (not a
  *  line, not "Aa") and its color only while its thickness is above 0.
  *
+ *  A layered chart's legend (`CombinedSection.layer`: an area chart's, one
+ *  per variable) draws the layer: its rows set the PATCH — its form, size,
+ *  fill where no channel encodes it, and its edge's thickness (the Line,
+ *  whose color is the chart's). The point on top is the chart's: its fill,
+ *  ring, glyph and size are never a legend setting.
+ *
  *  STORAGE: every property lives in a per-key map keyed by the section's
  *  lead key (`sectionSwatchKey`): `swatchShapes`, `swatchSizes`,
  *  `swatchColors`, `swatchOutlineColors`, `swatchOutlineWidths`. `null` in
@@ -354,10 +360,21 @@ export const resolveSectionSwatch = (s: SectionInfo, ctx: SwatchDrawContext): Se
 	// as they are, so they add no control.
 	const through = new Set<string>(sectionThroughKeys(s))
 	const folded = new Set<string>(sectionFoldedKeys(s).filter((k) => !through.has(k)))
-	const drawn = members.filter((m) => !folded.has(m))
+	// A layered chart's legend: its rows set the PATCH — the layer's fill,
+	// bordered by the Line (`partLine`: its edge); the point on top is the
+	// chart's (its fill, ring, glyph and size never a legend setting).
+	const layer = s.kind === "combined" && !!s.layer
+	const drawn: SwatchMember[] =
+		s.kind === "combined" && s.layer
+			? [...s.channels, ...sectionThroughKeys(s), "partLine"]
+			: members.filter((m) => !folded.has(m))
 	const route = routeOf(s)
 	const mark = route === "mark"
-	const controls = legendSwatchControls(drawn, { connection: ctx.connection, areaEdge: ctx.areaEdge, mark })
+	const controls = legendSwatchControls(drawn, {
+		connection: ctx.connection && !layer,
+		areaEdge: ctx.areaEdge,
+		mark,
+	})
 	const has = (m: SwatchMember) => drawn.includes(m)
 	const quant = s.type === "quantitative" || s.type === "temporal"
 	const discrete = route !== "none" && sectionDrawsSwatches(s, cfg)
@@ -372,7 +389,7 @@ export const resolveSectionSwatch = (s: SectionInfo, ctx: SwatchDrawContext): Se
 	// A Pattern on scatter segments: the swatch IS the segment.
 	const segments = route === "composed" && ctx.segments && hasPattern && !ctx.polygonPatternFill
 	// A Pattern in a line chart: the dash line across the glyph.
-	const dashRoute = route === "composed" && ctx.connection && hasPattern && !ctx.polygonPatternFill
+	const dashRoute = route === "composed" && !layer && ctx.connection && hasPattern && !ctx.polygonPatternFill
 	const themeFill = theme.legendSwatchColor ?? DEFAULT_SWATCH_FILL
 	const themeNeutralStroke = resolveLegendNeutralStroke(theme)
 	const auxStrokeDefault = theme.legendSwatchStroke ?? DEFAULT_SWATCH_STROKE

@@ -620,6 +620,49 @@ export type ComposedSwatchProps = {
 	 *  box grows by it so the outline is never cut off. Absent = the
 	 *  swatch's own outline rules. */
 	thicknessOutline?: number | null
+	/** A layered chart's swatch (`CombinedSection.layer`): the patch in the
+	 *  swatch's fill and form, its edge the Line, the point on top. Wins over
+	 *  every other route but the segment. */
+	layer?: LayerSwatchLook | null
+}
+
+/** What a layer swatch draws besides its patch, for one level. */
+export type LayerSwatchLook = {
+	/** The Line along the patch's edge; null = none. */
+	edge: { stroke: string; width: number; dash: string | null; opacity: number } | null
+	/** The point on top, centered; null while the chart draws no points. */
+	point: {
+		glyph: ResolvedGlyph
+		r: number
+		fill: string
+		fillOpacity: number
+		/** The ring; null = none. */
+		stroke: string | null
+		strokeWidth: number
+		strokeOpacity: number
+	} | null
+}
+
+/** A layer swatch's box: the patch (the 18 × 12 rectangle scaled by the
+ *  swatch size, or the picked glyph / line) grown by its edge, and wide and
+ *  tall enough for the point — a sized point or a thick ring included. */
+const layerSwatchSize = (
+	layer: LayerSwatchLook,
+	swatchShape: LegendSwatchShape | undefined,
+	swatchSize: number | null | undefined,
+): { w: number; h: number } => {
+	const r = swatchSize ?? 5
+	const edge = layer.edge && swatchShape !== "line" ? layer.edge.width : 0
+	const patch =
+		swatchShape == null
+			? { w: Math.round(18 * (r / 5) + edge), h: Math.round(12 * (r / 5) + edge) }
+			: (() => {
+					const side = swatchGlyphBox(swatchShape, r, edge)
+					return { w: side, h: side }
+				})()
+	const p = layer.point
+	const pointBox = p ? swatchGlyphBox(p.glyph, p.r, p.stroke ? p.strokeWidth : 0) : 0
+	return { w: Math.max(patch.w, pointBox), h: Math.max(patch.h, pointBox) }
 }
 
 /** The point glyph the line-chart (dash) swatch draws behind its dashed
@@ -649,6 +692,7 @@ export const composedSwatchSize = (
 		const { w, h } = segmentSwatchBox(props.segment.thickness, props.segment.cap)
 		return { w, h }
 	}
+	if (props.layer) return layerSwatchSize(props.layer, swatchShape, swatchSize)
 	if (dash) {
 		// Glyph radius honors the user's swatch-size choice — `shape.size` when
 		// a shape channel is mapped, otherwise the hue swatch-size picker. 4.5
@@ -762,6 +806,8 @@ export const ComposedSwatch = (props: ComposedSwatchProps) => {
 			/>
 		)
 	}
+	// A layered chart: the patch, its edge, the point on top.
+	if (props.layer) return <LayerSwatch {...props} layer={props.layer} />
 	// Line chart context: mirror the rendered visual — dash line passing
 	// behind a (patterned) point. Shape uses the encoded shape index when
 	// available, otherwise defaults to a circle. Pattern fills the shape.
@@ -1052,5 +1098,99 @@ export const ComposedSwatch = (props: ComposedSwatchProps) => {
 					: undefined),
 			}}
 		/>
+	)
+}
+
+/** A layered chart's swatch: the patch — the layer's fill, tiled by its
+ *  pattern, in the swatch's form and size, at the swatch's opacity — its
+ *  edge in the Line's color, dash and thickness, and the point on top in its
+ *  fill, ring, glyph and size, every part centered in one box. */
+const LayerSwatch = (props: ComposedSwatchProps & { layer: LayerSwatchLook }) => {
+	const { color, opacity, pattern, swatchShape, swatchSize, layer } = props
+	const { w, h } = composedSwatchSize(props)
+	const r = swatchSize ?? 5
+	const cx = w / 2
+	const cy = h / 2
+	const patId = pattern ? `legend-layer-${pattern.svgId}` : null
+	const fill = patId ? `url(#${patId})` : color
+	const edge = layer.edge && layer.edge.width > 0 ? layer.edge : null
+	const edgeProps = edge
+		? {
+				stroke: edge.stroke,
+				strokeWidth: edge.width,
+				strokeOpacity: edge.opacity,
+				strokeDasharray: edge.dash ?? undefined,
+			}
+		: {}
+	const point = layer.point
+	return (
+		<svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} aria-hidden="true" className="flex-shrink-0">
+			{pattern && patId && (
+				<defs>
+					<PatternTile
+						id={patId}
+						paletteIdx={pattern.paletteIdx}
+						bgColor={pattern.bg}
+						inkColor={pattern.ink}
+						scale={pattern.scale}
+						rotation={pattern.rotation}
+					/>
+				</defs>
+			)}
+			{/* The patch at the swatch's opacity; its edge — the Line — at
+			 *  its own, over it. */}
+			{swatchShape === "line" ? (
+				<line
+					x1={cx - r}
+					y1={cy}
+					x2={cx + r}
+					y2={cy}
+					stroke={color}
+					strokeOpacity={opacity}
+					strokeWidth={lineSwatchStrokeWidth(r)}
+					strokeLinecap="round"
+					data-layer-patch="true"
+				/>
+			) : (
+				[
+					{ key: "patch", paint: { fill, fillOpacity: opacity } },
+					...(edge ? [{ key: "edge", paint: { fill: "none", ...edgeProps } }] : []),
+				].map(({ key, paint }) =>
+					swatchShape == null ? (
+						<rect
+							key={key}
+							x={cx - Math.round(18 * (r / 5)) / 2}
+							y={cy - Math.round(12 * (r / 5)) / 2}
+							width={Math.round(18 * (r / 5))}
+							height={Math.round(12 * (r / 5))}
+							rx={2}
+							{...paint}
+							{...(key === "patch" ? { "data-layer-patch": "true" } : { "data-layer-edge": "true" })}
+						/>
+					) : (
+						<path
+							key={key}
+							d={symbolPath(swatchShape, r)}
+							transform={`translate(${cx},${cy})`}
+							{...paint}
+							{...(key === "patch" ? { "data-layer-patch": "true" } : { "data-layer-edge": "true" })}
+						/>
+					)
+				)
+			)}
+			{point && (
+				<g transform={`translate(${cx},${cy})`} data-layer-point="true">
+					<GlyphMark
+						glyph={stripNudge(point.glyph)}
+						r={point.r}
+						fill={point.fill}
+						fillOpacity={point.fillOpacity}
+						stroke={point.stroke ?? undefined}
+						strokeWidth={point.stroke ? point.strokeWidth : undefined}
+						strokeOpacity={point.stroke ? point.strokeOpacity : undefined}
+					/>
+				</g>
+			)}
+		</svg>
 	)
 }

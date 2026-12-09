@@ -358,32 +358,40 @@ describe("an area chart's Line", () => {
 		expect(plan(area()).map(describeSection)).toEqual(["combined:region"])
 	})
 
-	it("a line palette of its own: the Line runs across the area's swatch, its points get a section", () => {
+	/** What a layer legend draws besides its patch (`CombinedSection.layer`). */
+	const layerOf = (s: SectionInfo | undefined) => (s?.kind === "combined" ? s.layer : undefined)
+
+	it("a line palette of its own: the Line borders the area's swatch, its points sit on it — one legend", () => {
 		const sections = plan(area({ connection: linePalette }))
-		expect(sections.map(describeSection)).toEqual(["combined:region+line.color", "part:region[pointFill.color]"])
+		expect(sections.map(describeSection)).toEqual(["combined:region"])
+		expect(layerOf(sections[0])).toMatchObject({ points: true, decoded: ["line", "areaPointFill"], muted: [] })
 	})
 
 	it("one level's line recolored counts too", () => {
 		const sections = plan(area({ connection: { lineColors: { North: "#123456" } } as never }, false))
-		expect(sections.map(describeSection)).toEqual(["combined:region+line.color"])
+		expect(sections.map(describeSection)).toEqual(["combined:region"])
+		expect(layerOf(sections[0])).toMatchObject({ points: false, decoded: ["line"] })
 	})
 
-	it("Point fill varied by the same variable: the points' own section", () => {
+	it("Point fill varied by the same variable: the point on the area's swatch", () => {
 		const sections = plan(
 			area({ connection: linePalette, colorSlots: { areaPointFill: slot("region", { palette: ["#aa0000", "#00aa00"] }) } })
 		)
-		expect(sections.map(describeSection)).toEqual(["combined:region+line.color", "part:region[pointFill.color]"])
+		expect(sections.map(describeSection)).toEqual(["combined:region"])
+		expect(layerOf(sections[0])?.decoded).toEqual(["line", "areaPointFill"])
 	})
 
-	it("Legends shown off for the Line: the points keep theirs", () => {
+	it("Legends shown off for the Line: its edge draws the layer's color, the points keep theirs", () => {
 		const sections = plan(area({ connection: linePalette }), { hidden: { partLine: true } })
-		expect(sections.map(describeSection)).toEqual(["combined:region", "part:region[pointFill.color]"])
+		expect(sections.map(describeSection)).toEqual(["combined:region"])
+		expect(layerOf(sections[0])).toMatchObject({ decoded: ["areaPointFill"], muted: ["line"] })
 	})
 
 	it("a Line item kept from a line chart still colors the edges, so the legend reads it", () => {
 		// Its own palette, not Color's: the lines differ from the areas.
 		const sections = plan(area({ colorSlots: { line: slot("region", { palette: OTHER_PALETTE }) } }))
-		expect(sections.map(describeSection)).toEqual(["combined:region+line.color", "part:region[pointFill.color]"])
+		expect(sections.map(describeSection)).toEqual(["combined:region"])
+		expect(layerOf(sections[0])?.decoded).toEqual(["line", "areaPointFill"])
 	})
 
 	it("Area fill, Line, Point fill and Point outline all by one variable: each decoded once", () => {
@@ -398,49 +406,50 @@ describe("an area chart's Line", () => {
 		})
 		c.encodings = { ...c.encodings, outlineHue: { field: "region" } }
 		const sections = plan(c)
-		// The ring is the POINTS' outline: on the point, never around the area.
-		expect(sections.map(describeSection)).toEqual([
-			"combined:region+line.color",
-			"part:region[pointFill.color,pointOutline.color]",
-		])
+		// One legend: the Line its swatch's edge, the ring on the point —
+		// never around the area.
+		expect(sections.map(describeSection)).toEqual(["combined:region"])
 		const color = sections[0]
 		expect(color?.kind === "combined" && color.channels).toEqual(["hue"])
+		expect(layerOf(color)?.decoded).toEqual(["line", "areaPointFill", "areaPointOutline"])
 	})
 
-	it("Size sizes the points, never the areas: it sizes the points' own section", () => {
+	it("Size sizes the points, never the areas: each level's point at its size", () => {
 		const c = area({ colorSlots: { areaPointFill: slot("region", { palette: ["#aa0000", "#00aa00"] }) } })
 		c.encodings = { ...c.encodings, area: { field: "region" } }
 		const sections = plan(c)
-		expect(sections.map(describeSection)).toEqual(["combined:region", "part:region[pointFill.color]"])
+		expect(sections.map(describeSection)).toEqual(["combined:region"])
 		const color = sections[0]
 		expect(color?.kind === "combined" && color.channels).toEqual(["hue"])
-		expect(sections[1]).toMatchObject({ kind: "part", pointSizes: true })
+		expect(layerOf(color)).toMatchObject({ size: true, shape: false, decoded: ["areaPointFill"] })
 	})
 
-	it("Size with no points' section of its own: a Size legend, still not on the areas", () => {
+	it("Size with no points' fill of its own: still the point on the area's swatch, never the area", () => {
 		const c = area()
 		c.encodings = { ...c.encodings, area: { field: "region" } }
-		expect(plan(c).map(describeSection)).toEqual(["combined:region", "single:region"])
+		const sections = plan(c)
+		expect(sections.map(describeSection)).toEqual(["combined:region"])
+		expect(layerOf(sections[0])).toMatchObject({ size: true, decoded: [] })
 	})
 
-	it("Shape shapes the points, never the areas: it shapes the points' own section", () => {
+	it("Shape shapes the points, never the areas: each level's point in its glyph", () => {
 		const c = area({ colorSlots: { areaPointFill: slot("region", { palette: ["#aa0000", "#00aa00"] }) } })
 		c.encodings = { ...c.encodings, shape: { field: "region" }, area: { field: "region" } }
 		const sections = plan(c)
-		expect(sections.map(describeSection)).toEqual(["combined:region", "part:region[pointFill.color]"])
+		expect(sections.map(describeSection)).toEqual(["combined:region"])
 		const color = sections[0]
 		expect(color?.kind === "combined" && color.channels).toEqual(["hue"])
-		expect(sections[1]).toMatchObject({ kind: "part", pointShapes: true, pointSizes: true })
+		expect(layerOf(color)).toMatchObject({ shape: true, size: true, decoded: ["areaPointFill"] })
 	})
 
-	it("Shape and Size with no points' section: one legend of their own, apart from the areas", () => {
+	it("Shape and Size combine off: a legend of their own, apart from the areas", () => {
 		const c = area()
 		c.encodings = { ...c.encodings, shape: { field: "region" }, area: { field: "region" } }
-		const sections = plan(c)
-		expect(sections.map(describeSection)).toEqual(["combined:region", "combined:region"])
-		const [color, points] = sections
+		const sections = plan(c, { combineSameVariable: false })
+		expect(sections.map(describeSection)).toEqual(["combined:region", "single:region", "single:region"])
+		const [color] = sections
 		expect(color?.kind === "combined" && color.channels).toEqual(["hue"])
-		expect(points?.kind === "combined" && [...points.channels].sort()).toEqual(["area", "shape"])
+		expect(layerOf(color)).toBeUndefined()
 	})
 
 	it("the line's thickness by Color's variable: drawn in the areas' swatches", () => {

@@ -4,7 +4,10 @@ import { color as parseColor, rgb as d3Rgb } from "d3-color"
 import { useAtomValue } from "jotai"
 
 import {
+	DEFAULT_RADIUS,
 	DEFAULT_REGRESSION_CONFIG,
+	DEFAULT_SHAPE,
+	DEFAULT_SHAPE_CONFIG,
 	type ChannelConfigs,
 	type ColorSlotKey,
 	type ModulationSlotKey,
@@ -18,6 +21,7 @@ import { intervalEndView } from "../../../lib/intervalEndScales"
 import type { GradientBarStyle } from "../../../lib/labelsConfig"
 import { buildLegendFormatter, defaultLegendFormatter, resolveLegendBreaks } from "../../../lib/legendBreaks"
 import { orderCategories, type CombinedSection, type PartSection, type ThicknessFold } from "../../../lib/legendSections"
+import { resolveLineStyle } from "../../../lib/lineStyle"
 import {
 	markSwatchSize,
 	reshapeMarkSwatch,
@@ -57,7 +61,7 @@ import { useCurrentTheme } from "../../../store/useCurrentTheme"
 import { useIntervalPlan } from "../../../store/useIntervalPlan"
 import { bodyPatternScales } from "../scatter/distributions"
 import { MarkSwatch } from "./MarkSwatch"
-import { EntryHoverWrap, GradientBarRamp, renderEntryList, SwatchCell } from "./swatches"
+import { EntryHoverWrap, GradientBarRamp, renderEntryList, SwatchCell, type LayerSwatchLook } from "./swatches"
 
 /** A color at an opacity, as one paint string (an rgba) — what a CSS border
  *  and an SVG stroke both take, so an outline's opacity survives every
@@ -653,6 +657,87 @@ export const WithPartLooks = ({
 					out.point = { fill: p.color, opacity: p.opacity }
 				}
 				return out
+			})}
+		</>
+	)
+}
+
+/** A layered chart's legend (`CombinedSection.layer`): each level's edge and
+ *  point as the layers draw them — the edge in the Line's color, opacity
+ *  and dash (its thickness the swatch's Outline thickness, which starts at
+ *  the Line's), the point in its fill and ring (the parts' own paint,
+ *  through the same painter the part legends use), in its level's glyph
+ *  (Shape on the variable, else the marks' own shape) and size (Size on the
+ *  variable, else the marks' point size). A part on the variable switched
+ *  off draws its default: the edge in the layer's color, the point in the
+ *  Line's, the ring in the marks' outline color. Handed to `render` for
+ *  `CombinedGroupLegend`. */
+export const WithLayerLooks = ({
+	section,
+	configs,
+	ctx,
+	render,
+}: {
+	section: CombinedSection
+	configs: ChannelConfigs
+	ctx: PartSwatchContext
+	render: (lookFor: (value: string) => LayerSwatchLook) => React.ReactNode
+}) => {
+	const field = section.highlightField ?? section.field
+	const painter = usePartPainter({ configs, field, ctx, areaLine: true })
+	const scales = useAestheticScales()
+	const layer = section.layer
+	if (!layer) return <>{render(() => ({ edge: null, point: null }))}</>
+	const muted = (f: (typeof layer.muted)[number]) => layer.muted.includes(f)
+	const line = resolveLineStyle({
+		channelConfigs: configs,
+		patternField: scales.pattern?.field.name ?? null,
+		patternDomain: scales.pattern?.categories ?? [],
+		hueField: scales.hue?.field.name ?? null,
+		hueType: scales.hue?.field.type,
+		themeInkFallback: scales.themeInkFallback,
+	})
+	const dashPatterns = configs.connection?.dashPatterns ?? {}
+	const dashedByLevel = section.channels.includes("pattern")
+	const lineWidth = partLineWidth("line", configs) ?? 1
+	const hueAt = (v: string): string | null =>
+		scales.hue && scales.hue.field.name === field ? applyHueScale(scales.hue.scale, v, scales.hue.field.type) : null
+	const points = pointStyleResolver(configs, scales)
+	const sizeScale = layer.size ? scales.area : null
+	const pointR = configs.defaultRadius ?? DEFAULT_RADIUS
+	const ringWidth = configs.shape?.outlineWidth ?? DEFAULT_SHAPE_CONFIG.outlineWidth
+	const marksOutline = configs.shape?.outlineColor ?? DEFAULT_SHAPE_CONFIG.outlineColor
+	return (
+		<>
+			{render((v) => {
+				const row = { [field]: v }
+				const linePaint = painter.paintOf("line", row)
+				const edgeColor = muted("line") ? (hueAt(v) ?? linePaint.color) : linePaint.color
+				const edge = {
+					stroke: edgeColor,
+					width: lineWidth,
+					dash: line.dashFor({ patternValue: dashedByLevel ? v : null, override: dashPatterns[v] }).dashArray,
+					opacity: linePaint.opacity,
+				}
+				if (!layer.points) return { edge, point: null }
+				const fillPaint = painter.paintOf("areaPointFill", row)
+				const ringPaint = painter.paintOf("areaPointOutline", row)
+				const r = sizeScale ? applyAreaScale(sizeScale.scale, v, sizeScale.field.type) : null
+				return {
+					edge,
+					point: {
+						glyph: resolveGlyph(
+							layer.shape ? points.shapeIndex(row) : (configs.defaultShape ?? DEFAULT_SHAPE),
+							configs.shape?.customGlyphs
+						),
+						r: r !== null && Number.isFinite(r) ? r : pointR,
+						fill: muted("areaPointFill") ? edgeColor : fillPaint.color,
+						fillOpacity: fillPaint.opacity,
+						stroke: ringWidth > 0 ? (muted("areaPointOutline") ? marksOutline : ringPaint.color) : null,
+						strokeWidth: ringWidth,
+						strokeOpacity: ringPaint.opacity,
+					},
+				}
 			})}
 		</>
 	)

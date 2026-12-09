@@ -1,10 +1,12 @@
 import { max } from "d3-array"
 import type { CSSProperties } from "react"
-import type {
-	ChannelConfigs,
-	ColorSlotKey,
-	DataLabelsConfig,
-	HueConfig,
+import {
+	DEFAULT_RADIUS,
+	DEFAULT_SHAPE_CONFIG,
+	type ChannelConfigs,
+	type ColorSlotKey,
+	type DataLabelsConfig,
+	type HueConfig,
 } from "./channelConfig"
 import { densityCurveGroupField, densityCurveOn } from "./colorSlots"
 import { flowNodeNames, resolveFlowEndpoints } from "./buildFlowGraph"
@@ -327,7 +329,50 @@ export type CombinedSection = {
 	parts?: PartLegendMember[]
 	/** Mark legends that folded into this section (see `SingleSection`). */
 	folded?: LegendChannel[]
+	/** A layered chart's legend on this variable (an area chart's, legends
+	 *  combining): each swatch draws the layer as the chart does — the patch
+	 *  in the layer's fill, its edge (the Line) and, while points are drawn,
+	 *  the point on top (`LayerLegend`). */
+	layer?: LayerLegend
 }
+/** What a layered chart's legend on a variable draws besides the patch
+ *  (`CombinedSection.layer`), and the legends it holds. */
+export type LayerLegend = {
+	/** Points are drawn: each swatch carries one. */
+	points: boolean
+	/** Shape on this variable gives each level's point its glyph. */
+	shape: boolean
+	/** Size on this variable gives each level's point its size. */
+	size: boolean
+	/** The parts varying by this variable that show here (their toggles on):
+	 *  the Line (the edge), the Point fill, the Point outline (the ring). */
+	decoded: LayerPartFamily[]
+	/** Those parts on this variable whose legend is switched off: each draws
+	 *  its default instead (the edge in the layer's color, the point in the
+	 *  line's color, the ring in the marks' outline color). */
+	muted: LayerPartFamily[]
+}
+/** The parts a layer's swatch draws besides its patch. */
+export type LayerPartFamily = "line" | "areaPointFill" | "areaPointOutline"
+export const LAYER_PART_FAMILIES: readonly LayerPartFamily[] = ["line", "areaPointFill", "areaPointOutline"]
+const LAYER_PART_KEYS: Record<LayerPartFamily, LegendChannel> = {
+	line: "partLine",
+	areaPointFill: "partPointFill",
+	areaPointOutline: "partPointOutline",
+}
+
+/** The legends a layer section holds besides its channels, in the order
+ *  they're named: the Line, Shape, Size, the Point fill, the Point outline. */
+export const layerLegendKeys = (layer: LayerLegend | undefined): LegendChannel[] =>
+	layer
+		? [
+				...(layer.decoded.includes("line") ? [LAYER_PART_KEYS.line] : []),
+				...(layer.shape ? (["shape"] as const) : []),
+				...(layer.size ? (["area"] as const) : []),
+				...(layer.decoded.includes("areaPointFill") ? [LAYER_PART_KEYS.areaPointFill] : []),
+				...(layer.decoded.includes("areaPointOutline") ? [LAYER_PART_KEYS.areaPointOutline] : []),
+			]
+		: []
 /** A color slot (e.g. the rug) mapped to a field. Slots live outside the
  * encodings map, so they're built separately and rendered as a categorical
  * color legend using the slot's own palette. */
@@ -490,7 +535,7 @@ export const sectionThroughKeys = (s: SectionInfo): MarkSwatchChannel[] => {
 export const sectionLegendKeys = (s: SectionInfo): LegendChannel[] => {
 	const own: LegendChannel[] =
 		s.kind === "combined"
-			? (s.channels as readonly LegendChannel[]).slice()
+			? [...(s.channels as readonly LegendChannel[]), ...layerLegendKeys(s.layer)]
 			: s.kind === "single"
 				? [s.channel as LegendChannel]
 				: s.kind === "slot"
@@ -571,7 +616,7 @@ export const sectionPaintsNeutral = (
 export const sectionSwatchMembers = (s: SectionInfo): SwatchMember[] => {
 	const own: SwatchMember[] =
 		s.kind === "combined"
-			? [...s.channels]
+			? [...s.channels, ...(layerLegendKeys(s.layer) as SwatchMember[])]
 			: s.kind === "single"
 				? [s.channel as SwatchMember]
 				: s.kind === "interval" || s.kind === "thickness" || s.kind === "part"
@@ -1511,6 +1556,9 @@ export const planLegendSectionList = ({
 	}
 
 	// --- Parts (lib/partLegend) ---
+	// Every part "Vary by", hidden ones included (the layer pass below reads
+	// which of a layer's parts are switched off).
+	let allPartMembers: PartLegendMember[] = []
 	// Every part whose color / opacity / saturation / brightness the user
 	// varied by a variable (an explicit pick, with levels that differ), and
 	// the data labels' text color. A member the section on its variable
@@ -1521,12 +1569,13 @@ export const planLegendSectionList = ({
 	{
 		const chartHueField = storedEncodings.hue?.field ?? null
 		const keyOf = (m: PartLegendMember): LegendChannel => PART_LEGEND_KEYS[m.part]
-		const members: PartLegendMember[] = [
+		allPartMembers = [
 			...partLegendMembers({ ctx: partsCtx, stored: storedConfigs ?? configs, hasField, endLevels }),
 			...(dataLabels
 				? dataLabelColorMembers({ cfg: dataLabels.cfg, encodings: dataLabels.encodings, hasField })
 				: []),
-		].filter((m) => !legendCfg.hidden[PART_LEGEND_KEYS[m.part]])
+		]
+		const members = allPartMembers.filter((m) => !legendCfg.hidden[PART_LEGEND_KEYS[m.part]])
 		const groups: { field: string; members: PartLegendMember[] }[] = []
 		for (const m of members) {
 			const group = groups.find((g) => g.field === m.field)
@@ -1624,6 +1673,121 @@ export const planLegendSectionList = ({
 					members: part,
 				}
 				insertAfter(atIndex, section)
+			}
+		}
+	}
+
+	// --- A layered chart: one legend per variable, drawn as the layers ---
+	// An area chart draws each level as a layer: its patch (the fill and
+	// whatever tiles or shades it), the Line along its edge and, while points
+	// are drawn, the points on it. Legends combining, the section whose
+	// channels fill the layers (Color, Pattern, Opacity, Saturation,
+	// Brightness) on a variable — a list of levels — takes everything else
+	// varying by it: the Line's color and the points' fill and ring (their
+	// part legends), their glyph and size (Shape, Size on a list of levels).
+	// One legend, drawn as the chart draws each level (`CombinedSection.layer`),
+	// each part keeping its own "Legends shown" toggle. A point-only encoding
+	// with no points drawn draws nothing on the chart: no legend.
+	if (pointsOnly) {
+		const pointsDrawn = drawnParts(partsCtx).points
+		const POINT_FAMILIES: ReadonlySet<string> = new Set(["areaPointFill", "areaPointOutline"])
+		const POINT_PART_KEYS: ReadonlySet<string> = new Set(["partPointFill", "partPointOutline"])
+		const LAYER_FAMILIES: ReadonlySet<string> = new Set(LAYER_PART_FAMILIES)
+		const LAYER_CHANNELS: ReadonlySet<string> = new Set(["hue", "saturation", "brightness", "pattern", "opacity"])
+		const listed = (t: SectionInfo) => t.type !== "quantitative" && t.type !== "temporal"
+		// A section of point channels only (Shape, Size).
+		const pointChannelsOf = (t: SectionInfo): readonly string[] | null => {
+			const chans: readonly string[] | null =
+				t.kind === "single" ? [t.channel] : t.kind === "combined" ? t.channels : null
+			return chans && chans.length > 0 && chans.every((c) => POINT_CHANNELS.has(c)) ? chans : null
+		}
+		// A part section without some of its members, keyed by its first
+		// remaining key; null once none is left.
+		const withoutMembers = (t: PartSection, drop: (m: PartLegendMember) => boolean): PartSection | null => {
+			const kept = t.members.filter((m) => !drop(m))
+			if (kept.length === t.members.length) return t
+			if (kept.length === 0) return null
+			const legendKeys = [...new Set(kept.map((m) => PART_LEGEND_KEYS[m.part]))]
+			const lead = legendKeys[0] as PartLegendKey
+			const titleKey = t.titleKey && legendKeys.includes(t.titleKey) ? t.titleKey : lead
+			return { ...t, members: kept, legendKey: lead, legendKeys, titleKey }
+		}
+		const replaceSection = (t: SectionInfo, next: SectionInfo | null) => {
+			const i = sections.indexOf(t)
+			if (i < 0) return
+			if (next) sections[i] = next
+			else sections.splice(i, 1)
+		}
+		if (!pointsDrawn)
+			for (const t of [...sections]) {
+				if (pointChannelsOf(t)) replaceSection(t, null)
+				else if (t.kind === "part") replaceSection(t, withoutMembers(t, (m) => POINT_FAMILIES.has(m.family)))
+				else if (t.kind === "combined" || t.kind === "single") {
+					const folded = t.folded?.filter((k) => !POINT_PART_KEYS.has(k))
+					if (folded && folded.length > 0) t.folded = folded
+					else delete t.folded
+					if (t.kind === "combined" && t.parts) {
+						const parts = t.parts.filter((m) => !POINT_FAMILIES.has(m.family))
+						if (parts.length > 0) t.parts = parts
+						else delete t.parts
+					}
+				}
+			}
+		if (combineMarks) {
+			const hosts = sections.filter(
+				(t): t is CombinedSection =>
+					t.kind === "combined" && listed(t) && t.channels.some((c) => LAYER_CHANNELS.has(c))
+			)
+			for (const host of hosts) {
+				const field = host.highlightField ?? host.field
+				const hostTitle = legendTitleOf(carrierTitleKey(host))
+				const layer: LayerLegend = { points: pointsDrawn, shape: false, size: false, decoded: [], muted: [] }
+				// Shape / Size on the variable: each level's point.
+				const pointSection = pointsDrawn
+					? sections.find((t) => {
+							const chans = pointChannelsOf(t)
+							return (
+								!!chans &&
+								(t.kind === "single" || t.kind === "combined") &&
+								(t.highlightField ?? t.field) === field &&
+								listed(t) &&
+								chans.every((c) => titleFits(c as LegendChannel, hostTitle))
+							)
+						})
+					: undefined
+				const pointChans = pointSection ? pointChannelsOf(pointSection) : null
+				if (pointSection && pointChans) {
+					layer.shape = pointChans.includes("shape")
+					layer.size = pointChans.includes("area")
+					replaceSection(pointSection, null)
+				}
+				// The Line drawn through it, the points' parts on the variable.
+				const isLayerPart = (m: PartLegendMember) =>
+					LAYER_FAMILIES.has(m.family) &&
+					m.field === field &&
+					titleFits(PART_LEGEND_KEYS[m.part], hostTitle)
+				const taken: PartLegendMember[] = (host.parts ?? []).filter(isLayerPart)
+				if (host.parts) {
+					const rest = host.parts.filter((m) => !isLayerPart(m))
+					if (rest.length > 0) host.parts = rest
+					else delete host.parts
+				}
+				for (const t of [...sections]) {
+					if (t.kind !== "part" || t.highlightField !== field) continue
+					for (const m of t.members) if (isLayerPart(m)) taken.push(m)
+					replaceSection(t, withoutMembers(t, isLayerPart))
+				}
+				layer.decoded = LAYER_PART_FAMILIES.filter((f) => taken.some((m) => m.family === f))
+				// Switched off: each draws its default.
+				layer.muted = LAYER_PART_FAMILIES.filter(
+					(f) =>
+						!layer.decoded.includes(f) &&
+						(pointsDrawn || !POINT_FAMILIES.has(f)) &&
+						allPartMembers.some(
+							(m) => m.family === f && m.field === field && legendCfg.hidden[PART_LEGEND_KEYS[m.part]]
+						)
+				)
+				host.layer = layer
 			}
 		}
 	}
@@ -2223,6 +2387,34 @@ export const layoutLegendBox = (
 	}
 	// The swatch size a section's folded strokes draw around.
 	const sizeOf = (s: SectionInfo): number => lookOf(s)?.hueSwatchSize ?? swatchSizeOf("hue")
+	// A layered chart's swatch (`ComposedSwatch`'s layer route): the patch
+	// grown by its edge — the Line, at the section's Outline thickness, which
+	// starts at the Line's own — and the point on top at its largest (Size on
+	// the variable) in its widest glyph (Shape on it), ringed.
+	const layerSwatchW = (s: CombinedSection, layer: LayerLegend): number => {
+		const look = lookOf(s)
+		const r = sizeOf(s)
+		const shape = look ? look.hueSwatchShape : swatchShapeOf(sectionKeyOf(s))
+		const edgeW = shape === "line" ? 0 : look ? (look.swatchOutline?.width ?? 0) : (partLineWidth("line", configs) ?? 0)
+		const lineMax = s.thickness?.find((f) => f.stroke === "line")
+		const edge = lineMax ? Math.max(edgeW, max(Object.values(lineMax.widths)) ?? 0) : edgeW
+		const patch =
+			shape === null ? Math.round(18 * (r / 5) + edge) : swatchGlyphBox(shape, r, shape === "line" ? 0 : edge)
+		if (!layer.points) return patch
+		const pointR = layer.size
+			? (() => {
+					const scale = makeAreaScale(s.values, s.type, configs.area)
+					return max(uniqueValues(s.values, { type: s.type }), (v) => applyAreaScale(scale, v, s.type) ?? 0) ?? 0
+				})()
+			: (configs.defaultRadius ?? DEFAULT_RADIUS)
+		const ringW = configs.shape?.outlineWidth ?? DEFAULT_SHAPE_CONFIG.outlineWidth
+		const ringMax = s.thickness?.find((f) => f.stroke === "outline")
+		const ring = ringMax ? Math.max(ringW, max(Object.values(ringMax.widths)) ?? 0) : ringW
+		const point = layer.shape
+			? widestShapeGlyphBox(s, pointR, ring)
+			: swatchGlyphBox(resolveGlyph(configs.defaultShape ?? 0, configs.shape?.customGlyphs), pointR, ring)
+		return Math.max(patch, point)
+	}
 	const sectionSwatchW = (s: SectionInfo): number => {
 		const key = sectionKeyOf(s)
 		if (s.kind === "thickness" || s.kind === "part" || s.kind === "interval") return markSectionSwatchW(s)
@@ -2286,6 +2478,7 @@ export const layoutLegendBox = (
 			w = Math.max(w, 22, box + 8)
 		}
 		if (s.thickness) w = Math.max(w, strokeSwatchW(s.thickness, sizeOf(s)))
+		if (s.layer) w = Math.max(w, layerSwatchW(s, s.layer))
 		return w
 	}
 	const maxSwatchW = sections.reduce(

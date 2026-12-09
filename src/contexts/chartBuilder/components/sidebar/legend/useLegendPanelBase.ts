@@ -24,6 +24,7 @@ import {
 import { legendHiddenPatch, legendOrderPatch, legendOwnPatch } from "../../../lib/legendEdits"
 import { colorLegendDrawn, sectionLeadKey, sectionLegendKeys } from "../../../lib/legendSections"
 import { isHierarchyModeId, packedSourceOf } from "../../../lib/packedMeasure"
+import { drawnParts, isLayered } from "../../../lib/markParts"
 import { outlineRingsPoints } from "../../../lib/partLegend"
 import { explainLegendCustomization, legendConfigFromTheme, type LegendDotGroup } from "../../../lib/themeConfig"
 import {
@@ -199,6 +200,11 @@ export const useLegendPanelBase = () => {
 	// with none, its toggle would switch a legend that doesn't exist. One the
 	// user switched off keeps its toggle, so it can be switched back on.
 	const partsCtx = usePartsContext()
+	const layered = isLayered(modeDef)
+	const pointsDrawn = useMemo(
+		() => drawnParts({ ...partsCtx, configs: renderConfigs }).points,
+		[partsCtx, renderConfigs]
+	)
 	const colorDrawn = useMemo(
 		() =>
 			colorLegendDrawn({ ...partsCtx, configs: renderConfigs }, configs) ||
@@ -235,6 +241,9 @@ export const useLegendPanelBase = () => {
 		// An area chart's Outline color rings its points: its legend is the
 		// Point outline's (a part legend), so its own toggle would do nothing.
 		if (ch === "outlineHue" && outlineRingsPoints(modeDef.canvas)) return false
+		// Its Shape and Size style only the points: with none drawn they draw
+		// nothing, and have no legend (legendSections' layer pass).
+		if ((ch === "shape" || ch === "area") && layered && !pointsDrawn) return false
 		return true
 	})
 

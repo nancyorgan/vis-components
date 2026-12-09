@@ -24,7 +24,7 @@ import { OpacityLegend } from "./OpacityLegend"
 import { PatternLegend } from "./PatternLegend"
 import type { SegmentPatternContext } from "../../../lib/segmentPattern"
 import { ShapeLegend } from "./ShapeLegend"
-import { PartLegend, WithPartLooks, type PartSwatchContext } from "./PartLegend"
+import { PartLegend, WithLayerLooks, WithPartLooks, type PartSwatchContext } from "./PartLegend"
 import { ThicknessLegend, type ThicknessSwatchContext } from "./ThicknessLegend"
 import type { MarkSwatchSettings } from "../../../lib/markSwatch"
 import { DEFAULT_GRADIENT_BAR_STYLE } from "./swatches"
@@ -368,9 +368,11 @@ export const LegendSection = ({
 					(() => {
 						const combined = (
 							intervalLineFor?: Parameters<typeof CombinedGroupLegend>[0]["intervalLineFor"],
-							partLooksFor?: Parameters<typeof CombinedGroupLegend>[0]["partLooksFor"]
+							partLooksFor?: Parameters<typeof CombinedGroupLegend>[0]["partLooksFor"],
+							layerLookFor?: Parameters<typeof CombinedGroupLegend>[0]["layerLookFor"]
 						) => (
 							<CombinedGroupLegend
+								layerLookFor={layerLookFor}
 								areaEdge={areaEdges}
 								intervalLineFor={intervalLineFor}
 								partLooksFor={partLooksFor}
@@ -437,7 +439,16 @@ export const LegendSection = ({
 						const withParts = (
 							intervalLineFor?: Parameters<typeof CombinedGroupLegend>[0]["intervalLineFor"]
 						) =>
-							section.parts && section.parts.length > 0 && partCtx ? (
+							// A layered chart's legend: the patch, its edge and its point
+							// (lib/legendSections' layer pass).
+							section.layer && partCtx ? (
+								<WithLayerLooks
+									section={section}
+									configs={configs}
+									ctx={partCtx}
+									render={(layerFor) => combined(intervalLineFor, undefined, layerFor)}
+								/>
+							) : section.parts && section.parts.length > 0 && partCtx ? (
 								<WithPartLooks
 									section={section}
 									configs={configs}

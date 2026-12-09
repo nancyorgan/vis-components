@@ -1,0 +1,272 @@
+import { cleanup, render } from "@testing-library/react"
+import { afterEach, describe, expect, it } from "vitest"
+
+import { TestProvider, type TestStore } from "../../../../../testSupport/TestProvider"
+import { buildDataset } from "../../../../../testSupport/fixtures"
+import { installInMemoryLocalStorage } from "../../../../../testSupport/localStorageShim"
+import { DEFAULT_CATEGORICAL_HUE_CONFIG, EMPTY_CHANNEL_CONFIGS, type ChannelConfigs } from "../../../lib/channelConfig"
+import { DEFAULT_LABELS_CONFIG, DEFAULT_LEGEND_CONFIG, type LegendConfig } from "../../../lib/labelsConfig"
+import { CATEGORICAL_HUE_PALETTE } from "../../../lib/scales"
+import { emptyEncodings, type Encodings } from "../../../lib/types"
+import {
+	currentChannelConfigsAtom,
+	currentDatasetIdAtom,
+	currentEncodingsAtom,
+	currentFieldLevelOrdersAtom,
+	currentFieldOverridesAtom,
+	currentLabelsAtom,
+	currentLegendConfigAtom,
+	loadedDatasetsAtom,
+	previewVersionIdAtom,
+} from "../../../store/atoms"
+import { useLegendPanelModel } from "../../sidebar/legend/useLegendPanelModel"
+import { Legend } from "../Legend"
+
+/** An area chart's legend (lib/legendSections' layer pass): legends
+ *  combining, everything varying by one variable is ONE legend, each entry
+ *  drawn as the chart draws the level — the patch in the layer's fill, its
+ *  edge in the Line's color, and while points are drawn the point on top in
+ *  its fill, ring, glyph and size. A point-only encoding with no points
+ *  drawn has no legend at all. */
+
+afterEach(cleanup)
+
+const ID = "ds-layer-legend"
+const CATS = ["A", "B", "C", "D"]
+const ROWS = CATS.flatMap((c, i) => [
+	{ year: "2016", value: String(10 + i * 7), cat: c, other: i % 2 ? "x" : "y", grade: `g${i + 1}` },
+	{ year: "2017", value: String(12 + i * 5), cat: c, other: i % 2 ? "x" : "y", grade: `g${i + 1}` },
+])
+const HUE = Object.fromEntries(CATS.map((c, i) => [c, CATEGORICAL_HUE_PALETTE[i] ?? ""]))
+
+/** The "Legends shown" rows, as the Legend panel lists them. */
+const ShownRows = () => {
+	const m = useLegendPanelModel()
+	return <div data-rows={m.shownRows.map((r) => r.label).join("\n")} />
+}
+
+const mount = (
+	encodings: Partial<Encodings>,
+	configs: Partial<ChannelConfigs> = {},
+	legend: Partial<LegendConfig> = {}
+) => {
+	installInMemoryLocalStorage()
+	const init = (s: TestStore) => {
+		s.set(loadedDatasetsAtom, {
+			[ID]: buildDataset({
+				id: ID,
+				name: "d",
+				fields: [
+					{ name: "year", inferredType: "categorical" },
+					{ name: "value", inferredType: "quantitative" },
+					{ name: "cat", inferredType: "categorical" },
+					{ name: "other", inferredType: "categorical" },
+					{ name: "grade", inferredType: "ordinal" },
+				],
+				rows: ROWS,
+			}),
+		})
+		s.set(currentDatasetIdAtom, ID)
+		s.set(previewVersionIdAtom, null)
+		s.set(currentEncodingsAtom, { ...emptyEncodings(), ...encodings })
+		s.set(currentChannelConfigsAtom, {
+			...EMPTY_CHANNEL_CONFIGS,
+			categoricalPalette: [...CATEGORICAL_HUE_PALETTE],
+			hue: { ...DEFAULT_CATEGORICAL_HUE_CONFIG, colors: {} },
+			...configs,
+		} as ChannelConfigs)
+		s.set(currentFieldOverridesAtom, {})
+		s.set(currentFieldLevelOrdersAtom, {})
+		s.set(currentLabelsAtom, { ...DEFAULT_LABELS_CONFIG, legendTitles: {} })
+		s.set(currentLegendConfigAtom, { ...DEFAULT_LEGEND_CONFIG, ...legend })
+	}
+	const { container } = render(
+		<TestProvider initializeState={init}>
+			<ShownRows />
+			<div data-legend-under-test>
+				<Legend />
+			</div>
+		</TestProvider>
+	)
+	const legendEl = container.querySelector("[data-legend-under-test]") as HTMLElement
+	return {
+		sectionKeys: () =>
+			[...legendEl.querySelectorAll<HTMLElement>("[data-legend-section-key]")].map((e) => e.dataset.legendSectionKey),
+		rows: (): string[] =>
+			(container.querySelector("[data-rows]")?.getAttribute("data-rows") ?? "").split("\n").filter((r) => r !== ""),
+		/** The swatch column the legend reserves (two legends stacked), and
+		 *  the widest layer swatch it draws. */
+		columns: () => ({
+			reserved: Number.parseFloat(
+				[...legendEl.querySelectorAll<HTMLElement>("[style]")]
+					.map((e) => e.style.getPropertyValue("--vc-legend-swatch-col"))
+					.find((v) => v !== "") ?? "NaN"
+			),
+			drawn: Math.max(
+				...[...legendEl.querySelectorAll("[data-layer-patch]")].map((p) =>
+					Number(p.closest("svg")?.getAttribute("width") ?? Number.NaN)
+				)
+			),
+		}),
+		/** Each level's swatch, by label: its patch's fill, its edge, its point. */
+		entry: (label: string) => {
+			const row = legendEl.querySelector(`[data-legend-label="${label}"]`)?.parentElement
+			const patch = row?.querySelector("[data-layer-patch]")
+			const edge = row?.querySelector("[data-layer-edge]")
+			const point = row?.querySelector("[data-layer-point] path, [data-layer-point] circle")
+			return {
+				patch: patch?.getAttribute("fill") ?? null,
+				edge: edge ? { stroke: edge.getAttribute("stroke"), width: edge.getAttribute("stroke-width") } : null,
+				point: point
+					? {
+							d: point.getAttribute("d"),
+							fill: point.getAttribute("fill"),
+							ring: point.getAttribute("stroke"),
+							// A circle's radius, off its path (`M r,0 A r,r …`).
+							r: Number(/^M([\d.]+),0A/.exec(point.getAttribute("d") ?? "")?.[1] ?? Number.NaN),
+						}
+					: null,
+			}
+		},
+	}
+}
+
+const AREA = { x: { field: "year" }, length: { field: "value" }, connection: { field: "cat" } }
+const categorical = (colors: Record<string, string>) => ({ kind: "categorical", colors, stackMode: "stack" }) as never
+const POINT_COLORS = { A: "#112233", B: "#445566", C: "#778899", D: "#aabbcc" }
+const POINT_FILL: Partial<ChannelConfigs> = {
+	colorSlots: { areaPointFill: { field: "cat", singleColor: "#000000", hue: categorical(POINT_COLORS) } },
+}
+const LINE_COLORS = ["#111111", "#222222", "#333333", "#444444"]
+const LINE_OWN: Partial<ChannelConfigs> = {
+	colorSlots: {
+		line: {
+			field: "cat",
+			singleColor: "#000000",
+			hue: { ...DEFAULT_CATEGORICAL_HUE_CONFIG, colors: {} },
+			palette: LINE_COLORS,
+		},
+	},
+}
+const POINTS_OFF: Partial<ChannelConfigs> = { connection: { pointSampling: "none" } as never }
+
+describe("an area chart's legend: one per variable, drawn as the layers", () => {
+	it("Color, Shape and the points' fill on one variable: one legend, named for each part", () => {
+		const c = mount({ ...AREA, hue: { field: "cat" }, shape: { field: "cat" } }, POINT_FILL)
+		expect(c.sectionKeys()).toEqual(["hue"])
+		expect(c.rows()).toEqual(["Color · Shape · Point fill color"])
+	})
+
+	it("each entry: the patch in the layer's fill, its edge the Line, the point in its fill, ring and glyph", () => {
+		const c = mount({ ...AREA, hue: { field: "cat" }, shape: { field: "cat" } }, POINT_FILL)
+		const glyphs = new Set<string | null | undefined>()
+		for (const level of CATS) {
+			const e = c.entry(level)
+			expect(e.patch).toBe(HUE[level])
+			// Untouched, the Line takes its layer's color, at its thickness.
+			expect(e.edge).toEqual({ stroke: HUE[level], width: "2" })
+			expect(e.point?.fill).toBe(POINT_COLORS[level as keyof typeof POINT_COLORS])
+			// The marks' white ring.
+			expect(e.point?.ring).toBe("#ffffff")
+			glyphs.add(e.point?.d)
+		}
+		// Shape on the variable: a glyph per level.
+		expect(glyphs.size).toBe(CATS.length)
+	})
+
+	it("the Line in colors of its own borders each patch; the points on Auto take them", () => {
+		const c = mount({ ...AREA, hue: { field: "cat" } }, LINE_OWN)
+		expect(c.sectionKeys()).toEqual(["hue"])
+		expect(c.rows()).toEqual(["Color · Line color · Point fill color"])
+		CATS.forEach((level, i) => {
+			const e = c.entry(level)
+			expect(e.patch).toBe(HUE[level])
+			expect(e.edge?.stroke).toBe(LINE_COLORS[i])
+			expect(e.point?.fill).toBe(LINE_COLORS[i])
+		})
+	})
+
+	it("Outline color on the variable: each level's point ringed in its color", () => {
+		const rings = { A: "#000011", B: "#000022", C: "#000033", D: "#000044" }
+		const c = mount(
+			{ ...AREA, hue: { field: "cat" }, outlineHue: { field: "cat" } },
+			{ outlineHue: { ...DEFAULT_CATEGORICAL_HUE_CONFIG, colors: rings } }
+		)
+		expect(c.sectionKeys()).toEqual(["hue"])
+		for (const level of CATS) expect(c.entry(level).point?.ring).toBe(rings[level as keyof typeof rings])
+	})
+
+	it("Size on the variable: each level's point at its size, the swatch grown to fit", () => {
+		const c = mount({ ...AREA, connection: { field: "grade" }, hue: { field: "grade" }, area: { field: "grade" } })
+		expect(c.sectionKeys()).toEqual(["hue"])
+		expect(c.rows()).toEqual(["Color · Size"])
+		const radii = ["g1", "g2", "g3", "g4"].map((g) => c.entry(g).point?.r ?? Number.NaN)
+		for (let i = 1; i < radii.length; i++) expect(radii[i]).toBeGreaterThan(radii[i - 1] ?? Number.POSITIVE_INFINITY)
+	})
+
+	it("the legend's swatch column fits the largest point, as the width estimate reserves it", () => {
+		// Two legends stacked share one swatch column.
+		const c = mount({
+			...AREA,
+			connection: { field: "grade" },
+			hue: { field: "grade" },
+			area: { field: "grade" },
+			shape: { field: "other" },
+		})
+		const { reserved, drawn } = c.columns()
+		// The largest point outgrows the patch…
+		expect(drawn).toBeGreaterThan(22)
+		// …and the estimate reserves exactly what is drawn.
+		expect(reserved).toBe(drawn)
+	})
+
+	it("points off: no point, and no legend for what only the points draw", () => {
+		const c = mount({ ...AREA, hue: { field: "cat" }, shape: { field: "cat" } }, { ...POINT_FILL, ...POINTS_OFF })
+		expect(c.sectionKeys()).toEqual(["hue"])
+		expect(c.rows()).toEqual(["Color"])
+		for (const level of CATS) {
+			const e = c.entry(level)
+			expect(e.point).toBeNull()
+			// The patch and its edge still draw.
+			expect(e.edge?.stroke).toBe(HUE[level])
+		}
+		// Shape on another variable draws nothing either.
+		const other = mount({ ...AREA, hue: { field: "cat" }, shape: { field: "other" } }, POINTS_OFF)
+		expect(other.sectionKeys()).toEqual(["hue"])
+		expect(other.rows()).toEqual(["Color"])
+	})
+
+	it("a part on another variable keeps a legend of its own; the points here draw the marks' shape", () => {
+		const c = mount({ ...AREA, hue: { field: "cat" }, shape: { field: "other" } })
+		expect(c.sectionKeys()).toEqual(["hue", "shape"])
+		expect(c.rows()).toEqual(["Color", "Shape"])
+		expect(new Set(CATS.map((level) => c.entry(level).point?.d)).size).toBe(1)
+	})
+
+	it("combine off: each keeps its own legend, the Color legend as it was", () => {
+		const c = mount({ ...AREA, hue: { field: "cat" }, shape: { field: "cat" } }, POINT_FILL, {
+			combineSameVariable: false,
+		})
+		expect(c.sectionKeys()).toEqual(["hue", "partPointFill", "shape"])
+		expect(c.entry("A").point).toBeNull()
+		expect(c.entry("A").edge).toBeNull()
+	})
+
+	it("hiding a part takes what it adds out of the swatch; its row stays", () => {
+		const shapeOff = mount({ ...AREA, hue: { field: "cat" }, shape: { field: "cat" } }, POINT_FILL, {
+			hidden: { shape: true },
+		})
+		expect(shapeOff.rows()).toEqual(["Color · Shape · Point fill color"])
+		// The marks' own shape for every level; the fill still decoded.
+		expect(new Set(CATS.map((level) => shapeOff.entry(level).point?.d)).size).toBe(1)
+		expect(shapeOff.entry("A").point?.fill).toBe(POINT_COLORS.A)
+		cleanup()
+		const fillOff = mount({ ...AREA, hue: { field: "cat" }, shape: { field: "cat" } }, POINT_FILL, {
+			hidden: { partPointFill: true },
+		})
+		expect(fillOff.rows()).toEqual(["Color · Shape · Point fill color"])
+		// The point in its Line's color — the chart's default point fill.
+		for (const level of CATS) expect(fillOff.entry(level).point?.fill).toBe(HUE[level])
+		expect(new Set(CATS.map((level) => fillOff.entry(level).point?.d)).size).toBe(CATS.length)
+	})
+})
