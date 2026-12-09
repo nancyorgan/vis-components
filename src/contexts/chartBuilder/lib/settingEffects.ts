@@ -101,6 +101,8 @@ import {
 	legendCoordinatePatch,
 	legendHiddenPatch,
 	legendStartPatch,
+	swatchColorPatch,
+	swatchOutlineColorPatch,
 	swatchOutlineWidthPatch,
 	swatchShapePatch,
 	swatchSizePatch,
@@ -1143,6 +1145,18 @@ export const applySettingEffects = (
 					if (typeof legend.swatchOutlineWidths?.[ch] === "number")
 						legend = { ...legend, ...swatchOutlineWidthPatch(legend, ch, legend.swatchOutlineWidths[ch] as number, theme) }
 		}
+		// A swatch color or outline color sent as null: back to the legend's
+		// default, past any legacy field (lib/legendSwatch), as the panel's
+		// reset does.
+		const colors = sent(legendSent, "swatchColors")
+		if (isObj(colors))
+			for (const ch of Object.keys(colors) as SwatchShapeChannel[])
+				if (legend.swatchColors?.[ch] === null) legend = { ...legend, ...swatchColorPatch(legend, ch, null) }
+		const outlineColors = sent(legendSent, "swatchOutlineColors")
+		if (isObj(outlineColors))
+			for (const ch of Object.keys(outlineColors) as SwatchShapeChannel[])
+				if (legend.swatchOutlineColors?.[ch] === null)
+					legend = { ...legend, ...swatchOutlineColorPatch(legend, ch, null) }
 		v.legendConfig = legend
 	}
 	const tooltipSent = sent(patch, "tooltipConfig")

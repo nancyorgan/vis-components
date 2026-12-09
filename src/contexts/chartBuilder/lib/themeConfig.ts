@@ -1736,6 +1736,10 @@ export const explainLegendCustomization = (
 				},
 				{
 					group: `swatch:${ch}`,
+					changed: differs(cfg.swatchColors?.[ch], base.swatchColors?.[ch]),
+				},
+				{
+					group: `swatch:${ch}`,
 					changed: differs(
 						cfg.swatchOutlineColors?.[ch],
 						base.swatchOutlineColors?.[ch]

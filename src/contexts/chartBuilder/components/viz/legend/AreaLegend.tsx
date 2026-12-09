@@ -159,7 +159,7 @@ export const AreaLegend = ({
 						>
 							{sizeGlyph(e.r, boxOf(e.r) / 2, boxOf(e.r) / 2)}
 						</svg>
-						<span>{e.label}</span>
+						<span data-legend-label={e.label}>{e.label}</span>
 					</div>
 				))}
 			</div>
@@ -183,7 +183,9 @@ export const AreaLegend = ({
 								{sizeGlyph(e.r, colWidth / 2, rowH / 2)}
 							</svg>
 						</SwatchCell>
-						<span className="min-w-0 truncate">{e.label}</span>
+						<span className="min-w-0 truncate" data-legend-label={e.label}>
+							{e.label}
+						</span>
 					</div>
 				)
 			})}

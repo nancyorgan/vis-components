@@ -8543,9 +8543,9 @@ the sidebar, following exactly how the channel legends do it
 - **Swatches**: a section of its own gets its own sub-heading under
   Swatch ("Line thickness", "Interval fill · Interval line", "Data
   labels color"), keyed by its lead key and stored in the
-  same per-section maps (`swatchShapes` / `swatchSizes` /
-  `swatchOutlineColors` / `swatchOutlineWidths`), so it takes the same
-  Swatch shape, Swatch size and outline rows as any legend (rules in
+  same per-legend maps as any legend (`swatchShapes` / `swatchSizes` /
+  `swatchColors` / `swatchOutlineColors` / `swatchOutlineWidths`), so it
+  takes the same Swatch rows as any legend (see "Swatch" below; rules in
   `legendSwatchControls`). One folded into or drawn through another
   section is named in that section's sub-heading ("Color · Line
   thickness"), whose rows then follow what it draws there: a line drawn
@@ -8576,7 +8576,7 @@ size scales every form (5 = the historical look). The outline rows show
 only where no member is itself a stroke (an interval fill, a point fill,
 a body; not for "Aa"), starting at no outline whatever the theme's
 swatch outline (`sectionOutlineWidthAuto`). The **Swatch color** row (the
-shared `auxLegendSwatchColor`) shows where the section paints the
+legend's own `swatchColors` entry) shows where the section paints the
 neutral color (`sectionNeutralPaints`), empty until the user picks, over
 a placeholder of what it draws (the dark legend stroke where only
 strokes paint neutral, else the swatch color). Nothing is stored until
@@ -8732,67 +8732,90 @@ a vertical bar the labels align within the label column. The default
 left beside a vertical one.
 
 **Swatch** subsection: the last in the Legend panel (after Label format
-and Gradient legend style). It holds one collapsible sub-heading per
-legend with swatch settings, named for the legends it draws ("Color",
-"Color · Pattern", "Size · Shape", "Line thickness"), in the legends'
-order (the "Legends shown" rows, arrows included) — the way Position and
-arrangement and Box list each legend while legends are formatted
-separately. With only one such legend, Swatch opens straight onto that
-legend's rows, with no sub-heading. Swatch's dot lights when any legend's
-does. Every legend section that renders discrete swatches gets a full
-control group — glyph picker (rectangle / line segment / the shape
-palette), Swatch size, Outline color, and Outline width. Each starts from the theme's legend-swatch defaults (Settings →
-Themes → Legend → "Legend swatches": the rectangle, 5px, no outline,
-automatic outline color out of the box); the picker names the theme's
-glyph "(theme default)". A per-visual value is stored only when it
-differs from the theme — picking the theme's own value clears the
-override, so the subsection's dot goes out and a later theme edit flows
-through again. One group appears per rendered section, keyed by the
-channel that leads it: Color, Outline color, Saturation, Brightness,
-Pattern, Opacity, and Rug — and every interval, thickness or part
-legend drawn as a section of its own (see "Mark legends in the sidebar",
-above). Channels sharing a field collapse into one
-combined legend section, so only the leading channel's group shows (a
-pattern mapped to hue's field is covered by the Color group; mapped to
-its own field, it gets a Pattern group). Saturation / brightness never
-have standalone legends — their group appears only when they lead a
-shared-field section that has no color channel. Sections that render
-per-category shape glyphs (a shape encoding on the same field) or a
-continuous gradient bar / ramp offer no group; a quantitative color
-section that other group channels share (and so falls back to
-composed swatches even in "bar" style) does.
+and Gradient legend style). Its rule: **a swatch is a small copy of what
+the chart draws for that level.** Each part of a swatch (its form, size,
+swatch color, outline thickness and outline color) is either ENCODED (it
+differs from level to level, because that difference is the meaning) or
+FREE (the same for every level). Swatch offers only the free parts, and
+a stored value for an encoded part is ignored: a Shape legend has no
+shape picker, a legend whose outline color varies has no Outline color
+row. A row shows only while its effect does: Outline color only while
+Outline thickness is above 0, no outline rows while the swatch is a line
+or "Aa", and a row only where that legend's drawing honors it. Every row
+that shows changes the drawn legend. The swatch contract test
+(`components/viz/legend/legendSwatchContract.smoke.test.tsx`) checks all
+of this across chart types and variable combinations; add a chart there
+whenever a legend learns a new way to draw.
 
-**Swatch size** (px, radius-like; the theme's default, 5 out of the
-box; a reset link returns to it whenever the value differs) applies to every swatch
-form: it's the symbol radius for a chosen glyph and proportionally
-scales the default rectangle (including pattern-filled rectangles), so
-the input is always live — not glyph-only.
+**Entries.** One per DRAWN legend that has discrete swatches and at least
+one free part, read from the plan the legend draws from
+(`legendSections`), never worked out separately. They come in the legends'
+order (the "Legends shown" rows, arrows included), named as those rows
+are ("Color", "Color · Pattern", "Size · Shape", "Point fill color ·
+Shape", "Line thickness"), each a collapsible sub-heading, the way
+Position and arrangement and Box list each legend while legends are
+formatted separately. With only one, Swatch opens straight onto its
+rows, with no sub-heading. Swatch's dot lights when any entry's does. A
+gradient bar has no entry.
 
-**Swatch color** row: the Opacity / Saturation / Brightness groups
-additionally host the standalone-swatch color (their swatches have no
-hue scale to inherit from). It edits the same shared
-`auxLegendSwatchColor` the Length / Angle / Size subsection uses, and
-resets to the theme's default. Because field-mapped opacity is covered
-here, it drops out of that separate subsection — which now surfaces
-only for length / angle / area, plus measure-mapped (Count / Density)
-opacity, whose ramp has no Swatches group.
+**One resolver.** `resolveSectionSwatch` (`lib/legendSwatch.ts`) settles
+every part of one drawn legend: what it draws, its default, whether a
+value is stored, and whether the panel offers it. The Legend draws from
+it, the legend box's width estimate measures from it (the planner's
+`swatchOf` lookup), and the panel's rows read it, so none of them can
+disagree.
 
-**Swatch outline** (per-section Outline color + Outline thickness rows):
-a border drawn around that section's swatches — keeps pale swatches
-(e.g. the white midpoint of a diverging gradient) visible against the
-legend background. Width is the switch: 0 draws no outline, so there's
-no separate toggle; the theme's default width (0 out of the box) is
-where every section starts, and the width's reset link returns to it. The color starts from the theme's default
-outline color when it has one, else pipes in from the
-marks' outline color (Color → Outline), falling back to
-`#cccccc`; picking a color stores an override and "reset" returns to
-the piped-in value. A visual saved before per-section outlines had one
-global color + width pair; those legacy fields still apply to every
-section until a per-section value overrides them. The rows hide — and
-the stored settings go inert — whenever the outline-color channel is
-encoded, because the swatch strokes are then a faithful key for that
-encoding. The area/radar split-outline (line-color borders) also wins
-over it per swatch.
+**Storage.** Each legend keeps its own settings, keyed by its lead key
+(`sectionSwatchKey`), in `swatchShapes`, `swatchSizes`, `swatchColors`,
+`swatchOutlineColors` and `swatchOutlineWidths`. Every legend has its
+own Swatch color (there is no longer one color shared by the Size,
+Length, Angle and Opacity legends). A value is stored only when it
+differs from the default; a reset drops it, or stores `null` ("the
+default") where an older field would otherwise show through. Fields from
+before per-legend settings are read only as fallbacks, so saved charts
+keep their look with no migration, and the panel never writes them:
+`hueLegendSwatchShape` / `hueLegendSwatchSize` (the Color legend's), the
+shared `auxLegendSwatchColor` / `auxLegendSwatchShape` /
+`auxLegendSwatchStroke` / `auxLegendSwatchStrokeWidth` (the shared color
+also starts every legend that used it), `shapeLegendFillColor` /
+`shapeLegendStrokeColor` / `shapeLegendStrokeWidth` (the Shape glyphs'),
+the global `swatchOutlineColor` / `swatchOutlineWidth`, and
+`swatchSizes.shape` (the glyph size of a legend Shape joins but doesn't
+lead).
+
+**Rows**, in order:
+- **Swatch shape**: the glyph picker (rectangle / line segment / the
+  shape palette, "Aa" for the data labels' color). The default it marks is
+  the theme's ("theme default", Settings → Themes → Legend → "Legend
+  swatches": the rectangle out of the box) or, for a mark legend, its
+  mark's own form ("as the mark"). Glyph legends (Size or Angle folded
+  in) take glyphs only; picking the default clears the setting.
+- **Swatch size** (px, radius-like; the theme's default, 5 out of the
+  box): the symbol radius for a glyph, and it scales the default
+  rectangle (pattern-filled ones too), so it is live for every form.
+- **Swatch color**: where the swatch has no color encoding to draw in (a
+  Size, Length, Angle, Opacity, Saturation or Brightness legend with no
+  Color; the Shape legend's glyphs; a mark legend's neutral color; a line
+  chart's dash line through Pattern tiles). Empty follows the legend's
+  default, shown as its placeholder: the theme's legend-swatch color, the
+  Shape legend's neutral gray, or the dark legend stroke where only
+  strokes paint neutral.
+- **Background / Pattern color**: where Pattern tiles fill the swatch
+  and no Color does (per-level picks from the Pattern menu still win).
+- **Outline thickness**: width is the switch (0 draws none, no separate
+  toggle). The default is the theme's (0 out of the box) for color
+  swatches, 1 px for Shape and Size glyphs, the Line's thickness where
+  an area chart's Line borders the swatches, and none for a mark legend.
+- **Outline color**: shows once the thickness is above 0. Empty follows
+  the default: the theme's legend-swatch outline color when it has one,
+  else the marks' outline color (Color → Outline, falling back to
+  `#cccccc`); a Shape legend on its own outlines its glyphs in the dark
+  legend stroke, and Size glyphs and Opacity / Saturation / Brightness
+  swatches take the theme's swatch stroke. The area / radar split outline (line-color
+  borders) wins over it per swatch.
+- **Swatches**: a quantitative legend drawn as swatches keeps its swatch
+  count and breaks here (Label format keeps only the number format for
+  it). The Size legend draws at least 3.
 
 For **left-aligned** legend section titles, the title text indents to
 line up with the LABEL text below (past the swatch + gap), not the

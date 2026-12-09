@@ -26,6 +26,7 @@ import {
 	renderDataLabelsConfigAtom,
 	renderDataLabelsEncodingsAtom,
 } from "./renderConfigs"
+import { sectionSwatchLookup, swatchDrawContext } from "../lib/legendSwatch"
 import { useChartModeDef } from "./useChartModeDef"
 import { useCurrentDatasetView } from "./useCurrentDatasetView"
 import { useCurrentTheme } from "./useCurrentTheme"
@@ -63,6 +64,10 @@ const useLegendPlanInput = (): PlanLegendSectionsInput | null => {
 			insideExtras: NO_EXTRAS,
 			levelOrders,
 			swatchTheme: theme,
+			// The swatches as the Legend draws them, for the width estimate.
+			swatchOf: sectionSwatchLookup(
+				swatchDrawContext({ cfg: merged, theme, configs: renderConfigs, encodings: storedEncodings, modeDef })
+			),
 			intervalTheme: theme,
 			dataLabels: { cfg: dataLabelsCfg, encodings: dataLabelsEncodings },
 		}

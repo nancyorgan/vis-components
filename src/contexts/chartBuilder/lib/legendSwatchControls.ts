@@ -139,6 +139,11 @@ export type SwatchContext = {
 	/** An area chart: its Line is the layers' edge, drawn as the swatch's
 	 *  BORDER (any shape, the rectangle included), in the Line's color. */
 	areaEdge?: boolean
+	/** The section is a mark legend's own (an interval's, a thickness's, a
+	 *  part's), whatever else its members hold — an area chart's points
+	 *  section counts Shape and Size among them (`PartSection.pointShapes`
+	 *  / `pointSizes`). Absent = every member is a mark legend's key. */
+	mark?: boolean
 }
 
 export type SwatchControls = {
@@ -158,12 +163,13 @@ export const legendSwatchControls = (
 	const forms = markForms(members)
 	// A mark legend's own section: its mark's form is where every control
 	// starts; a stroke member's stroke outlines whatever shape is picked.
-	if (isMarkSection(members)) {
+	// Shape / Size styling its points encode their glyph / size.
+	if (ctx.mark ?? isMarkSection(members)) {
 		const stroke = forms.some((f) => STROKE_FORMS.has(f))
 		return {
-			shape: true,
+			shape: !has("shape"),
 			shapeOptions: forms.includes("text") ? "withText" : "all",
-			size: true,
+			size: !has("area"),
 			fill: "encoded",
 			outlineColor: !stroke,
 			outlineWidth: !stroke,

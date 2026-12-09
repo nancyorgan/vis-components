@@ -6,7 +6,8 @@ import { NumberInput } from "../../../../../components/ui/NumberInput"
 import { RadioGroup } from "../../../../../components/ui/RadioGroup"
 import { ResetLink } from "../../../../../components/ui/ResetLink"
 import { rowGroup } from "../../../../../components/ui/rowGroup"
-import { LEGEND_FRIENDLY_NAME } from "../../../lib/labelsConfig"
+import { LEGEND_FRIENDLY_NAME, type LegendConfig } from "../../../lib/labelsConfig"
+import { swatchColorPatch } from "../../../lib/legendEdits"
 import { currentRenderedGradientBarLengthAtom } from "../../../store/atoms"
 import { type LegendPanelModel } from "./useLegendPanelModel"
 
@@ -25,9 +26,18 @@ export const GradientStyleSection = ({ m }: { m: LegendPanelModel }) => {
 		rampStyleOf,
 		setRampStyle,
 		rampBarChannels,
+		rampBarSwatches,
 		anyGradientBar,
-		resolvedAuxSwatchColor,
 	} = m
+	// A ramp drawn as a bar ramps its swatch color (no Color scale to
+	// inherit): every such bar's, from one row (lib/legendSwatch).
+	const barColor = rampBarSwatches[0]?.color ?? null
+	const setBarColor = (color: string | null) => {
+		let next: Pick<LegendConfig, "swatchColors"> = merged
+		for (const s of rampBarSwatches)
+			next = swatchColorPatch(next, s.key, color, s.color.auto, s.color.legacy)
+		update({ swatchColors: next.swatchColors })
+	}
 	// Rendered auto length of the gradient bar, published by the legend's
 	// GradientBarRamp after each render. Placeholder + step start for the
 	// "Bar length" input; 128 (the vertical bar's 8rem minimum) covers the
@@ -80,22 +90,21 @@ export const GradientStyleSection = ({ m }: { m: LegendPanelModel }) => {
 					onChange={(style) => setRampStyle(ch, style)}
 				/>
 			))}
-			{/* Saturation / Brightness / Opacity bars ramp the shared
-			 *  swatch color (no Color scale to inherit) — the same
-			 *  auxLegendSwatchColor their swatch subsection edits, which
-			 *  isn't shown while they draw as bars. */}
-			{rampBarChannels.length > 0 && (
+			{/* Saturation / Brightness / Opacity bars ramp their swatch
+			 *  color — the one their Swatch entry edits while they draw as
+			 *  swatches. Empty follows the default (its placeholder). */}
+			{rampBarChannels.length > 0 && barColor && (
 				<div className="flex flex-wrap items-center gap-2">
 					<ColorInput
 						label="Bar color"
 						labelClassName={LABEL_COL}
-						value={resolvedAuxSwatchColor}
-						onChange={(auxLegendSwatchColor) => update({ auxLegendSwatchColor })}
+						value={barColor.stored ? barColor.value : null}
+						placeholder={barColor.auto.toUpperCase()}
+						onClear={() => setBarColor(null)}
+						onChange={setBarColor}
 						showHexInput
 					/>
-					{merged.auxLegendSwatchColor != null && (
-						<ResetLink onClick={() => update({ auxLegendSwatchColor: null })} />
-					)}
+					{barColor.stored && <ResetLink onClick={() => setBarColor(null)} />}
 				</div>
 			)}
 			{anyGradientBar && (

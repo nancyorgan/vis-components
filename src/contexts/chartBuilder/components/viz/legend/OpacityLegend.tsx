@@ -96,7 +96,9 @@ export const OpacityLegend = ({
 						style={{ backgroundColor: rgba(scale(v) ?? 1) }}
 					/>
 				</SwatchCell>
-				<span className="min-w-0 truncate">{label(v, i)}</span>
+				<span className="min-w-0 truncate" data-legend-label={label(v, i)}>
+					{label(v, i)}
+				</span>
 			</div>
 		))
 		return orientation === "horizontal" ? (

@@ -110,7 +110,9 @@ export const LengthLegend = ({
 									strokeLinecap={strokeCap}
 								/>
 							</svg>
-							<span>{decorateOpenEndLabel(fmt(s), i, breaks, dataExt)}</span>
+							<span data-legend-label={decorateOpenEndLabel(fmt(s), i, breaks, dataExt)}>
+								{decorateOpenEndLabel(fmt(s), i, breaks, dataExt)}
+							</span>
 						</div>
 					)
 				})}
@@ -142,7 +144,10 @@ export const LengthLegend = ({
 								/>
 							</svg>
 						</SwatchCell>
-						<span className="min-w-0 truncate">
+						<span
+							className="min-w-0 truncate"
+							data-legend-label={decorateOpenEndLabel(fmt(s), i, breaks, dataExt)}
+						>
 							{decorateOpenEndLabel(fmt(s), i, breaks, dataExt)}
 						</span>
 					</div>

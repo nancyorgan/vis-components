@@ -48,6 +48,7 @@ import {
 	resolveLegendTextFont,
 	resolveTitleFont,
 	shownLegendTitle,
+	type SwatchForm,
 	type SwatchShapeChannel,
 	type TextFontConfig,
 	titleAlignmentOf,
@@ -560,17 +561,33 @@ export const sectionPaintsNeutral = (
 	return n.fill || n.stroke
 }
 
-/** Every channel a section's swatches depict (see legendSwatchControls):
- *  its channels and the mark legends drawn through them; a mark legend's
- *  own section, its keys. */
-export const sectionSwatchMembers = (s: SectionInfo): SwatchMember[] =>
-	s.kind === "combined"
-		? [...s.channels, ...sectionThroughKeys(s)]
-		: s.kind === "single"
-			? [s.channel as SwatchMember, ...sectionThroughKeys(s)]
-			: s.kind === "interval" || s.kind === "thickness" || s.kind === "part"
-				? [...s.legendKeys, ...sectionThroughKeys(s)]
-				: ["rug"]
+/** Every channel a section's swatches depict (see legendSwatchControls) —
+ *  the same legends its "Legends shown" row and swatch entry name
+ *  (`sectionLegendKeys`): its channels, the mark legends drawn through
+ *  them and those folded into it (`sectionFoldedKeys`: they show what it
+ *  shows, so they add no control of their own); a mark legend's own
+ *  section, its keys — with Shape and Size where they style its points
+ *  (an area chart's: `PartSection.pointShapes` / `pointSizes`). */
+export const sectionSwatchMembers = (s: SectionInfo): SwatchMember[] => {
+	const own: SwatchMember[] =
+		s.kind === "combined"
+			? [...s.channels]
+			: s.kind === "single"
+				? [s.channel as SwatchMember]
+				: s.kind === "interval" || s.kind === "thickness" || s.kind === "part"
+					? [
+							...s.legendKeys,
+							...(s.kind === "part" && s.pointShapes ? ["shape" as const] : []),
+							...(s.kind === "part" && s.pointSizes ? ["area" as const] : []),
+						]
+					: ["rug"]
+	return [...new Set([...own, ...sectionThroughKeys(s), ...(sectionFoldedKeys(s) as SwatchMember[])])]
+}
+
+/** The mark legends FOLDED into a section (named with it, drawn by its
+ *  swatches as they are — no line or outline of their own across them). */
+export const sectionFoldedKeys = (s: SectionInfo): LegendChannel[] =>
+	s.kind === "combined" || s.kind === "single" ? (s.folded ?? []) : []
 
 /** The swatch rows a discrete color section renders, as a comparable
  *  string: each category → its fill, plus the outline where the section
@@ -652,6 +669,18 @@ const colorSwatchRows = (
 		.join("\u0001")
 }
 
+/** A drawn section's swatch as the width estimate needs it — the subset of
+ *  `SectionSwatchDraw` (lib/legendSwatch) it reads. */
+export type SectionSwatchLook = {
+	hueSwatchShape: LegendSwatchShape
+	hueSwatchSize: number
+	shapeSwatchSize: number
+	swatchOutline: { width: number } | null
+	/** The Shape channel's glyph outline width, as drawn. */
+	shapeStrokeWidth: number
+	markSwatch: { form: SwatchForm; size: number; outline: { width: number } | null } | null
+}
+
 export type PlanLegendSectionsInput = {
 	encodings: Encodings
 	/** RENDER configs (the parts' untouched defaults folded in). */
@@ -697,6 +726,12 @@ export type PlanLegendSectionsInput = {
 	 *  so pure callers/tests can omit it (then only per-visual choices
 	 *  count). */
 	swatchTheme?: LegendSwatchThemeDefaults
+	/** Each drawn section's swatch as the Legend draws it — its shape, size
+	 *  and outline (`resolveSectionSwatch(section, ctx).draw`, lib/
+	 *  legendSwatch; injected, as that module reads this one) — so the
+	 *  swatch-column estimate counts exactly what is drawn. Optional: absent,
+	 *  the estimate reads the stored choices over `swatchTheme`. */
+	swatchOf?: (s: SectionInfo) => SectionSwatchLook
 	/** The theme's Interval line thickness defaults, for an interval
 	 *  thickness "Vary by"'s untouched levels (`intervalLineDefaultWidth`).
 	 *  Optional so pure callers/tests can omit it (then 3 / 1 px). */
@@ -1880,6 +1915,7 @@ export const layoutLegendBox = (
 		plotInsets,
 		insideSize,
 		swatchTheme,
+		swatchOf,
 		themePadding,
 		themeBackground = NO_LEGEND_BACKGROUND,
 		measureText,
@@ -1970,19 +2006,30 @@ export const layoutLegendBox = (
 		swatchTheme
 			? resolveSectionOutlineWidth(legendCfg, swatchTheme, key, null)
 			: (legendSwatchOutlineWidth(legendCfg, key) ?? 0)
-	// Composed (color-style) swatch width honoring the user's per-section
-	// swatch shape + size (Legend panel → Swatches): a shaped glyph draws in
+	// Each section's swatch as the Legend draws it (`swatchOf`, lib/
+	// legendSwatch); without one, the stored choices over the theme above.
+	const lookOf = (s: SectionInfo): SectionSwatchLook | null => swatchOf?.(s) ?? null
+	// Composed (color-style) swatch width honoring the section's swatch
+	// shape + size + outline (Legend panel → Swatch): a shaped glyph draws in
 	// its `swatchGlyphBox`; the default rectangle scales 18px × r/5.
 	// COMPOSED_SWATCH_W stays the floor so the estimate never shrinks below
 	// the historical constant.
-	const composedSwatchW = (key: SwatchShapeChannel): number => {
-		const r = swatchSizeOf(key)
-		const shape = swatchShapeOf(key)
+	const composedSwatchW = (s: SectionInfo): number => {
+		const look = lookOf(s)
+		const key = sectionKeyOf(s)
+		// Where the swatches are the Shape channel's glyphs, their size is the
+		// glyph's (`shapeGlyphW`); this term keeps the floor it always had.
+		const shapeGlyphs = s.kind === "combined" && s.channels.includes("shape")
+		const r = look
+			? shapeGlyphs
+				? (swatchTheme?.legendSwatchSize ?? 5)
+				: look.hueSwatchSize
+			: swatchSizeOf(key)
+		const shape = look ? look.hueSwatchShape : swatchShapeOf(key)
+		const outline = look ? (look.swatchOutline?.width ?? 0) : swatchOutlineWidthOf(key)
 		return Math.max(
 			COMPOSED_SWATCH_W,
-			shape === null
-				? Math.round(18 * (r / 5))
-				: swatchGlyphBox(shape, r, swatchOutlineWidthOf(key)),
+			shape === null ? Math.round(18 * (r / 5)) : swatchGlyphBox(shape, r, outline),
 		)
 	}
 	// Widest box among a section's shape-channel glyphs at radius `r`: the
@@ -2006,23 +2053,37 @@ export const layoutLegendBox = (
 			) ?? 0,
 		)
 	}
-	// Shape-channel glyph box (ShapeLegend / combined shape glyphs), scaled
-	// by the Shape swatch-size picker; 16px floor like the renderers.
-	const shapeGlyphW = (s: SectionInfo): number =>
-		Math.max(16, widestShapeGlyphBox(s, swatchSizeOf("shape"), 1))
+	// Shape-channel glyph box (ShapeLegend / combined shape glyphs), at the
+	// section's swatch size; 16px floor like the renderers. The standalone
+	// Shape legend boxes its glyphs for a 1px outline; a combined one for its
+	// glyphs' own.
+	const shapeGlyphW = (s: SectionInfo): number => {
+		const look = lookOf(s)
+		return Math.max(
+			16,
+			widestShapeGlyphBox(
+				s,
+				look ? look.shapeSwatchSize : swatchSizeOf("shape"),
+				look && s.kind !== "single" ? look.shapeStrokeWidth : 1,
+			),
+		)
+	}
 	// Combined ordinal-area section: its glyph — the shape channel's, else
 	// the section's swatch shape, else the default shape — drawn at the area
 	// scale's largest radius. AREA_SWATCH_W (a circle there) stays the floor.
 	const areaGlyphW = (s: CombinedSection, key: SwatchShapeChannel): number => {
+		const look = lookOf(s)
 		if (s.channels.includes("shape")) {
-			return Math.max(AREA_SWATCH_W, widestShapeGlyphBox(s, areaMaxRadius, 1))
+			return Math.max(AREA_SWATCH_W, widestShapeGlyphBox(s, areaMaxRadius, look ? look.shapeStrokeWidth : 1))
 		}
-		const choice = legendSwatchShape(legendCfg, key)
+		const choice = look ? look.hueSwatchShape : legendSwatchShape(legendCfg, key)
 		const glyph =
-			typeof choice === "number" && isGlyphSection(s.channels)
+			typeof choice === "number" && (look || isGlyphSection(s.channels))
 				? choice
 				: resolveGlyph(configs.defaultShape ?? 0, configs.shape?.customGlyphs)
-		return Math.max(AREA_SWATCH_W, swatchGlyphBox(glyph, areaMaxRadius, 1))
+		// The section's outline where it draws one, else the glyph's 1px.
+		const outline = look?.swatchOutline?.width ?? 0
+		return Math.max(AREA_SWATCH_W, swatchGlyphBox(glyph, areaMaxRadius, outline > 0 ? outline : 1))
 	}
 	// Line-chart context: a combined pattern section overlays the dash line
 	// through the point glyph in a wider box — mirror `composedSwatchSize`'s
@@ -2076,8 +2137,11 @@ export const layoutLegendBox = (
 		const key = s.legendKey
 		const members = sectionSwatchMembers(s)
 		const opts = { glyphMarks, marksShape }
-		const form = resolveMarkSwatchShape(legendCfg, key, members, opts)
+		const look = lookOf(s)?.markSwatch ?? null
+		const form = look ? look.form : resolveMarkSwatchShape(legendCfg, key, members, opts)
 		const natural = naturalSwatchShape(members, opts)
+		// The user's outline around a swatch drawing no stroke of its own.
+		const userOutline = look?.outline?.width ?? 0
 		// Size folded into an area chart's points: the largest point is the
 		// widest swatch (`PartSection.pointSizes`).
 		const pointR =
@@ -2087,7 +2151,7 @@ export const layoutLegendBox = (
 						return max(uniqueValues(s.values, { type: s.type }), (v) => applyAreaScale(scale, v, s.type) ?? 0) ?? 0
 					})()
 				: 0
-		const size = Math.max(swatchSizeOf(key), pointR)
+		const size = Math.max(look ? look.size : swatchSizeOf(key), pointR)
 		const folds = s.kind === "thickness" ? s.members : (s.kind === "part" ? (s.thickness ?? []) : [])
 		const foldWidest = folds.reduce((w, m) => Object.values(m.widths).reduce((v, x) => Math.max(v, x), w), 0)
 		const intervalWidths = s.kind === "interval" ? s.members.find((m) => m.kind === "width")?.widths : undefined
@@ -2105,7 +2169,7 @@ export const layoutLegendBox = (
 			if (s.kind === "interval") {
 				const lineOnly = !s.members.some((m) => m.side === "fill")
 				const k = size / 5
-				const pad = Math.max(1, widest / 2)
+				const pad = Math.max(1, widest / 2, userOutline / 2)
 				return Math.max(
 					size === 5 ? INTERVAL_SWATCH_W : 0,
 					Math.ceil((lineOnly ? Math.max(18 * k, widest + 16) : 18 * k) + 2 * pad)
@@ -2118,14 +2182,24 @@ export const layoutLegendBox = (
 					size,
 					...(widest > 0 ? { lines: [{ stroke: "", opacity: 1, width: widest, dash: null }] } : {}),
 					...(natural !== null && typeof natural === "number"
-						? { glyph: { idx: natural, glyph: { kind: "symbol", idx: natural }, r: size, fill: "", fillOpacity: 1 } }
+						? {
+								glyph: {
+									idx: natural,
+									glyph: { kind: "symbol", idx: natural },
+									r: size,
+									fill: "",
+									fillOpacity: 1,
+									...(userOutline > 0 ? { stroke: "", strokeWidth: userOutline } : {}),
+								},
+							}
 						: {}),
 				}).w,
 				s.thickness ? strokeSwatchW(s.thickness, size) : 0
 			)
 		}
-		// Reshaped: the picked form drawn in the section's widest stroke.
-		const stroke = Math.max(1, widest)
+		// Reshaped: the picked form drawn in the section's widest stroke (or
+		// the user's outline, where it draws none of its own).
+		const stroke = Math.max(1, widest, userOutline)
 		return markSwatchSize(
 			form === "text"
 				? { size, text: { color: "" } }
@@ -2147,6 +2221,8 @@ export const layoutLegendBox = (
 							}
 		).w
 	}
+	// The swatch size a section's folded strokes draw around.
+	const sizeOf = (s: SectionInfo): number => lookOf(s)?.hueSwatchSize ?? swatchSizeOf("hue")
 	const sectionSwatchW = (s: SectionInfo): number => {
 		const key = sectionKeyOf(s)
 		if (s.kind === "thickness" || s.kind === "part" || s.kind === "interval") return markSectionSwatchW(s)
@@ -2154,38 +2230,42 @@ export const layoutLegendBox = (
 			switch (s.channel) {
 				case "length":
 					return LENGTH_SWATCH_W
-				case "area":
-					// The Size swatch glyph (Length · Angle · Size subsection,
-					// else the marks' shape) at the largest radius.
+				case "area": {
+					// The Size swatch glyph (its swatch shape, else the marks'
+					// shape) at the largest radius, in its outline.
+					const look = lookOf(s)
+					const glyph = look
+						? typeof look.hueSwatchShape === "number"
+							? look.hueSwatchShape
+							: 0
+						: (legendCfg.auxLegendSwatchShape ?? configs.defaultShape ?? 0)
 					return Math.max(
 						AREA_SWATCH_W,
 						swatchGlyphBox(
-							resolveGlyph(
-								legendCfg.auxLegendSwatchShape ?? configs.defaultShape ?? 0,
-								configs.shape?.customGlyphs
-							),
+							resolveGlyph(glyph, configs.shape?.customGlyphs),
 							areaMaxRadius,
-							legendCfg.auxLegendSwatchStrokeWidth ?? 1
+							look ? (look.swatchOutline?.width ?? 1) : (legendCfg.auxLegendSwatchStrokeWidth ?? 1)
 						)
 					)
+				}
 				case "angle":
 					return ANGLE_SWATCH_W
 				case "opacity":
 					return OPACITY_SWATCH_W
 				case "shape":
-					return Math.max(COMPOSED_SWATCH_W, shapeGlyphW(s), s.thickness ? strokeSwatchW(s.thickness) : 0)
+					return Math.max(COMPOSED_SWATCH_W, shapeGlyphW(s), s.thickness ? strokeSwatchW(s.thickness, sizeOf(s)) : 0)
 				default:
-					return composedSwatchW(key)
+					return composedSwatchW(s)
 			}
 		}
 		// Slot sections render categorical color swatches (like hue) → the
 		// composed-swatch width.
-		if (s.kind === "slot") return composedSwatchW(key)
+		if (s.kind === "slot") return composedSwatchW(s)
 		// Combined section: widest channel in the group wins. Vector-field
 		// combinations (hue + length/angle) collapse to a single line-segment
 		// swatch whose width is driven by the length scale's range; hue+area
 		// uses AREA_SWATCH_W.
-		let w = composedSwatchW(key)
+		let w = composedSwatchW(s)
 		for (const c of s.channels) {
 			if (c === "length") w = Math.max(w, LENGTH_SWATCH_W)
 			else if (c === "area") w = Math.max(w, areaGlyphW(s, key))
@@ -2193,8 +2273,11 @@ export const layoutLegendBox = (
 			else if (c === "shape") w = Math.max(w, shapeGlyphW(s))
 		}
 		if ((connectionMapped && s.channels.includes("pattern")) || s.intervalLine) {
-			const glyphR = Math.max(swatchSizeOf("shape"), swatchSizeOf(key))
-			const dashShape = swatchShapeOf(key)
+			const look = lookOf(s)
+			const glyphR = look
+				? Math.max(look.shapeSwatchSize, look.hueSwatchSize)
+				: Math.max(swatchSizeOf("shape"), swatchSizeOf(key))
+			const dashShape = look ? look.hueSwatchShape : swatchShapeOf(key)
 			const box = s.channels.includes("shape")
 				? widestShapeGlyphBox(s, glyphR, 1)
 				: dashShape === "line"
@@ -2202,7 +2285,7 @@ export const layoutLegendBox = (
 					: swatchGlyphBox(dashShape ?? 0, glyphR, 1)
 			w = Math.max(w, 22, box + 8)
 		}
-		if (s.thickness) w = Math.max(w, strokeSwatchW(s.thickness))
+		if (s.thickness) w = Math.max(w, strokeSwatchW(s.thickness, sizeOf(s)))
 		return w
 	}
 	const maxSwatchW = sections.reduce(

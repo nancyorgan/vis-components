@@ -152,15 +152,35 @@ describe("LegendPanel — swatch subsections", () => {
 			{ hidden: { area: false } }
 		)
 		expect(getByText("Swatch shape")).toBeTruthy()
+		// Stored under the Size legend's own key, never the old shared field.
 		fireEvent.change(input("Outline thickness"), { target: { value: "2" } })
-		expect(cfg()?.auxLegendSwatchStrokeWidth).toBe(2)
+		expect(cfg()?.swatchOutlineWidths?.area).toBe(2)
+		expect(cfg()?.auxLegendSwatchStrokeWidth ?? null).toBeNull()
 		fireEvent.click(resetBeside(input("Outline thickness")))
-		expect(cfg()?.auxLegendSwatchStrokeWidth).toBeNull()
+		expect(cfg()?.swatchOutlineWidths?.area).toBeUndefined()
 		// The Size legend draws at least 3 stops; its breaks live here, not
 		// under Label format.
 		expect(Number(input("Swatches").value)).toBeGreaterThanOrEqual(3)
 		fireEvent.change(input("Swatches"), { target: { value: "5" } })
 		expect(cfg()?.channels?.area?.breaks).toHaveLength(5)
+	})
+
+	it("each legend's Swatch color is its own: stored under its key, the old shared color its fallback", () => {
+		const { getByText, cfg, resetBeside } = mount(
+			{ area: { field: "Score" } },
+			"Swatch",
+			{ hidden: { area: false }, auxLegendSwatchColor: "#ff0000" }
+		)
+		const hex = () =>
+			getByText("Swatch color").closest("div")?.parentElement?.querySelector("input[type=text]") as HTMLInputElement
+		// The saved chart's old shared color still shows, as the stored value.
+		expect(hex().value.toLowerCase()).toBe("#ff0000")
+		// Reset: back to the legend's default, past the old field — which is
+		// never written.
+		fireEvent.click(resetBeside(getByText("Swatch color")))
+		expect(cfg()?.swatchColors).toEqual({ area: null })
+		expect(cfg()?.auxLegendSwatchColor).toBe("#ff0000")
+		expect(hex().value).toBe("")
 	})
 
 	it("Length alone is a line swatch: a color, but no shape or outline rows", () => {
@@ -177,16 +197,24 @@ describe("LegendPanel — swatch subsections", () => {
 		const { input, cfg, resetBeside } = mount({ shape: { field: "Tier" } }, "Swatch")
 		expect(input("Outline thickness").value).toBe("1")
 		fireEvent.change(input("Outline thickness"), { target: { value: "2.5" } })
-		expect(cfg()?.shapeLegendStrokeWidth).toBe(2.5)
+		expect(cfg()?.swatchOutlineWidths?.shape).toBe(2.5)
+		expect(cfg()?.shapeLegendStrokeWidth ?? null).toBeNull()
 		fireEvent.click(resetBeside(input("Outline thickness")))
-		expect(cfg()?.shapeLegendStrokeWidth).toBeNull()
+		expect(cfg()?.swatchOutlineWidths?.shape).toBeUndefined()
 		fireEvent.change(input("Swatch size"), { target: { value: "11" } })
 		expect(cfg()?.swatchSizes?.shape).toBe(11)
 	})
 
 	it("Size on the Shape variable folds into one Shape · Size sub-heading, which drops the swatch size", () => {
+		// A scatter: its points draw the Shape legend.
 		const { swatchHeadings, openSection, queryByLabelText } = mount(
-			{ shape: { field: "Tier" }, area: { field: "Tier" }, pattern: { field: "Kind" } },
+			{
+				x: { field: "Score" },
+				y: { field: "Score" },
+				shape: { field: "Tier" },
+				area: { field: "Tier" },
+				pattern: { field: "Kind" },
+			},
 			"Swatch",
 			{ hidden: { area: false } }
 		)

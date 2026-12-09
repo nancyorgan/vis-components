@@ -20616,28 +20616,28 @@
 		},
 		"legendConfig.auxLegendSwatchColor": {
 			"color": true,
-			"doc": "Color used for length / angle / area / opacity legend swatches when they render as a STANDALONE section (no hue gradient to inherit from). `null` falls back to the historical `#4f8eda`.",
+			"doc": "LEGACY, read-only (fallback of `swatchColors`; each legend has its own color now). Color used for length / angle / area / opacity legend swatches when they render as a STANDALONE section (no hue gradient to inherit from). `null` falls back to the historical `#4f8eda`.",
 			"kinds": [
 				"null",
 				"string"
 			]
 		},
 		"legendConfig.auxLegendSwatchShape": {
-			"doc": "Glyph for Size-led legends (no Color in the section) — a `SHAPE_PALETTE` index. `null` = the marks' own shape. Shared across those sections like the aux swatch color / stroke above.",
+			"doc": "LEGACY, read-only (fallback of `swatchShapes`). Glyph for Size-led legends (no Color in the section) — a `SHAPE_PALETTE` index. `null` = the marks' own shape. Shared across those sections like the aux swatch color / stroke above.",
 			"kinds": [
 				"null",
 				"number"
 			]
 		},
 		"legendConfig.auxLegendSwatchStroke": {
-			"doc": "Border (stroke) color for the AREA (size) legend swatch circles. Only the area swatch is a filled shape with a meaningful outline — length / angle swatches are lines (their stroke IS the swatch color) and opacity swatches are borderless fills.",
+			"doc": "LEGACY, read-only (fallback of `swatchOutlineColors`). Border (stroke) color for the AREA (size) legend swatch circles. Only the area swatch is a filled shape with a meaningful outline — length / angle swatches are lines (their stroke IS the swatch color) and opacity swatches are borderless fills.",
 			"kinds": [
 				"null",
 				"string"
 			]
 		},
 		"legendConfig.auxLegendSwatchStrokeWidth": {
-			"doc": "Outline width (px) for those Size glyphs. `null` = 1px.",
+			"doc": "LEGACY, read-only (fallback of `swatchOutlineWidths`). Outline width (px) for those Size glyphs. `null` = 1px.",
 			"kinds": [
 				"null",
 				"number"
@@ -21171,14 +21171,14 @@
 			]
 		},
 		"legendConfig.hueLegendSwatchShape": {
-			"doc": "Shape drawn for each color (hue) legend swatch. `null` / undefined renders the historical rounded rectangle.",
+			"doc": "LEGACY, read-only (fallback of `swatchShapes.hue`). Shape drawn for each color (hue) legend swatch. `null` / undefined renders the historical rounded rectangle.",
 			"kinds": [
 				"null",
 				"number"
 			]
 		},
 		"legendConfig.hueLegendSwatchSize": {
-			"doc": "Symbol radius (px) for hue legend swatches when `hueLegendSwatchShape` is set. `null` / undefined uses the default radius (5). Only affects shape swatches — the default rectangle ignores it.",
+			"doc": "LEGACY, read-only (fallback of `swatchSizes.hue`). Symbol radius (px) for hue legend swatches when `hueLegendSwatchShape` is set. `null` / undefined uses the default radius (5). Only affects shape swatches — the default rectangle ignores it.",
 			"kinds": [
 				"null",
 				"number"
@@ -21584,7 +21584,7 @@
 		},
 		"legendConfig.shapeLegendFillColor": {
 			"color": true,
-			"doc": "Default fill color for shape legend swatches when the shape and hue encodings are different fields (so there's no single hue color to inherit). Per-category `shape.fillOverrides[value]` takes precedence when set; this just controls the otherwise-neutral fallback.",
+			"doc": "LEGACY, read-only (`lib/legendSwatch` reads it as the fallback of an absent `swatchColors` entry; nothing writes it but to clear it). Default fill color for shape legend swatches when the shape and hue encodings are different fields (so there's no single hue color to inherit).",
 			"kinds": [
 				"null",
 				"string"
@@ -21592,14 +21592,14 @@
 		},
 		"legendConfig.shapeLegendStrokeColor": {
 			"color": true,
-			"doc": "Companion stroke color for shape legend swatches. `null` falls back to the theme's `shape.outlineColor`. Useful when the shape legend's swatch color needs to read distinctly against the legend background.",
+			"doc": "LEGACY, read-only (fallback of `swatchOutlineColors`). Companion stroke color for shape legend swatches. `null` falls back to the theme's `shape.outlineColor`. Useful when the shape legend's swatch color needs to read distinctly against the legend background.",
 			"kinds": [
 				"null",
 				"string"
 			]
 		},
 		"legendConfig.shapeLegendStrokeWidth": {
-			"doc": "Outline width (px) for shape legend glyphs — standalone and in a combined (e.g. Color · Shape) section. `null` = the historical 1px.",
+			"doc": "LEGACY, read-only (fallback of `swatchOutlineWidths`). Outline width (px) for shape legend glyphs — standalone and in a combined (e.g. Color · Shape) section. `null` = the historical 1px.",
 			"kinds": [
 				"null",
 				"number"
@@ -21611,9 +21611,206 @@
 				"boolean"
 			]
 		},
+		"legendConfig.swatchColors": {
+			"doc": "Per-section \"Swatch color\", keyed like `swatchShapes`: the fill of a legend whose swatches no color encoding fills (a Shape, Size, Length, Angle, Opacity legend, …) and a mark legend's neutral color.",
+			"kinds": [
+				"object"
+			]
+		},
+		"legendConfig.swatchColors.angle": {
+			"kinds": [
+				"null",
+				"string"
+			]
+		},
+		"legendConfig.swatchColors.area": {
+			"kinds": [
+				"null",
+				"string"
+			]
+		},
+		"legendConfig.swatchColors.brightness": {
+			"kinds": [
+				"null",
+				"string"
+			]
+		},
+		"legendConfig.swatchColors.dataLabelColor": {
+			"color": true,
+			"kinds": [
+				"null",
+				"string"
+			]
+		},
+		"legendConfig.swatchColors.densityCurve": {
+			"kinds": [
+				"null",
+				"string"
+			]
+		},
+		"legendConfig.swatchColors.hue": {
+			"kinds": [
+				"null",
+				"string"
+			]
+		},
+		"legendConfig.swatchColors.intervalFill": {
+			"color": true,
+			"kinds": [
+				"null",
+				"string"
+			]
+		},
+		"legendConfig.swatchColors.intervalLine": {
+			"kinds": [
+				"null",
+				"string"
+			]
+		},
+		"legendConfig.swatchColors.length": {
+			"kinds": [
+				"null",
+				"string"
+			]
+		},
+		"legendConfig.swatchColors.lineWidth": {
+			"kinds": [
+				"null",
+				"string"
+			]
+		},
+		"legendConfig.swatchColors.opacity": {
+			"kinds": [
+				"null",
+				"string"
+			]
+		},
+		"legendConfig.swatchColors.outlineHue": {
+			"kinds": [
+				"null",
+				"string"
+			]
+		},
+		"legendConfig.swatchColors.outlineWidth": {
+			"kinds": [
+				"null",
+				"string"
+			]
+		},
+		"legendConfig.swatchColors.partBody": {
+			"kinds": [
+				"null",
+				"string"
+			]
+		},
+		"legendConfig.swatchColors.partDensityFill": {
+			"color": true,
+			"kinds": [
+				"null",
+				"string"
+			]
+		},
+		"legendConfig.swatchColors.partDensityOutline": {
+			"kinds": [
+				"null",
+				"string"
+			]
+		},
+		"legendConfig.swatchColors.partLine": {
+			"kinds": [
+				"null",
+				"string"
+			]
+		},
+		"legendConfig.swatchColors.partMarkOutline": {
+			"kinds": [
+				"null",
+				"string"
+			]
+		},
+		"legendConfig.swatchColors.partPointFill": {
+			"color": true,
+			"kinds": [
+				"null",
+				"string"
+			]
+		},
+		"legendConfig.swatchColors.partPointOutline": {
+			"kinds": [
+				"null",
+				"string"
+			]
+		},
+		"legendConfig.swatchColors.partRegressionBand": {
+			"kinds": [
+				"null",
+				"string"
+			]
+		},
+		"legendConfig.swatchColors.partRegressionLine": {
+			"kinds": [
+				"null",
+				"string"
+			]
+		},
+		"legendConfig.swatchColors.partRug": {
+			"kinds": [
+				"null",
+				"string"
+			]
+		},
+		"legendConfig.swatchColors.partStem": {
+			"kinds": [
+				"null",
+				"string"
+			]
+		},
+		"legendConfig.swatchColors.partViolinFill": {
+			"color": true,
+			"kinds": [
+				"null",
+				"string"
+			]
+		},
+		"legendConfig.swatchColors.partViolinOutline": {
+			"kinds": [
+				"null",
+				"string"
+			]
+		},
+		"legendConfig.swatchColors.pattern": {
+			"kinds": [
+				"null",
+				"string"
+			]
+		},
+		"legendConfig.swatchColors.rug": {
+			"kinds": [
+				"null",
+				"string"
+			]
+		},
+		"legendConfig.swatchColors.saturation": {
+			"kinds": [
+				"null",
+				"string"
+			]
+		},
+		"legendConfig.swatchColors.segmentWidth": {
+			"kinds": [
+				"null",
+				"string"
+			]
+		},
+		"legendConfig.swatchColors.shape": {
+			"kinds": [
+				"null",
+				"string"
+			]
+		},
 		"legendConfig.swatchOutlineColor": {
 			"color": true,
-			"doc": "Outline drawn around each COLOR swatch in the legend (hue / rug / combined color sections). Keeps pale swatches — e.g. the white midpoint of a diverging gradient — visible against the legend background.",
+			"doc": "LEGACY, read-only (fallback of `swatchOutlineColors`). Outline drawn around each COLOR swatch in the legend (hue / rug / combined color sections). Keeps pale swatches — e.g. the white midpoint of a diverging gradient — visible against the legend background.",
 			"kinds": [
 				"null",
 				"string"
@@ -21625,6 +21822,18 @@
 				"object"
 			]
 		},
+		"legendConfig.swatchOutlineColors.angle": {
+			"kinds": [
+				"null",
+				"string"
+			]
+		},
+		"legendConfig.swatchOutlineColors.area": {
+			"kinds": [
+				"null",
+				"string"
+			]
+		},
 		"legendConfig.swatchOutlineColors.brightness": {
 			"kinds": [
 				"null",
@@ -21633,6 +21842,12 @@
 		},
 		"legendConfig.swatchOutlineColors.dataLabelColor": {
 			"color": true,
+			"kinds": [
+				"null",
+				"string"
+			]
+		},
+		"legendConfig.swatchOutlineColors.densityCurve": {
 			"kinds": [
 				"null",
 				"string"
@@ -21652,6 +21867,12 @@
 			]
 		},
 		"legendConfig.swatchOutlineColors.intervalLine": {
+			"kinds": [
+				"null",
+				"string"
+			]
+		},
+		"legendConfig.swatchOutlineColors.length": {
 			"kinds": [
 				"null",
 				"string"
@@ -21793,7 +22014,7 @@
 			]
 		},
 		"legendConfig.swatchOutlineWidth": {
-			"doc": "Stroke width (px) for the swatch outline. `null` / absent / `0` = no outline (the historical look and the default — no separate on/off toggle, the width IS the switch).",
+			"doc": "LEGACY, read-only (fallback of `swatchOutlineWidths`). Stroke width (px) for the swatch outline. `null` / absent / `0` = no outline (the historical look and the default — no separate on/off toggle, the width IS the switch).",
 			"kinds": [
 				"null",
 				"number"
@@ -21805,6 +22026,18 @@
 				"object"
 			]
 		},
+		"legendConfig.swatchOutlineWidths.angle": {
+			"kinds": [
+				"null",
+				"number"
+			]
+		},
+		"legendConfig.swatchOutlineWidths.area": {
+			"kinds": [
+				"null",
+				"number"
+			]
+		},
 		"legendConfig.swatchOutlineWidths.brightness": {
 			"kinds": [
 				"null",
@@ -21812,6 +22045,12 @@
 			]
 		},
 		"legendConfig.swatchOutlineWidths.dataLabelColor": {
+			"kinds": [
+				"null",
+				"number"
+			]
+		},
+		"legendConfig.swatchOutlineWidths.densityCurve": {
 			"kinds": [
 				"null",
 				"number"
@@ -21830,6 +22069,12 @@
 			]
 		},
 		"legendConfig.swatchOutlineWidths.intervalLine": {
+			"kinds": [
+				"null",
+				"number"
+			]
+		},
+		"legendConfig.swatchOutlineWidths.length": {
 			"kinds": [
 				"null",
 				"number"
@@ -21973,6 +22218,30 @@
 				"object"
 			]
 		},
+		"legendConfig.swatchShapes.angle": {
+			"kinds": [
+				"null",
+				"number",
+				"string"
+			],
+			"values": [
+				"line",
+				"rect",
+				"text"
+			]
+		},
+		"legendConfig.swatchShapes.area": {
+			"kinds": [
+				"null",
+				"number",
+				"string"
+			],
+			"values": [
+				"line",
+				"rect",
+				"text"
+			]
+		},
 		"legendConfig.swatchShapes.brightness": {
 			"kinds": [
 				"null",
@@ -21986,6 +22255,18 @@
 			]
 		},
 		"legendConfig.swatchShapes.dataLabelColor": {
+			"kinds": [
+				"null",
+				"number",
+				"string"
+			],
+			"values": [
+				"line",
+				"rect",
+				"text"
+			]
+		},
+		"legendConfig.swatchShapes.densityCurve": {
 			"kinds": [
 				"null",
 				"number",
@@ -22022,6 +22303,18 @@
 			]
 		},
 		"legendConfig.swatchShapes.intervalLine": {
+			"kinds": [
+				"null",
+				"number",
+				"string"
+			],
+			"values": [
+				"line",
+				"rect",
+				"text"
+			]
+		},
+		"legendConfig.swatchShapes.length": {
 			"kinds": [
 				"null",
 				"number",
@@ -22298,143 +22591,194 @@
 			]
 		},
 		"legendConfig.swatchSizes": {
-			"doc": "Per-section swatch radius (px), paired with `swatchShapes`. Absent = the theme's default (`Theme.legendSwatchSize`).",
+			"doc": "Per-section swatch radius (px), paired with `swatchShapes`. Absent = the theme's default (`Theme.legendSwatchSize`); `null` = that default even where a legacy field would show through (`lib/legendSwatch`).",
 			"kinds": [
 				"object"
 			]
 		},
+		"legendConfig.swatchSizes.angle": {
+			"kinds": [
+				"null",
+				"number"
+			]
+		},
+		"legendConfig.swatchSizes.area": {
+			"kinds": [
+				"null",
+				"number"
+			]
+		},
 		"legendConfig.swatchSizes.brightness": {
 			"kinds": [
+				"null",
 				"number"
 			]
 		},
 		"legendConfig.swatchSizes.dataLabelColor": {
 			"kinds": [
+				"null",
+				"number"
+			]
+		},
+		"legendConfig.swatchSizes.densityCurve": {
+			"kinds": [
+				"null",
 				"number"
 			]
 		},
 		"legendConfig.swatchSizes.hue": {
 			"kinds": [
+				"null",
 				"number"
 			]
 		},
 		"legendConfig.swatchSizes.intervalFill": {
 			"kinds": [
+				"null",
 				"number"
 			]
 		},
 		"legendConfig.swatchSizes.intervalLine": {
 			"kinds": [
+				"null",
+				"number"
+			]
+		},
+		"legendConfig.swatchSizes.length": {
+			"kinds": [
+				"null",
 				"number"
 			]
 		},
 		"legendConfig.swatchSizes.lineWidth": {
 			"kinds": [
+				"null",
 				"number"
 			]
 		},
 		"legendConfig.swatchSizes.opacity": {
 			"kinds": [
+				"null",
 				"number"
 			]
 		},
 		"legendConfig.swatchSizes.outlineHue": {
 			"kinds": [
+				"null",
 				"number"
 			]
 		},
 		"legendConfig.swatchSizes.outlineWidth": {
 			"kinds": [
+				"null",
 				"number"
 			]
 		},
 		"legendConfig.swatchSizes.partBody": {
 			"kinds": [
+				"null",
 				"number"
 			]
 		},
 		"legendConfig.swatchSizes.partDensityFill": {
 			"kinds": [
+				"null",
 				"number"
 			]
 		},
 		"legendConfig.swatchSizes.partDensityOutline": {
 			"kinds": [
+				"null",
 				"number"
 			]
 		},
 		"legendConfig.swatchSizes.partLine": {
 			"kinds": [
+				"null",
 				"number"
 			]
 		},
 		"legendConfig.swatchSizes.partMarkOutline": {
 			"kinds": [
+				"null",
 				"number"
 			]
 		},
 		"legendConfig.swatchSizes.partPointFill": {
 			"kinds": [
+				"null",
 				"number"
 			]
 		},
 		"legendConfig.swatchSizes.partPointOutline": {
 			"kinds": [
+				"null",
 				"number"
 			]
 		},
 		"legendConfig.swatchSizes.partRegressionBand": {
 			"kinds": [
+				"null",
 				"number"
 			]
 		},
 		"legendConfig.swatchSizes.partRegressionLine": {
 			"kinds": [
+				"null",
 				"number"
 			]
 		},
 		"legendConfig.swatchSizes.partRug": {
 			"kinds": [
+				"null",
 				"number"
 			]
 		},
 		"legendConfig.swatchSizes.partStem": {
 			"kinds": [
+				"null",
 				"number"
 			]
 		},
 		"legendConfig.swatchSizes.partViolinFill": {
 			"kinds": [
+				"null",
 				"number"
 			]
 		},
 		"legendConfig.swatchSizes.partViolinOutline": {
 			"kinds": [
+				"null",
 				"number"
 			]
 		},
 		"legendConfig.swatchSizes.pattern": {
 			"kinds": [
+				"null",
 				"number"
 			]
 		},
 		"legendConfig.swatchSizes.rug": {
 			"kinds": [
+				"null",
 				"number"
 			]
 		},
 		"legendConfig.swatchSizes.saturation": {
 			"kinds": [
+				"null",
 				"number"
 			]
 		},
 		"legendConfig.swatchSizes.segmentWidth": {
 			"kinds": [
+				"null",
 				"number"
 			]
 		},
 		"legendConfig.swatchSizes.shape": {
 			"kinds": [
+				"null",
 				"number"
 			]
 		},

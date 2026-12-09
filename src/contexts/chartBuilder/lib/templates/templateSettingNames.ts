@@ -173,6 +173,7 @@ const SETTING_NAMES: Record<string, string> = {
 	swatchOutlineColors: "Outline color",
 	swatchShapes: "Swatch shape",
 	swatchSizes: "Swatch size",
+	swatchColors: "Swatch color",
 	// Data labels
 	avoidOverlaps: "Avoid overlapping labels",
 	composedLabels: "Compose labels",

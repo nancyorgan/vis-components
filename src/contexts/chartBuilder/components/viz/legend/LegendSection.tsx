@@ -9,7 +9,7 @@ import {
 	type LegendSwatchShape,
 	type QuantitativeLegendChannel,
 } from "../../../lib/labelsConfig"
-import type { SectionInfo } from "../../../lib/legendSections"
+import { sectionSwatchKey, type SectionInfo } from "../../../lib/legendSections"
 import { uniqueValues } from "../../../lib/uniqueFieldValues"
 import { applyHueScale, makeHueScale } from "../../../lib/scales"
 import { currentFieldLevelOrdersAtom } from "../../../store/atoms"
@@ -310,7 +310,15 @@ export const LegendSection = ({
 		// `gap-2.5` (10 px) puts a comfortable air-gap between the section
 		// title and the legend content below it — `gap-1.5` (6 px) crowded
 		// the title against the top of a gradient bar.
-		<div className="flex flex-col gap-2.5" style={{ alignItems }}>
+		// data-legend-section-key: the key this section's swatch settings
+		// live under — the Legend panel's Swatch entry for it carries the
+		// same key (`data-swatch-entry-key`), which the swatch contract test
+		// pairs up.
+		<div
+			className="flex flex-col gap-2.5"
+			style={{ alignItems }}
+			data-legend-section-key={sectionSwatchKey(section)}
+		>
 			{header !== "" && (
 				// data-legend-title: `Legend` measures these blocks to lift a
 				// top-anchored legend by the height its wrapped titles add

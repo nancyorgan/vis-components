@@ -28,19 +28,65 @@ export const legendHiddenPatch = (
 	return { hidden: next }
 }
 
+/** The legacy swatch fields (read-only fallbacks, `lib/legendSwatch`) that
+ *  could show through a section's absent entry for `prop` — the panel knows
+ *  exactly (`SwatchSetting.legacy`); a settings patch, with no section to
+ *  ask, assumes any that is set does. */
+export const legacySwatchFieldSet = (
+	cfg: Partial<LegendConfig>,
+	ch: SwatchShapeChannel,
+	prop: "shape" | "size" | "color" | "outlineWidth" | "outlineColor"
+): boolean => {
+	switch (prop) {
+		case "shape":
+			return (ch === "area" || ch === "angle" || ch === "length") && cfg.auxLegendSwatchShape != null
+		case "size":
+			return ch !== "shape" && cfg.swatchSizes?.shape != null
+		case "color":
+			return cfg.auxLegendSwatchColor != null || cfg.shapeLegendFillColor != null
+		case "outlineWidth":
+			return (
+				cfg.swatchOutlineWidth != null || cfg.shapeLegendStrokeWidth != null || cfg.auxLegendSwatchStrokeWidth != null
+			)
+		case "outlineColor":
+			return cfg.swatchOutlineColor != null || cfg.shapeLegendStrokeColor != null || cfg.auxLegendSwatchStroke != null
+	}
+}
+
+/** One per-section entry, sparse: the section's default (`auto`) is stored
+ *  as absent — or as an explicit `null` ("the default") where a legacy
+ *  field would otherwise show through. */
+const sparseEntry = <T,>(
+	map: Partial<Record<SwatchShapeChannel, T | null>> | undefined,
+	ch: SwatchShapeChannel,
+	value: T | null,
+	auto: T | null | undefined,
+	legacy: boolean
+): Partial<Record<SwatchShapeChannel, T | null>> => {
+	const next = { ...map }
+	if (value === null || (auto !== undefined && value === auto)) {
+		if (legacy) next[ch] = null
+		else delete next[ch]
+	} else next[ch] = value
+	return next
+}
+
 export const swatchShapePatch = (
-	cfg: Pick<LegendConfig, "swatchShapes" | "hueLegendSwatchShape">,
+	cfg: Pick<LegendConfig, "swatchShapes" | "hueLegendSwatchShape"> & Partial<LegendConfig>,
 	ch: SwatchShapeChannel,
 	shape: LegendSwatchShapeChoice | null,
 	theme: Pick<Theme, "legendSwatchShape">,
 	/** The section's own default when it isn't the theme's — a glyph
 	 *  section starts from the marks' shape, a mark legend from its mark's
-	 *  own form (legendSwatchControls). */
-	auto?: SwatchForm
+	 *  own form (`lib/legendSwatch`). */
+	auto?: SwatchForm,
+	legacy: boolean = legacySwatchFieldSet(cfg, ch, "shape")
 ): Partial<LegendConfig> => {
 	const next = { ...cfg.swatchShapes }
-	if (shape === (auto !== undefined ? auto : theme.legendSwatchShape)) delete next[ch]
-	else next[ch] = shape === null ? "rect" : shape
+	if (shape === (auto !== undefined ? auto : theme.legendSwatchShape)) {
+		if (legacy && ch !== "hue") next[ch] = null
+		else delete next[ch]
+	} else next[ch] = shape === null ? "rect" : shape
 	return {
 		swatchShapes: next,
 		...(ch === "hue" && cfg.hueLegendSwatchShape != null ? { hueLegendSwatchShape: null } : {}),
@@ -48,35 +94,51 @@ export const swatchShapePatch = (
 }
 
 export const swatchSizePatch = (
-	cfg: Pick<LegendConfig, "swatchSizes" | "hueLegendSwatchSize">,
+	cfg: Pick<LegendConfig, "swatchSizes" | "hueLegendSwatchSize"> & Partial<LegendConfig>,
 	ch: SwatchShapeChannel,
-	size: number,
-	theme: Pick<Theme, "legendSwatchSize">
-): Partial<LegendConfig> => {
-	const next = { ...cfg.swatchSizes }
-	if (size === theme.legendSwatchSize) delete next[ch]
-	else next[ch] = size
-	return {
-		swatchSizes: next,
-		...(ch === "hue" && cfg.hueLegendSwatchSize != null ? { hueLegendSwatchSize: null } : {}),
-	}
-}
+	size: number | null,
+	theme: Pick<Theme, "legendSwatchSize">,
+	legacy: boolean = legacySwatchFieldSet(cfg, ch, "size")
+): Partial<LegendConfig> => ({
+	swatchSizes: sparseEntry(cfg.swatchSizes, ch, size, theme.legendSwatchSize, legacy),
+	...(ch === "hue" && cfg.hueLegendSwatchSize != null ? { hueLegendSwatchSize: null } : {}),
+})
 
 export const swatchOutlineWidthPatch = (
-	cfg: Pick<LegendConfig, "swatchOutlineWidths" | "swatchOutlineWidth">,
+	cfg: Pick<LegendConfig, "swatchOutlineWidths" | "swatchOutlineWidth"> & Partial<LegendConfig>,
 	ch: SwatchShapeChannel,
-	width: number,
+	width: number | null,
 	theme: Pick<Theme, "legendSwatchOutlineWidth">,
 	/** The section's auto width when it isn't the theme's
-	 *  (sectionOutlineWidthAuto); `null` / omitted = the theme's. */
-	auto?: number | null
-): Pick<LegendConfig, "swatchOutlineWidths"> => {
-	const next = { ...cfg.swatchOutlineWidths }
-	if (width === (auto ?? theme.legendSwatchOutlineWidth) && cfg.swatchOutlineWidth == null)
-		delete next[ch]
-	else next[ch] = width
-	return { swatchOutlineWidths: next }
-}
+	 *  (`lib/legendSwatch`); `null` / omitted = the theme's. */
+	auto?: number | null,
+	legacy: boolean = legacySwatchFieldSet(cfg, ch, "outlineWidth")
+): Pick<LegendConfig, "swatchOutlineWidths"> => ({
+	swatchOutlineWidths: sparseEntry(cfg.swatchOutlineWidths, ch, width, auto ?? theme.legendSwatchOutlineWidth, legacy),
+})
+
+/** A legend's "Swatch color": `null` = its default (`lib/legendSwatch`). */
+export const swatchColorPatch = (
+	cfg: Pick<LegendConfig, "swatchColors"> & Partial<LegendConfig>,
+	ch: SwatchShapeChannel,
+	color: string | null,
+	/** The section's default; omitted = keep any color as sent. */
+	auto?: string,
+	legacy: boolean = legacySwatchFieldSet(cfg, ch, "color")
+): Pick<LegendConfig, "swatchColors"> => ({
+	swatchColors: sparseEntry(cfg.swatchColors, ch, color, auto, legacy),
+})
+
+/** A legend's swatch "Outline color": `null` = its default. */
+export const swatchOutlineColorPatch = (
+	cfg: Pick<LegendConfig, "swatchOutlineColors"> & Partial<LegendConfig>,
+	ch: SwatchShapeChannel,
+	color: string | null,
+	auto?: string,
+	legacy: boolean = legacySwatchFieldSet(cfg, ch, "outlineColor")
+): Pick<LegendConfig, "swatchOutlineColors"> => ({
+	swatchOutlineColors: sparseEntry(cfg.swatchOutlineColors, ch, color, auto, legacy),
+})
 
 /** Where a preset legend sits, as the X / Y the floating layout would need
  * to put its top-left corner there: fractions of the plot, (0, 0) its

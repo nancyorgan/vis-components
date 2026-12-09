@@ -498,6 +498,9 @@ export const MARK_SWATCH_CHANNELS: readonly MarkSwatchChannel[] = [
 export const isMarkSwatchChannel = (ch: string): ch is MarkSwatchChannel =>
 	(MARK_SWATCH_CHANNELS as readonly string[]).includes(ch)
 
+/** Every key a drawn legend's swatch settings live under: the section's
+ * LEAD key (`sectionSwatchKey` — its first channel, a slot's or a mark
+ * legend's own key), Size / Length / Angle-led legends included. */
 export type SwatchShapeChannel =
 	| "hue"
 	| "outlineHue"
@@ -506,7 +509,11 @@ export type SwatchShapeChannel =
 	| "pattern"
 	| "opacity"
 	| "shape"
+	| "length"
+	| "angle"
+	| "area"
 	| "rug"
+	| "densityCurve"
 	| MarkSwatchChannel
 
 export const SWATCH_SHAPE_CHANNELS: SwatchShapeChannel[] = [
@@ -517,7 +524,11 @@ export const SWATCH_SHAPE_CHANNELS: SwatchShapeChannel[] = [
 	"pattern",
 	"opacity",
 	"shape",
+	"length",
+	"angle",
+	"area",
 	"rug",
+	"densityCurve",
 	...MARK_SWATCH_CHANNELS,
 ]
 
@@ -720,22 +731,27 @@ export type LegendConfig = {
 	 * `null` / absent = the historical default (center under a horizontal
 	 * bar, left beside a vertical one). */
 	gradientBarLabelAlign?: LabelAlignment | null
-	/** Default fill color for shape legend swatches when the shape and
+	/** LEGACY, read-only (`lib/legendSwatch` reads it as the fallback of an
+	 *  absent `swatchColors` entry; nothing writes it but to clear it).
+	 *  Default fill color for shape legend swatches when the shape and
 	 *  hue encodings are different fields (so there's no single hue color
 	 *  to inherit). Per-category `shape.fillOverrides[value]` takes
 	 *  precedence when set; this just controls the otherwise-neutral
 	 *  fallback. `null` falls back to the historical `#4f8eda` so users
 	 *  who haven't customized see the previous behavior. */
 	shapeLegendFillColor?: string | null
-	/** Companion stroke color for shape legend swatches. `null` falls
+	/** LEGACY, read-only (fallback of `swatchOutlineColors`).
+	 *  Companion stroke color for shape legend swatches. `null` falls
 	 *  back to the theme's `shape.outlineColor`. Useful when the shape
 	 *  legend's swatch color needs to read distinctly against the
 	 *  legend background. */
 	shapeLegendStrokeColor?: string | null
-	/** Outline width (px) for shape legend glyphs — standalone and in a
+	/** LEGACY, read-only (fallback of `swatchOutlineWidths`).
+	 *  Outline width (px) for shape legend glyphs — standalone and in a
 	 *  combined (e.g. Color · Shape) section. `null` = the historical 1px. */
 	shapeLegendStrokeWidth?: number | null
-	/** Shape drawn for each color (hue) legend swatch. `null` / undefined
+	/** LEGACY, read-only (fallback of `swatchShapes.hue`).
+	 *  Shape drawn for each color (hue) legend swatch. `null` / undefined
 	 *  renders the historical rounded rectangle. A `0`-based index into
 	 *  `SHAPE_PALETTE` (circle, square, triangle, …) swaps the rectangle
 	 *  for that symbol, filled with the swatch's hue color — handy when
@@ -744,7 +760,8 @@ export type LegendConfig = {
 	 *  quantitative legend rendered as swatches); a gradient bar ignores
 	 *  it. */
 	hueLegendSwatchShape?: number | null
-	/** Symbol radius (px) for hue legend swatches when `hueLegendSwatchShape`
+	/** LEGACY, read-only (fallback of `swatchSizes.hue`).
+	 *  Symbol radius (px) for hue legend swatches when `hueLegendSwatchShape`
 	 *  is set. `null` / undefined uses the default radius (5). Only affects
 	 *  shape swatches — the default rectangle ignores it. */
 	hueLegendSwatchSize?: number | null
@@ -761,9 +778,18 @@ export type LegendConfig = {
 	 *  global `hueLegendSwatchShape`. */
 	swatchShapes?: Partial<Record<SwatchShapeChannel, LegendSwatchShapeChoice>>
 	/** Per-section swatch radius (px), paired with `swatchShapes`. Absent =
-	 *  the theme's default (`Theme.legendSwatchSize`). */
-	swatchSizes?: Partial<Record<SwatchShapeChannel, number>>
-	/** Outline drawn around each COLOR swatch in the legend (hue / rug /
+	 *  the theme's default (`Theme.legendSwatchSize`); `null` = that default
+	 *  even where a legacy field would show through (`lib/legendSwatch`). */
+	swatchSizes?: Partial<Record<SwatchShapeChannel, number | null>>
+	/** Per-section "Swatch color", keyed like `swatchShapes`: the fill of a
+	 *  legend whose swatches no color encoding fills (a Shape, Size, Length,
+	 *  Angle, Opacity legend, …) and a mark legend's neutral color. Absent /
+	 *  `null` = the section's default (`lib/legendSwatch`), `null` also where
+	 *  a legacy field (`auxLegendSwatchColor`, `shapeLegendFillColor`) would
+	 *  otherwise show through. */
+	swatchColors?: Partial<Record<SwatchShapeChannel, string | null>>
+	/** LEGACY, read-only (fallback of `swatchOutlineColors`).
+	 *  Outline drawn around each COLOR swatch in the legend (hue / rug /
 	 *  combined color sections). Keeps pale swatches — e.g. the white midpoint
 	 *  of a diverging gradient — visible against the legend background.
 	 *  `null` / absent pipes in the marks' outline color
@@ -773,7 +799,8 @@ export type LegendConfig = {
 	 *  (`outlineHue`) encoding is mapped: the swatch strokes are then a
 	 *  faithful key for that encoding and must not be overpainted. */
 	swatchOutlineColor?: string | null
-	/** Stroke width (px) for the swatch outline. `null` / absent / `0` = no
+	/** LEGACY, read-only (fallback of `swatchOutlineWidths`).
+	 *  Stroke width (px) for the swatch outline. `null` / absent / `0` = no
 	 *  outline (the historical look and the default — no separate on/off
 	 *  toggle, the width IS the switch). */
 	swatchOutlineWidth?: number | null
@@ -787,8 +814,9 @@ export type LegendConfig = {
 	 *  default (`Theme.legendSwatchOutlineWidth`); `0` = no outline for that
 	 *  section (the width IS the switch), `null` = follow the theme. */
 	swatchOutlineWidths?: Partial<Record<SwatchShapeChannel, number | null>>
-	/** Color used for length / angle / area / opacity legend swatches
-	 * when they render as a STANDALONE section (no hue gradient to
+	/** LEGACY, read-only (fallback of `swatchColors`; each legend has its
+	 * own color now). Color used for length / angle / area / opacity legend
+	 * swatches when they render as a STANDALONE section (no hue gradient to
 	 * inherit from). `null` falls back to the historical `#4f8eda`. The
 	 * sidebar exposes one picker that controls all four channels at
 	 * once — they all use the same hardcoded blue today, and the most
@@ -806,18 +834,21 @@ export type LegendConfig = {
 	 *  scale there). `null` / absent = auto. */
 	patternLegendBgColor?: string | null
 	patternLegendInkColor?: string | null
-	/** Border (stroke) color for the AREA (size) legend swatch circles.
+	/** LEGACY, read-only (fallback of `swatchOutlineColors`).
+	 * Border (stroke) color for the AREA (size) legend swatch circles.
 	 * Only the area swatch is a filled shape with a meaningful outline —
 	 * length / angle swatches are lines (their stroke IS the swatch color)
 	 * and opacity swatches are borderless fills. `null` falls back to the
 	 * historical white (`#ffffff`) outline, which reads the marks apart
 	 * against a colored background. */
 	auxLegendSwatchStroke?: string | null
-	/** Glyph for Size-led legends (no Color in the section) — a
+	/** LEGACY, read-only (fallback of `swatchShapes`).
+	 *  Glyph for Size-led legends (no Color in the section) — a
 	 *  `SHAPE_PALETTE` index. `null` = the marks' own shape. Shared across
 	 *  those sections like the aux swatch color / stroke above. */
 	auxLegendSwatchShape?: number | null
-	/** Outline width (px) for those Size glyphs. `null` = 1px. */
+	/** LEGACY, read-only (fallback of `swatchOutlineWidths`).
+	 *  Outline width (px) for those Size glyphs. `null` = 1px. */
 	auxLegendSwatchStrokeWidth?: number | null
 	/** Per-quantitative-channel break + format overrides. Sparse: channels
 	 * not present here fall back to `DEFAULT_LEGEND_CHANNEL_CONFIG`. The

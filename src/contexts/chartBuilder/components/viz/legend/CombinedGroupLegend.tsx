@@ -570,7 +570,7 @@ export const CombinedGroupLegend = ({
 				fill: hasHue || pattern ? color : "none",
 				stroke: outlineRuleColor ?? outlineScaleColor ?? shapeOutlineColor,
 				// The encoded stroke's width is the section's Outline width
-				// (auto 1px — Legend.tsx's sectionOutlineWidthAuto).
+				// (auto 1px — lib/legendSwatch).
 				strokeWidth: swatchOutline?.width ?? 1,
 				size: swatchSize ?? undefined,
 				line: swatchShape === "line",
@@ -897,7 +897,7 @@ export const CombinedGroupLegend = ({
 										strokeWidth={strokeWidth}
 									/>
 								</svg>
-								<span>{fmt(v, i)}</span>
+								<span data-legend-label={fmt(v, i)}>{fmt(v, i)}</span>
 							</div>
 						)
 					})}
@@ -936,7 +936,9 @@ export const CombinedGroupLegend = ({
 									/>
 								</svg>
 							</SwatchCell>
-							<span className="min-w-0 truncate">{fmt(v, i)}</span>
+							<span className="min-w-0 truncate" data-legend-label={fmt(v, i)}>
+								{fmt(v, i)}
+							</span>
 						</div>
 					)
 				})}
@@ -1023,7 +1025,9 @@ export const CombinedGroupLegend = ({
 									/>
 								</svg>
 							</SwatchCell>
-							<span className="min-w-0 truncate">{fmt(v, i)}</span>
+							<span className="min-w-0 truncate" data-legend-label={fmt(v, i)}>
+								{fmt(v, i)}
+							</span>
 						</div>
 					)
 				})}
@@ -1115,7 +1119,7 @@ export const CombinedGroupLegend = ({
 								className="vc-legend-hentry flex flex-shrink-0 flex-row items-center gap-1.5"
 							>
 								<ComposedSwatch {...entry} swatchShape={swatchShape} swatchSize={entrySwatchSize} />
-								<span className="vc-legend-label whitespace-nowrap">
+								<span className="vc-legend-label whitespace-nowrap" data-legend-label={fmt(s, i)}>
 									{fmt(s, i)}
 								</span>
 							</div>
@@ -1139,7 +1143,9 @@ export const CombinedGroupLegend = ({
 							<SwatchCell minWidth={stopSwatchCol}>
 								<ComposedSwatch {...entry} swatchShape={swatchShape} swatchSize={entrySwatchSize} />
 							</SwatchCell>
-							<span className="min-w-0 truncate">{fmt(s, i)}</span>
+							<span className="min-w-0 truncate" data-legend-label={fmt(s, i)}>
+								{fmt(s, i)}
+							</span>
 						</div>
 					)
 				})}

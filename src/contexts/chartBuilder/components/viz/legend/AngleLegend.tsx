@@ -104,7 +104,7 @@ export const AngleLegend = ({
 									strokeLinecap="round"
 								/>
 							</svg>
-							<span>{label}</span>
+							<span data-legend-label={label}>{label}</span>
 						</div>
 					)
 				})}
@@ -136,7 +136,9 @@ export const AngleLegend = ({
 								/>
 							</svg>
 						</SwatchCell>
-						<span className="min-w-0 truncate">{label}</span>
+						<span className="min-w-0 truncate" data-legend-label={label}>
+							{label}
+						</span>
 					</div>
 				)
 			})}

@@ -1,19 +1,16 @@
 import { useEffect, useLayoutEffect, useMemo, useRef } from "react"
 import { isLayered } from "../../lib/markParts"
 import { useAtomValue, useSetAtom } from "jotai"
-import { DEFAULT_FILL, DEFAULT_OPACITY, DEFAULT_SHAPE } from "../../lib/channelConfig"
+import { DEFAULT_FILL, DEFAULT_OPACITY } from "../../lib/channelConfig"
 import { isFlowModeId } from "../../lib/packedMeasure"
 import { resolveStackMode, stackHiddenByGrouping } from "../../lib/stackMode"
 import { useChartModeDef } from "../../store/useChartModeDef"
-import { resolveSegmentPatternContext } from "../../lib/segmentPattern"
 import { DEFAULT_TOOLTIP_CONFIG, themeLegendBackground } from "../../lib/labelsConfig"
 import {
 	DEFAULT_LEGEND_CONFIG,
 	legendFontKey,
 	legendOwnConfig,
 	legendStartingPosition,
-	resolveLegendSwatchOutlineColor,
-	resolveLegendSwatchSize,
 	resolveRampLegendStyle,
 	resolveGradientBarStyle,
 	resolveLegendHidden,
@@ -30,25 +27,18 @@ import {
 	layoutLegendBox,
 	planLegendSectionList,
 	sectionLeadKey,
-	sectionSwatchKey,
 	type PlanLegendSectionsInput,
 	type SectionInfo,
-	sectionSwatchMembers,
 	sectionTitleKey,
 } from "../../lib/legendSections"
+import {
+	legendSegmentSwatch,
+	sectionSwatchLookup,
+	swatchConfigs,
+	swatchDrawContext,
+} from "../../lib/legendSwatch"
 import { thicknessSwatchPaint } from "../../lib/thicknessLegend"
 import { useDrawnParts } from "../../store/usePartsContext"
-import {
-	isGlyphSection,
-	legendSwatchControls,
-	naturalSwatchShape,
-	resolveMarkSwatchShape,
-	resolveSectionOutlineWidth,
-	resolveSectionSwatchShape,
-	sectionOutlineWidthAuto,
-} from "../../lib/legendSwatchControls"
-import { partLineWidth } from "../../lib/partLegend"
-import type { MarkSwatchSettings } from "../../lib/markSwatch"
 import {
 	currentChannelConfigsAtom,
 	currentEncodingsAtom,
@@ -141,14 +131,10 @@ export const useLegendContext = () => {
 	// The Default shape only draws on marks in glyph modes (scatter, radar,
 	// combo points) — elsewhere the Shape panel hides its picker, so a
 	// stored choice (say, a star picked back when this was a scatter) must
-	// not resurface in the Size / combined swatches. Those modes' fallback
-	// glyph is the circle; the Legend panel's swatch-shape picker still
-	// overrides it per section.
+	// not resurface in the Size / combined swatches (`swatchConfigs`, the
+	// configs every swatch resolves with).
 	const configs = useMemo(
-		() =>
-			modeDef.canvas.shapeRole === "glyph"
-				? renderConfigs
-				: { ...renderConfigs, defaultShape: DEFAULT_SHAPE },
+		() => swatchConfigs(renderConfigs, modeDef.canvas.shapeRole === "glyph"),
 		[renderConfigs, modeDef.canvas.shapeRole]
 	)
 	const labels = useAtomValue(renderedLabelsAtom)
@@ -186,21 +172,9 @@ export const useLegendContext = () => {
 		...DEFAULT_LEGEND_CONFIG,
 		...useAtomValue(renderLegendConfigAtom),
 	}
-	// Effective auxiliary swatch color: per-visual override wins, theme
-	// default is the fallback (every theme defines `legendSwatchColor`).
-	const resolvedAuxSwatchColor =
-		legendCfg.auxLegendSwatchColor ?? theme.legendSwatchColor
-	// Size-swatch border: per-visual override wins, else the theme default
-	// (`?? "#ffffff"` keeps the historical white outline for saved themes
-	// predating the `legendSwatchStroke` field).
-	const resolvedAuxSwatchStroke =
-		legendCfg.auxLegendSwatchStroke ?? theme.legendSwatchStroke ?? "#ffffff"
 	// A legend stroke with no color encoding (lib/labelsConfig): the theme's
-	// dark stroke — the Shape legend's glyph outlines — and, with the
-	// per-visual swatch color folded in, a thickness / part / interval
-	// legend's line or outline whose color varies by another variable.
+	// dark stroke — the Shape legend's glyph outlines' default.
 	const themeNeutralStroke = resolveLegendNeutralStroke(theme)
-	const resolvedNeutralStroke = legendCfg.auxLegendSwatchColor ?? themeNeutralStroke
 	const dataset = useCurrentDatasetView()
 	const levelOrders = useAtomValue(currentFieldLevelOrdersAtom)
 	// The data labels as they draw: their text color's "Vary by" decodes in
@@ -222,14 +196,13 @@ export const useLegendContext = () => {
 	// swatches mirror the marks — a segment stroked with the tile or
 	// dashed, per the Pattern menu's Segments toggle. With a connection
 	// mapped the line-chart dash overlay already owns the swatch.
-	const segmentSwatch = encodings.connection?.field
-		? null
-		: resolveSegmentPatternContext({
-				lengthRole: modeDef.canvas.lengthRole,
-				encodings,
-				channelConfigs: configs,
-				patternMapped: !!encodings.pattern?.field,
-			})
+	const segmentSwatch = legendSegmentSwatch(modeDef, encodings, configs)
+	// Every section's swatch settings — shape, size, color, outline — resolve
+	// in this one context (lib/legendSwatch), as the Legend panel's do; the
+	// legend box's width estimate reads the very same.
+	const swatchOf = sectionSwatchLookup(
+		swatchDrawContext({ cfg: legendCfg, theme, configs: renderConfigs, encodings, modeDef })
+	)
 
 	if (!dataset) return null
 	// The legend renders whenever ≥1 section ends up visible; per-channel
@@ -270,6 +243,7 @@ export const useLegendContext = () => {
 		plotInsets,
 		levelOrders,
 		swatchTheme: theme,
+		swatchOf,
 		intervalTheme: theme,
 		themePadding: theme.legendPadding,
 		themeBackground: themeLegendBackground(theme),
@@ -290,10 +264,8 @@ export const useLegendContext = () => {
 		theme,
 		legendHighlightEnabled,
 		defaultSwatchOpacity,
-		resolvedAuxSwatchColor,
-		resolvedAuxSwatchStroke,
 		themeNeutralStroke,
-		resolvedNeutralStroke,
+		swatchOf,
 		segmentSwatch,
 		hideConnection,
 		reverseCategorical,
@@ -338,10 +310,8 @@ export const LegendBox = ({
 		theme,
 		legendHighlightEnabled,
 		defaultSwatchOpacity,
-		resolvedAuxSwatchColor,
-		resolvedAuxSwatchStroke,
 		themeNeutralStroke,
-		resolvedNeutralStroke,
+		swatchOf,
 		segmentSwatch,
 		hideConnection,
 		reverseCategorical,
@@ -412,32 +382,29 @@ export const LegendBox = ({
 		legendCfg.position,
 		titleGrowth,
 	)
-	// How a thickness legend draws the chart's strokes (lib/thicknessLegend):
-	// in the part's one color while it has one, else the neutral color — for
-	// a fill the swatch color every legend with no color encoding draws in
-	// (the Size, Length, Opacity legends'), for a stroke the dark stroke the
-	// Shape legend's glyphs draw in — both edited by the same "Swatch color"
-	// row; the marks' glyph on a chart of glyphs, else a rectangle.
-	const thicknessCtx = {
-		paint: thicknessSwatchPaint({
+	// How a section's thickness legend draws the chart's strokes
+	// (lib/thicknessLegend): in the part's one color while it has one, else
+	// the section's neutral color — for a fill its swatch color, for a stroke
+	// the dark stroke the Shape legend's glyphs draw in, both its "Swatch
+	// color" row's (lib/legendSwatch); the marks' glyph on a chart of glyphs,
+	// else a rectangle. A part legend draws the chart's parts the same way.
+	const lineFallback =
+		modeDef.canvas.connectionRole === "line"
+			? theme.connectionColor
+			: (configs.defaultFill ?? DEFAULT_FILL)
+	const markCtxOf = (neutral: { neutralFill: string; neutralStroke: string }) => {
+		const paint = thicknessSwatchPaint({
 			configs,
 			encodings,
-			lineFallback:
-				modeDef.canvas.connectionRole === "line"
-					? theme.connectionColor
-					: (configs.defaultFill ?? DEFAULT_FILL),
-			neutralFill: resolvedAuxSwatchColor,
-			neutralStroke: resolvedNeutralStroke,
-		}),
-		glyphMarks: modeDef.canvas.shapeRole === "glyph",
-	}
-	// How a part legend draws the chart's parts (lib/partLegend): as the
-	// thickness legend does, a color that says nothing there in the neutral
-	// color (the swatch color for a fill, the dark stroke for a stroke).
-	const partCtx = {
-		paint: thicknessCtx.paint,
-		glyphMarks: thicknessCtx.glyphMarks,
-		neutral: resolvedAuxSwatchColor,
+			lineFallback,
+			neutralFill: neutral.neutralFill,
+			neutralStroke: neutral.neutralStroke,
+		})
+		const glyphMarks = modeDef.canvas.shapeRole === "glyph"
+		return {
+			thicknessCtx: { paint, glyphMarks },
+			partCtx: { paint, glyphMarks, neutral: neutral.neutralFill },
+		}
 	}
 
 	return (
@@ -507,50 +474,9 @@ export const LegendBox = ({
 							s.type !== "temporal"
 								? (s.highlightField ?? s.field)
 								: undefined
-						const swatchKey = sectionSwatchKey(s)
-						const swatchMembers = sectionSwatchMembers(s)
-						// A mark legend's own section (interval, thickness, part):
-						// its swatch settings, resolved like any section's but
-						// starting from its mark's own form, and the outline only
-						// where its controls offer one (no stroke of its own).
-						const markSwatch: MarkSwatchSettings | null =
-							s.kind === "interval" || s.kind === "thickness" || s.kind === "part"
-								? (() => {
-										const opts = {
-											glyphMarks: modeDef.canvas.shapeRole === "glyph",
-											marksShape: configs.defaultShape ?? 0,
-										}
-										const width = resolveSectionOutlineWidth(
-											legendCfg,
-											theme,
-											swatchKey,
-											sectionOutlineWidthAuto(swatchMembers, false, null)
-										)
-										return {
-											form: resolveMarkSwatchShape(legendCfg, swatchKey, swatchMembers, opts),
-											natural: naturalSwatchShape(swatchMembers, opts),
-											size: resolveLegendSwatchSize(legendCfg, theme, swatchKey),
-											outline:
-												legendSwatchControls(swatchMembers).outlineWidth && width > 0
-													? {
-															color: resolveLegendSwatchOutlineColor(
-																legendCfg,
-																theme,
-																swatchKey,
-																configs.shape?.outlineColor ?? theme.outlineColor ?? "#cccccc"
-															),
-															width,
-														}
-													: null,
-										}
-									})()
-								: null
-						// Sections a Size / Angle / Length channel leads have no
-						// group channel (Color, Saturation, …) — those sort first.
-						const auxLed =
-							swatchKey === ("area" as string) ||
-							swatchKey === ("angle" as string) ||
-							swatchKey === ("length" as string)
+						// The section's swatch, as the Legend panel resolves it.
+						const swatch = swatchOf(s)
+						const { thicknessCtx, partCtx } = markCtxOf(swatch)
 						// A lone continuous Saturation / Brightness / Opacity legend
 						// can draw as a gradient bar, like Color's.
 						const rampSolo =
@@ -620,9 +546,9 @@ export const LegendBox = ({
 								}
 								gradientLegendStyle={legendCfg.gradientLegendStyle ?? "bar"}
 								gradientBarStyle={resolveGradientBarStyle(legendCfg, theme)}
-								legendFillColor={legendCfg.shapeLegendFillColor}
-								legendStrokeColor={legendCfg.shapeLegendStrokeColor}
-								legendStrokeWidth={legendCfg.shapeLegendStrokeWidth}
+								legendFillColor={swatch.legendFillColor}
+								legendStrokeColor={swatch.legendStrokeColor}
+								legendStrokeWidth={swatch.legendStrokeWidth}
 								connectionMapped={
 									!hideConnection && !!encodings.connection?.field
 								}
@@ -636,9 +562,9 @@ export const LegendBox = ({
 								}
 								segmentSwatch={segmentSwatch}
 								channelLegendCfgs={legendCfg.channels}
-								auxSwatchColor={resolvedAuxSwatchColor}
-								auxSwatchStroke={resolvedAuxSwatchStroke}
-								themeSwatchColor={theme.legendSwatchColor ?? null}
+								auxSwatchColor={swatch.auxSwatchColor}
+								auxSwatchStroke={swatch.auxSwatchStroke}
+								themeSwatchColor={swatch.themeSwatchColor}
 								neutralStroke={themeNeutralStroke}
 								patternLegendBgColor={legendCfg.patternLegendBgColor ?? null}
 								patternLegendInkColor={legendCfg.patternLegendInkColor ?? null}
@@ -667,106 +593,17 @@ export const LegendBox = ({
 								}
 								// Swatch settings key on the section's LEAD channel
 								// (sectionSwatchKey) — the key the Legend panel's
-								// subsection edits. Per-visual choice, else the
-								// theme's default; glyph sections (Size / Angle folded
-								// in) default to the marks' own shape instead.
-								hueSwatchShape={
-									auxLed
-										? (legendCfg.auxLegendSwatchShape ??
-											configs.defaultShape ??
-											0)
-										: resolveSectionSwatchShape(
-												legendCfg,
-												theme,
-												swatchKey,
-												swatchMembers,
-												configs.defaultShape ?? 0,
-												{
-													connection:
-														!hideConnection && !!encodings.connection?.field,
-													areaEdge: isLayered(modeDef),
-												}
-											)
-								}
-								hueSwatchSize={resolveLegendSwatchSize(
-									legendCfg,
-									theme,
-									swatchKey
-								)}
-								// Shape-channel glyph radius — its own key, independent
-								// of the section's lead channel, so the Shape swatch
-								// size applies whether shape stands alone or folds into
-								// a combined (e.g. Color · Shape) section.
-								shapeSwatchSize={resolveLegendSwatchSize(
-									legendCfg,
-									theme,
-									"shape"
-								)}
-								swatchOutline={(() => {
-									// Width 0 = no outline; unset follows the section's
-									// auto width (sectionOutlineWidthAuto), else the
-									// theme's. An Outline-color member owns the stroke
-									// COLOR (the renderer ignores `color` there) but the
-									// width still applies — and 0 is honored, so the
-									// object is passed even then. Channels on other
-									// fields never switch the outline off. Auto color
-									// depends on what the swatch DEPICTS: sections whose
-									// fill is the hue scale (a mark stand-in) pipe the
-									// marks' outline color (Color menu → Outline) so the
-									// legend matches the chart; aux-painted sections
-									// (opacity / saturation / brightness lead — fill = the
-									// theme's legend-swatch color) stroke with the
-									// theme's legend-swatch outline instead. Same chains
-									// the panel displays.
-									// Size / Angle / Length-led sections (no Color):
-									// the shared Length · Angle · Size subsection's
-									// flat fields own the glyph outline.
-									if (auxLed)
-										return {
-											color: resolvedAuxSwatchStroke,
-											width: legendCfg.auxLegendSwatchStrokeWidth ?? 1,
-										}
-									const key = swatchKey
-									const width = resolveSectionOutlineWidth(
-										legendCfg,
-										theme,
-										key,
-										sectionOutlineWidthAuto(
-											swatchMembers,
-											s.type === "quantitative" || s.type === "temporal",
-											configs.shape?.outlineWidth,
-											// An area chart's Line borders the swatch at its thickness.
-											isLayered(modeDef) ? partLineWidth("line", configs) : null
-										)
-									)
-									const auxPainted =
-										key === "opacity" ||
-										key === "saturation" ||
-										key === "brightness"
-									return width > 0 ||
-										swatchMembers.includes("outlineHue") ||
-										isGlyphSection(swatchMembers)
-										? {
-												color: resolveLegendSwatchOutlineColor(
-													legendCfg,
-													theme,
-													key,
-													auxPainted
-														? resolvedAuxSwatchStroke
-														: (configs.shape?.outlineColor ??
-															theme.outlineColor ??
-															"#cccccc")
-												),
-												width,
-											}
-										: null
-								})()}
+								// Swatch entry edits (lib/legendSwatch).
+								hueSwatchShape={swatch.hueSwatchShape}
+								hueSwatchSize={swatch.hueSwatchSize}
+								shapeSwatchSize={swatch.shapeSwatchSize}
+								swatchOutline={swatch.swatchOutline}
 								defaultSwatchOpacity={defaultSwatchOpacity}
 								entryColumns={entryColumns}
 								thicknessCtx={thicknessCtx}
 								thicknessPoints={pointsDrawn}
 								partCtx={partCtx}
-								markSwatch={markSwatch}
+								markSwatch={swatch.markSwatch}
 							/>
 						)
 						return node
