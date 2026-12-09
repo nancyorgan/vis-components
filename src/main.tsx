@@ -19,11 +19,13 @@ import publicSeed from "./seed/examples.json"
 
 import "./global.css"
 
-// Optional local override: a gitignored `src/seed/examples.local.json` (a
-// developer's private library, shared with colleagues out-of-band) wins over
-// the committed public seed. `import.meta.glob` resolves to an empty object
-// when the file is absent, so the public repo — which ships only the public
-// seed — still builds. Present → its default export replaces `publicSeed`.
+// Optional private library: a gitignored `src/seed/examples.local.json` (a
+// developer's own charts, shared with colleagues out-of-band). It ADDS to
+// the committed public seed; it never replaces it, so the Stock Examples
+// shelf is the shipped examples in every build, exactly as the public site
+// shows them. `import.meta.glob` resolves to an empty object when the file
+// is absent, so the public repo, which ships only the public seed, still
+// builds.
 const localSeed = Object.values(
 	import.meta.glob<{ default: unknown }>("./seed/examples.local.json", {
 		eager: true,
@@ -33,13 +35,14 @@ const localSeed = Object.values(
 // Cast through unknown: the storage layer tolerates (and migrates) loose
 // visual shapes at runtime, so a hand-tweaked or older seed export must not
 // fail the build on a structural mismatch.
-const seed = (localSeed ?? publicSeed) as unknown as SeedBundle
+const stockSeed = publicSeed as unknown as SeedBundle
+const privateSeed = localSeed as SeedBundle | undefined
 
-// Which seed won decides how it's delivered. The PUBLIC examples are a
-// sandbox — overlaid in memory, editable, reset on every reload. A private
-// override is somebody's real library handed to colleagues, so it keeps the
-// persist-once behaviour it has always had.
-const seedIsPublic = localSeed === undefined
+// Each is delivered its own way. The PUBLIC examples are a sandbox —
+// overlaid in memory, editable, reset on every reload. The private library
+// is somebody's real work handed to colleagues, so it keeps the
+// persist-once behaviour it has always had (into its own folders; a folder
+// it shares with the shelf's id is adopted by the overlay as the user's).
 
 const root = document.querySelector("#root")
 if (!root) throw new Error("Root element #root not found")
@@ -64,8 +67,9 @@ if (!root) throw new Error("Root element #root not found")
 //     the swallow-all inside both seed paths) guarantees a bad seed — or a
 //     probe gone wrong — can't block first paint.
 //     The public seed installs as an in-memory OVERLAY (editable sandbox, no
-//     writes, reset every reload); a private `examples.local.json` override
-//     hydrates storage once, as it always has. The checked-in public seed may
+//     writes, reset every reload) in every build; a private
+//     `examples.local.json`, where present, also hydrates storage once, as
+//     it always has. The checked-in public seed may
 //     be empty, in which case both paths no-op and a fresh clone opens to a
 //     blank library.
 //     The one-shot dataset cleanup (duplicate collapse + orphan removal) also
@@ -77,26 +81,25 @@ if (!root) throw new Error("Root element #root not found")
 //     against the seeded visuals that reference them). All of them swallow
 //     their own errors.
 const bootstrapStorage = async (): Promise<void> => {
-	// The stock-examples shelf is the PUBLIC seed's folder whichever seed
-	// won: a private override shares its id, and the shelf's pin, read-only
-	// row and name are the app's, not the library's (lib/stockFolders.ts).
+	// The stock-examples shelf is the PUBLIC seed's folder: a private
+	// library may share its id, and the shelf's pin, read-only row and name
+	// are the app's, not the library's (lib/stockFolders.ts).
 	setStockFolders((publicSeed as unknown as SeedBundle).folders ?? [])
 	const serverConfig = await probeServerMode()
 	if (serverConfig) {
 		if (serverConfig.signOutUrl) setSignOutUrl(serverConfig.signOutUrl)
 		if (serverConfig.user) setCurrentUser(serverConfig.user)
 		setStorageAdapter(createHttpStorageAdapter())
-		if (seedIsPublic) await installEphemeralExamples(seed, [])
-		else await applyExampleSeed(seed)
+		if (privateSeed) await applyExampleSeed(privateSeed)
+		await installEphemeralExamples(stockSeed, [])
 		return
 	}
-	if (seedIsPublic) {
-		await runDatasetStoreCleanup()
-		await installEphemeralExamples(seed)
-		return
-	}
-	await applyExampleSeed(seed)
+	// The private library persists first, so the cleanup judges its data
+	// sets against the visuals that use them; the overlay comes last, since
+	// the cleanup must never see it.
+	if (privateSeed) await applyExampleSeed(privateSeed)
 	await runDatasetStoreCleanup()
+	await installEphemeralExamples(stockSeed)
 }
 
 void bootstrapStorage().finally(() => {

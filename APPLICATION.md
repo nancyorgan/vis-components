@@ -11362,9 +11362,12 @@ Sharing page's own button remains the way in.
 
 The same file also ships **bundled examples**: renamed to
 `src/seed/examples.json` (the public seed) or the gitignored
-`examples.local.json` (a private override for internally shared
+`examples.local.json` (a private library for internally shared
 builds) and rebuilt, it puts a populated library in front of a
-first-run user. How it lands depends on which seed and which mode:
+first-run user. The public seed is the Stock Examples shelf in EVERY
+build, so a build with a private library shows the same examples the
+public site does; the private library comes in alongside it, never in
+its place. How each lands:
 
 - **Public seed — an ephemeral sandbox, browser-local and server mode
   alike.** The examples are overlaid in memory at boot and never
@@ -11391,7 +11394,7 @@ first-run user. How it lands depends on which seed and which mode:
     rows — the examples open, edit and move out like anything else,
     and a visual can still be dropped into it. Identity is the PUBLIC
     seed's folder-id set, registered at boot whichever seed the build
-    loaded (`lib/stockFolders.ts`), so a private override that shares
+    loaded (`lib/stockFolders.ts`), so a private library that shares
     the id and a library that holds the folder durably get the same
     pin — and the same name: the folder is read under the public
     seed's name at every folder load, whatever a library stored it
@@ -11434,8 +11437,10 @@ first-run user. How it lands depends on which seed and which mode:
     the folders, themes and dataset-index loads — a copy made in the
     first second must never PUT pristine bundle rows over a library's
     own, possibly edited, copies.
-- **Private override — persisted once.** Writes go through the storage
-  adapter, so in server mode a self-hosted library gets the private
+- **Private library — persisted once, in addition.** It lands in its
+  own folders, next to the shelf (a folder it shares with the shelf's
+  id is adopted by the overlay as the user's own). Writes go through the
+  storage adapter, so in server mode a self-hosted library gets the private
   examples in SQL and backed up with everything else. A library that
   already has visuals is never touched, and a recipient who deletes
   the examples stays clean (an applied-seed marker keyed on the
