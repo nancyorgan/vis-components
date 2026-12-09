@@ -1,3 +1,4 @@
+import { partAttrs } from "../../lib/legend/partTags"
 import {
 	NEUTRAL_HIGHLIGHT,
 	type MarkHighlight,
@@ -65,6 +66,7 @@ export const GeoCircleMarks = ({
 				return (
 					<circle
 						key={m.key}
+						{...partAttrs("pointFill", "pointOutline")}
 						cx={m.px}
 						cy={m.py}
 						r={m.r}

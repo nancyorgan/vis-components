@@ -8,6 +8,7 @@ import {
 import { resolveConnectionStroke } from "../../../lib/connectionStroke"
 import { resolveConnectionThickness } from "../../../lib/connectionThickness"
 import { splitIntoValueRuns } from "../../../lib/dashPatterns"
+import { partAttrs } from "../../../lib/legend/partTags"
 import { resolveLineStyle } from "../../../lib/lineStyle"
 import type { ThemeInkFallback } from "../../../lib/patterns"
 import { sortByDrawOrder } from "../../../lib/drawOrder"
@@ -57,6 +58,9 @@ type LineVisualProps = {
 	onMouseMove?: (e: React.MouseEvent<SVGGraphicsElement>) => void
 	onMouseEnter?: () => void
 	onMouseLeave?: () => void
+	/** The part this stroke paints (`partAttrs`), on a line drawn in the
+	 *  Line's own color only — not the gap underlay or the hit overlay. */
+	"data-vc-part"?: string
 }
 
 /** The mark closest (straight-line pixel distance) to a pointer position in
@@ -464,6 +468,7 @@ export const renderConnectionLines = (
 							/* `vc-line-end-tick` is a marker for tests / user CSS,
 							   not styling — there is deliberately no CSS rule. */
 							className="vc-line-end-tick"
+							{...partAttrs("line")}
 							x1={t.x1}
 							y1={t.y1}
 							x2={t.x2}
@@ -494,7 +499,7 @@ export const renderConnectionLines = (
 			): React.ReactElement[] => {
 				if (pts.length < 2) return []
 				if (dashArray === null && !blank) {
-					return [renderLine(keyBase, pts, { stroke: effStroke, ...lineProps })]
+					return [renderLine(keyBase, pts, { stroke: effStroke, ...lineProps, ...partAttrs("line") })]
 				}
 				const els: React.ReactElement[] = []
 				if (gapFill) {
@@ -524,6 +529,7 @@ export const renderConnectionLines = (
 							stroke: effStroke,
 							strokeDasharray: dashArray,
 							...lineProps,
+							...partAttrs("line"),
 						})
 					)
 				}
@@ -681,6 +687,7 @@ export const renderAxisStems = (
 				/* `vc-axis-stem` is a marker for tests / user CSS, not styling —
 				   there is deliberately no CSS rule for it. */
 				className="vc-axis-stem"
+				{...partAttrs("stem")}
 				x1={m.cx}
 				y1={m.cy}
 				x2={x2}

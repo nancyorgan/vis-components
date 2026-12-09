@@ -18,6 +18,7 @@ import { outlineWidthResolver } from "../../../lib/markOutline"
 import { pointStyleResolver } from "../../../lib/pointStyle"
 import { applyPositionScale, makePositionScale } from "../../../lib/scales"
 import { GlyphMark, resolveGlyph } from "../../../lib/customGlyphs"
+import { partAttrs } from "../../../lib/legend/partTags"
 import {
 	resolveSegmentThickness,
 	segmentStrokeLinecap,
@@ -137,6 +138,7 @@ export const renderMarkPaths = (args: {
 							>
 								<line {...m.line} stroke={gapColor} {...strokeProps} />
 								<line
+									{...partAttrs("segment")}
 									{...m.line}
 									stroke={mh.fill ?? patternStroke}
 									strokeDasharray={dashArray ?? undefined}
@@ -148,6 +150,7 @@ export const renderMarkPaths = (args: {
 					return (
 						<line
 							key={m.i}
+							{...partAttrs("segment")}
 							{...m.line}
 							stroke={mh.fill ?? patternStroke}
 							strokeDasharray={dashArray ?? undefined}
@@ -179,6 +182,7 @@ export const renderMarkPaths = (args: {
 				return (
 					<GlyphMark
 						key={m.i}
+						tag={partAttrs("pointFill", "pointOutline")}
 						glyph={m.glyph ?? { kind: "symbol", idx: 0 }}
 						r={m.r}
 						transform={`translate(${m.cx},${m.cy})${

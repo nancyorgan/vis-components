@@ -31,6 +31,7 @@ import { intervalLineWidthResolver } from "../../lib/intervalLineStyle"
 import { intervalsActiveParts } from "../../lib/intervalsVariable"
 import { intervalBoxReplacesOverlay } from "../../lib/computedOverlay"
 import { resolveTextFont, resolveTitleFont } from "../../lib/labelsConfig"
+import { partAttrs } from "../../lib/legend/partTags"
 import {
 	resolveSlotColor,
 	slotModulationResolver,
@@ -815,6 +816,7 @@ export const ScatterPlot = (props: ScatterPlotProps = {}) => {
 									<line
 										// eslint-disable-next-line react/no-array-index-key -- rug ticks map 1:1 to rows, which have no stable id
 										key={`drug-${i}`}
+										{...partAttrs("rug")}
 										x1={valuePx}
 										x2={valuePx}
 										y1={baseline - half}
@@ -828,6 +830,7 @@ export const ScatterPlot = (props: ScatterPlotProps = {}) => {
 									<line
 										// eslint-disable-next-line react/no-array-index-key -- rug ticks map 1:1 to rows, which have no stable id
 										key={`drug-${i}`}
+										{...partAttrs("rug")}
 										x1={baseline - half}
 										x2={baseline + half}
 										y1={valuePx}

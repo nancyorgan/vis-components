@@ -1,6 +1,7 @@
 import { isInlineImage } from "../../../lib/storedUrls"
 import type { MouseEventHandler } from "react"
 import type { CustomGlyph } from "./channelConfig"
+import type { PartTag } from "./legend/partTags"
 import { SHAPE_PALETTE, symbolExtent, symbolPath } from "./scales"
 
 /**
@@ -161,6 +162,7 @@ export const GlyphMark = ({
 	transform,
 	opacity,
 	onMouseEnter,
+	tag,
 }: {
 	glyph: ResolvedGlyph
 	/** Circle-equivalent mark radius in px — the value `symbolPath` takes. */
@@ -176,6 +178,9 @@ export const GlyphMark = ({
 	transform?: string
 	opacity?: number
 	onMouseEnter?: MouseEventHandler<SVGElement>
+	/** The part(s) of the chart this glyph is (`partAttrs`); a legend's
+	 *  swatch glyph passes none. */
+	tag?: PartTag
 }) => {
 	if (glyph.kind === "image") {
 		// Only a picture held as data is drawn (`lib/storedUrls.ts`).
@@ -193,6 +198,7 @@ export const GlyphMark = ({
 				transform={transform}
 				opacity={(opacity ?? 1) * (fillOpacity ?? 1)}
 				onMouseEnter={onMouseEnter}
+				{...tag}
 			/>
 		)
 	}
@@ -220,6 +226,7 @@ export const GlyphMark = ({
 				xmlSpace="preserve"
 				style={{ userSelect: "none", whiteSpace: "pre" }}
 				onMouseEnter={onMouseEnter}
+				{...tag}
 			>
 				{glyph.text}
 			</text>
@@ -237,6 +244,7 @@ export const GlyphMark = ({
 			strokeDasharray={strokeDasharray}
 			opacity={opacity}
 			onMouseEnter={onMouseEnter}
+			{...tag}
 		/>
 	)
 }

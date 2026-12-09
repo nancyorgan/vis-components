@@ -76,6 +76,7 @@ import {
 	intervalStrokeWidth,
 	intervalsActiveParts,
 } from "../../../lib/intervalsVariable"
+import { partAttrs } from "../../../lib/legend/partTags"
 import { outlineWidthResolver } from "../../../lib/markOutline"
 import { OPACITY_SLOT_DEFS } from "../../../lib/opacitySlots"
 import type { PatternDefSpec } from "../../../lib/patternDefs"
@@ -582,6 +583,7 @@ export const renderIntervalMarks = (args: IntervalLayerArgs): React.ReactNode =>
 									<polygon
 										key={k}
 										data-interval-role={plan.roles[k]}
+										{...partAttrs("intervalFill")}
 										points={points}
 										fill={kMh.fill ?? bodyFill(row, paint)}
 										fillOpacity={paint.fillOpacity}
@@ -694,6 +696,7 @@ export const renderIntervalMarks = (args: IntervalLayerArgs): React.ReactNode =>
 								<>
 									<BoxShape
 										{...shape}
+										parts={{ fill: "intervalFill" }}
 										color={mainGap ?? shape.color}
 										strokeDasharray={undefined}
 										whiskerStyle={
@@ -704,10 +707,10 @@ export const renderIntervalMarks = (args: IntervalLayerArgs): React.ReactNode =>
 											}
 										}
 									/>
-									<BoxShape {...shape} fillColor="none" />
+									<BoxShape {...shape} fillColor="none" parts={{ stroke: "intervalLine" }} />
 								</>
 							) : (
-								<BoxShape {...shape} />
+								<BoxShape {...shape} parts={{ fill: "intervalFill", stroke: "intervalLine" }} />
 							)}
 						</g>
 					)
@@ -747,11 +750,11 @@ export const renderIntervalMarks = (args: IntervalLayerArgs): React.ReactNode =>
 								// "Fill dash gaps": the body with a solid outline in its gap
 								// color, then the dashed outline over it.
 								return gap === null ? (
-									<rect key={k} {...rect} />
+									<rect key={k} {...partAttrs("intervalFill", "intervalLine")} {...rect} />
 								) : (
 									<g key={k} opacity={rect.opacity}>
-										<rect {...rect} opacity={undefined} stroke={gap} strokeDasharray={undefined} />
-										<rect {...rect} opacity={undefined} fill="none" />
+										<rect {...partAttrs("intervalFill")} {...rect} opacity={undefined} stroke={gap} strokeDasharray={undefined} />
+										<rect {...partAttrs("intervalLine")} {...rect} opacity={undefined} fill="none" />
 									</g>
 								)
 							})}
@@ -802,6 +805,7 @@ export const renderIntervalMarks = (args: IntervalLayerArgs): React.ReactNode =>
 			return (
 				<g data-interval-end={side} opacity={endsHovered ? mh.opacityMul : undefined}>
 					<GlyphMark
+						tag={partAttrs("pointFill", "pointOutline")}
 						glyph={glyph}
 						r={aes.radius}
 						transform={`translate(${at.x},${at.y})`}
@@ -843,6 +847,7 @@ export const renderIntervalMarks = (args: IntervalLayerArgs): React.ReactNode =>
 									<g key={k} opacity={byIntervals && !endsHovered ? kMh.opacityMul : undefined}>
 										{gap !== null && <line {...line} stroke={gap} />}
 										<line
+											{...partAttrs("intervalLine")}
 											{...line}
 											stroke={kMh.fill ?? paint.line}
 											strokeDasharray={intervalLineDashAt(dash, lineWidth)}
@@ -909,6 +914,7 @@ export const renderIntervalMarks = (args: IntervalLayerArgs): React.ReactNode =>
 											// eslint-disable-next-line react/no-array-index-key -- a role's ticks, at most two, in a fixed order
 											key={`${k}-${j}`}
 											data-interval-role={role}
+											{...partAttrs("intervalLine")}
 											{...l}
 											strokeWidth={lineWidth}
 											strokeDasharray={
@@ -937,10 +943,10 @@ export const renderIntervalMarks = (args: IntervalLayerArgs): React.ReactNode =>
 							return (
 								<g key={k} data-interval-role={role} strokeWidth={lineWidth} {...own}>
 									{gap !== null && <line {...main} stroke={gap} />}
-									<line {...main} strokeDasharray={intervalLineDashAt(dash, lineWidth)} />
+									<line {...partAttrs("intervalLine")} {...main} strokeDasharray={intervalLineDashAt(dash, lineWidth)} />
 									{caps.map((c, j) => (
 										// eslint-disable-next-line react/no-array-index-key -- the From cap then the To cap
-										<line key={j} {...c} />
+										<line key={j} {...partAttrs("intervalLine")} {...c} />
 									))}
 								</g>
 							)

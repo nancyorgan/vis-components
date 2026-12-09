@@ -10,6 +10,7 @@ import type { ChartRendererBaseProps } from "../../lib/chartRendererProps"
 import { sampleMarkersByConnection } from "../../lib/connectionSampling"
 import { resolveConnectionStroke } from "../../lib/connectionStroke"
 import { resolveConnectionThickness } from "../../lib/connectionThickness"
+import { partAttrs, type PartTag } from "../../lib/legend/partTags"
 import { outlineWidthResolver } from "../../lib/markOutline"
 import { radial } from "./coords"
 import { SPOKE_LABEL_PADDING } from "./coords/radial"
@@ -595,6 +596,7 @@ export const RadarPlot = (props: RadarPlotProps = {}) => {
 								mh.outline ? 1 : pointBorderOpacity(p.row) * mh.opacityMul
 							}
 							strokeDasharray={pointOutlineDasharray}
+							tag={partAttrs("pointFill", "pointOutline")}
 							onMouseEnter={(e) => {
 								setHovered({
 									clientX: e.clientX,
@@ -899,6 +901,7 @@ const buildPolygons = <P extends LocalPoint>(
 				polygon: (
 					<polygon
 						key={`radar-poly-${key}`}
+						{...(fillEnabled ? partAttrs("body", "line") : partAttrs("line"))}
 						points={pts}
 						{...fillPaint}
 						stroke={strokeColor}
@@ -930,11 +933,14 @@ const buildPolygons = <P extends LocalPoint>(
 			id: string,
 			run: ReadonlyArray<{ x: number; y: number }>,
 			closed: boolean,
-			paint: { stroke: string; strokeDasharray?: string }
+			paint: { stroke: string; strokeDasharray?: string },
+			/** The part tag: the line's own pieces carry it, a gap underlay none. */
+			tag?: PartTag
 		) =>
 			closed ? (
 				<polygon
 					key={`radar-line-${key}-${id}`}
+					{...tag}
 					// The loop repeats its first point; a polygon closes itself.
 					points={pointsAttr(run.slice(0, -1))}
 					fill="none"
@@ -944,6 +950,7 @@ const buildPolygons = <P extends LocalPoint>(
 			) : (
 				<polyline
 					key={`radar-line-${key}-${id}`}
+					{...tag}
 					points={pointsAttr(run)}
 					fill="none"
 					{...strokePaint}
@@ -957,17 +964,22 @@ const buildPolygons = <P extends LocalPoint>(
 				splitLoopAtRange(loop, null, null)
 		const pieces: React.ReactNode[] = []
 		runs.outside.forEach((run, i) =>
-			pieces.push(piece(`solid-${i}`, run, runs.closed, { stroke: strokeColor }))
+			pieces.push(
+				piece(`solid-${i}`, run, runs.closed, { stroke: strokeColor }, partAttrs("line"))
+			)
 		)
 		runs.inside.forEach((run, i) => {
 			if (gapColor)
 				pieces.push(piece(`gap-${i}`, run, runs.closed, { stroke: gapColor }))
 			if (dashArray !== null)
 				pieces.push(
-					piece(`dash-${i}`, run, runs.closed, {
-						stroke: strokeColor,
-						strokeDasharray: dashArray,
-					})
+					piece(
+						`dash-${i}`,
+						run,
+						runs.closed,
+						{ stroke: strokeColor, strokeDasharray: dashArray },
+						partAttrs("line")
+					)
 				)
 		})
 		series.push({
@@ -976,7 +988,7 @@ const buildPolygons = <P extends LocalPoint>(
 			polygon: (
 				<g key={`radar-poly-${key}`}>
 					{fillEnabled && (
-						<polygon points={pts} {...fillPaint} stroke="none" />
+						<polygon {...partAttrs("body")} points={pts} {...fillPaint} stroke="none" />
 					)}
 					{pieces}
 				</g>

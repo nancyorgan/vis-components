@@ -40,6 +40,7 @@ import {
 	type LabelSelection,
 } from "../../lib/dataLabelsSelection"
 import { labelEntries, labelEntry } from "../../lib/labelPieces"
+import { partAttrs } from "../../lib/legend/partTags"
 import { BAR_LABEL_EDGE_PAD_PX } from "../../lib/dataLabelsLayout"
 import {
 	INTERVAL_ENDS_KEY,
@@ -738,6 +739,7 @@ const renderLabels = (
 					>
 						{rect}
 						<text
+							{...partAttrs("label")}
 							x={b.cx}
 							y={b.cy}
 							fill={b.fill}

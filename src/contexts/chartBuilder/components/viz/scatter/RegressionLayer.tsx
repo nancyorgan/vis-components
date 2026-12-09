@@ -10,6 +10,7 @@ import {
 	dashArrayFor,
 	sanitizeCustomDasharray,
 } from "../../../lib/dashPatterns"
+import { partAttrs } from "../../../lib/legend/partTags"
 import {
 	resolveSlotColor,
 	resolveSlotOpacity,
@@ -268,11 +269,18 @@ export const RegressionLayer = ({
 		shapes.push(
 			<g key={groupKey ?? "__all__"} opacity={mh.opacityMul === 1 ? undefined : mh.opacityMul}>
 				{bandPath && (
-					<path d={bandPath} fill={bandFill} fillOpacity={bandOpacity} stroke="none" />
+					<path
+						{...partAttrs("regressionBand")}
+						d={bandPath}
+						fill={bandFill}
+						fillOpacity={bandOpacity}
+						stroke="none"
+					/>
 				)}
 				{lineSegments.map((s) => (
 					<path
 						key={s.key}
+						{...partAttrs("regressionLine")}
 						d={s.d}
 						fill="none"
 						stroke={stroke}

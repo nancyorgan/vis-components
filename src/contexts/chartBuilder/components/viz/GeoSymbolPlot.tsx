@@ -11,6 +11,7 @@ import {
 	resolveNoDataPatternDef,
 } from "../../lib/geo/geoMarkStyle"
 import { sortByDrawOrder } from "../../lib/drawOrder"
+import { partAttrs } from "../../lib/legend/partTags"
 import {
 	resolveSlotColor,
 	slotModulationResolver,
@@ -171,6 +172,9 @@ export const GeoSymbolPlot = (props: GeoSymbolPlotProps = {}) => {
 				highlightFor={(feature) =>
 					geo.regionHighlight(feature, () => regionStyle.noDataFor(feature))
 				}
+				// The region layer is this mode's own mark (`canvas.mark:
+				// "region"`): Color and Outline style it.
+				tag={partAttrs("markFill", "markOutline")}
 			/>
 		) : null
 

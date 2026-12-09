@@ -19,6 +19,7 @@ import {
 	hexCornerOffsets,
 	resolveHexbinCells,
 } from "../../lib/hexbins"
+import { partAttrs } from "../../lib/legend/partTags"
 import { markOutlineResolver } from "../../lib/markOutline"
 import {
 	layerFillProp,
@@ -246,6 +247,7 @@ export const HexbinPlot = (props: UniversalRendererProps = {}) => {
 									/* `vc-hexbin-cell` is a marker for tests / user CSS, not
 									   styling — there is deliberately no CSS rule for it. */
 									className="vc-hexbin-cell"
+									{...partAttrs("markFill", "markOutline")}
 									d={d}
 									fill={layerFillProp(layer)}
 									// Full opacity sets no attribute, as before.

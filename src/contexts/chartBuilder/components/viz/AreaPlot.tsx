@@ -42,6 +42,7 @@ import { sampleConnectionPointIndices } from "../../lib/dataLabelsLayout"
 import { sortByDrawOrder } from "../../lib/drawOrder"
 import { effectiveType } from "../../lib/fieldType"
 import { resolveTextFont, resolveTitleFont } from "../../lib/labelsConfig"
+import { partAttrs } from "../../lib/legend/partTags"
 import { PatternDefs, type PatternDefSpec } from "../../lib/patternDefs"
 import { resolveLineStyle } from "../../lib/lineStyle"
 import { pointStyleResolver } from "../../lib/pointStyle"
@@ -1339,6 +1340,7 @@ const buildAreas = ({
 						<circle
 							key={key}
 							data-area-point="true"
+							{...partAttrs("pointFill", "pointOutline")}
 							cx={x}
 							cy={y}
 							r={r}
@@ -1353,6 +1355,7 @@ const buildAreas = ({
 							r={r}
 							transform={`translate(${x},${y})${pointRotation ? ` rotate(${pointRotation})` : ""}`}
 							{...paint}
+							tag={partAttrs("pointFill", "pointOutline")}
 						/>
 					</g>,
 				]
@@ -1388,6 +1391,7 @@ const buildAreas = ({
 			lineEls.push(
 				<path
 					key={layerKey || "__layer__"}
+					{...partAttrs("line")}
 					d={topD}
 					fill="none"
 					stroke={effStroke}
@@ -1440,6 +1444,7 @@ const buildAreas = ({
 					lineEls.push(
 						<path
 							key={`${layerKey || "__layer__"}__${part}`}
+							{...partAttrs("line")}
 							d={dOf(seg)}
 							stroke={effStroke}
 							onMouseEnter={onMouseEnter}
@@ -1466,6 +1471,7 @@ const buildAreas = ({
 						lineEls.push(
 							<path
 								key={layerKey || "__layer__"}
+								{...partAttrs("line")}
 								d={dOf(segs.inside)}
 								stroke={effStroke}
 								strokeDasharray={dashArray}
@@ -1489,6 +1495,7 @@ const buildAreas = ({
 				lineEls.push(
 					<path
 						key={layerKey || "__layer__"}
+						{...partAttrs("line")}
 						d={topD}
 						stroke={effStroke}
 						// Non-null whenever this branch runs (blank requires an
@@ -1516,6 +1523,7 @@ const buildAreas = ({
 						// eslint-disable-next-line react/no-array-index-key -- at most two ticks per layer (first / last end); index is stable per render
 						key={`${layerKey || "__layer__"}__tick-${i}`}
 						className="vc-line-end-tick"
+						{...partAttrs("line")}
 						x1={t.x1}
 						y1={t.y1}
 						x2={t.x2}
@@ -1549,6 +1557,7 @@ const buildAreas = ({
 				// layer key, and the two are siblings — a shared key makes React
 				// leave stale copies of a previous render on the canvas.
 				key={`${layerKey || "__layer__"}__fill`}
+				{...partAttrs("body")}
 				d={d}
 				fill={mh.fill ?? fillProp}
 				fillOpacity={layerResolved.opacity * mh.opacityMul}

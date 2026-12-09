@@ -5,6 +5,7 @@ import { sankey, sankeyLinkHorizontal, type SankeyNode } from "d3-sankey"
 import { breakCycles, flowEdgeKey, type FlowEdge } from "../../lib/buildFlowGraph"
 import { ptToPx } from "../../lib/fontUnit"
 import type { ChartRendererBaseProps } from "../../lib/chartRendererProps"
+import { partAttrs } from "../../lib/legend/partTags"
 
 import { DataLabelsLayer, type DataLabelAnchor } from "./DataLabelsLayer"
 import { Plot, type PlotContext } from "./Plot"
@@ -112,6 +113,7 @@ export const SankeyPlot = (props: SankeyPlotProps = {}) => {
 			linkMarks.push(
 				<path
 					key={`link-${flowEdgeKey(sourceName, targetName)}`}
+					{...partAttrs("ribbon")}
 					d={path}
 					data-kind="sankey-link"
 					data-source={sourceName}
@@ -143,6 +145,7 @@ export const SankeyPlot = (props: SankeyPlotProps = {}) => {
 			nodeRects.push(
 				<rect
 					key={`node-${name}`}
+					{...partAttrs("markFill", "markOutline")}
 					x={x0}
 					y={y0}
 					width={width}

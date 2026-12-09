@@ -14,6 +14,7 @@ import { effectiveType } from "../../lib/fieldType"
 import type { FieldType } from "../../lib/types"
 import { resolveTextFont, resolveTitleFont } from "../../lib/labelsConfig"
 import { combinedGroupValues } from "../../lib/combinedGroupValues"
+import { partAttrs } from "../../lib/legend/partTags"
 import { markOutlineResolver } from "../../lib/markOutline"
 import type { PatternDefSpec } from "../../lib/patternDefs"
 import {
@@ -443,6 +444,7 @@ export const TilePlot = (props: TilePlotProps = {}) => {
 					return (
 						<rect
 							key={`${cell.xKey}|${cell.yKey}`}
+							{...partAttrs("markFill", "markOutline")}
 							x={cx}
 							y={cy}
 							width={cellW}

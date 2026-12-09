@@ -20,6 +20,7 @@ import { effectiveType } from "../../lib/fieldType"
 import { resolveTextFont, resolveTitleFont } from "../../lib/labelsConfig"
 import type { PatternDefSpec } from "../../lib/patternDefs"
 import { aestheticGroupEncodings } from "../../lib/groupEncodings"
+import { partAttrs } from "../../lib/legend/partTags"
 import { markOutlineResolver } from "../../lib/markOutline"
 import {
 	buildPatternDefs,
@@ -1203,6 +1204,7 @@ const renderWedgesForStack = (
 		nodes.push(
 			<path
 				key={`${stack.category}|${slice.key}`}
+				{...partAttrs("markFill", "markOutline")}
 				d={d}
 				transform={`translate(${cx},${cy})`}
 				fill={fillProp}

@@ -3,6 +3,7 @@ import { hierarchy, type HierarchyCircularNode } from "d3-hierarchy"
 
 import type { HierarchyNode } from "../../lib/buildHierarchy"
 import type { ChartRendererBaseProps } from "../../lib/chartRendererProps"
+import { partAttrs } from "../../lib/legend/partTags"
 import {
 	planArcLabel,
 	type ArcBand,
@@ -236,6 +237,7 @@ export const PackedCirclesPlot = (props: PackedCirclesPlotProps = {}) => {
 				circles.push(
 					<circle
 						key={d.key}
+						{...partAttrs("markFill", "markOutline")}
 						cx={cx}
 						cy={cy}
 						r={node.r}
@@ -332,6 +334,7 @@ export const PackedCirclesPlot = (props: PackedCirclesPlotProps = {}) => {
 							/>,
 							<text
 								key={`lbl-${d.key}`}
+								{...partAttrs("label")}
 								// Recedes with its own container on legend hover
 								// (containers only carry a fade when a derived
 								// color makes them painted marks).
@@ -381,6 +384,7 @@ export const PackedCirclesPlot = (props: PackedCirclesPlotProps = {}) => {
 			circles.push(
 				<circle
 					key={d.key}
+					{...partAttrs("markFill", "markOutline")}
 					cx={cx}
 					cy={cy}
 					r={node.r}

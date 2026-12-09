@@ -2,6 +2,7 @@ import type { Feature } from "geojson"
 
 import type { GeoScales } from "../../lib/coords/types"
 import { featureId } from "../../lib/geo/loadGeometry"
+import type { PartTag } from "../../lib/legend/partTags"
 import {
 	NEUTRAL_HIGHLIGHT,
 	type MarkHighlight,
@@ -41,6 +42,10 @@ type GeoBasemapProps = {
 	 *  map's region choropleth — so the plain geography backdrops (the dot map's
 	 *  basemap, the world-countries backdrop) keep rendering untouched. */
 	highlightFor?: (feature: Feature) => MarkHighlight
+	/** The part(s) each region is (`partAttrs`): given only where the
+	 *  backdrop is the chart's own data-driven mark — the bubble map's region
+	 *  layer — so a plain geography backdrop stays untagged. */
+	tag?: PartTag
 }
 
 /**
@@ -72,6 +77,7 @@ export const GeoBasemap = ({
 	strokeOpacityFor,
 	strokeWidthFor,
 	highlightFor,
+	tag,
 }: GeoBasemapProps) => (
 	<>
 		{features.map((feature: Feature) => {
@@ -95,6 +101,7 @@ export const GeoBasemap = ({
 						mh.outline ? Math.max(width, mh.outlineWidth) : width
 					}
 					opacity={mh.opacityMul === 1 ? undefined : mh.opacityMul}
+					{...tag}
 				/>
 			)
 		})}

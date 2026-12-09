@@ -46,6 +46,7 @@ import { applyMirrorSign, resolveMirrorDirection } from "../../lib/mirrorAxis"
 import { cartesian } from "./coords"
 import { effectiveType } from "../../lib/fieldType"
 import { resolveTextFont, resolveTitleFont } from "../../lib/labelsConfig"
+import { partAttrs } from "../../lib/legend/partTags"
 import type { PatternDefSpec } from "../../lib/patternDefs"
 import { aestheticGroupEncodings } from "../../lib/groupEncodings"
 import { markOutlineResolver } from "../../lib/markOutline"
@@ -1300,6 +1301,7 @@ const buildRug = ({
 				<line
 					// eslint-disable-next-line react/no-array-index-key -- rug ticks map 1:1 to rows, which have no stable id
 					key={`rug-${i}`}
+					{...partAttrs("rug")}
 					x1={p}
 					x2={p}
 					y1={baseline - half}
@@ -1313,6 +1315,7 @@ const buildRug = ({
 				<line
 					// eslint-disable-next-line react/no-array-index-key -- rug ticks map 1:1 to rows, which have no stable id
 					key={`rug-${i}`}
+					{...partAttrs("rug")}
 					x1={baseline - half}
 					x2={baseline + half}
 					y1={p}
@@ -1401,9 +1404,10 @@ const buildDensityCurve = ({
 		return (
 			<g key={key} aria-hidden>
 				{histogram.densityFill === true && (
-					<path d={area} fill={fill} fillOpacity={fillOpacity} stroke="none" />
+					<path {...partAttrs("densityFill")} d={area} fill={fill} fillOpacity={fillOpacity} stroke="none" />
 				)}
 				<path
+					{...partAttrs("densityOutline")}
 					d={line}
 					fill="none"
 					stroke={stroke}
@@ -1608,6 +1612,7 @@ const buildRects = ({
 				rects.push(
 					<rect
 						key={`${stack.category}|${slice.key}`}
+						{...partAttrs("markFill", "markOutline")}
 						x={sliceCatPos}
 						y={nearPx}
 						width={sliceCatSize}
@@ -1626,6 +1631,7 @@ const buildRects = ({
 				rects.push(
 					<rect
 						key={`${stack.category}|${slice.key}`}
+						{...partAttrs("markFill", "markOutline")}
 						x={nearPx}
 						y={sliceCatPos}
 						width={spanPx}

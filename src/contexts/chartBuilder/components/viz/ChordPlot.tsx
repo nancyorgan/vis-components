@@ -21,6 +21,7 @@ import {
 	type ChordAxisTick,
 } from "../../lib/chordAxis"
 import { fontStyleAttrs } from "../../lib/labelsConfig"
+import { partAttrs } from "../../lib/legend/partTags"
 import { chordAxisConfigFromTheme } from "../../lib/themeConfig"
 import {} from "../../store/atoms"
 import { useCurrentTheme } from "../../store/useCurrentTheme"
@@ -239,6 +240,7 @@ export const ChordPlot = (props: ChordPlotProps = {}) => {
 			groupArcs.push(
 				<path
 					key={`arc-${name}`}
+					{...partAttrs("markFill", "markOutline")}
 					d={path}
 					transform={`translate(${cx}, ${cy})`}
 					data-kind="chord-arc"
@@ -379,6 +381,7 @@ export const ChordPlot = (props: ChordPlotProps = {}) => {
 			ribbons.push(
 				<path
 					key={`ribbon-${flowEdgeKey(source, target)}`}
+					{...partAttrs("ribbon")}
 					d={path}
 					transform={`translate(${cx}, ${cy})`}
 					data-kind="chord-ribbon"

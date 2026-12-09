@@ -8,6 +8,7 @@ import {
 	resolveNoDataPatternDef,
 } from "../../lib/geo/geoMarkStyle"
 import { featureId } from "../../lib/geo/loadGeometry"
+import { partAttrs } from "../../lib/legend/partTags"
 
 import { Plot, type PlotContext } from "./Plot"
 import { useGeoMapScaffold } from "./useGeoMapScaffold"
@@ -136,6 +137,7 @@ export const GeoChoroplethPlot = (props: GeoChoroplethPlotProps = {}) => {
 						return (
 							<path
 								key={id}
+								{...partAttrs("markFill", "markOutline")}
 								d={d}
 								fill={mh.fill ?? regionStyle.fillFor(feature)}
 								fillOpacity={regionStyle.fillOpacityFor(feature)}

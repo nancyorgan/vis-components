@@ -9,6 +9,7 @@ import {
 	type HierarchyNode,
 } from "../../lib/buildHierarchy"
 import type { ChartRendererBaseProps } from "../../lib/chartRendererProps"
+import { partAttrs } from "../../lib/legend/partTags"
 import { PatternDefs, type PatternDefSpec } from "../../lib/patternDefs"
 
 import { Plot, type PlotContext } from "./Plot"
@@ -89,6 +90,7 @@ export const TreemapPlot = (props: TreemapPlotProps = {}) => {
 			rects.push(
 				<rect
 					key={d.key}
+					{...partAttrs("markFill", "markOutline")}
 					x={x}
 					y={y}
 					width={rw}
@@ -115,6 +117,7 @@ export const TreemapPlot = (props: TreemapPlotProps = {}) => {
 				rectLabels.push(
 					<text
 						key={`lbl-${d.key}`}
+						{...partAttrs("label")}
 						x={x + rw / 2}
 						y={y + rh / 2}
 						// Recedes with its own tile on legend hover.

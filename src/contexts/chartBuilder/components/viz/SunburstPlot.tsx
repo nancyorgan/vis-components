@@ -11,6 +11,7 @@ import {
 } from "../../lib/buildHierarchy"
 import type { ChartRendererBaseProps } from "../../lib/chartRendererProps"
 import { DEFAULT_DATA_LABELS_CONFIG } from "../../lib/channelConfig"
+import { partAttrs } from "../../lib/legend/partTags"
 import { wrapByCharCount } from "../../lib/multilineText"
 import { PatternDefs, type PatternDefSpec } from "../../lib/patternDefs"
 import { outwardAlignmentFor } from "../../lib/polarLabelAlignment"
@@ -121,6 +122,7 @@ export const SunburstPlot = (props: SunburstPlotProps = {}) => {
 			arcs.push(
 				<path
 					key={d.key}
+					{...partAttrs("markFill", "markOutline")}
 					d={path}
 					transform={`translate(${cx}, ${cy})`}
 					fill={

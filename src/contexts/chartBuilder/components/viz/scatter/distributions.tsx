@@ -10,6 +10,7 @@ import {
 	type ChannelConfigs,
 	type DistributionOverlayConfig,
 } from "../../../lib/channelConfig"
+import { partAttrs, type ModelPart } from "../../../lib/legend/partTags"
 import type { PatternDefSpec } from "../../../lib/patternDefs"
 import {
 	resolveSlotColor,
@@ -490,6 +491,7 @@ export const renderDistributionOverlays = (args: {
 									fillOpacity={style.fillOpacity}
 									strokeOpacity={box.strokeOpacity}
 									strokeWidth={box.strokeWidth}
+									parts={{ fill: "violinFill", stroke: "violinOutline" }}
 								/>
 							</g>
 						)}
@@ -517,6 +519,7 @@ export const renderDistributionOverlays = (args: {
 									    it takes the pointer. */}
 									<circle cx={cx} cy={cy} r={OUTLIER_HIT_R} fill="transparent" />
 									<circle
+										{...partAttrs("violinOutline")}
 										cx={cx}
 										cy={cy}
 										r={OUTLIER_R}
@@ -592,6 +595,7 @@ const ViolinShape = ({
 		" Z"
 	return (
 		<path
+			{...partAttrs("violinFill", "violinOutline")}
 			d={d}
 			fill={fillColor}
 			fillOpacity={fillOpacity}
@@ -683,9 +687,16 @@ export const DensityCurveShape = ({
 	return (
 		<g aria-hidden>
 			{fill && (
-				<path d={area} fill={fillColor} fillOpacity={fillOpacity} stroke="none" />
+				<path
+					{...partAttrs("densityFill")}
+					d={area}
+					fill={fillColor}
+					fillOpacity={fillOpacity}
+					stroke="none"
+				/>
 			)}
 			<path
+				{...partAttrs("densityOutline")}
 				d={line}
 				fill="none"
 				stroke={strokeColor}
@@ -724,6 +735,7 @@ export const BoxShape = ({
 	strokeDasharray,
 	whiskerStyle,
 	bodyOpacity,
+	parts,
 }: {
 	box: {
 		q1: number | null
@@ -760,7 +772,21 @@ export const BoxShape = ({
 	/** A legend hover's fade of the body and its median alone (the whiskers
 	 *  keep theirs). Absent = none. */
 	bodyOpacity?: number
+	/** The parts this box paints (`partAttrs`): the body's fill, and the
+	 *  strokes — outline, whiskers, caps, median. Each caller names its own
+	 *  (the computed overlay: the Violin / box parts; an interval Box: the
+	 *  Interval fill and line). One left out is not tagged — a copy drawn in
+	 *  a gap color under the real strokes names its fill alone. */
+	parts?: { fill?: ModelPart; stroke?: ModelPart }
 }) => {
+	// The tags the body and the strokes carry.
+	const strokeTag = parts?.stroke ? partAttrs(parts.stroke) : undefined
+	const bodyTag =
+		parts?.fill && parts.stroke
+			? partAttrs(parts.fill, parts.stroke)
+			: parts?.fill
+				? partAttrs(parts.fill)
+				: strokeTag
 	// The caps end the whiskers: a dash a few pixels long reads as a broken
 	// cap, so they draw solid under a dashed box.
 	const capDash = (whiskerStyle ? whiskerStyle.strokeDasharray : strokeDasharray) ? "none" : undefined
@@ -827,6 +853,7 @@ export const BoxShape = ({
 						<>
 							{body && (
 								<line
+									{...strokeTag}
 									x1={center}
 									y1={Math.min(loPx, hiPx)}
 									x2={center}
@@ -835,6 +862,7 @@ export const BoxShape = ({
 								/>
 							)}
 							<line
+								{...strokeTag}
 								x1={center}
 								y1={yBot}
 								x2={center}
@@ -842,6 +870,7 @@ export const BoxShape = ({
 								stroke={whiskerColor}
 							/>
 							<line
+								{...strokeTag}
 								x1={lo + halfWidth * 0.4}
 								y1={loPx}
 								x2={hi - halfWidth * 0.4}
@@ -850,6 +879,7 @@ export const BoxShape = ({
 								strokeDasharray={capDash}
 							/>
 							<line
+								{...strokeTag}
 								x1={lo + halfWidth * 0.4}
 								y1={hiPx}
 								x2={hi - halfWidth * 0.4}
@@ -863,6 +893,7 @@ export const BoxShape = ({
 					<>
 						{body && (
 							<rect
+								{...bodyTag}
 								x={lo}
 								y={yTop}
 								width={hi - lo}
@@ -874,6 +905,7 @@ export const BoxShape = ({
 						)}
 						{medianPx !== null && (
 							<line
+								{...strokeTag}
 								x1={lo}
 								y1={medianPx}
 								x2={hi}
@@ -900,6 +932,7 @@ export const BoxShape = ({
 					<>
 						{body && (
 							<line
+								{...strokeTag}
 								x1={Math.min(loPx, hiPx)}
 								y1={center}
 								x2={xLeft}
@@ -908,6 +941,7 @@ export const BoxShape = ({
 							/>
 						)}
 						<line
+							{...strokeTag}
 							x1={xRight}
 							y1={center}
 							x2={Math.max(loPx, hiPx)}
@@ -915,6 +949,7 @@ export const BoxShape = ({
 							stroke={whiskerColor}
 						/>
 						<line
+							{...strokeTag}
 							x1={loPx}
 							y1={lo + halfWidth * 0.4}
 							x2={loPx}
@@ -923,6 +958,7 @@ export const BoxShape = ({
 							strokeDasharray={capDash}
 						/>
 						<line
+							{...strokeTag}
 							x1={hiPx}
 							y1={lo + halfWidth * 0.4}
 							x2={hiPx}
@@ -936,6 +972,7 @@ export const BoxShape = ({
 				<>
 					{body && (
 						<rect
+							{...bodyTag}
 							x={xLeft}
 							y={lo}
 							width={xRight - xLeft}
@@ -947,6 +984,7 @@ export const BoxShape = ({
 					)}
 					{medianPx !== null && (
 						<line
+							{...strokeTag}
 							x1={medianPx}
 							y1={lo}
 							x2={medianPx}
