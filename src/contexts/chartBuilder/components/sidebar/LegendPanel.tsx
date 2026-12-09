@@ -19,12 +19,7 @@ export const LegendPanel = () => {
 			 *  panel is downstream of which channels are visible. Hiding all
 			 *  channels here is also how the user disables the legend now
 			 *  that the "Show legend" master toggle has been retired. */}
-			{(m.mappedLegendChannels.length > 0 ||
-				m.rugLegendMapped ||
-				m.densityCurveLegendMapped ||
-				m.intervalLegendMapped.length > 0 ||
-				m.thicknessLegendMapped.length > 0 ||
-				m.partLegendMapped.length > 0) && <LegendsShownSection m={m} />}
+			{m.shownRows.length > 0 && <LegendsShownSection m={m} />}
 
 			{m.anyLegendVisible && <LegendPropertiesSection m={m} />}
 

@@ -2,14 +2,12 @@ import { useEffect, useMemo } from "react"
 import { useAtom, useAtomValue, useSetAtom } from "jotai"
 import { withIntervalEndsFields } from "../../../lib/intervalEnds"
 import { useIntervalPlan } from "../../../store/useIntervalPlan"
-import { densityCurveGroupField, densityCurveOn } from "../../../lib/colorSlots"
 import { effectiveType } from "../../../lib/fieldType"
 import { HEXBIN_COUNT_LABEL, hexbinEligible, hexbinSourceOf } from "../../../lib/hexbinMeasure"
 import { resolveHistogramMeasure } from "../../../lib/histogramMeasure"
 import { histogramMeasureColorDomain } from "../../../lib/histogramMeasureColor"
 import {
 	DEFAULT_LEGEND_CONFIG,
-	LEGEND_CHANNELS,
 	LEGEND_FRIENDLY_NAME,
 	legendOwnConfig,
 	orderLegends,
@@ -22,10 +20,8 @@ import {
 	type QuantitativeLegendChannel,
 } from "../../../lib/labelsConfig"
 import { legendHiddenPatch, legendOrderPatch, legendOwnPatch } from "../../../lib/legendEdits"
-import { colorLegendDrawn, sectionLeadKey, sectionLegendKeys } from "../../../lib/legendSections"
-import { isHierarchyModeId, packedSourceOf } from "../../../lib/packedMeasure"
-import { drawnParts, drawsLayers, isLayered } from "../../../lib/markParts"
-import { outlineRingsPoints } from "../../../lib/partLegend"
+import { sectionLeadKey, sectionLegendKeys } from "../../../lib/legendSections"
+import { drawnParts } from "../../../lib/markParts"
 import { explainLegendCustomization, legendConfigFromTheme, type LegendDotGroup } from "../../../lib/themeConfig"
 import {
 	currentChannelConfigsAtom,
@@ -40,22 +36,12 @@ import { renderChannelConfigsAtom } from "../../../store/renderConfigs"
 import { useChartModeDef } from "../../../store/useChartModeDef"
 import { useCurrentDatasetView } from "../../../store/useCurrentDatasetView"
 import { useCurrentTheme } from "../../../store/useCurrentTheme"
-import { useIntervalLegend } from "../../../store/useIntervalLegend"
-import { useLegendAutomaticGroups, useLegendPlan } from "../../../store/useLegendPlan"
-import { usePartLegend } from "../../../store/usePartLegend"
+import { useLegendView } from "../../../store/useLegendView"
 import { usePartsContext } from "../../../store/usePartsContext"
-import { useThicknessLegend } from "../../../store/useThicknessLegend"
 
-/** One "Legends shown" row: a legend as the chart draws it with nothing
- *  hidden, and the legend keys it shows. */
-export type ShownRow = {
-	/** The row's lead key: its first part. */
-	key: LegendChannel
-	/** The parts' names, "·"-joined ("Color · Shape"). */
-	label: string
-	/** A combined legend's several parts, else one. */
-	parts: { key: LegendChannel; label: string }[]
-}
+import type { ShownRow } from "../../../lib/legendView"
+
+export type { ShownRow }
 
 /** What every Legend subsection reads: the legend config merged over its
  *  defaults, the theme baselines the reset links return to, and which legend
@@ -163,16 +149,6 @@ export const useLegendPanelBase = () => {
 	// `merged.hidden` so mode defaults never get baked into the saved visual
 	// (which would light the "changed" dot on a fresh chart).
 	const effHidden = resolveLegendHidden(merged.hidden, modeDef.legend)
-	// Tree modes (packed circles / treemap / sunburst): Fill color varied by
-	// a DERIVED source (Top-level group / Nesting depth) has no field but
-	// renders a discrete Color legend (legendSections' derived-hue section),
-	// so its "Legends shown" toggle must surface too. Gated like the section:
-	// a mapped connection, or there is no tree to derive from.
-	const hueDerivedActive =
-		isHierarchyModeId(modeDef.id) &&
-		packedSourceOf(encodings.hue) !== null &&
-		!!encodings.connection?.field
-
 	const setHidden = (channel: LegendChannel, hidden: boolean) =>
 		update(legendHiddenPatch(merged, channel, hidden, modeDef.legend))
 	// A combined legend's own box: every part it shows, in one write.
@@ -182,150 +158,26 @@ export const useLegendPanelBase = () => {
 		update(next)
 	}
 
-	// The legend's sections as the Legend draws them (`useLegendPlan`): the
-	// slot legends folded into another legend on their field (a rug / density
-	// curve colored exactly like the Color legend — mirrored so the panel
-	// doesn't offer swatch controls for a section that isn't drawn), and the
-	// mark legends (interval, thickness, part) — each section of its own gets
-	// a swatch subsection, and one folded into or drawn through another is
-	// named in that one's.
-	const legendPlan = useLegendPlan()
-	const automaticGroups = useLegendAutomaticGroups()
-	const legendSections = legendPlan?.sections ?? []
-	const coalescedSlots: readonly LegendChannel[] = legendPlan?.coalescedSlots ?? []
-
-	// Color's legend draws only while something draws in Color's colors
-	// (`colorLegendDrawn` — the marks, or a part left following Color) or a
-	// part's own color folds into it (the plan then carries its section):
-	// with none, its toggle would switch a legend that doesn't exist. One the
-	// user switched off keeps its toggle, so it can be switched back on.
+	// The legends as the Legend draws them (`useLegendView`, read off the
+	// one plan): their "Legends shown" rows, their names, the keys drawn.
+	const view = useLegendView()
+	const legendSections = view.sections
+	const coalescedSlots = view.coalescedSlots
 	const partsCtx = usePartsContext()
-	// An area chart, a filled radar: its points are styled by Shape and Size
-	// (and a radar's by Outline color) alone.
-	const layered = drawsLayers(modeDef, encodings, renderConfigs)
 	const drawn = useMemo(() => drawnParts({ ...partsCtx, configs: renderConfigs }), [partsCtx, renderConfigs])
-	const pointsDrawn = drawn.points
-	const colorDrawn = useMemo(
-		() =>
-			colorLegendDrawn({ ...partsCtx, configs: renderConfigs }, configs) ||
-			(legendPlan?.sections ?? []).some(
-				(s) =>
-					(s.kind === "single" && s.channel === "hue") ||
-					(s.kind === "combined" && s.channels.includes("hue"))
-			),
-		[partsCtx, renderConfigs, configs, legendPlan]
-	)
+	const legendName = (key: LegendChannel): string => view.names[key] ?? LEGEND_FRIENDLY_NAME[key]
 
-	// Only surface toggles for channels that are actually mapped AND
-	// meaningful in the current chart mode (e.g. length is hidden in bar
-	// charts because it's the measure axis — surfacing the toggle would
-	// imply the user could turn on a section that doesn't exist).
-	const mappedLegendChannels = LEGEND_CHANNELS.filter((ch) => {
-		// A measure source (Count/Density) counts as "mapped" for hue / opacity
-		// even though it has no field — as does a hierarchy-derived hue.
-		// So does any channel the tree modes vary by Top-level group /
-		// Nesting depth (legendSections' derived sections).
-		const derivedMapped =
-			(ch === "saturation" || ch === "brightness" || ch === "opacity" || ch === "pattern") &&
-			isHierarchyModeId(modeDef.id) &&
-			!!encodings.connection?.field &&
-			packedSourceOf(encodings[ch]) !== null
-		const measureMapped =
-			(ch === "hue" && (hueMeasureActive || hueDerivedActive)) ||
-			(ch === "opacity" && opacityMeasureActive) ||
-			derivedMapped
-		if (!encodings[ch]?.field && !measureMapped) return false
-		if (ch === "hue" && !colorDrawn && !effHidden.hue) return false
-		if (ch === "length" && modeDef.legend.hideLengthInThisMode) return false
-		if (ch === "angle" && modeDef.legend.hideAngleInThisMode) return false
-		// An area chart's Outline color rings its points: its legend is the
-		// Point outline's (a part legend), so its own toggle would do nothing.
-		if (ch === "outlineHue" && outlineRingsPoints(modeDef.canvas)) return false
-		// Its Shape and Size style only the points: with none drawn they draw
-		// nothing, and have no legend (legendSections' layer pass).
-		if ((ch === "shape" || ch === "area") && layered && !pointsDrawn) return false
-		if (ch === "outlineHue" && layered && !isLayered(modeDef) && !pointsDrawn) return false
-		return true
-	})
-
-	// The rug color slot is a legend channel too (its own "Legends shown"
-	// toggle), but it's slot-mapped rather than encoding-mapped — surfaced only
-	// when a rug is actually drawn and colored by a field.
-	const rugVisible = (c: (typeof configs)["x"]): boolean =>
-		c?.histogram?.showRug === true &&
-		(c?.histogram?.enabled === true ||
-			c?.distributionOverlay?.showDensityCurve === true)
-	const rugLegendMapped =
-		!!configs.colorSlots?.rug?.field &&
-		(rugVisible(configs.x) || rugVisible(configs.y))
-
-	// A density curve grouped by a field gets its own "Density Curve" legend
-	// (its categories), with a hide toggle — same pattern as the rug.
-	const densityCurveLegendMapped =
-		!!densityCurveGroupField(renderConfigs) && densityCurveOn(configs)
-
-	// The intervals' parts draw a legend while one varies by a variable
-	// (lib/intervalLegend): one "Legends shown" toggle per part, as the rug's.
-	const intervalLegend = useIntervalLegend()
-	const intervalLegendMapped = intervalLegend.mapped
-	// A stroke's thickness varying by a variable draws a legend too
-	// (lib/thicknessLegend): one "Legends shown" toggle per stroke.
-	const thicknessLegend = useThicknessLegend()
-	// A part's color / opacity / saturation / brightness varying by a
-	// variable draws a legend too (lib/partLegend): one toggle per part.
-	const partLegend = usePartLegend()
-
-	// When every mapped legend channel is hidden via the "Legends shown"
-	// toggles, the legend won't render at all — so the position / border /
-	// background controls below have nothing to act on. Collapse the
-	// "Position and arrangement" section in that case to avoid implying the user
-	// is configuring something visible.
-	const anyLegendVisible =
-		mappedLegendChannels.some((ch) => !effHidden[ch]) ||
-		(rugLegendMapped && !effHidden.rug) ||
-		(densityCurveLegendMapped && !effHidden.densityCurve) ||
-		intervalLegend.sections.length > 0 ||
-		thicknessLegend.sections.length > 0 ||
-		partLegend.mapped.some(({ key }) => !effHidden[key])
+	// Any legend drawn: the position, box and text controls have something
+	// to act on.
+	const anyLegendVisible = legendSections.length > 0
 
 	// The "Legends shown" rows — one per legend the chart draws, holding the
 	// legend keys it shows (`parts`: a combined legend's several, else one)
-	// — in the order the legends draw: the automatic one
-	// (`automaticGroups`, planned with nothing hidden, so a switched-off
-	// legend or part keeps its row and place), or the arrows' (`order`). A
-	// listed key no legend groups follows as a row of its own.
-	const listedRows: { key: LegendChannel; label: string }[] = [
-		...mappedLegendChannels.map((key) => ({ key, label: LEGEND_FRIENDLY_NAME[key] })),
-		...(rugLegendMapped ? [{ key: "rug" as const, label: LEGEND_FRIENDLY_NAME.rug }] : []),
-		...(densityCurveLegendMapped
-			? [{ key: "densityCurve" as const, label: LEGEND_FRIENDLY_NAME.densityCurve }]
-			: []),
-		...intervalLegendMapped.map((key) => ({ key, label: LEGEND_FRIENDLY_NAME[key] })),
-		...thicknessLegend.mapped,
-		...partLegend.mapped,
-	]
-	const rowLabels = new Map(listedRows.map((r) => [r.key, r.label]))
-	const naturalShownRows: ShownRow[] = []
-	{
-		const claimed = new Set<LegendChannel>()
-		const addRow = (keys: readonly LegendChannel[]) => {
-			const parts = keys.flatMap((key) => {
-				const label = rowLabels.get(key)
-				if (label === undefined || claimed.has(key)) return []
-				claimed.add(key)
-				return [{ key, label }]
-			})
-			const lead = parts[0]
-			if (!lead) return
-			naturalShownRows.push({
-				key: lead.key,
-				label: parts.map((p) => p.label).join(" · "),
-				parts,
-			})
-		}
-		for (const keys of automaticGroups) addRow(keys)
-		for (const r of listedRows) addRow([r.key])
-	}
+	// — in the order the legends draw: the automatic one (planned with
+	// nothing hidden, so a switched-off legend or part keeps its row and
+	// place), or the arrows' (`order`). A legend the chart never draws has
+	// no row.
+	const naturalShownRows: ShownRow[] = view.rows
 	const rowKeys = (r: ShownRow) => r.parts.map((p) => p.key)
 	const shownRows = orderLegends(naturalShownRows, merged.order, rowKeys)
 	const moveShownRow = (index: number, dir: -1 | 1) =>
@@ -345,12 +197,9 @@ export const useLegendPanelBase = () => {
 	const separate = merged.separate === true
 	const legendBoxes = legendSections.map((s) => {
 		const key = sectionLeadKey(s)
-		const names = sectionLegendKeys(s)
-			.map((k) => rowLabels.get(k))
-			.filter((n): n is string => n !== undefined)
 		return {
 			key,
-			title: names.length > 0 ? names.join(" · ") : LEGEND_FRIENDLY_NAME[key],
+			title: sectionLegendKeys(s).map(legendName).join(" · ") || LEGEND_FRIENDLY_NAME[key],
 			own: merged.perLegend?.[key] ?? {},
 			merged: legendOwnConfig(merged, key),
 			update: (next: Partial<LegendConfig>) => update(legendOwnPatch(merged, key, next)),
@@ -362,8 +211,7 @@ export const useLegendPanelBase = () => {
 	// toggles. Hidden channels drop their break/format editor so the
 	// sidebar isn't crowded with controls for things that don't render.
 	const quantLegendChannels = QUANTITATIVE_LEGEND_CHANNELS.filter((ch) => {
-		if (!mappedLegendChannels.includes(ch)) return false
-		if (effHidden[ch as LegendChannel]) return false
+		if (!view.drawnKeys.has(ch as LegendChannel)) return false
 		const field = encodings[ch]?.field
 		if (!field || !dataset) return false
 		const t = effectiveType(dataset, field, overrides)
@@ -461,16 +309,8 @@ export const useLegendPanelBase = () => {
 		moveShownRow,
 		separate,
 		legendBoxes,
-		mappedLegendChannels,
-		rugLegendMapped,
-		densityCurveLegendMapped,
-		intervalLegendMapped,
-		intervalLegendSections: intervalLegend.sections,
-		intervalLegendFields: intervalLegend.fields,
-		thicknessLegendMapped: thicknessLegend.mapped,
-		thicknessLegendFields: thicknessLegend.fields,
-		partLegendMapped: partLegend.mapped,
-		partLegendFields: partLegend.fields,
+		drawnKeys: view.drawnKeys,
+		combineOffered: view.combineOffered,
 		coalescedSlots,
 		legendSections,
 		anyLegendVisible,
@@ -479,7 +319,6 @@ export const useLegendPanelBase = () => {
 		measureFormatGroups,
 		hueMeasureActive,
 		opacityMeasureActive,
-		hueDerivedActive,
 		drawn,
 		hueField,
 		hueType,

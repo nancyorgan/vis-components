@@ -1,28 +1,12 @@
-import { densityCurveGroupField } from "../../../lib/colorSlots"
-import { effectiveType } from "../../../lib/fieldType"
 import {
 	resolveRampLegendStyle,
 	RAMP_LEGEND_CHANNELS,
 	type RampLegendChannel,
-	type EncodingLegendChannel,
 	type LegendChannel,
 } from "../../../lib/labelsConfig"
 import { type SectionInfo } from "../../../lib/legendSections"
 import { resolveSectionSwatch, swatchDrawContext, type SectionSwatch } from "../../../lib/legendSwatch"
-import { type SwatchMember } from "../../../lib/legendSwatchControls"
-import { hierarchyHighlightField, isHierarchyModeId, packedSourceOf } from "../../../lib/packedMeasure"
 import { type LegendPanelBase } from "./useLegendPanelBase"
-
-// Group channels that can lead a swatch-drawing section, in the
-// renderer's GROUP_CHANNELS order.
-const swatchGroupChannels = [
-	"hue",
-	"outlineHue",
-	"saturation",
-	"brightness",
-	"pattern",
-	"opacity",
-] as const
 
 /** One drawn legend's Swatch entry: the section, its swatch (every row, as
  *  the Legend draws it — `lib/legendSwatch`), its name as its "Legends
@@ -48,18 +32,11 @@ export const planLegendSwatches = (base: LegendPanelBase) => {
 		update,
 		theme,
 		encodings,
-		overrides,
-		dataset,
-		configs,
 		renderConfigs,
 		modeDef,
 		effHidden,
-		mappedLegendChannels,
-		rugLegendMapped,
-		densityCurveLegendMapped,
-		intervalLegendFields,
-		thicknessLegendFields,
-		partLegendFields,
+		drawnKeys,
+		combineOffered,
 		legendSections,
 		legendBoxes,
 		quantChannelGroups,
@@ -69,67 +46,25 @@ export const planLegendSwatches = (base: LegendPanelBase) => {
 	} = base
 
 	const showGradientLegendStyle =
-		mappedLegendChannels.includes("hue") &&
-		!effHidden.hue &&
-		(hueType === "quantitative" || hueType === "temporal")
-	const showShapeSwatch =
-		mappedLegendChannels.includes("shape") && !effHidden.shape
+		drawnKeys.has("hue") && (hueType === "quantitative" || hueType === "temporal")
 	const combineLegendSections = merged.combineSameVariable !== false
-	// The VARIABLE a channel's legend section is on: its field, or — in the
-	// tree modes — the derived source it varies by (Top-level group / Nesting
-	// depth), which has no field but draws a section like any (legendSections'
-	// derived sections). The derived key is the hover sentinel: it can't
-	// collide with a column name.
-	const derivedVariables = isHierarchyModeId(modeDef.id) && !!encodings.connection?.field
-	const variableOf = (ch: SwatchMember): string | null => {
-		const enc = encodings[ch as keyof typeof encodings]
-		if (enc?.field) return enc.field
-		const source =
-			derivedVariables && (swatchGroupChannels as readonly string[]).includes(ch)
-				? packedSourceOf(enc)
-				: null
-		return source ? hierarchyHighlightField(source) : null
-	}
-	// Every channel the renderer folds into the section on `field` that
-	// `lead` leads, in the renderer's GROUP_CHANNELS order.
-	const sectionMembersOf = (
-		field: string | null | undefined,
-		lead: SwatchMember
-	): SwatchMember[] => {
-		if (!field || !combineLegendSections) return [lead]
-		const order: SwatchMember[] = [
-			...swatchGroupChannels,
-			"shape",
-			"length",
-			"angle",
-			"area",
-		]
-		return order.filter(
-			(c) =>
-				c === lead ||
-				(mappedLegendChannels.includes(c as EncodingLegendChannel) &&
-					!effHidden[c as LegendChannel] &&
-					variableOf(c) === field &&
-					(c !== "shape" || showShapeSwatch))
-		)
-	}
-	const isQuantField = (field: string | null | undefined): boolean => {
-		if (!field || !dataset) return false
-		const t = effectiveType(dataset, field, overrides)
-		return t === "quantitative" || t === "temporal"
-	}
-	// Lone continuous Saturation / Brightness / Opacity legends (a field no
-	// other legend channel shares, or the Count / Density opacity ramp): like
-	// Color, each can draw as a gradient bar or as swatches
+	// Lone continuous Saturation / Brightness / Opacity legends (a drawn
+	// legend holding no other channel, or the Count / Density opacity ramp):
+	// like Color, each can draw as a gradient bar or as swatches
 	// (resolveRampLegendStyle — the same chain Legend.tsx renders with).
 	const opacityMeasureLegend =
 		opacityMeasureActive && !encodings.opacity?.field && !effHidden.opacity
-	const rampChannels = RAMP_LEGEND_CHANNELS.filter((ch) => {
-		if (ch === "opacity" && opacityMeasureLegend) return true
-		if (!mappedLegendChannels.includes(ch) || effHidden[ch]) return false
-		const f = encodings[ch]?.field
-		return isQuantField(f) && sectionMembersOf(f, ch).length === 1
-	})
+	const continuous = (t: string) => t === "quantitative" || t === "temporal"
+	const drawnAlone = (ch: RampLegendChannel): boolean =>
+		legendSections.some(
+			(s) =>
+				continuous(s.type) &&
+				((s.kind === "single" && s.channel === ch) ||
+					(s.kind === "combined" && s.channels.length === 1 && s.channels[0] === ch))
+		)
+	const rampChannels = RAMP_LEGEND_CHANNELS.filter(
+		(ch) => (ch === "opacity" && opacityMeasureLegend) || drawnAlone(ch)
+	)
 	const rampStyleOf = (ch: RampLegendChannel) =>
 		resolveRampLegendStyle(merged, ch, ch === "opacity" && opacityMeasureLegend)
 	const setRampStyle = (ch: RampLegendChannel, style: "bar" | "swatches") => {
@@ -212,35 +147,10 @@ export const planLegendSwatches = (base: LegendPanelBase) => {
 		return swatch && ch && rampBarChannels.includes(ch) && !swatch.discrete ? [swatch] : []
 	})
 
-	// The combine toggle only makes sense when ≥2 legend channels actually
-	// share a field; otherwise there's nothing to combine. The rug and
-	// density-curve slot legends count too — they fold into a same-field
-	// Color legend (or into each other) under the same toggle.
-	const sharedVariableExists = (() => {
-		const byField = new Map<string, number>()
-		const count = (f: string | null | undefined) => {
-			if (f) byField.set(f, (byField.get(f) ?? 0) + 1)
-		}
-		for (const ch of mappedLegendChannels) {
-			if (effHidden[ch as LegendChannel]) continue
-			count(encodings[ch]?.field)
-		}
-		if (rugLegendMapped && !effHidden.rug) count(configs.colorSlots?.rug?.field)
-		if (densityCurveLegendMapped && !effHidden.densityCurve) {
-			count(densityCurveGroupField(renderConfigs))
-		}
-		// The mark legends count like channels: once per legend — each
-		// interval part (lib/intervalLegend), each stroke's thickness
-		// (lib/thicknessLegend), each part's look (lib/partLegend) — on its
-		// variable. With another legend on that variable they fold into it or
-		// draw through its swatches under this toggle; two on one variable
-		// (the Interval fill and line, say) are one section until it is off.
-		for (const f of intervalLegendFields) count(f)
-		for (const f of thicknessLegendFields) count(f)
-		for (const f of partLegendFields) count(f)
-		for (const n of byField.values()) if (n >= 2) return true
-		return false
-	})()
+	// The combine toggle only makes sense when some variable has two or
+	// more legends drawn uncombined (`legendView`): otherwise there is
+	// nothing to combine.
+	const sharedVariableExists = combineOffered
 
 	return {
 		showGradientLegendStyle,

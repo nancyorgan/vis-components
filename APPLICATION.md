@@ -7946,10 +7946,25 @@ ONE row, named by its parts ("Color · Shape · Size"):
 - While some parts show, the closed row strikes through the ones that
   are off.
 
-The rows come from the legends as planned with nothing hidden
-(`useLegendAutomaticGroups`), so a legend or a part switched off keeps
-its row and its place. With "Combine legends with same variables" off,
-each encoding is a row of its own again. Nothing new is stored: each part
+The rows come from the legends as planned with nothing hidden, so a
+legend or a part switched off keeps its row and its place. A legend the
+chart never draws has no row (Shape on a pie, which draws no glyphs; a
+part's look the chart doesn't show), and a legend drawn always has one.
+With "Combine legends with same variables" off, each encoding is a row
+of its own again.
+
+**One plan for the legend and the panels.** Which legends draw, and what
+each holds, is planned once for the chart (`store/legendPlan`): the
+Legend draws from it, and the Legend and Labels panels read it through
+`useLegendView` (`lib/legendView`) — the "Legends shown" rows and their
+names ("Line color", "Point outline thickness"), the legend title rows
+(one per legend drawn), the boxes while legends are formatted
+separately, and whether "Combine legends with same variables" has
+anything to combine (some variable has two legends drawn uncombined).
+No panel works out its own list of legends, so none can offer a control
+for a legend that isn't drawn. The legend-against-chart test
+(`legendVsChart.smoke.test.tsx`) holds each drawn legend to a box and
+each ticked box to a change in the legend. Nothing new is stored: each part
 is still its own key in `legendConfig.hidden`. (Chosen from three
 sketches on 2026-12-08, over toggles in the row and over a separate
 "Legend order" subsection.)
@@ -8554,14 +8569,14 @@ load. Nothing is stored for it; "Legends shown" hides it.
 legends (together the "mark" legends: their swatch draws one of the
 chart's marks — `MarkSwatchChannel`) behave like every other legend in
 the sidebar, following exactly how the channel legends do it
-(`useLegendPlan` hands the sidebar the sections the Legend draws):
+(`useLegendView` hands the sidebar the plan the Legend draws from):
 - **Legends shown**: one toggle each, offered whether the legend is
   combined with another or not.
 - **Combine legends with same variables** counts each of them like a
-  channel on its variable (once per part or stroke), so the toggle is
-  offered whenever one shares a variable with another legend — a Color
-  legend, or another mark legend (the Interval fill and the Interval line
-  on one variable).
+  channel on its variable (once per legend drawn uncombined), so the
+  toggle is offered whenever one shares a variable with another legend —
+  a Color legend, or another mark legend (the Interval fill and the
+  Interval line on one variable).
 - **Legend titles** (Labels panel) and **Titles shown**: a section of
   its own is a row of its own; one folded into or drawn through another
   section joins that section's row, named with it ("Color · Line
@@ -8659,12 +8674,12 @@ hovering a flow node — or a link, which reports its source node —
 highlights that node's series.
 
 Per-channel visibility lives in the "Legends shown" toggles (a combined
-legend's parts inside its row; see "Legends shown" above). A channel
-counts as mapped when it has a field OR a derived source that renders a
-legend (histogram Count/Density, the tree modes' Top-level group /
+legend's parts inside its row; see "Legends shown" above). A channel has
+a toggle when the chart draws a legend for it, from a field OR a derived
+source (histogram Count/Density, the tree modes' Top-level group /
 Nesting depth on Fill color, Opacity, Saturation, Brightness or
 Pattern). Every
-mapped channel defaults to shown, EXCEPT the Size (area) legend in
+such legend defaults to shown, EXCEPT the Size (area) legend in
 the flow and hierarchy modes (sankey, chord, packed circles, treemap,
 sunburst): there the size encoding IS the diagram's geometry, so the
 Size legend starts unchecked. The toggle remains — re-checking it

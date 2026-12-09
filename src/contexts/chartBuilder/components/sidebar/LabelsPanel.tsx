@@ -10,10 +10,8 @@ import {
 	fontWeightDisplayName,
 	fontWeightOptionsFor,
 	isTitleHidden,
-	LEGEND_CHANNELS,
 	LEGEND_FRIENDLY_NAME,
 	legendFontKey,
-	resolveLegendHidden,
 	type EncodingLegendChannel,
 	type FontConfig,
 	type LabelAlignment,
@@ -37,11 +35,9 @@ import { UNTITLED_VISUAL_NAME } from "../../lib/nameUniqueness"
 import { defaultAxisTitles } from "../../lib/axisTitleDefaults"
 import { effectiveType } from "../../lib/fieldType"
 import { resolveHistogramMeasure } from "../../lib/histogramMeasure"
-import { sectionLegendKeys, sectionTitleKey } from "../../lib/legendSections"
 import {
 	INTERVAL_ENDS_LABEL,
 	intervalEndsChannels,
-	withIntervalEndsFields,
 } from "../../lib/intervalEnds"
 import {
 	isHierarchyModeId,
@@ -56,16 +52,13 @@ import {
 	currentFieldLevelOrdersAtom,
 	currentFieldOverridesAtom,
 	currentLabelsAtom,
-	currentLegendConfigAtom,
 	currentVisualNameAtom,
 } from "../../store/atoms"
 import { useCurrentDatasetView } from "../../store/useCurrentDatasetView"
 import { useCurrentTheme } from "../../store/useCurrentTheme"
 import { useFacetTitleLinkedColors } from "../../store/useFacetTitleLinkedColors"
 import { useIntervalPlan } from "../../store/useIntervalPlan"
-import { useLegendPlan } from "../../store/useLegendPlan"
-import { usePartLegend } from "../../store/usePartLegend"
-import { useThicknessLegend } from "../../store/useThicknessLegend"
+import { useLegendView } from "../../store/useLegendView"
 import {
 	useFamilyDisplayName,
 	useFontFamilyOptions,
@@ -120,7 +113,6 @@ export const LabelsPanel = () => {
 	const [labels, setLabels] = useAtom(currentLabelsAtom)
 	const encodings = useAtomValue(currentEncodingsAtom)
 	const channelConfigs = useAtomValue(currentChannelConfigsAtom)
-	const legendCfg = useAtomValue(currentLegendConfigAtom)
 	const setVisualName = useSetAtom(currentVisualNameAtom)
 
 	type TextLabelKey = "title" | "subtitle" | "xAxisTitle" | "yAxisTitle"
@@ -271,88 +263,26 @@ export const LabelsPanel = () => {
 	// Color / Shape / Size varying a Segment's ends by "Interval ends": one
 	// legend titled with its name, grouped like channels sharing a variable
 	// (the legend reads it as one, keyed on its in-memory key).
-	const legendEncodings = withIntervalEndsFields(encodings, intervalPlan)
 	for (const ch of intervalEndsChannels(encodings, intervalPlan)) {
 		derivedLegendLabels[ch] = INTERVAL_ENDS_LABEL
 	}
-	// Hide legend-title rows for channels the chart mode itself suppresses
-	// (length in bars/areas — redundant with the measure axis; angle in
-	// pies — same), and for legends switched off under "Legends shown" —
-	// by the user, or by the mode's default (Size starts off in the tree /
-	// flow modes). The chart never draws those legends, so offering a title
-	// field for them is misleading: typing into it changes nothing visible.
-	const effectiveHidden = resolveLegendHidden(
-		legendCfg.hidden ?? {},
-		modeDef.legend
-	)
-	const activeLegendChannels = LEGEND_CHANNELS.filter((ch) => {
-		if (!encodings[ch]?.field && !derivedLegendLabels[ch]) return false
-		if (effectiveHidden[ch]) return false
-		if (ch === "length" && modeDef.legend.hideLengthInThisMode) return false
-		if (ch === "angle" && modeDef.legend.hideAngleInThisMode) return false
-		return true
-	})
-	// When "Combine legends with same variables" is on (the default), the
-	// renderer merges channels that share a field into ONE legend — so the
-	// title UI collapses to one row per field, whose edits fan out to every
-	// member channel (keeping the renderer's titles equal so they stay
-	// combined). When off, each channel keeps its own row.
-	const combineLegends = legendCfg.combineSameVariable !== false
-	const legendTitleGroups: LegendChannel[][] = []
-	if (combineLegends) {
-		const byField = new Map<string, number>()
-		// Channels varying by one hierarchy-derived source share its section.
-		const derivedKey = (ch: EncodingLegendChannel): string | null => {
-			if (!isHierarchyModeId(modeDef.id)) return null
-			const source = packedSourceOf(encodings[ch])
-			return source ? `derived:${source}` : null
-		}
-		for (const ch of activeLegendChannels) {
-			const f = legendEncodings[ch]?.field ?? derivedKey(ch)
-			const idx = f ? byField.get(f) : undefined
-			if (f && idx !== undefined) {
-				legendTitleGroups[idx].push(ch)
-				continue
-			}
-			if (f) byField.set(f, legendTitleGroups.length)
-			legendTitleGroups.push([ch])
-		}
-	} else {
-		for (const ch of activeLegendChannels) legendTitleGroups.push([ch])
+	// One title row per legend drawn (`useLegendView`, read off the plan the
+	// Legend draws from): a combined legend's row writes every key it shows,
+	// which keeps their titles equal so they stay one legend, and a mark
+	// legend (an interval's, a thickness's, a part's) heads with its
+	// variable. A legend the chart doesn't draw — switched off under
+	// "Legends shown", or never drawn — has no title row: typing into one
+	// would change nothing visible.
+	const legendView = useLegendView()
+	const legendTitleGroups: LegendChannel[][] = legendView.titles.map((t) => t.keys)
+	const markTitleFallback: Partial<Record<LegendChannel, string>> = {}
+	for (const t of legendView.titles) {
+		const lead = t.keys[0]
+		if (lead !== undefined && t.fallback !== null) markTitleFallback[lead] = t.fallback
 	}
-	// The mark legends — the intervals' parts (lib/intervalLegend), the
-	// thicknesses (lib/thicknessLegend), the parts' looks (lib/partLegend) —
-	// title like any legend, from the sections the Legend draws
-	// (`useLegendPlan`): one drawn on its own is a row of its own, writing
-	// every legend it shows (Interval fill · Interval line on one variable)
-	// and headed by its variable ("Intervals" for the derived one); one
-	// folded into another section, or drawn through its swatches, joins that
-	// section's row ("Color · Line thickness legend"), whose edits fan out to
-	// it too — as a Color and a Shape legend on one variable share a row.
-	const legendPlan = useLegendPlan()
-	const intervalTitleFallback: Partial<Record<LegendChannel, string>> = {}
-	for (const section of legendPlan?.sections ?? []) {
-		const keys = sectionLegendKeys(section)
-		if (section.kind === "interval" || section.kind === "thickness" || section.kind === "part") {
-			legendTitleGroups.push(keys)
-			for (const key of keys) intervalTitleFallback[key] = section.field
-			continue
-		}
-		if (section.kind !== "combined" && section.kind !== "single") continue
-		const own: readonly string[] = section.kind === "combined" ? section.channels : [section.channel]
-		const extra = keys.filter((k) => !own.includes(k))
-		if (extra.length === 0) continue
-		const host = legendTitleGroups.find((g) => g.includes(sectionTitleKey(section)))
-		if (host) for (const k of extra) if (!host.includes(k)) host.push(k)
-	}
-	// Mark legends named for the chart's stroke or part ("Point outline
-	// thickness", "Line color").
-	const thicknessLegend = useThicknessLegend()
-	const legendRowName: Partial<Record<LegendChannel, string>> = {}
-	for (const { key, label } of thicknessLegend.mapped) legendRowName[key] = label
-	const partLegend = usePartLegend()
-	for (const { key, label } of partLegend.mapped) legendRowName[key] = label
-	const legendNameOf = (c: LegendChannel): string => legendRowName[c] ?? LEGEND_FRIENDLY_NAME[c]
+	// Named for the chart's stroke or part ("Point outline thickness",
+	// "Line color").
+	const legendNameOf = (c: LegendChannel): string => legendView.names[c] ?? LEGEND_FRIENDLY_NAME[c]
 	// The text the chart draws as each axis title while the user hasn't
 	// typed one (`defaultAxisTitles` mirrors every renderer's inline
 	// `labels.<axis>Title ?? field` — the Length field on a bar's measure
@@ -1101,7 +1031,7 @@ export const LabelsPanel = () => {
 						// what the box reads is what the figure draws; "" = cleared.
 						const lead = group[0] as LegendChannel
 						const legendTitleFallback =
-							intervalTitleFallback[lead] ??
+							markTitleFallback[lead] ??
 							encodings[lead as EncodingLegendChannel]?.field ??
 							derivedLegendLabels[lead as EncodingLegendChannel] ??
 							""

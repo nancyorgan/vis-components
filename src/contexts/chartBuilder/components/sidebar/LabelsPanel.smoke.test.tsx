@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render } from "@testing-library/react"
 import { useAtomValue } from "jotai"
 import { TestProvider } from "../../../../testSupport/TestProvider"
+import { buildDataset } from "../../../../testSupport/fixtures"
 import { installInMemoryLocalStorage } from "../../../../testSupport/localStorageShim"
 import { afterEach, describe, expect, it } from "vitest"
 import { stringifyJsonDangerous } from "../../../../lib/json"
@@ -43,6 +44,30 @@ const seedStorage = ({
 			})
 		)
 	}
+	// The data the encodings name: a legend title row is offered only for a
+	// legend the chart draws, and the chart draws from data.
+	const DATASET_ID = "ds-labels-panel"
+	window.localStorage.setItem(
+		"vis-components:datasets",
+		stringifyJsonDangerous({
+			[DATASET_ID]: buildDataset({
+				id: DATASET_ID,
+				name: "d",
+				fields: [
+					{ name: "region", inferredType: "categorical" },
+					{ name: "year", inferredType: "categorical" },
+					{ name: "category", inferredType: "categorical" },
+					{ name: "value", inferredType: "quantitative" },
+				],
+				rows: ["N", "S"].flatMap((region, ri) =>
+					["2020", "2021"].flatMap((year, yi) =>
+						["a", "b"].map((category, ci) => ({ region, year, category, value: String(1 + ri + yi * 2 + ci * 3) }))
+					)
+				),
+			}),
+		})
+	)
+	window.localStorage.setItem("vis-components:currentDatasetId", stringifyJsonDangerous(DATASET_ID))
 	if (labels !== undefined) {
 		window.localStorage.setItem(
 			"vis-components:currentLabels",
@@ -300,6 +325,8 @@ describe("LabelsPanel — collapsible subsections", () => {
 	// subsection renders (facet titles split into row / column).
 	const fullEncodings = (): Encodings => ({
 		...gridEncodings(),
+		x: { field: "category" },
+		y: { field: "value" },
 		hue: { field: "category" },
 	})
 

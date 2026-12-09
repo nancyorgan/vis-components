@@ -48,6 +48,7 @@ import { useLegendPanelModel } from "../../sidebar/legend/useLegendPanelModel"
  *  - `decodes-nothing` (rule 3): a legend whose levels all look the same.
  *  - `one-variable-twice` (rule 4): with combining on, two legends carry
  *    the same title (one variable, two legends).
+ *  - `no-box` (rule 5): a legend is drawn with no "Legends shown" box.
  *  - `hide-does-nothing` (rule 6): ticking a "Legends shown" box off leaves
  *    the legend unchanged.
  *
@@ -91,8 +92,9 @@ afterEach(cleanup)
  *  are not hidden now (a box already off has nothing to hide). */
 const RowsProbe = () => {
 	const m = useLegendPanelModel()
-	const keys = m.shownRows.flatMap((r) => r.parts.map((p) => p.key)).filter((k) => !m.effHidden[k])
-	return <div data-shown-keys={JSON.stringify(keys)} />
+	const all = m.shownRows.flatMap((r) => r.parts.map((p) => p.key))
+	const keys = all.filter((k) => !m.effHidden[k])
+	return <div data-shown-keys={JSON.stringify(keys)} data-row-keys={JSON.stringify(all)} />
 }
 
 
@@ -285,6 +287,7 @@ const runChart = (chart: Chart): { failures: Record<string, string>; composed: n
 		const paint = readChart(container)
 		const sections = readLegend(container)
 		const shownKeys = JSON.parse(container.querySelector("[data-shown-keys]")?.getAttribute("data-shown-keys") ?? "[]") as string[]
+		const rowKeys = JSON.parse(container.querySelector("[data-row-keys]")?.getAttribute("data-row-keys") ?? "[]") as string[]
 		const threw = container.querySelector("[data-render-error]")?.getAttribute("data-render-error")
 		if (DUMP === c.id) dump(c.id, visual, container)
 		cleanup()
@@ -293,6 +296,10 @@ const runChart = (chart: Chart): { failures: Record<string, string>; composed: n
 		}
 		if (threw) add({ check: "chart-threw", subject: "chart", message: threw.split("\n")[0] ?? threw })
 		for (const f of check(paint, sections)) add(f)
+		// Rule 5: every legend drawn has its "Legends shown" box.
+		for (const sec of sections)
+			if (!rowKeys.includes(sec.key))
+				add({ check: "no-box", subject: sec.title || sec.key, message: `the legend "${sec.key}" is drawn with no "Legends shown" box` })
 
 		// Rule 6: every "Legends shown" box hides something.
 		if (shownKeys.length > 0) {

@@ -25,7 +25,6 @@ import {
 	LEGEND_GROUP_GAP_PX,
 	chunkColumns,
 	layoutLegendBox,
-	planLegendSectionList,
 	sectionLeadKey,
 	type PlanLegendSectionsInput,
 	type SectionInfo,
@@ -40,10 +39,7 @@ import {
 import { thicknessSwatchPaint } from "../../lib/thicknessLegend"
 import { useDrawnParts } from "../../store/usePartsContext"
 import {
-	currentChannelConfigsAtom,
 	currentEncodingsAtom,
-	currentFieldLevelOrdersAtom,
-	currentFieldOverridesAtom,
 	renderedLabelsAtom,
 	legendBoxMeasures,
 	legendSizeProbeWantedAtom,
@@ -55,11 +51,10 @@ import {
 } from "../../store/atoms"
 import {
 	renderChannelConfigsAtom,
-	renderDataLabelsConfigAtom,
-	renderDataLabelsEncodingsAtom,
 	renderLegendConfigAtom,
 } from "../../store/renderConfigs"
 import { useCurrentDatasetView } from "../../store/useCurrentDatasetView"
+import { legendPlanInputAtom, legendSectionsAtom } from "../../store/legendPlan"
 import { LegendSection } from "./legend/LegendSection"
 import { LegendColumns } from "./legend/swatches"
 import {
@@ -117,13 +112,8 @@ const ZERO_EXTRAS: InsideExtras = { top: 0, right: 0, bottom: 0, left: 0 }
  *  while legends are formatted separately — one box each. `null` = no
  *  legend (no data, or nothing to show). */
 export const useLegendContext = () => {
-	const overrides = useAtomValue(currentFieldOverridesAtom)
 	const encodings = useAtomValue(currentEncodingsAtom)
 	const renderConfigs = useAtomValue(renderChannelConfigsAtom)
-	// The visual's own configs: an interval part's explicit pick draws a
-	// legend section, its Color-following default does not
-	// (`lib/intervalLegend`).
-	const storedConfigs = useAtomValue(currentChannelConfigsAtom)
 	const modeDef = useChartModeDef()
 	// Whether point markers sit on the chart's line: a line thickness folded
 	// into a swatch then draws the point glyph across it.
@@ -177,11 +167,6 @@ export const useLegendContext = () => {
 	// dark stroke — the Shape legend's glyph outlines' default.
 	const themeNeutralStroke = resolveLegendNeutralStroke(theme)
 	const dataset = useCurrentDatasetView()
-	const levelOrders = useAtomValue(currentFieldLevelOrdersAtom)
-	// The data labels as they draw: their text color's "Vary by" decodes in
-	// the legend too (lib/partLegend).
-	const dataLabelsCfg = useAtomValue(renderDataLabelsConfigAtom)
-	const dataLabelsEncodings = useAtomValue(renderDataLabelsEncodingsAtom)
 	// The width budget below measures label / title text with canvas
 	// `measureText`. Before a webfont arrives that measures the FALLBACK
 	// face, which is often narrower than the real one — the column then
@@ -201,6 +186,8 @@ export const useLegendContext = () => {
 	// Every section's swatch settings — shape, size, color, outline — resolve
 	// in this one context (lib/legendSwatch), as the Legend panel's do; the
 	// legend box's width estimate reads the very same.
+	const sectionsInput = useAtomValue(legendPlanInputAtom)
+	const list = useAtomValue(legendSectionsAtom)
 	const swatchOf = sectionSwatchLookup(
 		swatchDrawContext({ cfg: legendCfg, theme, configs: renderConfigs, encodings, modeDef, drawn })
 	)
@@ -229,30 +216,18 @@ export const useLegendContext = () => {
 		resolveStackMode(configs, encodings) === "stack" &&
 		!stackHiddenByGrouping(configs, encodings)
 
-	// Section planning + legend-box sizing are pure — see
-	// `lib/legendSections.planLegendSections`. `null` = nothing to render.
+	// The legends — which, holding what — are planned once for the chart
+	// (`store/legendPlan`), the same plan the Legend and Labels panels read.
+	// The box's layout adds what only the drawn legend knows: where the
+	// solved plot sits, the theme's box, the real text widths.
+	if (!sectionsInput || !list) return null
 	const planInput: PlanLegendSectionsInput = {
-		encodings,
-		configs,
-		storedConfigs,
-		dataset,
-		overrides,
-		labels,
-		legendCfg,
-		modeDef,
-		insideExtras: ZERO_EXTRAS,
+		...sectionsInput,
 		plotInsets,
-		levelOrders,
-		swatchTheme: theme,
-		swatchOf,
-		intervalTheme: theme,
 		themePadding: theme.legendPadding,
 		themeBackground: themeLegendBackground(theme),
 		measureText: measureMaxLabelWidth,
-		dataLabels: { cfg: dataLabelsCfg, encodings: dataLabelsEncodings },
 	}
-	const list = planLegendSectionList(planInput)
-	if (!list) return null
 	return {
 		planInput,
 		list,
