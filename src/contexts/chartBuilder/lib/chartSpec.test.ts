@@ -166,11 +166,15 @@ describe("composeVisual", () => {
 		const v = ok(s as Partial<ChartSpec>)
 		expect(structureVisualKeys(v)).toBe(v)
 		// Steps 1-2 are the one-time px→pt font resets against the stored
-		// themes' sizes (fallbacks here), not shape upgrades; every other
-		// step must leave a composed visual alone.
+		// themes' sizes (fallbacks here), and step 19 pins a chart saved
+		// before swatches started as the chart's mark to the old rule
+		// (`pinLegacySwatchStart`) — not shape upgrades; every other step
+		// must leave a composed visual alone.
 		CONTENT_MIGRATIONS.visuals.migrations.forEach((step, i) => {
-			if (i !== 1 && i !== 2) expect(step([v]), `step ${i}`).toEqual([v])
+			if (i !== 1 && i !== 2 && i !== 19) expect(step([v]), `step ${i}`).toEqual([v])
 		})
+		// A composed chart takes the current rule: no pin.
+		expect(v.legendConfig?.swatchStart).toBeUndefined()
 	})
 })
 

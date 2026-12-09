@@ -1853,10 +1853,13 @@ describe("Legend — solo saturation / brightness sections", () => {
 		)
 	}
 
+	// The chart is a scatter (nothing else mapped): its swatches start as
+	// the marks' glyphs — SVG paths — not rectangles (lib/legendSwatch).
+	const swatchGlyphs = (container: HTMLElement): SVGPathElement[] => [
+		...container.querySelectorAll<SVGPathElement>("svg path"),
+	]
 	const swatchColors = (container: HTMLElement): string[] =>
-		[...container.querySelectorAll<HTMLElement>("span")]
-			.filter((s) => s.style.backgroundColor !== "")
-			.map((s) => s.style.backgroundColor)
+		swatchGlyphs(container).map((p) => p.getAttribute("fill") ?? "")
 
 	it("brightness on its own field emits a section with per-category modulated swatches", () => {
 		const { container } = mountLegend()
@@ -1908,13 +1911,11 @@ describe("Legend — solo saturation / brightness sections", () => {
 				shape: { ...DEFAULT_SHAPE_CONFIG, outlineColor: "#f52929" },
 			},
 		})
-		const bordered = [
-			...container.querySelectorAll<HTMLElement>("span"),
-		].filter((s) => s.style.borderColor !== "")
+		const bordered = swatchGlyphs(container).filter((p) => p.getAttribute("stroke"))
 		expect(bordered.length).toBe(3)
 		expect(
 			bordered.every(
-				(s) => d3Rgb(s.style.borderColor).formatHex() === "#123456"
+				(p) => d3Rgb(p.getAttribute("stroke") ?? "").formatHex() === "#123456"
 			)
 		).toBe(true)
 	})

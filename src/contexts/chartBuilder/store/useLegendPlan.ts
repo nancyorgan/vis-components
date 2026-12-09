@@ -28,6 +28,7 @@ import {
 } from "./renderConfigs"
 import { sectionSwatchLookup, swatchDrawContext } from "../lib/legendSwatch"
 import { useChartModeDef } from "./useChartModeDef"
+import { useDrawnParts } from "./usePartsContext"
 import { useCurrentDatasetView } from "./useCurrentDatasetView"
 import { useCurrentTheme } from "./useCurrentTheme"
 
@@ -49,6 +50,7 @@ const useLegendPlanInput = (): PlanLegendSectionsInput | null => {
 	const dataset = useCurrentDatasetView()
 	const modeDef = useChartModeDef()
 	const theme = useCurrentTheme()
+	const drawn = useDrawnParts()
 	return useMemo(() => {
 		if (!dataset) return null
 		const merged = { ...DEFAULT_LEGEND_CONFIG, ...legendCfg }
@@ -66,7 +68,7 @@ const useLegendPlanInput = (): PlanLegendSectionsInput | null => {
 			swatchTheme: theme,
 			// The swatches as the Legend draws them, for the width estimate.
 			swatchOf: sectionSwatchLookup(
-				swatchDrawContext({ cfg: merged, theme, configs: renderConfigs, encodings: storedEncodings, modeDef })
+				swatchDrawContext({ cfg: merged, theme, configs: renderConfigs, encodings: storedEncodings, modeDef, drawn })
 			),
 			intervalTheme: theme,
 			dataLabels: { cfg: dataLabelsCfg, encodings: dataLabelsEncodings },
@@ -84,6 +86,7 @@ const useLegendPlanInput = (): PlanLegendSectionsInput | null => {
 		dataset,
 		modeDef,
 		theme,
+		drawn,
 	])
 }
 

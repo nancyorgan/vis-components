@@ -246,9 +246,8 @@ describe("the Legend draws a part's Vary by", () => {
 		})
 		expect(titles(c)).toEqual(["region"])
 		expect(partSwatches(c)).toHaveLength(0)
-		const borders = [...c.querySelectorAll<HTMLElement>("[data-legend-root] span.rounded-sm")].map(
-			(s) => s.style.borderColor
-		)
+		// A scatter's swatches start as its marks' glyphs, outlined.
+		const borders = [...c.querySelectorAll("[data-legend-root] svg path")].map((p) => p.getAttribute("stroke"))
 		expect(borders).toHaveLength(2)
 		expect(new Set(borders).size).toBe(2)
 	})

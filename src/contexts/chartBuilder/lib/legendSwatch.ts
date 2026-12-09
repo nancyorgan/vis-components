@@ -67,7 +67,8 @@ import {
 	type SwatchMember,
 	type SwatchShapeOptions,
 } from "./legendSwatchControls"
-import { isLayered } from "./markParts"
+import { lineDiffersBy, pointsDifferBy, type DiffersContext } from "./legendDiffers"
+import { isLayered, type DrawnParts } from "./markParts"
 import type { MarkSwatchSettings } from "./markSwatch"
 import { partLineWidth } from "./partLegend"
 import { resolveSegmentPatternContext, type SegmentPatternContext } from "./segmentPattern"
@@ -102,6 +103,7 @@ export type SwatchLegendConfig = Pick<
 	| "shapeLegendStrokeWidth"
 	| "gradientLegendStyle"
 	| "gradientLegendStyles"
+	| "swatchStart"
 >
 
 /** The theme defaults the resolver falls back to. */
@@ -123,7 +125,7 @@ export type SwatchDrawContext = {
 	theme: SwatchTheme
 	/** RENDER configs with the mode's default shape (`swatchConfigs`). */
 	configs: ChannelConfigs
-	encodings: Pick<Encodings, "hue" | "outlineHue">
+	encodings: DiffersContext["encodings"]
 	/** The marks are point glyphs (scatter, radar, combo points). */
 	glyphMarks: boolean
 	/** A line chart's connection: a Pattern member draws the dash overlay. */
@@ -134,6 +136,52 @@ export type SwatchDrawContext = {
 	polygonPatternFill: boolean
 	/** Scatter segments: a Pattern member makes each swatch a segment. */
 	segments: boolean
+	/** What the chart's own marks are: where a swatch starts (`ChartMark`). */
+	chartMark: ChartMark
+	/** Points sit on the chart's line (a line chart's, a combo's, an area
+	 *  chart's): a legend of that Line starts as the line with its point. */
+	pointsOnLine: boolean
+}
+
+/** What the chart's own marks are, for the swatches standing in for them:
+ *  a LINE (a line chart's, an unfilled radar's outline, scatter segments),
+ *  `points` while its points are drawn on it; a POINT with a glyph of its
+ *  own (a scatter's, a radar's or a dot map's points); else OTHER (bars, an
+ *  area's layers, cells, slices, regions, polygons, nodes, …). */
+export type ChartMark = {
+	kind: "line" | "point" | "other"
+	points: boolean
+	/** The line is the chart's connecting Line (a line chart's, a radar's),
+	 *  drawn at its thickness — not segments. */
+	through?: boolean
+	/** Left untouched, that Line takes each series' Color (a radar's). */
+	followsColor?: boolean
+}
+
+/** The chart's marks, from the mode and the parts it draws (`drawnParts`). */
+export const chartMarkOf = (
+	modeDef: Pick<ChartModeDef, "canvas">,
+	drawn: Pick<DrawnParts, "line" | "points" | "segments">,
+	configs: Pick<ChannelConfigs, "connection">
+): ChartMark => {
+	const { canvas } = modeDef
+	if (drawn.segments) return { kind: "line", points: false }
+	// A line chart (points joined by a Connection) and an unfilled radar draw
+	// their line through the points; a filled radar draws a polygon.
+	if (
+		drawn.line &&
+		canvas.mark === "point" &&
+		(canvas.connectionRole === "line" ||
+			(canvas.connectionRole === "polygon" && configs.connection?.fillPolygon !== true))
+	)
+		return {
+			kind: "line",
+			points: drawn.points,
+			through: true,
+			followsColor: canvas.connectionRole === "polygon",
+		}
+	if (canvas.mark === "point" && !drawn.line) return { kind: "point", points: true }
+	return { kind: "other", points: false }
 }
 
 /** The Default shape draws only on point glyphs: elsewhere a stored pick
@@ -164,10 +212,12 @@ export const swatchDrawContext = (args: {
 	cfg: SwatchLegendConfig
 	theme: SwatchTheme
 	configs: ChannelConfigs
-	encodings: Pick<Encodings, "hue" | "outlineHue" | "connection" | "length" | "pattern">
+	encodings: DiffersContext["encodings"] & Pick<Encodings, "length">
 	modeDef: Pick<ChartModeDef, "id" | "canvas" | "legend">
+	/** The parts the chart draws (`drawnParts`): its line, its points. */
+	drawn: Pick<DrawnParts, "line" | "points" | "segments">
 }): SwatchDrawContext => {
-	const { cfg, theme, encodings, modeDef } = args
+	const { cfg, theme, encodings, modeDef, drawn } = args
 	const glyphMarks = modeDef.canvas.shapeRole === "glyph"
 	const configs = swatchConfigs(args.configs, glyphMarks)
 	return {
@@ -181,6 +231,8 @@ export const swatchDrawContext = (args: {
 		polygonPatternFill:
 			modeDef.id === "radar" && !!encodings.connection?.field && configs.connection?.fillPolygon === true,
 		segments: legendSegmentSwatch(modeDef, encodings, configs) !== null,
+		chartMark: chartMarkOf(modeDef, drawn, configs),
+		pointsOnLine: drawn.line && drawn.points,
 	}
 }
 
@@ -219,6 +271,11 @@ export type SectionSwatchDraw = {
 	/** The Shape channel's glyph outline width as drawn (its stored value,
 	 *  else the renderer's default) — for the legend's width estimate. */
 	shapeStrokeWidth: number
+	/** A line chart's line drawn through each glyph (the dash route). */
+	lineThrough: boolean
+	/** The chart's line thickness, where its swatches draw its line (a line
+	 *  chart's, an unfilled radar's); null = the routes' own width. */
+	chartLineWidth: number | null
 	/** A mark legend's own section; null for every other. */
 	markSwatch: MarkSwatchSettings | null
 	/** The neutral color a FILL / a STROKE draws in where no color encoding
@@ -236,7 +293,7 @@ export type SectionSwatch = {
 	discrete: boolean
 	/** A mark legend's own section (its form starts as its mark's). */
 	mark: boolean
-	shape: SwatchSetting<SwatchForm> & { options: SwatchShapeOptions }
+	shape: SwatchSetting<SwatchForm> & { options: SwatchShapeOptions; note: "mark" | "theme" }
 	size: SwatchSetting<number>
 	color: SwatchSetting<string>
 	/** Pattern tiles are the fill: the Background / Pattern color rows. */
@@ -366,14 +423,19 @@ export const resolveSectionSwatch = (s: SectionInfo, ctx: SwatchDrawContext): Se
 	const layer = s.kind === "combined" && !!s.layer
 	const drawn: SwatchMember[] =
 		s.kind === "combined" && s.layer
-			? [...s.channels, ...sectionThroughKeys(s), "partLine"]
+			? [...s.channels, ...sectionThroughKeys(s), ...(s.layer.edge ? (["partLine"] as const) : [])]
 			: members.filter((m) => !folded.has(m))
 	const route = routeOf(s)
 	const mark = route === "mark"
+	// A chart saved before swatches started as the chart's mark keeps the
+	// rule it was made under: every swatch from the theme's shape.
+	const legacyStart = cfg.swatchStart === "theme"
 	const controls = legendSwatchControls(drawn, {
 		connection: ctx.connection && !layer,
-		areaEdge: ctx.areaEdge,
+		// A layer legend's patch is bordered by its Line, as an area's is.
+		areaEdge: ctx.areaEdge || layer,
 		mark,
+		outlineRect: !legacyStart,
 	})
 	const has = (m: SwatchMember) => drawn.includes(m)
 	const quant = s.type === "quantitative" || s.type === "temporal"
@@ -396,16 +458,55 @@ export const resolveSectionSwatch = (s: SectionInfo, ctx: SwatchDrawContext): Se
 	const marksOutline = configs.shape?.outlineColor ?? theme.outlineColor ?? "#cccccc"
 
 	// --- Shape ---
+	// Where a swatch STARTS while the chart stores no shape of its own: a copy
+	// of the chart's mark — a line (with its point where points are drawn on
+	// it), the marks' glyph — else the theme's swatch shape. A mark legend
+	// starts as its mark: a line, a point, "Aa", a body in the theme's shape.
 	const shapeOptions: SwatchShapeOptions = route === "area" ? "glyphs" : controls.shapeOptions
-	const natural: SwatchForm = mark ? naturalSwatchShape(drawn, { glyphMarks: ctx.glyphMarks, marksShape }) : null
+	const markForm = mark ? naturalSwatchShape(drawn, { glyphMarks: ctx.glyphMarks, marksShape }) : null
+	// What a mark legend draws AS IS (its renderer's own route): its mark's
+	// form — the chart's Line colored by a variable, with points drawn on it,
+	// as the line with its point. A thickness legend's levels change the
+	// line itself: it stays the line.
+	// A line chart's points join only where they too differ by level.
+	const variable = s.kind === "combined" || s.kind === "single" ? (s.highlightField ?? s.field) : null
+	const partField = s.kind === "interval" || s.kind === "thickness" || s.kind === "part" ? s.highlightField : null
+	const natural: SwatchForm =
+		!legacyStart &&
+		markForm === "line" &&
+		ctx.pointsOnLine &&
+		has("partLine") &&
+		partField !== null &&
+		pointsDifferBy(partField, {
+			configs,
+			encodings: ctx.encodings,
+			marks: ctx.areaEdge ? "area" : "marks",
+			lineDiffers: true,
+		})
+			? marksShape
+			: markForm
+	// Where it STARTS: as is, but for a body, which starts as the theme's
+	// swatch shape (its renderer reshapes it there).
+	const markStart: SwatchForm = !legacyStart && markForm === null ? theme.legendSwatchShape : natural
+	// A variable legend's mark: the chart's, a rug's tick, a density curve's
+	// outline.
+	const startKind: ChartMark["kind"] = legacyStart
+		? "other"
+		: s.kind === "slot"
+			? s.legendKey === "rug" || s.slotKey === "densityCurveStroke"
+				? "line"
+				: "other"
+			: ctx.chartMark.kind
+	const startsWithPoint = startKind === "point" || (startKind === "line" && s.kind !== "slot" && ctx.chartMark.points)
 	const formOf = (choice: LegendSwatchShapeChoice): SwatchForm => {
 		if (mark) {
-			if (choice == null) return natural
+			if (choice == null) return markStart
 			if (choice === "rect") return null
-			if (choice === "text" && shapeOptions !== "withText") return natural
+			if (choice === "text" && shapeOptions !== "withText") return markStart
 			return choice
 		}
 		if (shapeOptions === "glyphs") return typeof choice === "number" ? choice : marksShape
+		if (choice == null && startKind !== "other") return startsWithPoint ? marksShape : "line"
 		const picked = choice === "rect" ? null : choice == null || choice === "text" ? theme.legendSwatchShape : choice
 		if (shapeOptions === "noRect" && picked === null) return has("outlineHue") ? marksShape : 0
 		return picked
@@ -429,7 +530,46 @@ export const resolveSectionSwatch = (s: SectionInfo, ctx: SwatchDrawContext): Se
 		legacy: shapeLegacy != null,
 		offered: shapeOffered,
 		options: shapeOptions,
+		// What the default chip says it is: the mark's own form, or the
+		// theme's swatch shape standing in.
+		note: (legacyStart
+			? mark
+				? "mark"
+				: "theme"
+			: mark
+				? markForm === null
+					? "theme"
+					: "mark"
+				: shapeOptions === "glyphs" || startKind !== "other"
+					? "mark"
+					: "theme") as "mark" | "theme",
 	}
+	// A line chart's (an unfilled radar's) line: through each glyph its
+	// swatches draw, or alone — at the line's own thickness.
+	// Only where it differs by level: drawn the same for every level, the
+	// line says nothing here (a dumbbell's connector) and the swatch is the
+	// glyph alone. A lollipop's stems join where they take Color's colors.
+	const lineDiffers =
+		variable !== null &&
+		lineDiffersBy(variable, {
+			configs,
+			encodings: ctx.encodings,
+			followsColor: ctx.chartMark.followsColor === true,
+		})
+	const stems = !legacyStart && s.kind === "combined" && s.stems === true
+	const lineThrough =
+		!legacyStart &&
+		route === "composed" &&
+		!layer &&
+		((stems && (typeof shape.value === "number" || shape.value === "line")) ||
+			(startKind === "line" &&
+				ctx.chartMark.through === true &&
+				(shape.value === "line" || (typeof shape.value === "number" && lineDiffers))))
+	const chartLineWidth = stems
+		? (partLineWidth("stem", configs) ?? null)
+		: !legacyStart && ctx.chartMark.kind === "line" && ctx.chartMark.through === true
+			? (partLineWidth("line", configs) ?? null)
+			: null
 
 	// --- Size ---
 	const sizeOffered =
@@ -524,7 +664,7 @@ export const resolveSectionSwatch = (s: SectionInfo, ctx: SwatchDrawContext): Se
 				quant,
 				configs.shape?.outlineWidth,
 				// An area chart's Line borders the swatch at its thickness.
-				ctx.areaEdge ? partLineWidth("line", configs) : null
+				ctx.areaEdge || layer ? partLineWidth("line", configs) : null
 			) ?? theme.legendSwatchOutlineWidth
 		widthLegacy = cfg.swatchOutlineWidth ?? null
 		// A swatch standing in for a mark takes the marks' outline; one
@@ -565,6 +705,8 @@ export const resolveSectionSwatch = (s: SectionInfo, ctx: SwatchDrawContext): Se
 		changed: offeredSettings.some((x) => x.stored),
 		draw: {
 			hueSwatchShape: shape.value === "text" ? null : shape.value,
+			lineThrough,
+			chartLineWidth,
 			hueSwatchSize: size.value,
 			shapeSwatchSize: size.value,
 			// The Shape channel's glyphs take their own outline (below);

@@ -163,6 +163,10 @@ export type LegendSectionProps = {
 	 *  settings (`lib/markSwatch`) — the form the user picked, the size, the
 	 *  outline. Null for every other section. */
 	markSwatch?: MarkSwatchSettings | null
+	/** A line chart: its line drawn through each glyph (lib/legendSwatch). */
+	lineThrough?: boolean
+	/** The chart's line thickness, where a swatch draws its line. */
+	chartLineWidth?: number | null
 }
 
 export const LegendSection = ({
@@ -210,6 +214,8 @@ export const LegendSection = ({
 	thicknessPoints = false,
 	partCtx = null,
 	markSwatch = null,
+	lineThrough = false,
+	chartLineWidth = null,
 }: LegendSectionProps) => {
 	const { field, type, values } = section
 	// User-pinned level ordering for this section's field (Fields reorder
@@ -373,6 +379,8 @@ export const LegendSection = ({
 						) => (
 							<CombinedGroupLegend
 								layerLookFor={layerLookFor}
+								lineThrough={lineThrough}
+								chartLineWidth={chartLineWidth}
 								areaEdge={areaEdges}
 								intervalLineFor={intervalLineFor}
 								partLooksFor={partLooksFor}

@@ -22782,6 +22782,15 @@
 				"number"
 			]
 		},
+		"legendConfig.swatchStart": {
+			"doc": "INTERNAL, never a setting: a chart saved before swatches started as a copy of the chart's mark (2026-12) keeps the rule it was made under — every swatch starting from the theme's swatch shape (a mark legend's body from the rectangle), whatever the marks are.",
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"theme"
+			]
+		},
 		"legendConfig.textAlign": {
 			"doc": "How each entry's label text aligns within its row. `null` / absent = the historical layout: the label cell hugs its text right beside the swatch, so there is nothing to align within.",
 			"kinds": [

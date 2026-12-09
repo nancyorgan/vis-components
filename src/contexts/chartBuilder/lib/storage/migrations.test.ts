@@ -31,6 +31,10 @@ import {
 	resetVisualFontSizesV1ToV2,
 	themesMigrations,
 	visualsMigrations,
+	pinLegacySwatchStart,
+	pinLegacySwatchStartInVisual,
+	LEGEND_VERSION,
+	VISUALS_VERSION,
 } from "./migrations"
 import { CUSTOM_GLYPH_BASE } from "../customGlyphs"
 
@@ -1297,5 +1301,38 @@ describe("migrateLegacyChartBackground (visuals v18 → v19, channel configs v8 
 		expect(channelConfigsMigrations[8]!({ backgroundColor: "#abcdef" })).toEqual({
 			background: { color: "#abcdef", opacity: 1 },
 		})
+	})
+})
+
+describe("pinLegacySwatchStart (visuals v19 → v20, legend v4 → v5)", () => {
+	it("a visual saved before keeps the old rule: its legend config is pinned", () => {
+		const v = { id: "v", legendConfig: { columns: 2, position: "right" } }
+		const [pinned] = visualsMigrations[19]!([v]) as Array<{ legendConfig: Record<string, unknown> }>
+		expect(pinned!.legendConfig).toEqual({ columns: 2, position: "right", swatchStart: "theme" })
+		// One with no legend config of its own drew the defaults, under the
+		// old rule: pinned too.
+		expect(pinLegacySwatchStartInVisual({ id: "x" })).toEqual({ id: "x", legendConfig: { swatchStart: "theme" } })
+		// The draft slice's step.
+		expect(legendMigrations[4]!({ columns: 3 })).toEqual({ columns: 3, swatchStart: "theme" })
+	})
+
+	it("is idempotent (same reference) and the last step of both", () => {
+		const pinned = { id: "v", legendConfig: { swatchStart: "theme" } }
+		expect(pinLegacySwatchStartInVisual(pinned)).toBe(pinned)
+		const cfg = { swatchStart: "theme" }
+		expect(pinLegacySwatchStart(cfg)).toBe(cfg)
+		expect(visualsMigrations).toHaveLength(VISUALS_VERSION)
+		expect(VISUALS_VERSION).toBe(20)
+		expect(legendMigrations).toHaveLength(LEGEND_VERSION)
+		expect(LEGEND_VERSION).toBe(5)
+	})
+
+	it("runs from the store: a visual at v19 loads pinned; one at v20 (saved since) does not", () => {
+		const run = (from: number, visual: unknown) =>
+			visualsMigrations.slice(from).reduce((acc, step) => step(acc), [visual] as unknown) as Array<{
+				legendConfig?: Record<string, unknown>
+			}>
+		expect(run(19, { id: "old", legendConfig: {} })[0]!.legendConfig?.swatchStart).toBe("theme")
+		expect(run(20, { id: "new", legendConfig: {} })[0]!.legendConfig?.swatchStart).toBeUndefined()
 	})
 })

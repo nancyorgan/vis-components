@@ -636,12 +636,31 @@ describe("mergeBundleIntoLibrary — legend background copied from the theme", (
 	}
 
 	it("a white or transparent copy becomes Theme default; another color stays Custom", () => {
-		expect(legendAfter("#ffffff")).toEqual({ columns: 2 })
-		expect(legendAfter(null)).toEqual({ columns: 2 })
+		// (An export this old keeps its swatches' old start too: the pin.)
+		expect(legendAfter("#ffffff")).toEqual({ columns: 2, swatchStart: "theme" })
+		expect(legendAfter(null)).toEqual({ columns: 2, swatchStart: "theme" })
 		expect(legendAfter("#EFEFEF")).toEqual({
 			columns: 2,
 			background: { color: "#EFEFEF", opacity: 1 },
+			swatchStart: "theme",
 		})
+	})
+})
+
+describe("mergeBundleIntoLibrary — where swatches start", () => {
+	const startAfter = (exportedAt: string | null) => {
+		const v = vis({ id: "a", legendConfig: { columns: 2 } } as unknown as Partial<Visual> & { id: string })
+		const out = merge(bundle({ exportedAt, visuals: [v] }), library())
+		return (out.visuals[0]!.legendConfig as Record<string, unknown>).swatchStart
+	}
+
+	it("an export from before swatches started as the chart's mark keeps the old rule", () => {
+		expect(startAfter("2026-12-03T02:01:33.137Z")).toBe("theme")
+	})
+
+	it("one exported since, or with no stamp, takes the current rule", () => {
+		expect(startAfter("2026-12-11T00:00:00.000Z")).toBeUndefined()
+		expect(startAfter(null)).toBeUndefined()
 	})
 })
 

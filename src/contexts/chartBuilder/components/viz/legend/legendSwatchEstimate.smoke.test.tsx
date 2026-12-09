@@ -64,7 +64,17 @@ const legendCfgOf = (legend: Partial<LegendConfig>): LegendConfig => ({
 })
 /** Each section's swatch as the Legend draws it. */
 const swatchOf = (encodings: Encodings, legend: Partial<LegendConfig>) =>
-	sectionSwatchLookup(swatchDrawContext({ cfg: legendCfgOf(legend), theme, configs, encodings, modeDef: ScatterMode }))
+	sectionSwatchLookup(
+		swatchDrawContext({
+			cfg: legendCfgOf(legend),
+			theme,
+			configs,
+			encodings,
+			modeDef: ScatterMode,
+			// A scatter of points (no Connection).
+			drawn: { line: false, points: true, segments: false },
+		})
+	)
 
 const inputFor = (encodings: Encodings, legend: Partial<LegendConfig>): PlanLegendSectionsInput => {
 	const legendCfg = legendCfgOf(legend)

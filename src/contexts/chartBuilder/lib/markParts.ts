@@ -303,6 +303,27 @@ export const inPartOrder = <T extends { part: PartId }>(sections: T[]): T[] =>
 export const isLayered = (modeDef: Pick<ChartModeDef, "canvas">): boolean =>
 	modeDef.canvas.connectionRole === "layer"
 
+/** A filled radar: each series a polygon — its fill, its Line around it,
+ *  the points on it. */
+export const isFilledRadar = (
+	modeDef: Pick<ChartModeDef, "canvas">,
+	encodings: Pick<Encodings, "connection">,
+	configs: Pick<ChannelConfigs, "connection">
+): boolean =>
+	modeDef.canvas.connectionRole === "polygon" &&
+	!!encodings.connection?.field &&
+	configs.connection?.fillPolygon === true
+
+/** The chart draws each level of its series as a LAYER — a fill, its edge
+ *  (the Line) and the points on it: an area chart, a filled radar. Its
+ *  legend draws each level the same way (lib/legendSections' layer pass);
+ *  Shape and Size style only its points. */
+export const drawsLayers = (
+	modeDef: Pick<ChartModeDef, "canvas">,
+	encodings: Pick<Encodings, "connection">,
+	configs: Pick<ChannelConfigs, "connection">
+): boolean => isLayered(modeDef) || isFilledRadar(modeDef, encodings, configs)
+
 /** The parts the marks' own fill and outline are, for this chart: an area
  *  chart's fill is the body under its Line; point marks are the points;
  *  everything else is a body of its own. */

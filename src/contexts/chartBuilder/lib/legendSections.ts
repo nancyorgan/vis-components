@@ -70,7 +70,16 @@ import { resolveIntervalPlan, type IntervalThicknessTheme } from "./intervals"
 import { INTERVALS_KEY } from "./intervalsVariable"
 import { resolveComputedOverlay } from "./computedOverlay"
 import { isColorFollowingSlot } from "./colorSlotDefaults"
-import { colorSections, drawnParts, isLayered, isPureDensityCurve, sizeSections, type PartsContext } from "./markParts"
+import {
+	colorSections,
+	drawnParts,
+	drawsLayers,
+	isLayered,
+	isPureDensityCurve,
+	sizeSections,
+	type PartsContext,
+} from "./markParts"
+import { lineDiffersBy, pointsDifferBy, stemsFollowColorOn } from "./legendDiffers"
 import {
 	THICKNESS_LEGEND_KEYS,
 	outlineSwatchRadius,
@@ -329,6 +338,10 @@ export type CombinedSection = {
 	parts?: PartLegendMember[]
 	/** Mark legends that folded into this section (see `SingleSection`). */
 	folded?: LegendChannel[]
+	/** A lollipop's stems take this variable's Color (their own color
+	 *  following it, no legend of their own): each swatch draws its stem
+	 *  through the glyph. */
+	stems?: true
 	/** A layered chart's legend on this variable (an area chart's, legends
 	 *  combining): each swatch draws the layer as the chart does — the patch
 	 *  in the layer's fill, its edge (the Line) and, while points are drawn,
@@ -338,12 +351,23 @@ export type CombinedSection = {
 /** What a layered chart's legend on a variable draws besides the patch
  *  (`CombinedSection.layer`), and the legends it holds. */
 export type LayerLegend = {
-	/** Points are drawn: each swatch carries one. */
+	/** Whose layers: an area chart's (the patch is Color's fill, the points
+	 *  have a Point fill / Point outline of their own) or a filled radar's
+	 *  (the patch is the Polygon fill, the points are the marks: Color fills
+	 *  them, Outline color rings them). */
+	marks: "area" | "radar"
+	/** Points are drawn and differ by level (`pointsDifferBy`): each swatch
+	 *  carries one. */
 	points: boolean
+	/** The Line differs by level (`lineDiffersBy`): it edges each patch. */
+	edge: boolean
 	/** Shape on this variable gives each level's point its glyph. */
 	shape: boolean
 	/** Size on this variable gives each level's point its size. */
 	size: boolean
+	/** Outline color on this variable rings each level's point (a radar's:
+	 *  an area chart's ring is its Point outline part). */
+	ring: boolean
 	/** The parts varying by this variable that show here (their toggles on):
 	 *  the Line (the edge), the Point fill, the Point outline (the ring). */
 	decoded: LayerPartFamily[]
@@ -353,9 +377,10 @@ export type LayerLegend = {
 	muted: LayerPartFamily[]
 }
 /** The parts a layer's swatch draws besides its patch. */
-export type LayerPartFamily = "line" | "areaPointFill" | "areaPointOutline"
-export const LAYER_PART_FAMILIES: readonly LayerPartFamily[] = ["line", "areaPointFill", "areaPointOutline"]
+export type LayerPartFamily = "polygonFill" | "line" | "areaPointFill" | "areaPointOutline"
+export const LAYER_PART_FAMILIES: readonly LayerPartFamily[] = ["polygonFill", "line", "areaPointFill", "areaPointOutline"]
 const LAYER_PART_KEYS: Record<LayerPartFamily, LegendChannel> = {
+	polygonFill: "partBody",
 	line: "partLine",
 	areaPointFill: "partPointFill",
 	areaPointOutline: "partPointOutline",
@@ -366,9 +391,11 @@ const LAYER_PART_KEYS: Record<LayerPartFamily, LegendChannel> = {
 export const layerLegendKeys = (layer: LayerLegend | undefined): LegendChannel[] =>
 	layer
 		? [
+				...(layer.decoded.includes("polygonFill") ? [LAYER_PART_KEYS.polygonFill] : []),
 				...(layer.decoded.includes("line") ? [LAYER_PART_KEYS.line] : []),
 				...(layer.shape ? (["shape"] as const) : []),
 				...(layer.size ? (["area"] as const) : []),
+				...(layer.ring ? (["outlineHue"] as const) : []),
 				...(layer.decoded.includes("areaPointFill") ? [LAYER_PART_KEYS.areaPointFill] : []),
 				...(layer.decoded.includes("areaPointOutline") ? [LAYER_PART_KEYS.areaPointOutline] : []),
 			]
@@ -723,7 +750,11 @@ export type SectionSwatchLook = {
 	swatchOutline: { width: number } | null
 	/** The Shape channel's glyph outline width, as drawn. */
 	shapeStrokeWidth: number
-	markSwatch: { form: SwatchForm; size: number; outline: { width: number } | null } | null
+	markSwatch: { form: SwatchForm; natural: SwatchForm; size: number; outline: { width: number } | null } | null
+	/** A line chart's line through each glyph (the dash route's box). */
+	lineThrough: boolean
+	/** The chart's line thickness where the swatch draws its line. */
+	chartLineWidth: number | null
 }
 
 export type PlanLegendSectionsInput = {
@@ -994,8 +1025,13 @@ export const planLegendSectionList = ({
 	// layers: they never join the layers' section (whose swatches are
 	// areas) — they group with each other on a variable — and style the
 	// points' own section where they have one (below).
-	const pointsOnly = isLayered(modeDef)
-	const POINT_CHANNELS: ReadonlySet<string> = new Set(["area", "shape"])
+	// A filled radar draws layers too (`drawsLayers`): its Shape, Size and
+	// Outline color style its points (the marks), never the polygons.
+	const pointsOnly = drawsLayers(modeDef, storedEncodings, configs)
+	const radarLayers = pointsOnly && !isLayered(modeDef)
+	const POINT_CHANNELS: ReadonlySet<string> = new Set(
+		radarLayers ? ["area", "shape", "outlineHue"] : ["area", "shape"]
+	)
 	/** The grouping key of a channel on a variable: the variable, but an
 	 *  area chart's point channels group apart from its layers' channels. */
 	const groupKeyOf = (ch: string, field: string): string =>
@@ -1677,6 +1713,20 @@ export const planLegendSectionList = ({
 		}
 	}
 
+	// --- A lollipop's stems in Color's colors ---
+	// Stems whose color follows Color's variable (no legend of their own:
+	// the same colors) are drawn through that legend's glyphs; stems in one
+	// color say nothing about the levels and stay out of it.
+	if (drawnParts(partsCtx).stems)
+		for (const t of sections) {
+			if (t.kind !== "combined" || !t.channels.includes("hue")) continue
+			const field = t.highlightField ?? t.field
+			const ownLegend = sections.some(
+				(o) => o.kind === "part" && o.highlightField === field && o.members.some((m) => m.family === "stem")
+			)
+			if (!ownLegend && stemsFollowColorOn(field, { configs, encodings: storedEncodings })) t.stems = true
+		}
+
 	// --- A layered chart: one legend per variable, drawn as the layers ---
 	// An area chart draws each level as a layer: its patch (the fill and
 	// whatever tiles or shades it), the Line along its edge and, while points
@@ -1692,7 +1742,11 @@ export const planLegendSectionList = ({
 		const pointsDrawn = drawnParts(partsCtx).points
 		const POINT_FAMILIES: ReadonlySet<string> = new Set(["areaPointFill", "areaPointOutline"])
 		const POINT_PART_KEYS: ReadonlySet<string> = new Set(["partPointFill", "partPointOutline"])
-		const LAYER_FAMILIES: ReadonlySet<string> = new Set(LAYER_PART_FAMILIES)
+		// An area chart's points have parts of their own; a radar's are the
+		// marks, its patch the Polygon fill.
+		const LAYER_FAMILIES: ReadonlySet<string> = new Set(
+			radarLayers ? ["polygonFill", "line"] : ["line", "areaPointFill", "areaPointOutline"]
+		)
 		const LAYER_CHANNELS: ReadonlySet<string> = new Set(["hue", "saturation", "brightness", "pattern", "opacity"])
 		const listed = (t: SectionInfo) => t.type !== "quantitative" && t.type !== "temporal"
 		// A section of point channels only (Shape, Size).
@@ -1741,7 +1795,21 @@ export const planLegendSectionList = ({
 			for (const host of hosts) {
 				const field = host.highlightField ?? host.field
 				const hostTitle = legendTitleOf(carrierTitleKey(host))
-				const layer: LayerLegend = { points: pointsDrawn, shape: false, size: false, decoded: [], muted: [] }
+				// The edge and the point join only where they differ by level.
+				const differs = { configs, encodings: storedEncodings }
+				const edge = lineDiffersBy(field, { ...differs, followsColor: true })
+				const layer: LayerLegend = {
+					marks: radarLayers ? "radar" : "area",
+					points:
+						pointsDrawn &&
+						pointsDifferBy(field, { ...differs, marks: radarLayers ? "marks" : "area", lineDiffers: edge }),
+					edge,
+					shape: false,
+					size: false,
+					ring: false,
+					decoded: [],
+					muted: [],
+				}
 				// Shape / Size on the variable: each level's point.
 				const pointSection = pointsDrawn
 					? sections.find((t) => {
@@ -1759,6 +1827,7 @@ export const planLegendSectionList = ({
 				if (pointSection && pointChans) {
 					layer.shape = pointChans.includes("shape")
 					layer.size = pointChans.includes("area")
+					layer.ring = pointChans.includes("outlineHue")
 					replaceSection(pointSection, null)
 				}
 				// The Line drawn through it, the points' parts on the variable.
@@ -1777,10 +1846,13 @@ export const planLegendSectionList = ({
 					for (const m of t.members) if (isLayerPart(m)) taken.push(m)
 					replaceSection(t, withoutMembers(t, isLayerPart))
 				}
-				layer.decoded = LAYER_PART_FAMILIES.filter((f) => taken.some((m) => m.family === f))
+				layer.decoded = LAYER_PART_FAMILIES.filter(
+					(f) => LAYER_FAMILIES.has(f) && taken.some((m) => m.family === f)
+				)
 				// Switched off: each draws its default.
 				layer.muted = LAYER_PART_FAMILIES.filter(
 					(f) =>
+						LAYER_FAMILIES.has(f) &&
 						!layer.decoded.includes(f) &&
 						(pointsDrawn || !POINT_FAMILIES.has(f)) &&
 						allPartMembers.some(
@@ -2303,7 +2375,7 @@ export const layoutLegendBox = (
 		const opts = { glyphMarks, marksShape }
 		const look = lookOf(s)?.markSwatch ?? null
 		const form = look ? look.form : resolveMarkSwatchShape(legendCfg, key, members, opts)
-		const natural = naturalSwatchShape(members, opts)
+		const natural = look ? look.natural : naturalSwatchShape(members, opts)
 		// The user's outline around a swatch drawing no stroke of its own.
 		const userOutline = look?.outline?.width ?? 0
 		// Size folded into an area chart's points: the largest point is the
@@ -2464,7 +2536,10 @@ export const layoutLegendBox = (
 			else if (c === "angle") w = Math.max(w, ANGLE_SWATCH_W)
 			else if (c === "shape") w = Math.max(w, shapeGlyphW(s))
 		}
-		if ((connectionMapped && s.channels.includes("pattern")) || s.intervalLine) {
+		if ((connectionMapped && s.channels.includes("pattern")) || s.intervalLine || lookOf(s)?.lineThrough) {
+			// The line at its own thickness: 20 px longer than it is thick.
+			const lineW = lookOf(s)?.chartLineWidth
+			if (lineW != null) w = Math.max(w, Math.ceil(lineW) + 20)
 			const look = lookOf(s)
 			const glyphR = look
 				? Math.max(look.shapeSwatchSize, look.hueSwatchSize)

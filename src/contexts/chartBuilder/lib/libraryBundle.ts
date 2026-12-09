@@ -37,7 +37,9 @@ import {
 	migrateLegacyLegendBackgroundInVisual,
 	rebaseCustomGlyphRefs,
 	retireStraightStripesInVisual,
+	pinLegacySwatchStartInVisual,
 	STRAIGHT_STRIPES_RETIRED_AT,
+	SWATCH_START_AS_MARK_AT,
 	VARY_BY_LEGENDS_ADDED_AT,
 } from "./storage/migrations"
 import { getStorageAdapter } from "./storage/registry"
@@ -816,6 +818,10 @@ export const mergeBundleIntoLibrary = (
 			bundle.exportedAt !== null && bundle.exportedAt < STRAIGHT_STRIPES_RETIRED_AT
 		const exportedBeforeVaryByLegends =
 			bundle.exportedAt !== null && bundle.exportedAt < VARY_BY_LEGENDS_ADDED_AT
+		// Nor is the v19 → v20 swatch pin (an absent flag means the current
+		// rule in a chart saved since): exports from before it only.
+		const exportedBeforeSwatchStart =
+			bundle.exportedAt !== null && bundle.exportedAt < SWATCH_START_AS_MARK_AT
 		const structured = foldFlowNodeTitles(
 			structureVisualKeys(
 				foldRadarSpineSlotsInVisual(
@@ -834,9 +840,12 @@ export const mergeBundleIntoLibrary = (
 				)
 			)
 		)
-		const stripesRetired = exportedBeforeStripesRetired
+		const stripesRetiredOnly = exportedBeforeStripesRetired
 			? retireStraightStripesInVisual(structured)
 			: structured
+		const stripesRetired = exportedBeforeSwatchStart
+			? pinLegacySwatchStartInVisual(stripesRetiredOnly)
+			: stripesRetiredOnly
 		imported.push({
 			...(exportedBeforeVaryByLegends
 				? keepNewLegendSectionsHiddenInVisual(stripesRetired)

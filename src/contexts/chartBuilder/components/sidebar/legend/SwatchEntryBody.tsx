@@ -43,7 +43,7 @@ export const SwatchEntryBody = ({ m, entry }: { m: LegendPanelModel; entry: Swat
 					<SwatchShapePicker
 						value={shape.value}
 						defaultShape={shape.auto}
-						defaultNote={swatch.mark ? "as the mark" : "theme default"}
+						defaultNote={shape.note === "mark" ? "as the mark" : "theme default"}
 						options={shape.options}
 						onChange={(next) => update(swatchShapePatch(merged, key, next, theme, shape.auto, shape.legacy))}
 					/>

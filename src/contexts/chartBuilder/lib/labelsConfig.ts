@@ -788,6 +788,14 @@ export type LegendConfig = {
 	 *  a legacy field (`auxLegendSwatchColor`, `shapeLegendFillColor`) would
 	 *  otherwise show through. */
 	swatchColors?: Partial<Record<SwatchShapeChannel, string | null>>
+	/** INTERNAL, never a setting: a chart saved before swatches started as a
+	 *  copy of the chart's mark (2026-12) keeps the rule it was made under —
+	 *  every swatch starting from the theme's swatch shape (a mark legend's
+	 *  body from the rectangle), whatever the marks are. Stamped by the
+	 *  content migration (visuals v19 → v20, legend v4 → v5) and the intake
+	 *  of older bundles and seeds; absent = the current rule
+	 *  (`lib/legendSwatch`). */
+	swatchStart?: "theme"
 	/** LEGACY, read-only (fallback of `swatchOutlineColors`).
 	 *  Outline drawn around each COLOR swatch in the legend (hue / rug /
 	 *  combined color sections). Keeps pale swatches — e.g. the white midpoint

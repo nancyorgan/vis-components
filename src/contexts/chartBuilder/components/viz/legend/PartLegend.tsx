@@ -490,10 +490,31 @@ export const PartLegend = ({
 	}
 	// The swatch as the user styles it: reshaped to the picked form, and
 	// outlined where the parts draw no stroke of their own.
+	// The chart's Line with points drawn on it starts as the line with its
+	// point (lib/legendSwatch's `natural`, a glyph): the point under the
+	// line, in the marks' fill and ring — a shape picked keeps the line
+	// through it.
+	const ringWidth = configs.shape?.outlineWidth ?? DEFAULT_SHAPE_CONFIG.outlineWidth
+	const withPoint = (spec: PartSwatchSpec): PartSwatchSpec =>
+		swatch && typeof swatch.natural === "number" && !spec.glyph && !spec.body && (spec.lines?.length ?? 0) > 0
+			? {
+					...spec,
+					glyph: {
+						idx: swatch.natural,
+						glyph: glyphOf(swatch.natural),
+						r: spec.size ?? radius,
+						fill: ctx.paint.fill,
+						fillOpacity: 1,
+						...(ringWidth > 0 ? { stroke: ctx.paint.outline, strokeWidth: ringWidth } : {}),
+					},
+				}
+			: spec
 	const styled = (spec: PartSwatchSpec): PartSwatchSpec =>
 		swatch
 			? withSwatchOutline(
-					swatch.form === swatch.natural ? spec : reshapeMarkSwatch(spec, swatch.form, glyphOf),
+					swatch.form === swatch.natural
+						? withPoint(spec)
+						: reshapeMarkSwatch(withPoint(spec), swatch.form, glyphOf),
 					swatch.outline
 				)
 			: spec
@@ -684,8 +705,10 @@ export const WithLayerLooks = ({
 	render: (lookFor: (value: string) => LayerSwatchLook) => React.ReactNode
 }) => {
 	const field = section.highlightField ?? section.field
-	const painter = usePartPainter({ configs, field, ctx, areaLine: true })
+	const radar = section.layer?.marks === "radar"
+	const painter = usePartPainter({ configs, field, ctx, areaLine: !radar })
 	const scales = useAestheticScales()
+	const encodings = useAtomValue(currentEncodingsAtom)
 	const layer = section.layer
 	if (!layer) return <>{render(() => ({ edge: null, point: null }))}</>
 	const muted = (f: (typeof layer.muted)[number]) => layer.muted.includes(f)
@@ -713,24 +736,53 @@ export const WithLayerLooks = ({
 				const row = { [field]: v }
 				const linePaint = painter.paintOf("line", row)
 				const edgeColor = muted("line") ? (hueAt(v) ?? linePaint.color) : linePaint.color
-				const edge = {
-					stroke: edgeColor,
-					width: lineWidth,
-					dash: line.dashFor({ patternValue: dashedByLevel ? v : null, override: dashPatterns[v] }).dashArray,
-					opacity: linePaint.opacity,
+				// The Line edges the patch only where it differs by level.
+				const edge = layer.edge
+					? {
+							stroke: edgeColor,
+							width: lineWidth,
+							dash: line.dashFor({ patternValue: dashedByLevel ? v : null, override: dashPatterns[v] })
+								.dashArray,
+							opacity: linePaint.opacity,
+						}
+					: null
+				// A filled radar's patch is its Polygon fill: in its own colors
+				// where they vary by this variable, else the section's color.
+				const patch =
+					radar && layer.decoded.includes("polygonFill") ? painter.paintOf("polygonFill", row).color : undefined
+				if (!layer.points) return { edge, point: null, ...(patch ? { patch } : {}) }
+				const glyph = resolveGlyph(
+					layer.shape ? points.shapeIndex(row) : (configs.defaultShape ?? DEFAULT_SHAPE),
+					configs.shape?.customGlyphs
+				)
+				const r = sizeScale ? applyAreaScale(sizeScale.scale, v, sizeScale.field.type) : null
+				const radius = r !== null && Number.isFinite(r) ? r : pointR
+				if (radar) {
+					// The points are the marks: Color fills them (the section's
+					// own color, on its variable), Outline color rings them.
+					const ringPaint = painter.paintOf("ownOutline", row)
+					const ringHidden = !layer.ring && encodings.outlineHue?.field === field
+					return {
+						edge,
+						...(patch ? { patch } : {}),
+						point: {
+							glyph,
+							r: radius,
+							fill: hueAt(v) !== null ? null : ctx.paint.fill,
+							fillOpacity: 1,
+							stroke: ringWidth > 0 ? (ringHidden ? marksOutline : ringPaint.color) : null,
+							strokeWidth: ringWidth,
+							strokeOpacity: ringPaint.opacity,
+						},
+					}
 				}
-				if (!layer.points) return { edge, point: null }
 				const fillPaint = painter.paintOf("areaPointFill", row)
 				const ringPaint = painter.paintOf("areaPointOutline", row)
-				const r = sizeScale ? applyAreaScale(sizeScale.scale, v, sizeScale.field.type) : null
 				return {
 					edge,
 					point: {
-						glyph: resolveGlyph(
-							layer.shape ? points.shapeIndex(row) : (configs.defaultShape ?? DEFAULT_SHAPE),
-							configs.shape?.customGlyphs
-						),
-						r: r !== null && Number.isFinite(r) ? r : pointR,
+						glyph,
+						r: radius,
 						fill: muted("areaPointFill") ? edgeColor : fillPaint.color,
 						fillOpacity: fillPaint.opacity,
 						stroke: ringWidth > 0 ? (muted("areaPointOutline") ? marksOutline : ringPaint.color) : null,

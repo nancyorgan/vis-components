@@ -628,13 +628,17 @@ export type ComposedSwatchProps = {
 
 /** What a layer swatch draws besides its patch, for one level. */
 export type LayerSwatchLook = {
+	/** The patch's own color where it isn't the swatch's (a filled radar's
+	 *  Polygon fill in colors of its own). */
+	patch?: string
 	/** The Line along the patch's edge; null = none. */
 	edge: { stroke: string; width: number; dash: string | null; opacity: number } | null
 	/** The point on top, centered; null while the chart draws no points. */
 	point: {
 		glyph: ResolvedGlyph
 		r: number
-		fill: string
+		/** null = the swatch's own color (a radar's points: Color fills them). */
+		fill: string | null
 		fillOpacity: number
 		/** The ring; null = none. */
 		stroke: string | null
@@ -1183,7 +1187,7 @@ const LayerSwatch = (props: ComposedSwatchProps & { layer: LayerSwatchLook }) =>
 					<GlyphMark
 						glyph={stripNudge(point.glyph)}
 						r={point.r}
-						fill={point.fill}
+						fill={point.fill ?? color}
 						fillOpacity={point.fillOpacity}
 						stroke={point.stroke ?? undefined}
 						strokeWidth={point.stroke ? point.strokeWidth : undefined}

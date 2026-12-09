@@ -65,6 +65,7 @@ export const planLegendSwatches = (base: LegendPanelBase) => {
 		quantChannelGroups,
 		opacityMeasureActive,
 		hueType,
+		drawn,
 	} = base
 
 	const showGradientLegendStyle =
@@ -154,7 +155,7 @@ export const planLegendSwatches = (base: LegendPanelBase) => {
 	// --- Swatch: every drawn legend's swatch, as the Legend draws it ---
 	// One resolver for the panel and the Legend (lib/legendSwatch), in the
 	// same context: an entry offers exactly the rows that change its legend.
-	const swatchCtx = swatchDrawContext({ cfg: merged, theme, configs: renderConfigs, encodings, modeDef })
+	const swatchCtx = swatchDrawContext({ cfg: merged, theme, configs: renderConfigs, encodings, modeDef, drawn })
 	const sectionSwatches = legendSections.map((section) => resolveSectionSwatch(section, swatchCtx))
 	// A variable's breaks are one editor for every legend on it: they move
 	// under Swatch only while none of those draws a gradient bar, and only

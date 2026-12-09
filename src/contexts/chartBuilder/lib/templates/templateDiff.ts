@@ -198,6 +198,14 @@ const withoutDescription = (body: TemplateBody): TemplateBody =>
 			}
 		: body
 
+/** Internal flags no sidebar row shows (the legend's `swatchStart` pin, set
+ * by a migration): never a change to report. */
+const withoutInternalFlags = (body: TemplateBody): TemplateBody => {
+	if (body.legendConfig?.swatchStart === undefined) return body
+	const { swatchStart: _internal, ...legendConfig } = body.legendConfig
+	return { ...body, legendConfig }
+}
+
 // --- diff -------------------------------------------------------------------
 
 /** Changed leaf paths under `a` → `b`, arrays compared whole. */
@@ -314,10 +322,10 @@ export const diffTemplate = (
 	visual: TemplateSide,
 ): TemplateDiff => {
 	const mapping = matchTemplateFields(template, visual)
-	const base = withoutDescription(
-		blankFormats(normalizeTemplate(template, mapping)),
+	const base = withoutInternalFlags(
+		withoutDescription(blankFormats(normalizeTemplate(template, mapping))),
 	)
-	const next = withoutDescription(blankFormats(visual.body))
+	const next = withoutInternalFlags(withoutDescription(blankFormats(visual.body)))
 	const formats = formatChanges(template.meta.formatMemory, visual.meta.formatMemory)
 	const sections: TemplateSectionDiff[] = []
 	for (const { id, label } of TEMPLATE_SECTIONS) {

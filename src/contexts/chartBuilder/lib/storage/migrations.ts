@@ -30,11 +30,11 @@ import type { Migration } from "./versioning"
  *   v0 = pre-versioning (unwrapped JSON; no `_v` field). Existing user
  *        data lives here, so the v0→v1 migration must be tolerant of
  *        the existing on-disk shape. */
-export const VISUALS_VERSION = 19
+export const VISUALS_VERSION = 20
 export const DATASETS_VERSION = 1
 export const CHANNEL_CONFIGS_VERSION = 9
 export const LABELS_VERSION = 1
-export const LEGEND_VERSION = 4
+export const LEGEND_VERSION = 5
 export const TOOLTIP_VERSION = 1
 export const DATA_LABELS_ENCODINGS_VERSION = 1
 export const DATA_LABELS_CONFIG_VERSION = 2
@@ -489,7 +489,43 @@ export const visualsMigrations: Migration[] = [
 		if (!Array.isArray(raw)) return raw
 		return raw.map((v) => migrateLegacyChartBackgroundInVisual(v))
 	},
+	// v19 -> v20: a legend's swatches start as a copy of the chart's mark;
+	// charts saved before keep the rule they were made under — see
+	// `pinLegacySwatchStart`.
+	(raw) => {
+		if (!Array.isArray(raw)) return raw
+		return raw.map((v) => pinLegacySwatchStartInVisual(v))
+	},
 ]
+
+/** Swatches start as a copy of how the chart's mark draws its level (a
+ *  line, the line with its point, the marks' glyph — `lib/legendSwatch`);
+ *  before, every swatch started from the theme's swatch shape (a mark
+ *  legend's body from the rectangle). A legend config saved before keeps
+ *  the rule it was made under: `swatchStart: "theme"`, an internal flag the
+ *  resolver reads. Idempotent: a pinned config comes back as is (same
+ *  reference). */
+export const pinLegacySwatchStart = (cfg: unknown): unknown => {
+	if (cfg === undefined || cfg === null) return { swatchStart: "theme" }
+	if (typeof cfg !== "object" || Array.isArray(cfg)) return cfg
+	const o = cfg as Record<string, unknown>
+	return o.swatchStart === "theme" ? cfg : { ...o, swatchStart: "theme" }
+}
+
+/** The same step over a whole visual (its `legendConfig`, made when it
+ *  carries none: an older visual draws the legend's defaults, under the old
+ *  rule). Returns the input reference when unchanged. */
+export const pinLegacySwatchStartInVisual = <T>(visual: T): T => {
+	if (typeof visual !== "object" || visual === null) return visual
+	const vis = visual as Record<string, unknown>
+	const next = pinLegacySwatchStart(vis.legendConfig)
+	return next === vis.legendConfig ? visual : ({ ...vis, legendConfig: next } as T)
+}
+
+/** Exports and seeds stamped before swatches started as the chart's mark:
+ *  their visuals get the same pin on import (bundles carry no storage
+ *  version, only this stamp); a later one was made under the new rule. */
+export const SWATCH_START_AS_MARK_AT = "2026-12-10T00:00:00.000Z"
 
 /** A stored legend background from before it followed the theme
  *  (`LegendConfig.backgroundColor`, copied from the theme when a chart was
@@ -1409,6 +1445,8 @@ export const legendMigrations: Migration[] = [
 	(raw) => keepNewLegendSectionsHidden(raw),
 	// v3 -> v4: the visuals v17→v18 step, for the draft slice.
 	(raw) => migrateLegacyLegendBackground(raw),
+	// v4 -> v5: the visuals v19→v20 step, for the draft slice.
+	(raw) => pinLegacySwatchStart(raw),
 ]
 export const tooltipMigrations = identityMigrations
 export const captionMigrations = identityMigrations

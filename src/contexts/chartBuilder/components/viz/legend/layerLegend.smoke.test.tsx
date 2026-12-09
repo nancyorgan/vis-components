@@ -252,6 +252,59 @@ describe("an area chart's legend: one per variable, drawn as the layers", () => 
 		expect(c.entry("A").edge).toBeNull()
 	})
 
+	it("a filled radar: its legend is the polygon's patch, its Line the edge, the point on top", () => {
+		const RADAR = { r: { field: "value" }, angle: { field: "year" }, connection: { field: "cat" } }
+		const rings = { A: "#000011", B: "#000022", C: "#000033", D: "#000044" }
+		const polygons = { A: "#102030", B: "#405060", C: "#708090", D: "#a0b0c0" }
+		const c = mount(
+			{ ...RADAR, hue: { field: "cat" }, shape: { field: "cat" }, outlineHue: { field: "cat" } },
+			{
+				connection: { fillPolygon: true } as never,
+				outlineHue: { ...DEFAULT_CATEGORICAL_HUE_CONFIG, colors: rings },
+				colorSlots: { polygonFill: { field: "cat", singleColor: "#000000", hue: categorical(polygons) } },
+			}
+		)
+		expect(c.sectionKeys()).toEqual(["hue"])
+		expect(c.rows()).toEqual(["Color · Polygon fill color · Shape · Outline color"])
+		const glyphs = new Set<string | null | undefined>()
+		for (const level of CATS) {
+			const e = c.entry(level)
+			// The patch in the polygon's own fill; the points are the marks,
+			// filled by Color and ringed by Outline color.
+			expect(e.patch).toBe(polygons[level as keyof typeof polygons])
+			expect(e.edge?.stroke).toBe(HUE[level])
+			expect(e.point?.fill).toBe(HUE[level])
+			expect(e.point?.ring).toBe(rings[level as keyof typeof rings])
+			glyphs.add(e.point?.d)
+		}
+		expect(glyphs.size).toBe(CATS.length)
+		cleanup()
+		// Points off: patch and edge, no point, no point-only legend.
+		const off = mount(
+			{ ...RADAR, hue: { field: "cat" }, shape: { field: "cat" } },
+			{ connection: { fillPolygon: true, pointSampling: "none" } as never }
+		)
+		expect(off.rows()).toEqual(["Color"])
+		expect(off.entry("A").point).toBeNull()
+		expect(off.entry("A").edge?.stroke).toBe(HUE.A)
+	})
+
+	it("a point in one color for every level, or a Line in one color, stays out of the swatch", () => {
+		const single = mount(
+			{ ...AREA, hue: { field: "cat" } },
+			{ colorSlots: { areaPointFill: { field: null, singleColor: "#123456" } } }
+		)
+		expect(single.entry("A").point).toBeNull()
+		// The Line still follows Color: the edge stays.
+		expect(single.entry("A").edge?.stroke).toBe(HUE.A)
+		cleanup()
+		// One line color for every layer: no edge — and the points, which
+		// take the line's color, say nothing either.
+		const oneLine = mount({ ...AREA, hue: { field: "cat" } }, { connection: { strokeColor: "#222222" } as never })
+		expect(oneLine.entry("A").edge).toBeNull()
+		expect(oneLine.entry("A").point).toBeNull()
+	})
+
 	it("hiding a part takes what it adds out of the swatch; its row stays", () => {
 		const shapeOff = mount({ ...AREA, hue: { field: "cat" }, shape: { field: "cat" } }, POINT_FILL, {
 			hidden: { shape: true },

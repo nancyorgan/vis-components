@@ -8443,8 +8443,36 @@ variable's) own color. The intervals' parts stay the intervals' legend.
   and nothing else (`outlineRingsPoints`), so it draws no Outline color
   section of its own, never rings the area's swatches, and has no
   "Outline color" row under "Legends shown" (its row is "Point outline
-  color"). With all four on one variable the legend is two sections: the
-  areas bordered by their lines, and the points with their rings.
+  color").
+- **One legend per variable on an area chart or a filled radar**
+  (combining on; `drawsLayers` in `lib/markParts.ts`): everything that
+  varies by one variable is ONE section: the layers' fill (Color, or a
+  filled radar's Polygon fill,
+  Pattern, Opacity, Saturation, Brightness), the Line, the points' fill
+  and ring, and Shape and Size on it (`CombinedSection.layer`). Its
+  "Legends shown" row names each part ("Color · Shape · Point fill
+  color"), and each part keeps its own toggle. Each entry draws the
+  level as the chart does: the patch (the swatch shape: the theme's, the
+  rectangle out of the box, or the one picked) at the swatch's opacity
+  (a filled radar's keeps its polygon pattern); its edge in the Line's
+  color, opacity, dash and thickness, only where the Line differs by
+  level (by default it follows Color); and, while points are drawn and
+  only where they differ by level, the point centered on it in its fill,
+  ring, glyph and size (the `ComposedSwatch` layer route,
+  `WithLayerLooks`). A single-color point fill or one Line color leaves
+  the point or the edge out; with no edge, the patch takes the ordinary
+  swatch outline rows. The swatch box
+  grows to fit a sized or ringed point, and the legend box reserves it.
+  A part switched off draws its default: the edge in the layer's color,
+  the point in the Line's color, the ring in the marks' outline color.
+  The point stays at the chart's radius, and Swatch size scales the
+  patch. Its Swatch entry sets the patch only (shape, size, color where
+  nothing encodes the fill, the edge's thickness), with no Outline color
+  row: the edge is the Line's. With points off, Shape, Size, Point fill
+  and Point outline draw nothing on the chart, so they draw no legend and
+  have no "Legends shown" row. Parts on another variable keep legends of
+  their own, as does everything with combining off. Not drawn in the
+  swatch yet: the points' own fill pattern (Pattern → Point fill).
 - **When it shows**: once two of its levels draw differently — two
   different resolved colors (rules and per-value picks included),
   opacities, saturation or brightness levels, or patterns; a number's or
@@ -8555,15 +8583,15 @@ the sidebar, following exactly how the channel legends do it
   the outline color; a segment is the whole swatch (no shape, size or
   outline rows).
 
-A mark legend's swatch shape STARTS from its mark's own form
-(`naturalSwatchShape`), not the theme's swatch shape: a line for a line,
-a segment, an Interval line or a rug's tick; a rectangle for a body (an
-interval's, a polygon, a band, a violin / box) or another mark's outline
-(bars, slices, cells); the marks' glyph for a point, a point's outline, or
-the outline of a chart of glyphs (a line drawn with points: the glyph,
-the line through it); "Aa" for the data labels' color. The picker marks
-that form "(as the mark)" and a reset to it clears the setting, so a
-chart nobody styled looks exactly as before. "Aa" (Text) is a swatch
+A mark legend's swatch shape STARTS by the rule every legend follows
+("Starting form", under Swatch below): a line for a line, a segment, an
+Interval line or a rug's tick (the line with its point where points sit
+on it); the marks' glyph for a point, a point's outline, or the outline
+of a chart of glyphs; the theme's swatch shape for a body (an interval's,
+a polygon, a band, a violin / box) or another mark's outline (bars,
+slices, cells), which is the rectangle out of the box; "Aa" for the data
+labels' color. The picker marks that form "(as the mark)" or "(theme
+default)", and a reset to it clears the setting. "Aa" (Text) is a swatch
 shape of its own, offered only to the data labels' color legend. Picking
 another form redraws every level in it (`reshapeMarkSwatch`): the level's
 fill fills the shape and its stroke draws it — a line in the stroke's
@@ -8783,13 +8811,49 @@ the global `swatchOutlineColor` / `swatchOutlineWidth`, and
 `swatchSizes.shape` (the glyph size of a legend Shape joins but doesn't
 lead).
 
+**Starting form.** Until a chart stores a Swatch shape of its own, every
+legend's swatch (variable and part legends alike) starts as a copy of
+how the chart's mark draws its level (`chartMarkOf`, resolved in
+`lib/legendSwatch.ts`), keeping ONLY the parts that differ from level to
+level (`lib/legendDiffers.ts`). A part drawn the same for every level is
+left out: a dumbbell's one-color connector, a lollipop's one-color stem,
+a single-color point.
+- the mark is a LINE (a line chart's or an unfilled radar's line, a Line
+  part, a stem, a regression line, a density curve's outline, segments, a
+  rug tick, the Interval line): a line at the chart's own line thickness
+  (each level's, where the thickness varies by the legend's variable).
+  On a line chart the line joins the swatch only where it differs by the
+  legend's variable (its color, thickness, dash or shading; the quick
+  start stores a Line following Color), drawn through the point glyph
+  where the points differ too; lines in one color leave the dot alone. A
+  thickness legend is the line alone ("Line segment (as the mark)");
+- the mark is a POINT with a defined shape (a scatter's points, radar or
+  combo points, a dot map's dots): the marks' glyph;
+- anything else (bars, area patches, cells, slices, map regions, filled
+  polygons, bodies, hexbins, ribbons, packed circles): the theme's swatch
+  shape (Settings → Themes → Legend → "Legend swatches"), the rectangle
+  out of the box. The theme's shape is this fallback only.
+The picker's default chip always names the form actually drawn.
+Encoded forms stay encoded (Shape's glyphs, segments), and the data
+labels' color legend keeps "Aa". So, out of the box, a scatter's Color
+legend shows dots, a line chart's a line with its point, and a bar
+chart's rectangles. Charts saved before this rule keep the one they were
+made under: visuals content version 20 (`pinLegacySwatchStartInVisual`,
+and the legend draft's version 5) stamps `legendConfig.swatchStart:
+"theme"` on every existing visual, and older library bundles and stock
+example seeds are stamped on import when exported before
+`SWATCH_START_AS_MARK_AT`. Under the old rule, variable legends start
+from the theme's shape on every chart. The flag is internal: no control
+shows it, and template diffs ignore it. New visuals, including ones made
+through `lib/chartSpec.ts`, carry none.
+
 **Rows**, in order:
 - **Swatch shape**: the glyph picker (rectangle / line segment / the
-  shape palette, "Aa" for the data labels' color). The default it marks is
-  the theme's ("theme default", Settings → Themes → Legend → "Legend
-  swatches": the rectangle out of the box) or, for a mark legend, its
-  mark's own form ("as the mark"). Glyph legends (Size or Angle folded
-  in) take glyphs only; picking the default clears the setting.
+  shape palette, "Aa" for the data labels' color). Its default is the
+  legend's starting form (below), marked "(as the mark)" when it is the
+  mark's line or glyph and "(theme default)" when it is the theme's swatch
+  shape. Glyph legends (Size or Angle folded in) take glyphs only;
+  picking the default clears the setting.
 - **Swatch size** (px, radius-like; the theme's default, 5 out of the
   box): the symbol radius for a glyph, and it scales the default
   rectangle (pattern-filled ones too), so it is live for every form.

@@ -127,7 +127,8 @@ export const useLegendContext = () => {
 	const modeDef = useChartModeDef()
 	// Whether point markers sit on the chart's line: a line thickness folded
 	// into a swatch then draws the point glyph across it.
-	const pointsDrawn = useDrawnParts().points
+	const drawn = useDrawnParts()
+	const pointsDrawn = drawn.points
 	// The Default shape only draws on marks in glyph modes (scatter, radar,
 	// combo points) — elsewhere the Shape panel hides its picker, so a
 	// stored choice (say, a star picked back when this was a scatter) must
@@ -201,7 +202,7 @@ export const useLegendContext = () => {
 	// in this one context (lib/legendSwatch), as the Legend panel's do; the
 	// legend box's width estimate reads the very same.
 	const swatchOf = sectionSwatchLookup(
-		swatchDrawContext({ cfg: legendCfg, theme, configs: renderConfigs, encodings, modeDef })
+		swatchDrawContext({ cfg: legendCfg, theme, configs: renderConfigs, encodings, modeDef, drawn })
 	)
 
 	if (!dataset) return null
@@ -604,6 +605,8 @@ export const LegendBox = ({
 								thicknessPoints={pointsDrawn}
 								partCtx={partCtx}
 								markSwatch={swatch.markSwatch}
+								lineThrough={swatch.lineThrough}
+								chartLineWidth={swatch.chartLineWidth}
 							/>
 						)
 						return node

@@ -216,6 +216,12 @@ type CombinedGroupLegendProps = ReversibleLegendProps & {
 	 *  route) — the edge at its level's thickness where that varies here,
 	 *  else the section's Outline thickness (which starts at the Line's). */
 	layerLookFor?: (value: string) => LayerSwatchLook
+	/** A line chart: its line drawn through each glyph (the dash route), as
+	 *  the swatch starts — the line with its point (lib/legendSwatch). */
+	lineThrough?: boolean
+	/** The chart's line thickness where the swatch draws its line (a line
+	 *  chart's, an unfilled radar's); null = the dash route's own 1.5 px. */
+	chartLineWidth?: number | null
 }
 
 // Exported so smoke tests can prop-drive the component without spinning
@@ -260,6 +266,8 @@ export const CombinedGroupLegend = ({
 	thicknessPoints = false,
 	partLooksFor,
 	layerLookFor,
+	lineThrough = false,
+	chartLineWidth = null,
 }: CombinedGroupLegendProps) => {
 	const hasHue = channels.includes("hue")
 	const hasOutline = channels.includes("outlineHue")
@@ -539,6 +547,7 @@ export const CombinedGroupLegend = ({
 			? resolveRuleColor(configs.shape?.outlineColorRules, v)
 			: null
 		let shape: Parameters<typeof ComposedSwatch>[0]["shape"]
+		let encodedOutline: string | null = null
 		if (shapeIndexer) {
 			const fillOverride = shapeFillOverrides[v]
 			const strokeOverride = shapeStrokeOverrides[v]
@@ -560,6 +569,11 @@ export const CombinedGroupLegend = ({
 				// standalone ShapeLegend. Area-driven radii still win below.
 				size: shapeSwatchSize ?? undefined,
 			}
+		} else if (hasOutline && swatchShape === null) {
+			// Outline color in the rectangle (the bars', the cells'): the
+			// rectangle outlined in each level's color, filled as below.
+			encodedOutline = outlineRuleColor ?? outlineScaleColor ?? shapeOutlineColor
+			if (!hasHue && !pattern) color = "transparent"
 		} else if (hasOutline) {
 			// No shape channel, but outline color IS encoded — draw a glyph so the
 			// varying stroke color is visible. The user's swatch-shape / size
@@ -599,6 +613,9 @@ export const CombinedGroupLegend = ({
 					// Hue color matches what the actual polyline strokes
 					// look like in the chart.
 					stroke: color,
+					// At the line's own thickness, where the swatch starts as
+					// the chart's line (lib/legendSwatch).
+					...(chartLineWidth !== null ? { strokeWidth: chartLineWidth } : {}),
 				}
 			}
 		}
@@ -631,6 +648,14 @@ export const CombinedGroupLegend = ({
 					...(line.width !== undefined ? { strokeWidth: line.width } : {}),
 				}
 		}
+		// A line chart's line through the point (the swatch starts as the
+		// mark — lib/legendSwatch), in the swatch's color and the line's dash.
+		if (!dash && lineThrough)
+			dash = {
+				strokeDashArray: thicknessPaint?.lineDash ?? null,
+				stroke: color,
+				...(chartLineWidth !== null ? { strokeWidth: chartLineWidth } : {}),
+			}
 		// The Line varying by this variable with a look of its own: drawn
 		// across the swatch (the dash route) in its level's color / opacity —
 		// over the dash, thickness or Interval line already there.
@@ -750,8 +775,12 @@ export const CombinedGroupLegend = ({
 		const outlineStroke =
 			thicknessOutline !== null && !shape
 				? (outlineRuleColor ?? outlineScaleColor ?? shapeOutlineColor)
-				: (splitStroke ?? (shape ? null : (swatchOutline?.color ?? null)))
-		let outlineWidth = splitStroke ? null : (swatchOutline?.width ?? null)
+				: (encodedOutline ?? splitStroke ?? (shape ? null : (swatchOutline?.color ?? null)))
+		let outlineWidth = encodedOutline
+			? (swatchOutline?.width ?? 1)
+			: splitStroke
+				? null
+				: (swatchOutline?.width ?? null)
 		// The marks' Outline varying by this variable with a look of its own
 		// (its opacity, saturation, brightness): the glyph or the rectangle
 		// outlined in it, at least 1 px so it shows.
@@ -788,18 +817,25 @@ export const CombinedGroupLegend = ({
 		const layerLook = layerLookFor?.(v)
 		if (layerLook) {
 			const ringWidth = foldWidth("outline", v)
+			// The point a radar's Color fills keeps the section's color; the
+			// patch may be the Polygon fill's own.
+			const point =
+				layerLook.point && layerLook.point.fill === null
+					? { ...layerLook.point, fill: color }
+					: layerLook.point
 			return {
-				color,
+				color: layerLook.patch ?? color,
 				opacity,
 				pattern,
 				layer: {
+					// The Line's edge, else (a Line drawn alike for every level)
+					// the patch's own outline.
 					edge: layerLook.edge
 						? { ...layerLook.edge, width: lineWidth ?? swatchOutline?.width ?? 0 }
-						: null,
-					point:
-						layerLook.point && ringWidth !== null
-							? { ...layerLook.point, strokeWidth: ringWidth }
-							: layerLook.point,
+						: swatchOutline && swatchOutline.width > 0
+							? { stroke: swatchOutline.color, width: swatchOutline.width, dash: null, opacity: 1 }
+							: null,
+					point: point && ringWidth !== null ? { ...point, strokeWidth: ringWidth } : point,
 				},
 			}
 		}

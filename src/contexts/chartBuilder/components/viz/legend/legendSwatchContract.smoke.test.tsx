@@ -5,7 +5,7 @@ import { TestProvider, type TestStore } from "../../../../../testSupport/TestPro
 import { buildDataset } from "../../../../../testSupport/fixtures"
 import { installInMemoryLocalStorage } from "../../../../../testSupport/localStorageShim"
 import { DEFAULT_CATEGORICAL_HUE_CONFIG, EMPTY_CHANNEL_CONFIGS, type ChannelConfigs } from "../../../lib/channelConfig"
-import { DEFAULT_LABELS_CONFIG, DEFAULT_LEGEND_CONFIG } from "../../../lib/labelsConfig"
+import { DEFAULT_LABELS_CONFIG, DEFAULT_LEGEND_CONFIG, type LegendConfig } from "../../../lib/labelsConfig"
 import { CATEGORICAL_HUE_PALETTE } from "../../../lib/scales"
 import { emptyEncodings, type Encodings } from "../../../lib/types"
 import {
@@ -43,7 +43,7 @@ const ROWS = CATS.flatMap((c, i) => [
 	{ year: "2017", value: String(12 + i * 5), cat: c, other: i % 2 ? "x" : "y" },
 ])
 
-const mount = (encodings: Partial<Encodings>, configs: Record<string, unknown>) => {
+const mount = (encodings: Partial<Encodings>, configs: Record<string, unknown>, legend: Partial<LegendConfig> = {}) => {
 	installInMemoryLocalStorage()
 	const init = (s: TestStore) => {
 		s.set(loadedDatasetsAtom, {
@@ -71,7 +71,7 @@ const mount = (encodings: Partial<Encodings>, configs: Record<string, unknown>) 
 		s.set(currentFieldOverridesAtom, {})
 		s.set(currentFieldLevelOrdersAtom, {})
 		s.set(currentLabelsAtom, { ...DEFAULT_LABELS_CONFIG, legendTitles: {} })
-		s.set(currentLegendConfigAtom, { ...DEFAULT_LEGEND_CONFIG })
+		s.set(currentLegendConfigAtom, { ...DEFAULT_LEGEND_CONFIG, ...legend })
 	}
 	const { container } = render(
 		<TestProvider initializeState={init}>
@@ -189,8 +189,12 @@ const tryRows = (c: HTMLElement, root: HTMLElement, at: (p: string | null) => vo
 }
 
 /** Every way the contract can break on one chart. */
-const contractBreaks = (encodings: Partial<Encodings>, configs: Record<string, unknown> = {}): string[] => {
-	const c = mount(encodings, configs)
+const contractBreaks = (
+	encodings: Partial<Encodings>,
+	configs: Record<string, unknown> = {},
+	legend: Partial<LegendConfig> = {}
+): string[] => {
+	const c = mount(encodings, configs, legend)
 	const panel = c.querySelector("[data-contract-panel]") as HTMLElement
 	const problems: string[] = []
 	const entries = openEntries(panel)
@@ -279,6 +283,18 @@ const LINE_COLOR = {
 	},
 }
 const POINTS_OFF = { connection: { ...EMPTY_CHANNEL_CONFIGS.connection, pointSampling: "none" } }
+const COMBO = { length: { ...EMPTY_CHANNEL_CONFIGS.length, render: "bars" } }
+const RADAR = { r: { field: "value" }, angle: { field: "year" }, connection: { field: "cat" } }
+const STEMS = { connection: { ...EMPTY_CHANNEL_CONFIGS.connection, axisStem: "x-axis" } }
+const STEM_COLOR = {
+	colorSlots: { stem: { field: "cat", singleColor: "#000000", hue: { ...DEFAULT_CATEGORICAL_HUE_CONFIG, colors: {} } } },
+}
+const FILLED_RADAR = { connection: { ...EMPTY_CHANNEL_CONFIGS.connection, fillPolygon: true } }
+const POLYGON_FILL = {
+	colorSlots: {
+		polygonFill: { field: "cat", singleColor: "#000000", hue: categorical({ A: "#102030", B: "#405060", C: "#708090", D: "#a0b0c0" }) },
+	},
+}
 const THICKNESS = {
 	connection: { ...EMPTY_CHANNEL_CONFIGS.connection, thickness: 2, thicknessField: "cat", thicknessByValue: { A: 1, B: 3, C: 5, D: 8 } },
 }
@@ -297,6 +313,38 @@ const MORE: [string, Partial<Encodings>, Record<string, unknown>][] = [
 	["area, points off: Color + Shape on one variable", { ...AREA, hue: { field: "cat" }, shape: { field: "cat" } }, POINTS_OFF],
 	["area, points off: Color, the points' fill varied by its variable", { ...AREA, hue: { field: "cat" } }, { ...POINT_FILL, ...POINTS_OFF }],
 	["area, points off: Color + Shape on two variables", { ...AREA, hue: { field: "cat" }, shape: { field: "other" } }, POINTS_OFF],
+	// Each kind of chart's plain Color legend, its swatches starting as the
+	// chart's mark (a line, the line with its point, the marks' glyph) or
+	// the theme's swatch shape.
+	["line, points off: Color", { ...LINE, hue: { field: "cat" } }, POINTS_OFF],
+	["heatmap: Color", { x: { field: "year" }, y: { field: "other" }, hue: { field: "cat" } }, {}],
+	["pie: Color", { angle: { field: "value" }, hue: { field: "cat" } }, {}],
+	["radar: Color", { r: { field: "value" }, angle: { field: "year" }, connection: { field: "cat" }, hue: { field: "cat" } }, {}],
+	["combo: Color", { x: { field: "year" }, y: { field: "value" }, length: { field: "value" }, hue: { field: "cat" } }, COMBO],
+	// The chart's line at its own thickness; a thickness legend starting as
+	// the line; a filled radar drawn as its layers (the patch, its edge, the
+	// point on top).
+	["line: Color, a thick line", { ...LINE, hue: { field: "cat" } }, { connection: { ...EMPTY_CHANNEL_CONFIGS.connection, thickness: 6 } }],
+	["line: Color, the line's thickness varied by its variable", { ...LINE, hue: { field: "cat" } }, THICKNESS],
+	["filled radar: Color", { ...RADAR, hue: { field: "cat" } }, FILLED_RADAR],
+	["filled radar: Color + Shape + Outline color on one variable", { ...RADAR, hue: { field: "cat" }, shape: { field: "cat" }, outlineHue: { field: "cat" } }, FILLED_RADAR],
+	["filled radar: Color + Shape, the polygons' fill in colors of their own", { ...RADAR, hue: { field: "cat" }, shape: { field: "cat" } }, { ...FILLED_RADAR, ...POLYGON_FILL }],
+	// A part drawn alike for every level stays out of the swatch.
+	["dumbbell: Color, its connector one color", { x: { field: "value" }, y: { field: "cat" }, connection: { field: "cat" }, hue: { field: "year" } }, {}],
+	["lollipop: Color, its stems one color", { x: { field: "year" }, y: { field: "value" }, hue: { field: "cat" } }, STEMS],
+	["lollipop: Color, its stems in Color's colors", { x: { field: "year" }, y: { field: "value" }, hue: { field: "cat" } }, { ...STEMS, ...STEM_COLOR }],
+	["line: the line's color varied by a variable, its points one color", { ...LINE }, LINE_COLOR],
+	["area: Color, the points' fill one color", { ...AREA, hue: { field: "cat" } }, { colorSlots: { areaPointFill: { field: null, singleColor: "#123456" } } }],
+	["filled radar, points off: Color + Shape on one variable", { ...RADAR, hue: { field: "cat" }, shape: { field: "cat" } }, { connection: { ...EMPTY_CHANNEL_CONFIGS.connection, fillPolygon: true, pointSampling: "none" } }],
+]
+/** Charts saved before swatches started as the chart's mark: pinned to the
+ *  old start, every swatch from the theme's shape. */
+const PINNED: [string, Partial<Encodings>, Record<string, unknown>][] = [
+	["scatter: Color", { ...SCATTER, hue: { field: "cat" } }, {}],
+	["line: Color", { ...LINE, hue: { field: "cat" } }, {}],
+	["line: Color + Pattern on one variable", { ...LINE, hue: { field: "cat" }, pattern: { field: "cat" } }, {}],
+	["bar: Outline color", { ...BAR, outlineHue: { field: "cat" } }, {}],
+	["line: the line's thickness varied by a variable", { ...LINE }, THICKNESS],
 ]
 
 describe("legend swatch contract", () => {
@@ -308,6 +356,10 @@ describe("legend swatch contract", () => {
 	for (const [name, enc, configs] of MORE)
 		it(name, () => {
 			expect(contractBreaks(enc, configs)).toEqual([])
+		})
+	for (const [name, enc, configs] of PINNED)
+		it(`saved before 2026-12 (pinned): ${name}`, () => {
+			expect(contractBreaks(enc, configs, { swatchStart: "theme" })).toEqual([])
 		})
 
 	it("every drawn legend with something free to set has its entry", () => {

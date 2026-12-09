@@ -139,6 +139,10 @@ export type SwatchContext = {
 	/** An area chart: its Line is the layers' edge, drawn as the swatch's
 	 *  BORDER (any shape, the rectangle included), in the Line's color. */
 	areaEdge?: boolean
+	/** An Outline-color swatch may be a rectangle outlined in its color (a
+	 *  bar's, a cell's); absent = glyphs or a line only, the rule charts
+	 *  saved before 2026-12 keep (`LegendConfig.swatchStart`). */
+	outlineRect?: boolean
 	/** The section is a mark legend's own (an interval's, a thickness's, a
 	 *  part's), whatever else its members hold — an area chart's points
 	 *  section counts Shape and Size among them (`PartSection.pointShapes`
@@ -185,7 +189,9 @@ export const legendSwatchControls = (
 		shape: !has("shape") && !lines,
 		shapeOptions: isGlyphSection(members)
 			? "glyphs"
-			: (has("outlineHue") && !has("shape")) || (ctx.connection && has("pattern")) || lineThrough
+			: (has("outlineHue") && !has("shape") && !ctx.outlineRect) ||
+				  (ctx.connection && has("pattern")) ||
+				  lineThrough
 				? "noRect"
 				: "all",
 		size: !has("area") && !lines,

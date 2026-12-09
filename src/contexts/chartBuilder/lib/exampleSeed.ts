@@ -46,8 +46,10 @@ import {
 	measureFacetGapsFromPlotEdges,
 	rebaseCustomGlyphRefs,
 	resetVisualFontSizesV1ToV2,
+	pinLegacySwatchStartInVisual,
 	retireStraightStripesInVisual,
 	STRAIGHT_STRIPES_RETIRED_AT,
+	SWATCH_START_AS_MARK_AT,
 	themeFontSizesFromListV2,
 } from "./storage/migrations"
 import { foldFlowNodeTitles } from "./foldFlowNodeTitles"
@@ -150,6 +152,8 @@ const seedVisualsAtCurrentFontUnit = (seed: SeedBundle): Visual[] => {
 	// zig-zag now), so it runs only for seeds stamped before the change.
 	const exportedBeforeStripesRetired =
 		seed.exportedAt !== null && seed.exportedAt < STRAIGHT_STRIPES_RETIRED_AT
+	const exportedBeforeSwatchStart =
+		seed.exportedAt !== null && seed.exportedAt < SWATCH_START_AS_MARK_AT
 	const chartBackgroundOf = bundleChartBackgrounds(seed.themes)
 	const visuals = seed.visuals.map((v) => {
 		const backgrounds = migrateLegacyChartBackgroundInVisual(
@@ -165,9 +169,13 @@ const seedVisualsAtCurrentFontUnit = (seed: SeedBundle): Visual[] => {
 				)
 			)
 		)
-		return exportedBeforeStripesRetired
+		const stripes = exportedBeforeStripesRetired
 			? retireStraightStripesInVisual(structured)
 			: structured
+		// A seed made before swatches started as the chart's mark keeps the
+		// look it was made with (the visuals v19 → v20 pin; not idempotent
+		// in meaning, so stamped seeds only).
+		return exportedBeforeSwatchStart ? pinLegacySwatchStartInVisual(stripes) : stripes
 	})
 	if (seed.exportedAt === null || seed.exportedAt >= FONT_PT_CUTOVER) {
 		return visuals

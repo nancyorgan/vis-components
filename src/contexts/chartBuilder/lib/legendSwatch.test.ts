@@ -19,6 +19,8 @@ const ctx = (cfg: Partial<LegendConfig> = {}, more: Partial<SwatchDrawContext> =
 	areaEdge: false,
 	polygonPatternFill: false,
 	segments: false,
+	chartMark: { kind: "other", points: false },
+	pointsOnLine: false,
 	...more,
 })
 const values = ["A", "B"]
