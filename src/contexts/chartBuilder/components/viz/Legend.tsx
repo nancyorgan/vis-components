@@ -56,6 +56,7 @@ import {
 import { useCurrentDatasetView } from "../../store/useCurrentDatasetView"
 import { legendPlanInputAtom, legendSectionsAtom } from "../../store/legendPlan"
 import { LegendSection } from "./legend/LegendSection"
+import { usePlannedLegendNodes } from "./legend/PlannedLegends"
 import { LegendColumns } from "./legend/swatches"
 import {
 	applyLegendRowGap,
@@ -353,6 +354,14 @@ export const LegendBox = ({
 		entryColumns,
 		alignSwatchColumn,
 	} = plan
+	// DEVELOPMENT ONLY (rebuild stage 4): the rebuilt planner's legends, in
+	// this same box, while the pipeline switch says "new".
+	const planned = usePlannedLegendNodes({
+		ctx,
+		textFont,
+		entryColumns,
+		orientation: entryColumns > 1 ? "vertical" : legendCfg.orientation,
+	})
 	const liftedOuterStyle = liftLegendBox(
 		outerStyle,
 		legendCfg.position,
@@ -397,7 +406,7 @@ export const LegendBox = ({
 		>
 			<div ref={innerRef} className={innerClass} style={innerStyle}>
 				{(() => {
-					const sectionNodes = sections.map((s) => {
+					const sectionNodes = planned ?? sections.map((s) => {
 						// Pick a channel key for font / title override lookups. A
 						// section split out of a shared-field group carries its own
 						// `titleChannel`; combined sections otherwise fall back to

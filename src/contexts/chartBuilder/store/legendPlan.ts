@@ -1,7 +1,10 @@
 import { atom } from "jotai"
 
 import { effectiveType } from "../lib/fieldType"
-import { DEFAULT_LEGEND_CONFIG, resolveLegendHidden } from "../lib/labelsConfig"
+import { DEFAULT_LEGEND_CONFIG, resolveLegendHidden, resolveRampLegendStyle, type RampLegendChannel } from "../lib/labelsConfig"
+import { buildDrawnModel, type DrawnModel } from "../lib/legend/drawnModel"
+import { planLegends, type LegendPlanV2, type PlanEntry } from "../lib/legend/plan"
+import type { VariableRef } from "../lib/legend/sources"
 import { planLegendSectionList, type LegendSectionList, type PlanLegendSectionsInput } from "../lib/legendSections"
 import { sectionSwatchLookup, swatchConfigs, swatchDrawContext } from "../lib/legendSwatch"
 import { drawnParts, partsContext, type PartsContext } from "../lib/markParts"
@@ -118,3 +121,68 @@ export const legendSectionsSeparateAtom = atom((get): LegendSectionList | null =
 		? planLegendSectionList({ ...input, legendCfg: { ...input.legendCfg, combineSameVariable: false } })
 		: null
 })
+
+// ---------------------------------------------------------------------------
+// THE REBUILT PLANNER (stage 4: built beside the old one, drawn only behind
+// the development switch; `lib/legend/plan.ts`).
+
+/** The drawn model of the chart (`lib/legend/drawnModel`). Null while there
+ *  is no data set. */
+export const drawnModelAtom = atom((get): DrawnModel | null => {
+	const parts = get(partsContextAtom)
+	if (!parts) return null
+	return buildDrawnModel({
+		parts,
+		render: get(renderChannelConfigsAtom),
+		labels: get(renderDataLabelsEncodingsAtom),
+	})
+})
+
+/** The derived variables that are numbers: a bar's Count or Density, a hex
+ *  cell's Point count. */
+const CONTINUOUS_DERIVED: ReadonlySet<string> = new Set(["count", "density", "hexCount"])
+
+/** The legends the rebuilt planner draws. Null while there is no data set. */
+export const legendPlanV2Atom = atom((get): LegendPlanV2 | null => {
+	const dataset = get(currentDatasetViewAtom)
+	const model = get(drawnModelAtom)
+	if (!dataset || !model) return null
+	const overrides = get(currentFieldOverridesAtom)
+	const cfg = { ...DEFAULT_LEGEND_CONFIG, ...get(renderLegendConfigAtom) }
+	const continuous = (v: VariableRef): boolean => {
+		if (v.kind === "derived") return CONTINUOUS_DERIVED.has(v.source)
+		const t = effectiveType(dataset, v.name, overrides)
+		return t === "quantitative" || t === "temporal"
+	}
+	const rampStyle = (e: PlanEntry): "bar" | "swatches" => {
+		if (e.key === "hue" || e.key === "outlineHue" || e.key.startsWith("color:"))
+			return cfg.gradientLegendStyle ?? "bar"
+		const ramp = (e.key.includes(":") ? e.key.slice(0, e.key.indexOf(":")) : e.key) as RampLegendChannel
+		return resolveRampLegendStyle(cfg, ramp, e.variable.kind === "derived")
+	}
+	return planLegends({
+		model,
+		hidden: cfg.hidden ?? {},
+		order: cfg.order,
+		combine: cfg.combineSameVariable !== false,
+		titles: get(renderedLabelsAtom).legendTitles,
+		continuous,
+		rampStyle,
+	})
+})
+
+/** DEVELOPMENT ONLY (rebuild stage 4): which planner the Legend draws —
+ *  the old one ("old") or the rebuilt one ("new") — so the two can be
+ *  compared while the rebuild lands. In a development build `?legend=new`
+ *  in the address turns the new one on. A production build always draws
+ *  the old one. */
+const initialLegendPipeline = (): "old" | "new" => {
+	if (!import.meta.env.DEV) return "old"
+	try {
+		return new URLSearchParams(globalThis.location?.search ?? "").get("legend") === "new" ? "new" : "old"
+	} catch {
+		return "old"
+	}
+}
+
+export const legendPipelineAtom = atom<"old" | "new">(initialLegendPipeline())

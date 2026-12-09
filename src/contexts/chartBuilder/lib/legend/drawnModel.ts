@@ -88,6 +88,15 @@ export type DrawnProperty = {
 	/** The dropdown that owns it; null where its menu row offers no "Vary
 	 *  by" (one level only). */
 	varyBy: EntryKey | null
+	/** The dropdown whose variable it shows: its own where that holds the
+	 *  variable; where it follows another part, the dropdown at the end of
+	 *  the links (an Auto Line in Color's colors shows `hue`'s). Null where
+	 *  it doesn't vary, or no dropdown sets what it shows. */
+	decodedBy: EntryKey | null
+	/** The menu row's target it is set in — a color, opacity or shading
+	 *  slot (`line`, `stem`, `areaPointFill`), a thickness's stroke — where
+	 *  the renderers read its look from; null for a shelf channel's. */
+	target: string | null
 	policy: LegendPolicy
 }
 
@@ -280,14 +289,18 @@ export const buildDrawnModel = ({ parts: ctx, render, labels }: ModelContext): D
 	// are drawn in its points' place.
 	const ownFill: ModelPart = drawn.segments ? "segment" : own.fill
 
-	type Row = { source: Source; varyBy: EntryKey | null; policy: LegendPolicy }
+	type Row = { source: Source; varyBy: EntryKey | null; target: string | null; policy: LegendPolicy }
 	// Every (part, property) any menu offers, drawn or not: a follow link may
 	// point at a part that isn't drawn (an area's Line follows its layer's
 	// fill under Fill "Line").
 	const rows = new Map<string, Row>()
 	const keyOf = (part: ModelPart, property: Property) => `${part}:${property}`
-	const set = (part: ModelPart, property: Property, row: Omit<Row, "policy"> & { policy?: LegendPolicy }) => {
-		if (!rows.has(keyOf(part, property))) rows.set(keyOf(part, property), { policy: "on", ...row })
+	const set = (
+		part: ModelPart,
+		property: Property,
+		row: Omit<Row, "policy" | "target"> & { policy?: LegendPolicy; target?: string }
+	) => {
+		if (!rows.has(keyOf(part, property))) rows.set(keyOf(part, property), { policy: "on", target: null, ...row })
 	}
 	const follow = (of: FollowedPart, property: Property = "color"): Source => ({
 		kind: "follows",
@@ -310,6 +323,7 @@ export const buildDrawnModel = ({ parts: ctx, render, labels }: ModelContext): D
 			set(part, "color", {
 				source: lineColorSource({ render, series, fallback: follow("ownFill") }),
 				varyBy: "color:line",
+				target: "line",
 			})
 		else {
 			const key: ColorSlotKey = s.def.key
@@ -328,7 +342,7 @@ export const buildDrawnModel = ({ parts: ctx, render, labels }: ModelContext): D
 			} else if (followsColor) source = follow("ownFill")
 			else if (storedSlot || renderSlot) source = colorSlotSource(renderSlot ?? storedSlot) ?? CONSTANT
 			else source = inheritOf ? follow(inheritOf) : CONSTANT
-			set(part, "color", { source, varyBy })
+			set(part, "color", { source, varyBy, target: key })
 		}
 	}
 	// A flow's ribbons take their source node's fill.
@@ -356,6 +370,7 @@ export const buildDrawnModel = ({ parts: ctx, render, labels }: ModelContext): D
 					? follow(follows, "opacity")
 					: (levelSlotSource(slot) ?? CONSTANT),
 			varyBy: s.def.acceptsFieldMapping && !s.hideVaryBy ? `opacity:${s.def.key}` : null,
+			target: s.def.key,
 		})
 	}
 
@@ -375,6 +390,7 @@ export const buildDrawnModel = ({ parts: ctx, render, labels }: ModelContext): D
 			set(part, property, {
 				source: level ?? (color?.kind === "follows" ? { ...color, property } : CONSTANT),
 				varyBy: s.def.acceptsFieldMapping === false ? null : `${property}:${s.def.key}`,
+				target: s.def.key,
 			})
 		}
 
@@ -384,6 +400,7 @@ export const buildDrawnModel = ({ parts: ctx, render, labels }: ModelContext): D
 		set(part, "thickness", {
 			source: s.varyBy ? thicknessOf(s.kind, render, series) : CONSTANT,
 			varyBy: s.varyBy ? (THICKNESS_ENTRY[s.kind] ?? null) : null,
+			target: s.kind,
 		})
 	}
 
@@ -483,12 +500,24 @@ export const buildDrawnModel = ({ parts: ctx, render, labels }: ModelContext): D
 
 	// --- The elements --------------------------------------------------------
 	const lookup = (part: ModelPart, property: Property): Source | undefined => rows.get(keyOf(part, property))?.source
+	// The dropdown at the end of a property's follow links.
+	const decodedBy = (row: Row): EntryKey | null => {
+		const seen = new Set<string>()
+		let r: Row | undefined = row
+		while (r && r.source.kind === "follows") {
+			const k = keyOf(r.source.part, r.source.property)
+			if (seen.has(k)) return null
+			seen.add(k)
+			r = rows.get(k)
+		}
+		return r?.source.kind === "variable" ? r.varyBy : null
+	}
 	const elements: DrawnElement[] = drawnElementParts(ctx, drawn).map((part) => {
 		const properties: DrawnProperty[] = []
 		for (const [key, row] of rows) {
 			const [p, property] = key.split(":") as [ModelPart, Property]
 			if (p !== part) continue
-			properties.push({ property, ...row, resolved: resolveSource(row.source, lookup) })
+			properties.push({ property, ...row, resolved: resolveSource(row.source, lookup), decodedBy: decodedBy(row) })
 		}
 		return { part, ...FORM[part], properties }
 	})

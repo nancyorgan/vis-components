@@ -1,0 +1,60 @@
+/** A legend's levels: the variable's categories in their order (a pinned
+ *  level order first), or — for a number or a date drawn as swatches — its
+ *  breaks, labelled as the old legends label them (`legendBreaks`).
+ *
+ *  Pure. */
+
+import type { LegendChannelConfig } from "../labelsConfig"
+import {
+	buildLegendFormatter,
+	decorateOpenEndLabel,
+	defaultLegendFormatter,
+	legendDataExtent,
+	resolveLegendBreaks,
+	resolveLegendChannelConfig,
+} from "../legendBreaks"
+import { orderCategories } from "../legendSections"
+import type { FieldType } from "../types"
+import { uniqueValues } from "../uniqueFieldValues"
+
+export type Level = {
+	/** What hover highlighting matches marks by. */
+	key: string
+	/** The value the stand-in row holds. */
+	value: unknown
+	label: string
+}
+
+export const isContinuous = (type: FieldType): boolean => type === "quantitative" || type === "temporal"
+
+/** The breaks of a number or a date, with their labels. */
+export const breakLevels = (
+	values: readonly unknown[],
+	type: FieldType,
+	channelCfg?: Partial<LegendChannelConfig>
+): { breaks: number[]; levels: Level[] } => {
+	const breaks = resolveLegendBreaks([...values], type, channelCfg, 5, 2)
+	const merged = resolveLegendChannelConfig(channelCfg)
+	const fmt = buildLegendFormatter(merged.format, defaultLegendFormatter(breaks, type), { values: breaks, type })
+	const ext = legendDataExtent([...values], type)
+	return {
+		breaks,
+		levels: breaks.map((v, i) => ({ key: String(v), value: v, label: decorateOpenEndLabel(fmt(v), i, breaks, ext) })),
+	}
+}
+
+/** A variable's levels, as its legend lists them. */
+export const variableLevels = (args: {
+	values: readonly unknown[]
+	type: FieldType
+	pinnedOrder?: readonly string[]
+	/** A stacked chart lists its levels top of the stack first. */
+	reverse?: boolean
+	channelCfg?: Partial<LegendChannelConfig>
+}): Level[] => {
+	const { values, type, pinnedOrder, reverse, channelCfg } = args
+	if (isContinuous(type)) return breakLevels(values, type, channelCfg).levels
+	const ordered = orderCategories(uniqueValues(values, { type }), type, pinnedOrder)
+	const list = reverse ? [...ordered].reverse() : ordered
+	return list.map((v) => ({ key: v, value: v, label: v }))
+}

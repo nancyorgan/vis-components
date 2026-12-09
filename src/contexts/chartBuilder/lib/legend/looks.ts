@@ -1,0 +1,296 @@
+/** EACH PART'S LOOK AT A ROW, as the chart paints it: the swatch
+ *  composition (`swatchSpec.ts`) asks what a part looks like for one level
+ *  of a variable by handing in a stand-in data row — `{ [variable]: level }`
+ *  — and reads each property through the resolvers the renderers call
+ *  (`resolveGroupFill`, `resolveSlotColor`, `resolveConnectionStroke`,
+ *  `markOutlineResolver`, `pointStyleResolver`, `resolveSlotOpacity`,
+ *  `slotModulationUnitsResolver`, …). Nothing here re-decides a look: a
+ *  rule the renderers change reaches the legend with them.
+ *
+ *  An empty row gives the look a part draws when nothing varies it: a
+ *  slot's single color, the marks' default fill, the theme's line color.
+ *
+ *  Pure: no React, no DOM types (the scales bundle is a plain object). */
+
+import type { AestheticScales } from "../../store/useAestheticScales"
+import {
+	DEFAULT_CONNECTION_CONFIG,
+	DEFAULT_FILL,
+	DEFAULT_OPACITY,
+	DEFAULT_SHAPE_CONFIG,
+	type ChannelConfigs,
+	type ColorSlotKey,
+	type ModulationSlotKey,
+	type OpacitySlotKey,
+} from "../channelConfig"
+import { resolveConnectionStroke } from "../connectionStroke"
+import { resolveConnectionThickness } from "../connectionThickness"
+import { dashArrayFor, dashSpecForPatternValue } from "../dashPatterns"
+import { markOutlineResolver } from "../markOutline"
+import { OPACITY_SLOT_DEFS } from "../opacitySlots"
+import type { PatternDefSpec } from "../patternDefs"
+import { resolvePatternForMark } from "../patterns"
+import { pointStyleResolver } from "../pointStyle"
+import {
+	pairedPatternInk,
+	resolveGroupFill,
+	resolveSlotColor,
+	resolveSlotOpacity,
+	slotModulationUnitsResolver,
+} from "../resolveLayerColor"
+import { modulateColor } from "../scales"
+import type { DrawnModel, DrawnProperty } from "./drawnModel"
+import type { ModelPart } from "./partTags"
+import type { Property, VariableRef } from "./sources"
+
+export type Row = Record<string, unknown>
+
+export type LookContext = {
+	model: DrawnModel
+	/** RENDER configs (every Auto default filled in). */
+	configs: ChannelConfigs
+	scales: AestheticScales
+	/** An untouched color slot's theme color (`stem`, `rug`, …). */
+	slotTheme: (key: ColorSlotKey) => string
+	/** The theme's line color: an untouched line chart's line. */
+	lineColor: string
+}
+
+export type Looks = {
+	/** A part's paint: the fill of a patch, a glyph or the label text; the
+	 *  stroke of a line, an outline or a tick. Shaded by its Saturation and
+	 *  Brightness. */
+	color: (part: ModelPart, rows: PropertyRows, neutral: string) => string
+	opacity: (part: ModelPart, row: Row) => number
+	/** A point's glyph (an index into the shape palette). */
+	glyph: (row: Row) => number
+	/** A point's radius where Size varies it; null = the swatch's size. */
+	radius: (row: Row) => number | null
+	/** A stroke's width; null = the part's usual width. */
+	width: (part: ModelPart, row: Row) => number | null
+	/** A line's dash; null = solid. */
+	dash: (part: ModelPart, row: Row) => string | null
+	/** A fill's pattern tile over `bg`, its ink paired with `inkKey` (the
+	 *  fill's color before Saturation / Brightness shade it), as the marks
+	 *  pair theirs (`pairedPatternInk`); null = none. */
+	pattern: (part: ModelPart, row: Row, bg: string, inkKey: string) => PatternDefSpec | null
+	/** A segment's length (px) where Length varies it. */
+	length: (row: Row) => number | null
+	/** A segment's angle (radians) where Angle varies it. */
+	angle: (row: Row) => number | null
+}
+
+/** The row each color property reads (null = the property shows a variable
+ *  this swatch doesn't decode: neutral, unshaded). */
+export type PropertyRows = { color: Row | null; saturation: Row | null; brightness: Row | null }
+
+/** The stand-in row for one level of a variable. */
+export const levelRow = (variable: VariableRef, level: unknown, scales: AestheticScales): Row => {
+	if (variable.kind === "field") return { [variable.name]: level }
+	// A derived variable: the scale that colors by it reads its own key.
+	const derivedKey = scales.hue?.field.name
+	return derivedKey ? { [derivedKey]: level } : {}
+}
+
+export const makeLooks = (ctx: LookContext): Looks => {
+	const { model, configs, scales } = ctx
+	const propOf = (part: ModelPart, property: Property): DrawnProperty | undefined =>
+		model.elements.find((e) => e.part === part)?.properties.find((p) => p.property === property)
+	const pointStyle = pointStyleResolver(configs, scales)
+	const outline = markOutlineResolver(configs, scales)
+	const defaultFill = configs.defaultFill ?? DEFAULT_FILL
+	const hueField = scales.hue?.field.name ?? null
+	const seriesField = model.series?.kind === "field" ? model.series.name : hueField
+	const hueOrder = scales.hue?.scale.kind === "categorical" ? scales.hue.scale.scale.domain().map(String) : []
+
+	/** The marks' own fill: Color's rules and scale, else the default fill. */
+	const hueFill = (row: Row | null): string =>
+		row ? resolveGroupFill({ hue: hueField ? (row[hueField] as string | number | null | undefined) : undefined }, defaultFill, scales, configs, [row]).fill : defaultFill
+
+	/** A color, by where its dropdown reads it. */
+	const baseColor = (part: ModelPart, row: Row, seen: Set<ModelPart>): string => {
+		if (seen.has(part)) return defaultFill
+		seen.add(part)
+		// A point's ring, as the points draw it (`pointStyleResolver`): the
+		// Outline variable's color, a Shape category's own, or a contrast
+		// where it would vanish into the point's fill.
+		if (part === "pointOutline") return pointStyle.colors(row, baseColor("pointFill", row, seen)).stroke
+		const p = propOf(part, "color")
+		// A part with no color of its own here: the marks' own fill (Color's).
+		if (!p) return hueFill(row)
+		if (p.varyBy === "hue") return hueFill(row)
+		if (p.varyBy === "outlineHue") return outline(row).stroke
+		const follow = p.source.kind === "follows" ? p.source.part : null
+		if (p.target === "line") {
+			const c = { ...DEFAULT_CONNECTION_CONFIG, ...configs.connection }
+			const groupKey = seriesField && row[seriesField] != null ? String(row[seriesField]) : null
+			return resolveConnectionStroke({
+				groupKey,
+				lineColors: c.lineColors ?? {},
+				linePalette: c.linePalette ?? null,
+				paletteIdx: groupKey ? Math.max(0, hueOrder.indexOf(groupKey)) : 0,
+				strokeColor: c.strokeColor ?? null,
+				fallback: follow ? baseColor(follow, row, seen) : ctx.lineColor,
+				lineSlotCfg: configs.colorSlots?.line,
+				lineSlot: scales.colorSlots.line,
+				slotRow: row,
+			})
+		}
+		if (p.target) {
+			const key = p.target as ColorSlotKey
+			const fallback = follow ? baseColor(follow, row, seen) : ctx.slotTheme(key)
+			return resolveSlotColor(scales.colorSlots[key] ?? null, configs.colorSlots?.[key], row, fallback)
+		}
+		if (follow) return baseColor(follow, row, seen)
+		return hueFill(row)
+	}
+
+	/** A part's Saturation / Brightness unit at a row (null = unshaded). */
+	const shade = (
+		part: ModelPart,
+		property: "saturation" | "brightness",
+		row: Row | null,
+		seen = new Set<ModelPart>()
+	): number | null => {
+		if (!row || seen.has(part)) return null
+		seen.add(part)
+		const p = propOf(part, property)
+		if (!p) return null
+		if (p.target) {
+			const units = slotModulationUnitsResolver(p.target as ModulationSlotKey, configs, scales)
+			const u = units?.(row)
+			if (u) return property === "saturation" ? u.sat : u.bri
+			// Untouched: the shading of the part it follows.
+			return p.source.kind === "follows" ? shade(p.source.part, property, row, seen) : null
+		}
+		if (p.source.kind === "follows") return shade(p.source.part, property, row, seen)
+		// The shelf's own channel, on the marks' fill.
+		const s = scales[property]
+		if (!s) return null
+		const v = row[s.field.name]
+		return v === undefined ? null : (s.scale(v as never) ?? null)
+	}
+
+	const opacity = (part: ModelPart, row: Row, seen = new Set<ModelPart>()): number => {
+		if (seen.has(part)) return 1
+		seen.add(part)
+		const p = propOf(part, "opacity")
+		if (!p) {
+			// A part with an opacity slot but no row of its own here (a flow's
+			// ribbons): the slot's level.
+			const def = OPACITY_SLOT_DEFS[part as OpacitySlotKey]
+			return def ? (configs.opacitySlots?.[part as OpacitySlotKey]?.level ?? def.defaultLevel) : 1
+		}
+		if (p.varyBy === "opacity") {
+			const s = scales.opacity
+			const v = s ? row[s.field.name] : undefined
+			return (v !== undefined && s ? s.scale(v as never) : null) ?? configs.defaultOpacity ?? DEFAULT_OPACITY
+		}
+		const follow = p.source.kind === "follows" ? p.source.part : null
+		if (p.target) {
+			const key = p.target as OpacitySlotKey
+			const slotCfg = configs.opacitySlots?.[key]
+			if (!slotCfg && follow) return opacity(follow, row, seen)
+			return resolveSlotOpacity(scales.opacitySlots[key] ?? null, slotCfg, row, OPACITY_SLOT_DEFS[key]?.defaultLevel ?? 1)
+		}
+		if (follow) return opacity(follow, row, seen)
+		return 1
+	}
+
+	return {
+		color: (part, rows, neutral) => {
+			const base = rows.color ? baseColor(part, rows.color, new Set()) : neutral
+			const sat = shade(part, "saturation", rows.saturation)
+			const bri = shade(part, "brightness", rows.brightness)
+			return sat === null && bri === null ? base : modulateColor(base, sat, bri)
+		},
+		opacity: (part, row) => opacity(part, row),
+		glyph: (row) => pointStyle.shapeIndex(row),
+		radius: (row) => {
+			const a = scales.area
+			if (!a) return null
+			const v = row[a.field.name]
+			if (v === undefined) return null
+			return a.scale.kind === "numeric" ? a.scale.scale(Number(v)) : a.scale.radiusFor(v)
+		},
+		width: (part, row) => {
+			switch (part) {
+				case "line": {
+					const c = { ...DEFAULT_CONNECTION_CONFIG, ...configs.connection }
+					const groupKey = seriesField && row[seriesField] != null ? String(row[seriesField]) : null
+					return resolveConnectionThickness({
+						groupKey,
+						thickness: c.thickness,
+						byValue: c.thicknessByValue,
+						field: c.thicknessField ?? null,
+						row,
+					})
+				}
+				case "markOutline":
+				case "pointOutline":
+					return outline(row).strokeWidth || (configs.shape?.outlineWidth ?? DEFAULT_SHAPE_CONFIG.outlineWidth)
+				default:
+					return null
+			}
+		},
+		dash: (part, row) => {
+			if (part !== "line" && part !== "segment") return null
+			const c = { ...DEFAULT_CONNECTION_CONFIG, ...configs.connection }
+			const pat = scales.pattern
+			if (pat) {
+				const v = row[pat.field.name]
+				if (v === undefined) return null
+				const spec = dashSpecForPatternValue(
+					String(v),
+					configs.pattern?.overrides ?? {},
+					configs.pattern?.customDashOverrides ?? {},
+					pat.categories
+				)
+				return spec ? (spec.kind === "custom" ? spec.dasharray : dashArrayFor(spec.pattern)) : null
+			}
+			const groupKey = seriesField && row[seriesField] != null ? String(row[seriesField]) : null
+			const pick = groupKey ? c.dashPatterns?.[groupKey] : undefined
+			return pick ? dashArrayFor(pick) : null
+		},
+		length: (row) => {
+			const l = scales.length
+			const v = l ? row[l.field.name] : undefined
+			return l && v !== undefined ? l.scale(v) : null
+		},
+		angle: (row) => {
+			const a = scales.angle
+			const v = a ? row[a.field.name] : undefined
+			return a && v !== undefined ? a.scale(v) : null
+		},
+		pattern: (_part, row, bg, inkKey) => {
+			const pat = scales.pattern
+			if (!pat) return null
+			const v = row[pat.field.name]
+			if (v === undefined) return null
+			const category = String(v)
+			const idx = pat.categories.indexOf(category)
+			return resolvePatternForMark(
+				category,
+				Math.max(0, idx),
+				bg,
+				configs.pattern,
+				pairedPatternInk(inkKey, scales, configs)
+			)
+		},
+	}
+}
+
+/** Whether a part paints a stroke (its color is a stroke's). */
+export const STROKE_PARTS: ReadonlySet<ModelPart> = new Set([
+	"markOutline",
+	"pointOutline",
+	"line",
+	"stem",
+	"intervalLine",
+	"regressionLine",
+	"violinOutline",
+	"densityOutline",
+	"rug",
+	"segment",
+])
+

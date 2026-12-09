@@ -7,6 +7,7 @@ import { PART_TAG, partPaint, type ModelPart } from "../contexts/chartBuilder/li
 import { LIGHT_THEME_BASE } from "../contexts/chartBuilder/lib/systemThemes"
 import type { Visual } from "../contexts/chartBuilder/lib/types"
 import { loadedDatasetsAtom } from "../contexts/chartBuilder/store/atoms"
+import { legendPipelineAtom } from "../contexts/chartBuilder/store/legendPlan"
 import { hydrateDraftFromVisual } from "../contexts/chartBuilder/store/saveVisual"
 import { ChartCanvas } from "../contexts/chartBuilder/components/viz/ChartCanvas"
 import { Legend } from "../contexts/chartBuilder/components/viz/Legend"
@@ -370,9 +371,17 @@ export const withLegend = (v: Visual, patch: Record<string, unknown>): Visual =>
 export const casesOf = (chart: Chart): Case[] =>
 	[...GENERIC(chart.A, chart.B), ...(chart.extra ?? [])].filter((c) => !chart.skip?.includes(c.id))
 
+let matrixPipeline: "old" | "new" = "old"
+/** Which legend pipeline the mounted charts draw (the development switch,
+ *  `legendPipelineAtom`): the old planner, or the rebuilt one. */
+export const setMatrixLegendPipeline = (p: "old" | "new") => {
+	matrixPipeline = p
+}
+
 export const init = (visual: Visual) => (s: TestStore) => {
 	s.set(loadedDatasetsAtom, { [ID]: DATASET })
 	hydrateDraftFromVisual(s.get, s.set, visual)
+	s.set(legendPipelineAtom, matrixPipeline)
 }
 
 /** A chart that throws is a finding, not a blank: the boundary writes the
