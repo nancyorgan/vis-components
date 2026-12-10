@@ -114,3 +114,17 @@ describe("resolveConnectionThickness", () => {
 		})
 	})
 })
+
+describe("a NUMBER on the Vary by", () => {
+	const numeric = { field: "n", domain: [10, 50] as const, range: { min: 1, max: 6 } }
+	it("draws the row's value through the range; a row with none takes the single thickness", () => {
+		const at = (n: unknown) => resolveConnectionThickness({ groupKey: "A", thickness: 2, byValue: {}, field: "n", row: { n }, numeric })
+		expect(at("10")).toBe(1)
+		expect(at("30")).toBe(3.5)
+		expect(at("50")).toBe(6)
+		expect(at("")).toBe(2)
+	})
+	it("applies only to its own variable", () => {
+		expect(resolveConnectionThickness({ groupKey: "A", thickness: 2, byValue: { x: 5 }, field: "m", row: { m: "x", n: "10" }, numeric })).toBe(5)
+	})
+})

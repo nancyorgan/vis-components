@@ -622,6 +622,12 @@ describe("applySettings: a part's own color, opacity, saturation, brightness and
 		const seg = ok({ channelConfigs: { length: { segmentThicknessField: "sales" } } }, scatter())
 		expect(seg.channelConfigs.length?.segmentThicknessByValue).toEqual({})
 		expect(seg.channelConfigs.length?.segmentThicknessRange).toEqual({ min: 1, max: 6 })
+		// A line's, likewise: no levels, the default range; a width past the menu's clamped.
+		const line = ok({ channelConfigs: { connection: { thicknessField: "sales" } } }, scatter())
+		expect(line.channelConfigs.connection?.thicknessByValue).toEqual({})
+		expect(line.channelConfigs.connection?.thicknessRange).toEqual({ min: 1, max: 6 })
+		const wide = ok({ channelConfigs: { connection: { thicknessField: "sales", thicknessRange: { min: -1, max: 4 } } } }, scatter())
+		expect(wide.channelConfigs.connection?.thicknessRange?.min).toBe(0)
 	})
 
 	describe("the Interval line's own Vary bys, as Size and Pattern pick them", () => {

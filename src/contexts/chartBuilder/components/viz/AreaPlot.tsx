@@ -1262,6 +1262,7 @@ const buildAreas = ({
 			// A variable the layers aren't grouped by reads off the layer's
 			// first row (one layer = one series), as the point parts do.
 			row: repRow,
+			numeric: aestheticScales.thickness?.line,
 		})
 		const effThickness = mh.outline
 			? Math.max(layerThickness, mh.outlineWidth)

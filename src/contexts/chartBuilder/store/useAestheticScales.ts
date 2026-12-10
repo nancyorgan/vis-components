@@ -113,11 +113,11 @@ export type AestheticScales = {
 	saturationSlots?: ModulationSlotScales
 	brightnessSlots?: ModulationSlotScales
 	/** A NUMBER on a thickness "Vary by" (a vector field's segments, a
-	 *  point's outline): its values' extent over the whole data set, mapped
-	 *  onto the stored widths (`lib/thicknessVaryBy`). Null / absent: none,
-	 *  or a category (per level). Optional so fixture scales in tests don't
-	 *  have to supply it. */
-	thickness?: { segment: NumericThickness | null; outline: NumericThickness | null }
+	 *  point's outline, a line): its values' extent over the whole data
+	 *  set, mapped onto the stored widths (`lib/thicknessVaryBy`). Null /
+	 *  absent: none, or a category (per level). Optional so fixture scales
+	 *  in tests don't have to supply it. */
+	thickness?: { segment: NumericThickness | null; outline: NumericThickness | null; line?: NumericThickness | null }
 	/** Cross-palette pattern-ink table for the current theme (hex → paired
 	 * ink, see `buildThemeInkFallback`). Rides here because every pattern
 	 * resolution site already receives the scales bundle; optional so tests
@@ -497,6 +497,7 @@ const buildAestheticScales = ({
 		thickness: {
 			segment: numericThickness(channelConfigs.length?.segmentThicknessField, channelConfigs.length?.segmentThicknessRange, DEFAULT_LINE_THICKNESS_RANGE),
 			outline: numericThickness(channelConfigs.shape?.outlineWidthField, channelConfigs.shape?.outlineWidthRange, DEFAULT_OUTLINE_THICKNESS_RANGE),
+			line: numericThickness(channelConfigs.connection?.thicknessField, channelConfigs.connection?.thicknessRange, DEFAULT_LINE_THICKNESS_RANGE),
 		},
 		themeInkFallback,
 	}

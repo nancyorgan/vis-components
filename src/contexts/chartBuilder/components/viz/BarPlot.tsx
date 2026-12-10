@@ -969,7 +969,9 @@ export const BarPlot = (props: BarPlotProps = {}) => {
 						slotModulationResolver("line", channelConfigs, aestheticScales),
 						(row) =>
 							resolveMarkAesthetics(row, aestheticScales, channelConfigs)
-								.preModulationHue
+								.preModulationHue,
+						undefined,
+						aestheticScales.thickness?.line
 					)}
 					{renderMarkPaths({
 						thickness: aestheticScales.thickness,

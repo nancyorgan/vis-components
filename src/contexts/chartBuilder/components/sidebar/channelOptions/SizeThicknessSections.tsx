@@ -1,3 +1,4 @@
+import { useSlotVaryByFilter } from "../../../store/useSlotVaryByFilter"
 import { useNotInEffectNote } from "../../../store/notInEffect"
 import { useMemo } from "react"
 import { useAtom, useAtomValue } from "jotai"
@@ -29,7 +30,6 @@ import {
 	DEFAULT_LINE_THICKNESS_RANGE,
 	DEFAULT_OUTLINE_THICKNESS_RANGE,
 	fieldLevels,
-	thicknessByLevel,
 	thicknessVaryByPick,
 } from "../../../lib/thicknessVaryBy"
 import type { ThicknessRange } from "../../../lib/channelConfig"
@@ -187,6 +187,9 @@ const useLineThickness = (noun: string): ThicknessModel => {
 	const theme = useCurrentTheme()
 	const fields = useFieldLevels()
 	const lineOff = useNotInEffectNote("thickness:line")
+	// Decision 12: a line is drawn one way, so its "Vary by" offers only
+	// what stays the same along each line (and what's already picked).
+	const perSeries = useSlotVaryByFilter("line")
 
 	const themeCfg = connectionConfigFromTheme(theme)
 	const cfg: ConnectionConfig = { ...themeCfg, ...configs.connection }
@@ -208,6 +211,8 @@ const useLineThickness = (noun: string): ThicknessModel => {
 		: byValue && Object.keys(byValue).length > 0
 			? connectionField
 			: null
+	const isNumber = field !== null && fields.typeOf(field) === "quantitative"
+	const range = configs.connection?.thicknessRange ?? DEFAULT_LINE_THICKNESS_RANGE
 
 	return {
 		noun,
@@ -224,29 +229,45 @@ const useLineThickness = (noun: string): ThicknessModel => {
 		varyBy: {
 					field,
 					offNote: lineOff(field),
-					// The connection field is always offered: a line's thickness
-					// is looked up off its first row, so any variable constant
-					// within a line works, and the one the lines are grouped by
-					// always is.
+					// A line's thickness is looked up off its first row, so any
+					// variable constant along a line works — a number too, drawn
+					// over a range of widths (Nancy, 2026-12-10).
 					fields: fields.names.filter(
 						(name) =>
-							name === connectionField ||
 							name === field ||
-							VARY_BY_TYPES.has(fields.typeOf(name))
+							(VARY_BY_TYPES_WITH_NUMBERS.has(fields.typeOf(name)) && perSeries(name, field))
 					),
-					levels: field ? fields.levelsOf(field) : [],
+					levels: field && !isNumber ? fields.levelsOf(field) : [],
 					byValue: byValue ?? {},
-					// Picking a variable SEEDS every level at the single value
-					// (identical until one is edited); "— none —" clears both.
-					pick: (next) =>
-						update(
-							next === null
-								? { thicknessField: null, thicknessByValue: {} }
-								: {
-										thicknessField: next,
-										thicknessByValue: thicknessByLevel(fields.levelsOf(next), cfg.thickness),
-									}
-						),
+					numeric: isNumber
+						? {
+								range,
+								set: (thicknessRange) => update({ thicknessRange }),
+								reset: () => update({ thicknessRange: DEFAULT_LINE_THICKNESS_RANGE }),
+								changed: !rangeIs(range, DEFAULT_LINE_THICKNESS_RANGE),
+							}
+						: undefined,
+					// Picking a category SEEDS every level at the single value
+					// (identical until one is edited), a number its range;
+					// "— none —" clears both.
+					pick: (next) => {
+						if (next === null) {
+							update({ thicknessField: null, thicknessByValue: {} })
+							return
+						}
+						const seeded = thicknessVaryByPick({
+							type: fields.typeOf(next),
+							levels: () => fields.levelsOf(next),
+							thickness: cfg.thickness,
+							range: configs.connection?.thicknessRange,
+							defaultRange: DEFAULT_LINE_THICKNESS_RANGE,
+						})
+						update({
+							thicknessField: next,
+							thicknessByValue: seeded.byValue,
+							...(seeded.range ? { thicknessRange: seeded.range } : {}),
+						})
+					},
 					setFor: (level, n) => {
 						if (n >= 0) update({ thicknessByValue: { ...(byValue ?? {}), [level]: n } })
 					},

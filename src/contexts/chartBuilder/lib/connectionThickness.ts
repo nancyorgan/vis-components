@@ -1,3 +1,5 @@
+import { numericThicknessWidth, type NumericThickness } from "./thicknessVaryBy"
+
 /** Minimum line thickness in pixels — mirrors the `min` on the
  *  ConnectionOptionsPanel thickness input so a stored per-value override can't
  *  push a line below the same floor the single-value control enforces.
@@ -24,6 +26,9 @@ export type ConnectionThicknessArgs = {
 	/** The line's representative row (its first row) for the `field` lookup —
 	 *  the same convention `resolveConnectionStroke`'s `slotRow` uses. */
 	row?: Record<string, unknown>
+	/** A NUMBER on the "Vary by" (`AestheticScales.thickness.line`): the
+	 *  row's value through its range of widths. */
+	numeric?: NumericThickness | null
 }
 
 /** Stringified cell of `row[field]`, or null when the row has no usable value
@@ -42,6 +47,7 @@ const rowKey = (
 
 /** Single source of truth for a connection line / layer-edge / radar-polygon
  *  thickness. Precedence:
+ *   0. a NUMBER on the "Vary by": the row's value through its widths;
  *   1. `byValue[key]` — per-value override (clamped to the input floor), where
  *      `key` is the representative row's value for the Vary-by `field` when
  *      one is set, else `groupKey`.
@@ -55,7 +61,9 @@ export const resolveConnectionThickness = ({
 	byValue,
 	field,
 	row,
+	numeric,
 }: ConnectionThicknessArgs): number => {
+	if (field && numeric?.field === field) return numericThicknessWidth(numeric, row?.[field]) ?? thickness
 	const key = field ? rowKey(row, field) : groupKey
 	const override = key == null ? undefined : byValue?.[key]
 	if (override === undefined) return thickness

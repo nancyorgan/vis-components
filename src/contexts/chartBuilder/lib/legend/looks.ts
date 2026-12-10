@@ -292,6 +292,7 @@ export const makeLooks = (ctx: LookContext): Looks => {
 						byValue: c.thicknessByValue,
 						field: c.thicknessField ?? null,
 						row,
+						numeric: scales.thickness?.line,
 					})
 				}
 				case "markOutline":

@@ -126,7 +126,6 @@ import {
 	DEFAULT_LINE_THICKNESS_RANGE,
 	DEFAULT_OUTLINE_THICKNESS_RANGE,
 	fieldLevels,
-	thicknessByLevel,
 	thicknessVaryByPick,
 } from "./thicknessVaryBy"
 import { customHtmlPatch } from "./tooltipDefaults"
@@ -390,6 +389,8 @@ Object.assign(CLAMPS, {
 	"channelConfigs.connection.stemThickness": lineThickness,
 	"channelConfigs.length.segmentThickness": lineThickness,
 	"channelConfigs.length.segmentThicknessByValue.*": lineThickness,
+	"channelConfigs.connection.thicknessRange.min": lineThickness,
+	"channelConfigs.connection.thicknessRange.max": lineThickness,
 	"channelConfigs.length.segmentThicknessRange.min": lineThickness,
 	"channelConfigs.length.segmentThicknessRange.max": lineThickness,
 	"channelConfigs.shape.outlineWidth": outlineThickness,
@@ -635,9 +636,19 @@ export const applySettingEffects = (
 			!has(patch, "channelConfigs", "connection", "thicknessByValue")
 		) {
 			const field = c.thicknessField ?? null
+			// As the Size panel seeds it: a category's levels, a number's range.
+			const seeded = field
+				? thicknessVaryByPick({
+						type: typeOf(field),
+						levels: () => levelsOf(field),
+						thickness: c.thickness,
+						range: c.thicknessRange,
+						defaultRange: DEFAULT_LINE_THICKNESS_RANGE,
+					})
+				: { byValue: {} }
 			setConfigs({
 				...configs(),
-				connection: { ...c, thicknessByValue: field ? thicknessByLevel(levelsOf(field), c.thickness) : {} },
+				connection: { ...c, thicknessByValue: seeded.byValue, ...(seeded.range ? { thicknessRange: seeded.range } : {}) },
 			})
 		}
 	}

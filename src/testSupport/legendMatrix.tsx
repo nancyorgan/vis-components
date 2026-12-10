@@ -51,6 +51,8 @@ export const FIELDS = [
 	{ name: "value_upper", inferredType: "quantitative" as const },
 	{ name: "span_low", inferredType: "quantitative" as const },
 	{ name: "span_high", inferredType: "quantitative" as const },
+	// A number that stays the same within each grp: a line's thickness by it.
+	{ name: "grp_n", inferredType: "quantitative" as const },
 ]
 export const ITEMS = ["i1", "i2", "i3", "i4", "i5"]
 export const ROWS = ["2016", "2017", "2018", "2019"].flatMap((year, yi) =>
@@ -72,6 +74,7 @@ export const ROWS = ["2016", "2017", "2018", "2019"].flatMap((year, yi) =>
 				value_upper: String(value + 3 + gi),
 				span_low: String(value - 6),
 				span_high: String(value + 5 + si),
+				grp_n: String([12, 30, 48][gi]),
 			}
 		})
 	)
@@ -251,13 +254,20 @@ export const LINE_PARTS = (A: string, B: string): Case[] => [
 			thicknessByValue: Object.fromEntries((LEVELS[A] ?? []).map((l, i) => [l, 1 + i * 3])),
 		}),
 	},
+	// A number the same along each line (one per grp): widths 1 to 6 px.
+	{ id: "line thickness=number", post: setConn(LINE_THICKNESS_NUMBER) },
 ]
+const LINE_THICKNESS_NUMBER = { thickness: 2, thicknessField: "grp_n", thicknessByValue: {}, thicknessRange: { min: 1, max: 6 } }
 /** An area chart keeps its Line's color in the split-palette editor
  *  (`connection.lineColors`), not in `colorSlots.line`: a line chart's Line
  *  cases don't apply, but a slot left behind by a switch from a line chart
  *  can still be there. */
 export const AREA_PARTS = (A: string, B: string): Case[] => [
-	...LINE_PARTS(A, B).filter((c) => c.id !== "line color=A (no Color)" && c.id !== "color=A+line color=B"),
+	...LINE_PARTS(A, B).filter(
+		(c) => c.id !== "line color=A (no Color)" && c.id !== "color=A+line color=B" && c.id !== "line thickness=number"
+	),
+	// The layers split by Color, so a number one per grp is one per layer.
+	{ id: "color=A+line thickness=number", enc: { hue: A }, post: both(ownHue(A), setConn(LINE_THICKNESS_NUMBER)) },
 	{ id: "stale line slot=A (from a line chart)", post: setSlot("line", A, { stored: true }) },
 	{ id: "fill as line", enc: { hue: A }, post: both(ownHue(A), setConn({ fill: "line" })) },
 	{ id: "color=A+point color=B", enc: { hue: A }, post: both(ownHue(A), setSlot("areaPointFill", B)) },

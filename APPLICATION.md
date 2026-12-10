@@ -4520,7 +4520,13 @@ set's values so every panel and the legend agree
 is seeded per value. A settings patch picking a number seeds the same
 range (`thicknessVaryByPick`, which the panel calls too). Its legend lists
 breaks along the number, each swatch at the width its value draws at.
-A connected line's thickness still takes only a category. The panels the
+A connected line's thickness (a line chart's, a combo's, a radar's
+outline, an area layer's edge) takes a number too (Nancy, 2026-12-10),
+stored as `connection.thicknessRange` (absent = 1 to 6 px). A line is
+drawn one way, so its "Vary by" lists only the variables, numbers and
+categories alike, that stay the same along each line (decision 12, the
+Line color's rule: `useSlotVaryByFilter("line")`); one kept from before
+that changes along a line stays listed, not in effect (§3.2). The panels the
 thicknesses used to sit in — Connection → Line properties, Shape, Length
 → Segment properties, Color → Regression line — each carry a link to the
 Size section instead, and the "edited" dot for a thickness lights the

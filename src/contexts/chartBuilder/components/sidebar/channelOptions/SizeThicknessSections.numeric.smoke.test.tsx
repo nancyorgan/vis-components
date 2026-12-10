@@ -45,3 +45,43 @@ describe("the Size panel: a number on a thickness Vary by", () => {
 		expect(container.textContent).not.toContain("No value_upper values")
 	})
 })
+
+/** A line's thickness Vary by: a line is drawn one way, so it lists the
+ *  variables, numbers too, that stay the same along each line. */
+describe("the Size panel: a line's thickness Vary by", () => {
+	const panel = (post?: (v: Visual) => void) => {
+		const chart = CHARTS.find((c) => c.id === "line")!
+		const { visual } = compose(composeBase(chart).visual!, { id: "t", post })
+		installInMemoryLocalStorage()
+		const { container } = render(
+			<TestProvider initializeState={init(visual!)}>
+				<ChannelOptionsPanel channel="area" />
+			</TestProvider>
+		)
+		for (let i = 0; i < 5; i++)
+			for (const b of container.querySelectorAll<HTMLButtonElement>('button[aria-expanded="false"]')) fireEvent.click(b)
+		return container
+	}
+	const varyByOptions = (container: HTMLElement) => {
+		const selects = [...container.querySelectorAll("select")].filter((s) => [...s.options].some((o) => o.value === "grp_n" || o.value === "grp"))
+		return [...selects[0]!.options].map((o) => o.value)
+	}
+
+	it("lists a number constant along each line, not one that changes along it", () => {
+		const options = varyByOptions(panel())
+		expect(options).toContain("grp_n")
+		expect(options).toContain("grp")
+		expect(options).not.toContain("value")
+		expect(options).not.toContain("sex")
+	})
+
+	it("a number picked: Lowest value and Highest value widths", () => {
+		const container = panel(((v: Visual) => {
+			const c = v.channelConfigs as unknown as Record<string, Record<string, unknown>>
+			c.connection = { ...c.connection, thickness: 2, thicknessField: "grp_n", thicknessByValue: {}, thicknessRange: { min: 1, max: 6 } }
+		}) as (v: Visual) => void)
+		const labels = [...container.querySelectorAll("label")].map((l) => l.textContent?.trim())
+		expect(labels).toContain("Lowest value")
+		expect(labels).toContain("Highest value")
+	})
+})

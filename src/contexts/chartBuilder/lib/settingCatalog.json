@@ -6769,6 +6769,22 @@
 				"string"
 			]
 		},
+		"channelConfigs.connection.thicknessRange": {
+			"doc": "The widths a NUMBER on the thickness \"Vary by\" spans, like `LengthConfig.segmentThicknessRange`: one that stays the same along each line (`lib/thicknessVaryBy`). Absent = `DEFAULT_LINE_THICKNESS_RANGE`.",
+			"kinds": [
+				"object"
+			]
+		},
+		"channelConfigs.connection.thicknessRange.max": {
+			"kinds": [
+				"number"
+			]
+		},
+		"channelConfigs.connection.thicknessRange.min": {
+			"kinds": [
+				"number"
+			]
+		},
 		"channelConfigs.defaultAngle": {
 			"kinds": [
 				"number"

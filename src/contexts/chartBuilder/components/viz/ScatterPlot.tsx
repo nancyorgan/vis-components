@@ -1233,7 +1233,8 @@ export const ScatterPlot = (props: ScatterPlotProps = {}) => {
 					(row) =>
 						resolveMarkAesthetics(row, aestheticScales, channelConfigs)
 							.preModulationHue,
-					lineAxis === "y" ? { axis: "y", scale: yScale, type: yType } : undefined
+					lineAxis === "y" ? { axis: "y", scale: yScale, type: yType } : undefined,
+					aestheticScales.thickness?.line
 				)}
 				{renderMarkPaths({
 					thickness: aestheticScales.thickness,

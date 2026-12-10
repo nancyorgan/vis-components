@@ -1542,6 +1542,11 @@ export type ConnectionConfig = {
 	 *  "Vary by" dropdown derives its position from `thicknessField` or, for
 	 *  visuals saved before it existed, from whether this map is populated. */
 	thicknessByValue?: Record<string, number>
+	/** The widths a NUMBER on the thickness "Vary by" spans, like
+	 *  `LengthConfig.segmentThicknessRange`: one that stays the same along
+	 *  each line (`lib/thicknessVaryBy`). Absent =
+	 *  `DEFAULT_LINE_THICKNESS_RANGE`. */
+	thicknessRange?: ThicknessRange
 	/** In areas mode only: `"area"` fills the region below each layer down
 	 * to the baseline (or the layer below it when stacked); `"line"` renders
 	 * just the top edge as a polyline (line chart). Ignored in scatter

@@ -888,6 +888,7 @@ const buildPolygons = <P extends LocalPoint>(
 			byValue: cfg.thicknessByValue,
 			field: cfg.thicknessField ?? null,
 			row: repRow,
+			numeric: aestheticScales.thickness?.line,
 		})
 		// This polygon's dash: its Pattern category's (custom dasharray, else
 		// the picked or auto-cycled swatch), else the default dash.

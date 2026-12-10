@@ -7,6 +7,7 @@ import {
 } from "../../../lib/channelConfig"
 import { resolveConnectionStroke } from "../../../lib/connectionStroke"
 import { resolveConnectionThickness } from "../../../lib/connectionThickness"
+import type { NumericThickness } from "../../../lib/thicknessVaryBy"
 import { splitIntoValueRuns } from "../../../lib/dashPatterns"
 import { partAttrs } from "../../../lib/legend/partTags"
 import { resolveLineStyle } from "../../../lib/lineStyle"
@@ -161,7 +162,10 @@ export const renderConnectionLines = (
 	 *  windows along it. Omitted = X (`xScale` / `xType`), left to right. Y
 	 *  only where an interval band orders the line down a Y category axis
 	 *  (`lineOrderAxis`), so the line and its band agree. */
-	along?: { axis: "x" | "y"; scale: PositionScale; type: FieldType }
+	along?: { axis: "x" | "y"; scale: PositionScale; type: FieldType },
+	/** A NUMBER on the line thickness's "Vary by"
+	 *  (`AestheticScales.thickness.line`). */
+	thicknessNumber?: NumericThickness | null
 ) => {
 	const connectionField = encodings.connection?.field ?? null
 	if (!connectionField) return null
@@ -297,6 +301,7 @@ export const renderConnectionLines = (
 				// color slot (`slotRow` below) uses.
 				field: cfg.thicknessField ?? null,
 				row: sorted[0]?.row ?? { [connectionField]: groupValue },
+				numeric: thicknessNumber,
 			})
 			if (setHovered) {
 				// Fallback tooltip fields, used only when the pointer can't be
