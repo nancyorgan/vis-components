@@ -342,20 +342,22 @@ describe("an area chart's legend: one per variable, drawn as the layers", () => 
 		expect(off.entry("A").edge?.stroke).toBe(HUE.A)
 	})
 
-	it("a point in one color for every level, or a Line in one color, stays out of the swatch", () => {
+	it("a point in one color for every level, or a Line in one color, rides along in the chart's color", () => {
+		// What the chart draws on the layer joins its swatch (Nancy,
+		// 2026-12-10: "the points should show by default"), in its own look.
 		const single = mount(
 			{ ...AREA, hue: { field: "cat" } },
 			{ colorSlots: { areaPointFill: { field: null, singleColor: "#123456" } } }
 		)
-		expect(single.entry("A").point).toBeNull()
+		expect(single.entry("A").point?.fill).toBe("#123456")
 		// The Line still follows Color: the edge stays.
 		expect(single.entry("A").edge?.stroke).toBe(HUE.A)
 		cleanup()
-		// One line color for every layer: no edge — and the points, which
-		// take the line's color, say nothing either.
+		// One line color for every layer: the edge in it, and the points,
+		// which take the line's color.
 		const oneLine = mount({ ...AREA, hue: { field: "cat" } }, { connection: { strokeColor: "#222222" } as never })
-		expect(oneLine.entry("A").edge).toBeNull()
-		expect(oneLine.entry("A").point).toBeNull()
+		expect(oneLine.entry("A").edge?.stroke).toBe("#222222")
+		expect(oneLine.entry("A").point?.fill).toBe("#222222")
 	})
 
 	it("hiding a part takes what it adds out of the swatch; its row stays", () => {

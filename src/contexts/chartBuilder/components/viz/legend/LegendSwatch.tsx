@@ -92,6 +92,7 @@ export const LegendSwatch = ({ spec }: { spec: LegendSwatchSpec }) => {
 							<rect
 								key={key}
 								data-vc-swatch-part={l.part}
+								data-vc-swatch-neutral={l.neutral ? "" : undefined}
 								x={box.x}
 								y={box.y}
 								width={box.w}
@@ -137,6 +138,7 @@ export const LegendSwatch = ({ spec }: { spec: LegendSwatchSpec }) => {
 								transform={`translate(${g.glyphAt.x}, ${g.glyphAt.y})${l.angle !== undefined ? ` rotate(${(l.angle * 180) / Math.PI})` : ""}`}
 								data-vc-swatch-part={l.part}
 								data-vc-swatch-stroke-part={l.stroke?.part}
+								data-vc-swatch-neutral={l.neutral ? "" : undefined}
 							>
 								<GlyphMark
 									glyph={stripNudge(l.glyph)}

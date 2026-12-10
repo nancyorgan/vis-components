@@ -8719,16 +8719,21 @@ each element the swatch draws — **Patch**, **Line**, **Point**,
   thickness, so a thickness legend can be a square outlined at each
   level's thickness.
 - **Point**: Swatch shape (unless Shape decodes it; glyphs only while
-  Size does), Swatch size (unless Size decodes it), Swatch color,
-  Outline thickness and color.
+  Size or Angle does), Swatch size (unless Size decodes it), Swatch
+  color, Outline thickness and color.
+- A group the swatch draws only because it rides on what the legend
+  decodes (below) leads with **Show the points** / **Show the line**
+  (`swatchGroups[…][element].shown`; absent = shown, under the old start
+  not shown); off, its other rows aren't offered. A line drawn as a shape
+  drops what rode on it, and those rows go too.
 - **Label**: Swatch shape ("Aa", or another form) and color.
 
 **The lead element** — the swatch's patch, else its point, else its line
 — stands in for the legend. It is where the legend's starting form and
 every older per-legend setting live:
 - **Starting form.** A swatch STARTS AS THE MARK (Nancy, 2026-12-08): a
-  point is the marks' glyph, a line stays a line (with its point where
-  points draw on it and differ by the variable), a patch — a bar, an
+  point is the marks' glyph, a line stays a line (with the points the
+  chart draws on it), a patch — a bar, an
   area's body, a cell, a slice, a region, a polygon, a body — is the
   theme's swatch shape (Settings → Themes → Legend → "Legend swatches",
   the rectangle out of the box). The picker marks that form "(as the
@@ -8743,11 +8748,36 @@ every older per-legend setting live:
   shelf's channels starts as the theme's swatch shape, and the chart's
   line through it — drawn only in Color's colors again — is left out.
   The flag is internal: no control shows it; template diffs ignore it.
-- **Defaults**: the theme sets the lead's size and outline (Shape
-  glyphs outline 1 px in the dark legend stroke; Size glyphs 1 px in the
-  theme's swatch stroke); a point riding on a line or a layer keeps the
-  chart's own size and ring until set; a color left unset is the one
-  the chart draws (rule 7), shown as the row's placeholder.
+- **A swatch draws what its legend decodes, as the chart draws it**
+  (Nancy's review, 2026-12-10; `lib/legend/swatchSpec.ts`):
+  - *Its riders* (`RIDES_ON`): what the chart draws ON a part the swatch
+    draws, at the same data point, joins it — a line's points (and an
+    interval line's, a stem's), an area's or a polygon's edge line, a
+    density's outline, a regression line on its band — where the chart
+    draws it in one look (each property one value, or one this legend
+    decodes). Never what the part sits on (the line under dots, a stem, a
+    connector, a box under its points) or another layer: those join only
+    when decoded (Nancy, 2026-12-09).
+  - *The outline is part of the mark* (`FILL_OUTLINE`): every fill is
+    stroked as the chart strokes it — the level's outline where this
+    legend decodes it, else the chart's own where it is one look (none
+    where the chart draws none, or where the ring shows another variable).
+  - *The neutral is only ink*: a fill or line whose color shows a
+    variable this legend doesn't draws in the neutral only where it is
+    what the legend decodes (a Shape or Size glyph, a Pattern's dashes);
+    such a fill takes the neutral stroke (the chart's ring is chosen
+    against its plot, and on a dark theme both would be the background;
+    `data-vc-swatch-neutral`). A fill drawn only to carry a decoded
+    outline goes hollow; a dash's gap fill, paired to the line's color,
+    stays empty.
+- **Defaults**: the theme sets the lead's size; its outline is the
+  mark's (a theme with a "Legend swatches" outline width above 0 sets it
+  for every lead). Under the old start the lead keeps the outline its
+  kind of legend always had (Shape glyphs 1 px in the dark legend
+  stroke; Size glyphs 1 px in the theme's swatch stroke) and riders stay
+  out. A color left unset is the one the chart draws (rule 7), shown as
+  the row's placeholder; a stored outline color or width replaces the
+  mark's.
 
 **Storage.** `legendConfig.swatchGroups[legendKey][element]` — `shape`,
 `size`, `color`, `outlineWidth`, `outlineColor`, `length` — keyed by the

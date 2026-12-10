@@ -426,6 +426,10 @@ export type SwatchElementSettings = {
 	outlineColor?: string | null
 	/** A line's run (px). */
 	length?: number | null
+	/** An element the swatch draws because the chart draws it ON what the
+	 *  legend decodes (a line's points, an area's edge): shown or not.
+	 *  Absent = shown (under the old start, not shown). */
+	shown?: boolean | null
 }
 
 /** The elements a swatch groups its settings by. */

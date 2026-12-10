@@ -51,6 +51,8 @@ export type SwatchLayer =
 	| {
 			kind: "patch"
 			part: ModelPart
+			/** Its fill is the neutral (see the glyph's). */
+			neutral?: true
 			fill: string
 			fillOpacity: number
 			pattern?: { def: PatternDefSpec; id: string }
@@ -83,6 +85,10 @@ export type SwatchLayer =
 	| {
 			kind: "glyph"
 			part: ModelPart
+			/** Its fill is the neutral: ink for what this legend decodes, the
+			 *  chart's color showing another variable (its ring is the neutral
+			 *  stroke, not the chart's). */
+			neutral?: true
 			idx: number
 			glyph: ResolvedGlyph
 			r: number
@@ -131,6 +137,14 @@ const OUTLINE_OF: Partial<Record<ModelPart, ModelPart>> = {
 	pointOutline: "pointFill",
 	violinOutline: "violinFill",
 }
+/** THE OUTLINE IS PART OF THE MARK (Nancy's review, 2026-12-10: "points
+ *  show white outline but legend has black outline"): the outline the chart
+ *  strokes each fill with. A swatch strokes the fill the same way — the
+ *  level's outline where this legend decodes it, else the chart's own where
+ *  it is one look — so a new mark gets its outline by a row here. */
+const FILL_OUTLINE: Partial<Record<ModelPart, ModelPart>> = Object.fromEntries(
+	Object.entries(OUTLINE_OF).map(([outline, fill]) => [fill, outline])
+)
 
 export type ComposeArgs = {
 	legend: PlannedLegend
@@ -154,14 +168,55 @@ export type ComposeArgs = {
 	settings?: SwatchDraw
 }
 
-/** The elements a legend's swatch draws: those it decodes, and their
- *  carriers. */
-export const swatchParts = (legend: PlannedLegend, model: DrawnModel): ModelPart[] => {
+/** A SWATCH DRAWS WHAT ITS LEGEND DECODES, AS THE CHART DRAWS IT (Nancy's
+ *  review, 2026-12-10: "the points should show by default but you can turn
+ *  them off"). With a part, the swatch draws what the chart draws ON that
+ *  part at the same data point — its riders: a line's points (and an
+ *  interval line's, a stem's), an area's or a polygon's edge line, a
+ *  density's outline, a regression line on its band — never what the part
+ *  sits on (the line under dots, a stem, a connector, a box under its
+ *  points) or another layer. A new part joins by a row here. */
+const RIDES_ON: Partial<Record<ModelPart, readonly ModelPart[]>> = {
+	pointFill: ["line", "intervalLine", "stem"],
+	line: ["body"],
+	densityOutline: ["densityFill"],
+	regressionLine: ["regressionBand"],
+}
+
+/** The parts the legend decodes, and the carriers of a decoded outline. */
+const decodedParts = (legend: PlannedLegend, model: DrawnModel): Set<ModelPart> => {
 	const drawn = new Set(model.elements.map((e) => e.part))
 	const parts = new Set<ModelPart>(legend.entries.flatMap((e) => e.targets.map((t) => t.part)))
 	// A ring needs its point, an outline its fill.
 	for (const [outline, fill] of Object.entries(OUTLINE_OF) as [ModelPart, ModelPart][])
 		if (parts.has(outline) && drawn.has(fill)) parts.add(fill)
+	return parts
+}
+
+/** The riders that join a swatch (`RIDES_ON`): drawn by the chart on a part
+ *  the swatch draws, and drawn in ONE look there — every property the chart
+ *  gives it one value or one this legend decodes. A rider showing another
+ *  legend's variable stays out: the swatch has no honest look for it. */
+export const ridersOf = (legend: PlannedLegend, model: DrawnModel): Set<ModelPart> => {
+	const decoded = new Set(legend.entries.flatMap((e) => e.targets.map((t) => `${t.part}:${t.property}`)))
+	const parts = decodedParts(legend, model)
+	const riders = new Set<ModelPart>()
+	for (let pass = 0; pass < 3; pass++)
+		for (const el of model.elements) {
+			const hosts = RIDES_ON[el.part]
+			if (!hosts || parts.has(el.part) || !hosts.some((h) => parts.has(h))) continue
+			if (!el.properties.every((p) => p.resolved.kind === "constant" || decoded.has(`${el.part}:${p.property}`))) continue
+			parts.add(el.part)
+			riders.add(el.part)
+		}
+	return riders
+}
+
+/** The elements a legend's swatch draws: those it decodes, their carriers,
+ *  and their riders (`ridersOf`), in the chart's order. */
+export const swatchParts = (legend: PlannedLegend, model: DrawnModel): ModelPart[] => {
+	const parts = decodedParts(legend, model)
+	for (const r of ridersOf(legend, model)) parts.add(r)
 	return model.elements.map((e) => e.part).filter((p) => parts.has(p))
 }
 
@@ -252,9 +307,39 @@ export const composeSwatch = (args: ComposeArgs): LegendSwatchSpec => {
 	/** The swatch's own outline (a setting), where it has a width. */
 	const ownOutline = (o: { width: number; color: string } | undefined): SwatchStroke | undefined =>
 		o && o.width > 0 ? { color: o.color, width: o.width, opacity: 1 } : undefined
+	/** How a fill is stroked (`FILL_OUTLINE`): the level's outline where this
+	 *  legend decodes it; a setting stored on the swatch; else the chart's
+	 *  own where it is one look (none where the chart draws none, or where
+	 *  it shows a variable this legend doesn't). A fill drawn in the neutral
+	 *  — ink for something this legend decodes, the chart's color showing
+	 *  another variable — takes the neutral stroke instead: the chart's ring
+	 *  was chosen against its plot, not against a neutral gray, and on a
+	 *  dark theme both would be the background. */
+	const outlineFor = (fill: ModelPart, stored: { width: number; color: string } | undefined): SwatchStroke | undefined => {
+		const o = FILL_OUTLINE[fill]
+		if (o && has(o)) return strokeOf(o)
+		if (stored !== undefined) return ownOutline(stored)
+		if (!o) return undefined
+		const chartWidth = drawnOnChart(o) && rowFor(o, "thickness") !== null ? (looks.width(o, {}) ?? 0) : 0
+		if (rowFor(fill, "color") === null && colorSet(fill) === undefined)
+			return { part: o, color: neutral.stroke, width: chartWidth > 0 ? chartWidth : 1, opacity: 1 }
+		if (!(chartWidth > 0) || rowFor(o, "color") === null) return undefined
+		return { part: o, color: colorOf(o), width: chartWidth, opacity: opacityOf(o) }
+	}
 
 	const all = swatchParts(legend, model)
-	const parts = args.omit ? all.filter((p) => !args.omit?.has(p)) : all
+	// A rider switched off in the Swatch settings, and a flow's part this
+	// level draws nowhere.
+	const parts = all.filter((p) => !args.omit?.has(p) && !set.omit?.includes(p))
+	const decodedHere = new Set(legend.entries.flatMap((e) => e.targets.map((t) => t.part)))
+	/** A fill drawn only to carry a decoded outline, its color showing
+	 *  another variable: hollow (Nancy's review: "the gray fill is not
+	 *  necessary"), as the chart has no one fill to show. */
+	const hollow = (part: ModelPart): boolean =>
+		!decodedHere.has(part) && rowFor(part, "color") === null && colorSet(part) === undefined
+	/** A fill drawn in the neutral: ink for what this legend decodes. */
+	const inkNeutral = (part: ModelPart): boolean =>
+		decodedHere.has(part) && rowFor(part, "color") === null && colorSet(part) === undefined
 	const has = (p: ModelPart) => parts.includes(p)
 	const drawnOnChart = (p: ModelPart) => model.elements.some((e) => e.part === p)
 	let layers: SwatchLayer[] = []
@@ -264,10 +349,9 @@ export const composeSwatch = (args: ComposeArgs): LegendSwatchSpec => {
 	const flow = has("markFill") && all.includes("ribbon")
 	for (const part of PATCH_PARTS) {
 		if (!has(part)) continue
-		const fill = colorOf(part)
-		const outline = (Object.entries(OUTLINE_OF) as [ModelPart, ModelPart][]).find(([o, f]) => f === part && has(o))?.[0]
-		const pattern = patternOf(part, fill)
-		const stroke = outline ? strokeOf(outline) : ownOutline(set.patch?.outline)
+		const fill = hollow(part) ? "none" : colorOf(part)
+		const pattern = fill === "none" ? undefined : patternOf(part, fill)
+		const stroke = outlineFor(part, set.patch?.outline)
 		// A patch Size decodes (a packed circle, a treemap's tile, a flow's
 		// band): drawn as a circle at the level's radius, as Size legends
 		// always have.
@@ -276,11 +360,12 @@ export const composeSwatch = (args: ComposeArgs): LegendSwatchSpec => {
 			layers.push({
 				kind: "glyph",
 				part,
+				...(inkNeutral(part) ? { neutral: true as const } : {}),
 				idx,
 				glyph: glyphOf(idx),
 				r: looks.radius(row) ?? size,
 				fill,
-				fillOpacity: opacityOf(part),
+				fillOpacity: fill === "none" ? 0 : opacityOf(part),
 				...(pattern ? { pattern } : {}),
 				...(stroke ? { stroke } : {}),
 			})
@@ -289,8 +374,9 @@ export const composeSwatch = (args: ComposeArgs): LegendSwatchSpec => {
 		layers.push({
 			kind: "patch",
 			part,
+			...(inkNeutral(part) ? { neutral: true as const } : {}),
 			fill,
-			fillOpacity: opacityOf(part),
+			fillOpacity: fill === "none" ? 0 : opacityOf(part),
 			...(pattern ? { pattern } : {}),
 			...(stroke ? { stroke } : {}),
 			...(flow && (part === "markFill" || part === "ribbon") ? { flow: part === "markFill" ? ("node" as const) : ("ribbon" as const) } : {}),
@@ -309,8 +395,11 @@ export const composeSwatch = (args: ComposeArgs): LegendSwatchSpec => {
 		// where one dash draws every mark, none where another legend shows it.
 		const dashRow = rowFor(part, "dash")
 		const dash = dashRow ? looks.dash(part, dashRow) : null
+		// The dash gaps' fill pairs with the line's own color: where that color
+		// shows another legend's variable, the gaps stay empty (a paint the
+		// swatch has no honest look for is left out).
 		const gap =
-			dash !== null
+			dash !== null && rowFor(part, "color") !== null
 				? looks.dashGap(
 						part,
 						row,
@@ -338,32 +427,22 @@ export const composeSwatch = (args: ComposeArgs): LegendSwatchSpec => {
 		const idx = shapeShown && shapeRow ? looks.glyph(shapeRow) : (set.point?.shape ?? looks.glyph({}))
 		const sizeRow = shown.has("pointFill:size") ? row : null
 		const turn = shown.has("pointFill:angle") ? looks.angle(row) : null
-		const fill = has("pointFill") ? colorOf("pointFill") : "none"
-		const pattern = has("pointFill") ? patternOf("pointFill", fill) : undefined
-		// The ring: decoded here, else the swatch's own outline (a setting),
-		// else — a point riding on the chart's line or layer — the chart's.
-		const lead = layers.length === 0
-		const ring: SwatchStroke | undefined = has("pointOutline")
-			? strokeOf("pointOutline")
-			: set.point?.outline
-				? ownOutline(set.point.outline)
-				: !lead && drawnOnChart("pointOutline")
-					? (() => {
-							const width = looks.width("pointOutline", {}) ?? 0
-							return width > 0
-								? { part: "pointOutline" as const, color: colorOf("pointOutline"), width, opacity: opacityOf("pointOutline") }
-								: undefined
-						})()
-					: undefined
+		const fill = has("pointFill") && !hollow("pointFill") ? colorOf("pointFill") : "none"
+		const pattern = fill !== "none" ? patternOf("pointFill", fill) : undefined
+		// The ring: as the chart rings the point (`outlineFor`).
+		const ring: SwatchStroke | undefined = has("pointFill")
+			? outlineFor("pointFill", set.point?.outline)
+			: strokeOf("pointOutline")
 		layers.push({
 			kind: "glyph",
 			part: has("pointFill") ? "pointFill" : "pointOutline",
+			...(has("pointFill") && inkNeutral("pointFill") ? { neutral: true as const } : {}),
 			idx,
 			glyph: glyphOf(idx),
 			r: (sizeRow ? looks.radius(sizeRow) : null) ?? set.point?.size ?? size,
 			...(turn !== null ? { angle: turn } : {}),
 			fill,
-			fillOpacity: has("pointFill") ? opacityOf("pointFill") : 0,
+			fillOpacity: fill !== "none" ? opacityOf("pointFill") : 0,
 			...(pattern ? { pattern } : {}),
 			...(ring ? { stroke: ring } : {}),
 		})
@@ -391,10 +470,16 @@ export const composeSwatch = (args: ComposeArgs): LegendSwatchSpec => {
 	// The lead re-formed: a stored Swatch shape, or the theme's under the
 	// old start — the same paint, drawn as that form.
 	if (set.leadForm !== undefined) {
-		const find = (...kinds: SwatchLayer["kind"][]) => layers.findIndex((l) => kinds.includes(l.kind))
+		// The lead is what the legend decodes; a rider never leads.
+		const riders = ridersOf(legend, model)
+		const find = (...kinds: SwatchLayer["kind"][]) => layers.findIndex((l) => kinds.includes(l.kind) && !riders.has(l.part))
 		const at = [find("patch", "glyph"), find("line"), find("text", "tick")].find((i) => i >= 0) ?? -1
 		const l = layers[at]
-		if (l) {
+		// A line drawn as a shape: what rode on it has nothing to ride.
+		if (l?.kind === "line" && typeof set.leadForm === "number")
+			layers = layers.filter((x) => !(riders.has(x.part) && x.kind === "glyph"))
+		const lAt = l ? layers.indexOf(l) : -1
+		if (l && lAt >= 0) {
 			const formed = reform(l, set.leadForm, size, glyphOf, set)
 			// An area's layer or a polygon drawn as a shape: the line along its
 			// top becomes the shape's border, at the line's color and thickness.
@@ -413,9 +498,9 @@ export const composeSwatch = (args: ComposeArgs): LegendSwatchSpec => {
 				)
 				const pointOwn = point !== undefined && !ridingPointRepeats(legend, l.part)
 				const r = point && pointOwn ? Math.max(formed.r, point.r + top.width + 2) : formed.r
-				layers[at] = { ...formed, r, stroke: { part: top.part, color: top.stroke, width: top.width, opacity: top.opacity } }
+				layers[lAt] = { ...formed, r, stroke: { part: top.part, color: top.stroke, width: top.width, opacity: top.opacity } }
 				layers = layers.filter((x) => !(x.kind === "line" && x.place === "top") && !(x === point && !pointOwn))
-			} else layers[at] = formed
+			} else layers[lAt] = formed
 		}
 	}
 	return { layers, size, ...(set.line?.length !== undefined ? { lineLength: set.line.length } : {}) }

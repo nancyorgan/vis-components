@@ -67,7 +67,9 @@ const inspect = (chartSelector: string) => {
 				const targets = section.getAttribute("data-legend-targets") ?? ""
 				if (targets.includes(`${ring}.`)) continue
 				const title = section.querySelector("[data-legend-title]")?.textContent?.trim() ?? "?"
-				const glyphs = [...section.querySelectorAll(`[data-vc-swatch-part="${fill}"]`)]
+				// A neutral fill takes the neutral stroke by design (ink for what
+				// the legend decodes; the chart's ring is chosen against its plot).
+				const glyphs = [...section.querySelectorAll(`[data-vc-swatch-part="${fill}"]:not([data-vc-swatch-neutral])`)]
 				const got = new Set(
 					glyphs.map((g) => {
 						const leaf = g.matches("path,rect,circle,polygon") ? g : g.querySelector("path,rect,circle,polygon")
@@ -122,6 +124,15 @@ for (const chart of CHARTS) {
 		await openEditor(page, prepared)
 		const { findings, clip } = (await page.evaluate(inspect, CHART_SVG)) as { findings: Finding[]; clip: { x: number; y: number; width: number; height: number } }
 		await page.screenshot({ path: path.join(OUT, `${chart.id}.png`), clip })
+		// LEGEND_SWEEP_HTML=1: the legend's and the chart's markup too, to read.
+		if (process.env.LEGEND_SWEEP_HTML)
+			writeFileSync(
+				path.join(OUT, `${chart.id}.html`),
+				await page.evaluate(
+					(sel) => `${document.querySelector("[data-legend-root]")?.outerHTML ?? ""}\n${document.querySelector(sel)?.outerHTML ?? ""}`,
+					CHART_SVG
+				)
+			)
 		writeFileSync(path.join(OUT, `${chart.id}.json`), `${toJson({ id: chart.id, label: chart.label, findings })}\n`)
 	})
 }

@@ -84,10 +84,11 @@ const mount = () =>
 		</TestProvider>
 	)
 
-/** The four cells: the only rects with the 3px outline. */
+/** The four cells: the chart's rects with the 3px outline (the legend's
+ *  swatches take the same outline: it is part of the mark). */
 const cells = (container: HTMLElement): SVGRectElement[] =>
 	[...container.querySelectorAll("rect")].filter(
-		(r) => r.getAttribute("stroke-width") === "3"
+		(r) => r.getAttribute("stroke-width") === "3" && !r.closest("[data-legend-root]")
 	)
 const attr = (container: HTMLElement, name: string): (string | null)[] =>
 	cells(container).map((r) => r.getAttribute(name))

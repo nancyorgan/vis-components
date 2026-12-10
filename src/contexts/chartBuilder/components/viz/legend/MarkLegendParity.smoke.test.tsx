@@ -19,6 +19,7 @@ import {
 	DEFAULT_LEGEND_NEUTRAL_STROKE,
 	type LegendConfig,
 } from "../../../lib/labelsConfig"
+import { DEFAULT_SHAPE_CONFIG } from "../../../lib/channelConfig"
 import { CATEGORICAL_HUE_PALETTE } from "../../../lib/scales"
 import { SYSTEM_DARK_THEME, SYSTEM_LIGHT_THEME } from "../../../lib/systemThemes"
 import { emptyDataLabelsEncodings, emptyEncodings, type DataLabelsEncodings, type Encodings } from "../../../lib/types"
@@ -197,12 +198,14 @@ describe("the ordinary swatch settings apply", () => {
 		const opts = { encodings: LINE, configs: thickness("region", { North: 2, South: 30 }) }
 		const panel = mount("legendPanel", opts)
 		fireEvent.click(within(panel).getByText("Swatch"))
-		const line = within(panel).getByLabelText("Line segment (as the mark)")
+		// The Line group (the points riding on the line have a group of their own).
+		const lineGroup = () => panel.querySelector<HTMLElement>('[data-swatch-group="line"]') ?? panel
+		const line = within(lineGroup()).getByLabelText("Line segment (as the mark)")
 		expect(line.getAttribute("aria-pressed")).toBe("true")
-		fireEvent.click(within(panel).getByLabelText("Square"))
+		fireEvent.click(within(lineGroup()).getByLabelText("Square"))
 		expect(snap?.get(currentLegendConfigAtom).swatchGroups?.["thickness:line"]?.line?.shape).toBe(1)
 		// Back to the mark's own form: stored as unset.
-		fireEvent.click(within(panel).getByLabelText("Line segment (as the mark)"))
+		fireEvent.click(within(lineGroup()).getByLabelText("Line segment (as the mark)"))
 		expect(snap?.get(currentLegendConfigAtom).swatchGroups?.["thickness:line"]).toBeUndefined()
 		cleanup()
 		const legend = mount("legend", { ...opts, legend: { swatchShapes: { "thickness:line": 1 }, swatchSizes: { "thickness:line": 9 } } })
@@ -235,15 +238,52 @@ describe("the ordinary swatch settings apply", () => {
 		expect(lineStrokes(own)).toEqual(new Set(["#ff0000"]))
 	})
 
-	it("the Shape legend's glyph outlines take the same theme stroke", () => {
+	it("the Shape legend's glyphs are ringed as the chart rings its points (the outline is part of the mark)", () => {
 		const opts = { encodings: { x: { field: "day" }, y: { field: "value" }, shape: { field: "tier" } } }
 		const outlines = (c: HTMLElement) =>
 			new Set([...c.querySelectorAll("[data-legend-label]")].map((l) => l.parentElement?.querySelector("svg [stroke]")?.getAttribute("stroke")))
-		expect(outlines(mount("legend", opts))).toEqual(new Set([DEFAULT_LEGEND_NEUTRAL_STROKE]))
+		// The chart's ring: this fixture's channel configs carry the marks'
+		// default ring under either theme.
+		expect(outlines(mount("legend", opts))).toEqual(new Set([DEFAULT_SHAPE_CONFIG.outlineColor]))
 		cleanup()
-		expect(outlines(mount("legend", { ...opts, themeId: SYSTEM_DARK_THEME.id }))).toEqual(
-			new Set([SYSTEM_DARK_THEME.legendNeutralStroke])
-		)
+		expect(outlines(mount("legend", { ...opts, themeId: SYSTEM_DARK_THEME.id }))).toEqual(new Set([DEFAULT_SHAPE_CONFIG.outlineColor]))
+		cleanup()
+		// Glyphs in the neutral (their color shows another variable) take the
+		// neutral stroke: the chart's ring is chosen against its plot.
+		const neutral = { encodings: { ...opts.encodings, hue: { field: "day" } } }
+		const shapeRings = (c: HTMLElement) =>
+			new Set(
+				[...(legendSection(c, "shape")?.querySelectorAll("[data-legend-label]") ?? [])].map((l) =>
+					l.parentElement?.querySelector("svg [stroke]")?.getAttribute("stroke")
+				)
+			)
+		expect(shapeRings(mount("legend", neutral))).toEqual(new Set([DEFAULT_LEGEND_NEUTRAL_STROKE]))
+	})
+
+	it("a line's points ride along in its swatch by default; Show the points turns them off", () => {
+		// Nancy, 2026-12-10: "the points should show by default but you can
+		// turn them off." What the chart draws on the line joins its swatch,
+		// in the chart's own look.
+		const opts = { encodings: { ...LINE, pattern: { field: "tier" } } }
+		const points = (c: HTMLElement) => swatchNodes(c, "pointFill").length
+		expect(points(mount("legend", opts))).toBeGreaterThan(0)
+		cleanup()
+		const panel = mount("legendPanel", opts)
+		fireEvent.click(within(panel).getByText("Swatch"))
+		fireEvent.click(within(panel).getByLabelText("Show the points"))
+		expect(snap?.get(currentLegendConfigAtom).swatchGroups?.pattern?.point?.shown).toBe(false)
+		cleanup()
+		expect(points(mount("legend", { ...opts, legend: { swatchGroups: { pattern: { point: { shown: false } } } } }))).toBe(0)
+	})
+
+	it("a fill drawn only to carry a decoded outline is hollow where its color shows another variable", () => {
+		// Nancy's review: "the gray fill is not necessary."
+		const c = mount("legend", {
+			encodings: { x: { field: "region" }, length: { field: "value" }, hue: { field: "region" }, outlineHue: { field: "tier" } },
+		})
+		const fills = swatchNodes(legendSection(c, "outlineHue") ?? c, "markFill").map((n) => n.getAttribute("fill"))
+		expect(fills.length).toBeGreaterThan(0)
+		expect(new Set(fills)).toEqual(new Set(["none"]))
 	})
 
 	it("the data labels' color starts as Aa, and offers it among the shapes", () => {

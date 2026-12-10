@@ -205,16 +205,18 @@ describe("a swatch starts as the chart's mark draws its level", () => {
 		["a heatmap's Color", HEATMAP, {}, undefined],
 		["a pie's Color", PIE, {}, undefined],
 		["a combo's Color", COMBO, BARS_COMBO, undefined],
-		["a line chart's Line thickness", LINE_ALONE, THICKNESS, undefined],
-		["a line chart's Line color (its own legend)", LINE_ALONE, LINE_BY_OTHER, undefined],
+		// A Line legend: the line leads, its points riding on it.
+		["a line chart's Line thickness", LINE_ALONE, THICKNESS, undefined, "line"],
+		["a line chart's Line color (its own legend)", LINE_ALONE, LINE_BY_OTHER, undefined, "line"],
 		["a bar chart's Color on a circle theme", BAR, {}, { ...themeOf(SYSTEM_LIGHT_THEME), legendSwatchShape: 0 }],
-	] as const)("the default chip names what is drawn: %s", (_name, encodings, configs, theme) => {
+	] as const)("the default chip names what is drawn: %s", (_name, encodings, configs, theme, lead?: string) => {
 		const c = mount(encodings, { configs, ...(theme ? { theme } : {}) })
 		const drawn = c.form()
 		const chip = c.pressedChip()
 		// The line through the glyph is the glyph's chip (a line chart's
-		// line runs through whatever glyph is picked).
-		expect(chipForm(chip), `${chip} vs ${drawn}`).toBe(drawn === "line+glyph" ? "glyph" : drawn)
+		// line runs through whatever glyph is picked) — but where the line
+		// leads and the points ride on it, the line's.
+		expect(chipForm(chip), `${chip} vs ${drawn}`).toBe(lead ?? (drawn === "line+glyph" ? "glyph" : drawn))
 	})
 
 	it("an area chart's or a filled radar's patch starts as its rectangle, its line along its top", () => {
@@ -265,9 +267,11 @@ describe("a swatch starts as the chart's mark draws its level", () => {
 		expect(c.legendSvg()?.querySelectorAll("path, circle").length).toBeGreaterThanOrEqual(2)
 	})
 
-	it("a line chart's Line color legend: the line alone while its points are one color", () => {
+	it("a line chart's Line color legend: the line with its points riding on it, in their own color", () => {
+		// Nancy, 2026-12-10: "the points should show by default but you can
+		// turn them off" — what the chart draws on the line rides along.
 		const c = mount(LINE_ALONE, { configs: LINE_BY_OTHER })
-		expect(c.form()).toBe("line")
+		expect(c.form()).toBe("line+glyph")
 		expect(c.pressedChip()).toBe("Line segment (as the mark)")
 		cleanup()
 		// Points varying by its variable (Color there): the line with its point.
@@ -293,9 +297,9 @@ describe("a swatch starts as the chart's mark draws its level", () => {
 		expect(mount(lollipop, { configs: colored }).form()).toBe("line+glyph")
 	})
 
-	it("a line thickness legend starts as the line: what its levels change", () => {
+	it("a line thickness legend starts as the line, its points riding on it", () => {
 		const c = mount(LINE_ALONE, { configs: THICKNESS })
-		expect(c.form()).toBe("line")
+		expect(c.form()).toBe("line+glyph")
 		expect(c.pressedChip()).toBe("Line segment (as the mark)")
 	})
 

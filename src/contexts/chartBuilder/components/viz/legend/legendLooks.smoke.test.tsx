@@ -13,6 +13,7 @@ import {
 } from "../../../lib/channelConfig"
 import { DEFAULT_LABELS_CONFIG, DEFAULT_LEGEND_CONFIG, type LegendConfig } from "../../../lib/labelsConfig"
 import { CATEGORICAL_HUE_PALETTE, symbolExtent } from "../../../lib/scales"
+import { SYSTEM_LIGHT_THEME } from "../../../lib/systemThemes"
 import { emptyEncodings, type Encodings } from "../../../lib/types"
 import {
 	currentChannelConfigsAtom,
@@ -132,7 +133,7 @@ describe("a number on Color", () => {
 		expect(labels(c).length).toBeGreaterThanOrEqual(2)
 	})
 
-	it("its swatches take the stored swatch outline; none by default", () => {
+	it("its swatches take the stored swatch outline; by default the chart's ring", () => {
 		const outlined = mount(
 			{ hue: { field: "score" } },
 			{ legend: { gradientLegendStyle: "swatches", swatchOutlineWidths: { hue: 2 }, swatchOutlineColors: { hue: "#ff0000" } } }
@@ -143,7 +144,7 @@ describe("a number on Color", () => {
 		expect(new Set(paths.map((p) => p?.getAttribute("stroke-width")))).toEqual(new Set(["2"]))
 		cleanup()
 		const plain = mount({ hue: { field: "score" } }, { legend: { gradientLegendStyle: "swatches" } })
-		expect(glyphPaths(plain).every((p) => (p?.getAttribute("stroke") ?? "none") === "none")).toBe(true)
+		expect(new Set(glyphPaths(plain).map((p) => p?.getAttribute("stroke")))).toEqual(new Set([SYSTEM_LIGHT_THEME.outlineColor]))
 	})
 })
 

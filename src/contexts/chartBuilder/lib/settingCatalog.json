@@ -30695,6 +30695,13 @@
 				"text"
 			]
 		},
+		"legendConfig.swatchGroups.*.label.shown": {
+			"doc": "An element the swatch draws because the chart draws it ON what the legend decodes (a line's points, an area's edge): shown or not. Absent = shown (under the old start, not shown).",
+			"kinds": [
+				"boolean",
+				"null"
+			]
+		},
 		"legendConfig.swatchGroups.*.label.size": {
 			"kinds": [
 				"null",
@@ -30743,6 +30750,13 @@
 				"line",
 				"rect",
 				"text"
+			]
+		},
+		"legendConfig.swatchGroups.*.line.shown": {
+			"doc": "An element the swatch draws because the chart draws it ON what the legend decodes (a line's points, an area's edge): shown or not. Absent = shown (under the old start, not shown).",
+			"kinds": [
+				"boolean",
+				"null"
 			]
 		},
 		"legendConfig.swatchGroups.*.line.size": {
@@ -30795,6 +30809,13 @@
 				"text"
 			]
 		},
+		"legendConfig.swatchGroups.*.patch.shown": {
+			"doc": "An element the swatch draws because the chart draws it ON what the legend decodes (a line's points, an area's edge): shown or not. Absent = shown (under the old start, not shown).",
+			"kinds": [
+				"boolean",
+				"null"
+			]
+		},
 		"legendConfig.swatchGroups.*.patch.size": {
 			"kinds": [
 				"null",
@@ -30843,6 +30864,13 @@
 				"line",
 				"rect",
 				"text"
+			]
+		},
+		"legendConfig.swatchGroups.*.point.shown": {
+			"doc": "An element the swatch draws because the chart draws it ON what the legend decodes (a line's points, an area's edge): shown or not. Absent = shown (under the old start, not shown).",
+			"kinds": [
+				"boolean",
+				"null"
 			]
 		},
 		"legendConfig.swatchGroups.*.point.size": {

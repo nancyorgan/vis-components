@@ -1,3 +1,4 @@
+import { Checkbox } from "../../../../../components/ui/Checkbox"
 import { ColorInput } from "../../../../../components/ui/ColorInput"
 import { LABEL_COL } from "../../../../../components/ui/LabeledField"
 import { NumberInput } from "../../../../../components/ui/NumberInput"
@@ -20,7 +21,15 @@ const GROUP_TITLE: Record<SwatchGroupKey, string> = {
 
 /** An element has a row to show. */
 const hasRows = (e: SwatchElementResolved): boolean =>
-	!!(e.shape || e.size || e.color || e.outlineWidth || e.outlineColor || e.length)
+	!!(e.shown || e.shape || e.size || e.color || e.outlineWidth || e.outlineColor || e.length)
+
+/** A rider's switch: what the chart draws on what the legend decodes. */
+const SHOWN_LABEL: Record<SwatchGroupKey, string> = {
+	patch: "Show the fill",
+	line: "Show the line",
+	point: "Show the points",
+	label: "Show the labels",
+}
 
 /** One element's rows: Swatch shape, size, color, outline thickness and
  *  color, a line's length — exactly those its resolver offers
@@ -42,9 +51,17 @@ const ElementRows = ({
 		opts: { auto?: SwatchElementSettings[P] | null; legacy?: boolean } = {}
 	) => update(swatchGroupPatch(merged, entry.key, el.group, prop, value, opts))
 	const autoColor = entry.autoColor(el.group)
-	const { shape, size, color, outlineWidth, outlineColor, length } = el
+	const { shape, size, color, outlineWidth, outlineColor, length, shown } = el
 	return (
 		<>
+			{shown && (
+				<Checkbox
+					label={SHOWN_LABEL[el.group]}
+					checked={shown.value}
+					changed={shown.stored}
+					onChange={(next) => set("shown", next, { auto: shown.auto })}
+				/>
+			)}
 			{shape && (
 				<div className="flex items-start gap-2">
 					<span className={`${LABEL_COL} shrink-0 pt-1 text-sm`}>Swatch shape</span>

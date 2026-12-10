@@ -110,6 +110,9 @@ export const legendVsChartSuite = (mt: MatrixTheme = LIGHT) => {
 		 *  rebuilt swatch names them: `data-vc-swatch-part`). */
 		part?: ModelPart
 		strokePart?: ModelPart
+		/** Drawn in the neutral: ink for what the legend decodes, its ring the
+		 *  neutral stroke by design. */
+		neutral?: boolean
 	}
 
 	/** The colors a pattern tile paints (its background and its ink). */
@@ -169,6 +172,7 @@ export const legendVsChartSuite = (mt: MatrixTheme = LIGHT) => {
 				inks: patternInks(el, rawFill),
 				...(part ? { part } : {}),
 				...(strokePart ? { strokePart } : {}),
+				...(el.closest("[data-vc-swatch-neutral]") ? { neutral: true } : {}),
 			})
 		}
 		const sig = svg.outerHTML.replace(/id="[^"]*"/g, "").replace(/url\(#[^)]*\)/g, "url(#p)")
@@ -350,6 +354,31 @@ export const legendVsChartSuite = (mt: MatrixTheme = LIGHT) => {
 						check: "flat-ramp",
 						subject: part,
 						message: `the ${s.title} ramp is one color (${s.ramp[0]}); the chart paints ${part} in ${painted.length}`,
+					})
+			}
+		}
+
+		// The outline is part of the mark (Nancy's review, 2026-12-10): a fill
+		// the chart rings in one color is ringed so in the legend, unless this
+		// legend decodes the ring or the fill is the neutral.
+		for (const [fill, ring] of [
+			["pointFill", "pointOutline"],
+			["markFill", "markOutline"],
+		] as const) {
+			const rings = [...(chart.parts.get(ring) ?? [])]
+			const want = rings[0]
+			if (rings.length !== 1 || want === undefined) continue
+			for (const s of sections) {
+				if (s.targets.some((t) => t.startsWith(`${ring}.`))) continue
+				const got = new Set(
+					s.swatches.flatMap((w) => w.els.filter((e) => e.part === fill && !e.neutral && e.fill !== null).map((e) => e.stroke ?? "none"))
+				)
+				const wrong = [...got].filter((c) => c !== want)
+				if (wrong.length > 0)
+					out.push({
+						check: "outline",
+						subject: fill,
+						message: `the chart rings ${fill} ${want}; the ${s.title} swatches ${wrong.join(", ")}`,
 					})
 			}
 		}
