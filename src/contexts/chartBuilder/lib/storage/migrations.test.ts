@@ -1382,16 +1382,23 @@ describe("one legend key per Vary by (visuals v20 → v21, legend v5 → v6, lab
 		expect(out.hiddenTitles).toEqual({ "legend:color:rug": true })
 	})
 
-	it("on an area chart, a hidden Point outline also hid its Outline color ring", () => {
+	it("leaves an area chart's Outline color legend as the deployed build drew it", () => {
+		// The v16 step hid `partPointOutline` on every chart that hid any
+		// legend; on the deployed builds it never covered the Outline color.
 		const area = {
-			encodings: { length: { field: "v" }, connection: { field: "s" }, x: { field: "t" } },
-			legendConfig: { hidden: { partPointOutline: true } },
+			encodings: { length: { field: "v" }, connection: { field: "s" }, x: { field: "t" }, outlineHue: { field: "g" } },
+			legendConfig: { hidden: { hue: true, partPointOutline: true } },
 		}
 		const out = entryLegendKeysInVisual(area) as { legendConfig: { hidden: Record<string, boolean> } }
-		expect(out.legendConfig.hidden).toMatchObject({ outlineHue: true, "opacity:areaPointOutline": true })
-		const scatter = { encodings: { x: { field: "t" }, y: { field: "v" } }, legendConfig: { hidden: { partPointOutline: true } } }
-		const s2 = entryLegendKeysInVisual(scatter) as { legendConfig: { hidden: Record<string, boolean> } }
-		expect(s2.legendConfig.hidden).not.toHaveProperty("outlineHue")
+		expect(out.legendConfig.hidden).toMatchObject({ hue: true, "opacity:areaPointOutline": true })
+		expect(out.legendConfig.hidden).not.toHaveProperty("outlineHue")
+	})
+
+	it("reads only a map's own keys: a key named like an object member is data", () => {
+		const cfg = { hidden: { constructor: true, toString: false, partLine: true } }
+		const out = entryLegendKeys(cfg) as { hidden: Record<string, boolean> }
+		expect(out.hidden).toMatchObject({ constructor: true, toString: false, "color:line": true })
+		expect(entryLegendKeys({ order: ["constructor", "hue"] })).toEqual({ order: ["constructor", "hue"] })
 	})
 
 	it("runs on every intake, so an old export loads rekeyed", () => {

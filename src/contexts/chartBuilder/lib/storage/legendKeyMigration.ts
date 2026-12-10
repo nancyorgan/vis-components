@@ -45,24 +45,22 @@ const V21_LEGEND_KEYS: Record<string, readonly string[]> = (() => {
 	}
 })()
 
+/** An old legend key (own keys only: a saved map's keys are data). */
+const isV20Key = (key: string): boolean => Object.hasOwn(V21_LEGEND_KEYS, key)
+
 /** A map keyed by legend key, rekeyed: each old key's value copied to
  *  each of its entries where the entry has none of its own, the old key
- *  dropped (plus `extra` entries for a key, the area chart's ring). The
- *  same reference when it holds no old key. */
-const rekeyLegendMap = (
-	map: unknown,
-	prefix = "",
-	extra: Record<string, readonly string[]> = {}
-): unknown => {
+ *  dropped. The same reference when it holds no old key. */
+const rekeyLegendMap = (map: unknown, prefix = ""): unknown => {
 	const m = recordOrNull(map)
 	if (!m) return map
-	const old = Object.keys(m).filter((k) => k.startsWith(prefix) && k.slice(prefix.length) in V21_LEGEND_KEYS)
+	const old = Object.keys(m).filter((k) => k.startsWith(prefix) && isV20Key(k.slice(prefix.length)))
 	if (old.length === 0) return map
 	const next: Record<string, unknown> = { ...m }
 	for (const k of old) {
 		const bare = k.slice(prefix.length)
-		for (const entry of [...(V21_LEGEND_KEYS[bare] ?? []), ...(extra[bare] ?? [])])
-			if (!(`${prefix}${entry}` in next)) next[`${prefix}${entry}`] = m[k]
+		for (const entry of V21_LEGEND_KEYS[bare] ?? [])
+			if (!Object.hasOwn(next, `${prefix}${entry}`)) next[`${prefix}${entry}`] = m[k]
 		delete next[k]
 	}
 	return next
@@ -70,24 +68,28 @@ const rekeyLegendMap = (
 
 /** The legend order with each old key replaced by its entries, in place. */
 const rekeyLegendOrder = (order: unknown): unknown => {
-	if (!Array.isArray(order) || !order.some((k) => typeof k === "string" && k in V21_LEGEND_KEYS)) return order
+	if (!Array.isArray(order) || !order.some((k) => typeof k === "string" && isV20Key(k))) return order
 	const out: unknown[] = []
 	for (const k of order) {
-		const entries = typeof k === "string" ? V21_LEGEND_KEYS[k] : undefined
+		const entries = typeof k === "string" && isV20Key(k) ? V21_LEGEND_KEYS[k] : undefined
 		for (const e of entries ?? [k]) if (!out.includes(e)) out.push(e)
 	}
 	return out
 }
 
 /** The legend config's keys (v20 → v21): what is hidden, the legend order,
- *  each legend's own box and swatch settings. `ring` = the visual is an
- *  area chart, whose old Point outline key also stood for its Outline
- *  color ring (`outlineHue` now). Idempotent: a config with no old key
- *  comes back as is (same reference). */
-export const entryLegendKeys = (raw: unknown, ring = false): unknown => {
+ *  each legend's own box and swatch settings. Idempotent: a config with no
+ *  old key comes back as is (same reference).
+ *
+ *  An area chart's Outline color keeps its own key (`outlineHue`): on the
+ *  deployed builds it drew a legend of its own, and `partPointOutline`
+ *  covered only the points' outline shading (which the v16 step hid on
+ *  every chart that hid a legend). Only branch builds of 2026-12-08/09
+ *  folded the ring into the point outline; copying the old key onto
+ *  `outlineHue` would hide a legend those saved charts show. */
+export const entryLegendKeys = (raw: unknown): unknown => {
 	const cfg = recordOrNull(raw)
 	if (!cfg) return raw
-	const extra: Record<string, readonly string[]> = ring ? { partPointOutline: ["outlineHue"] } : {}
 	const next: Record<string, unknown> = { ...cfg }
 	let changed = false
 	for (const key of [
@@ -99,7 +101,7 @@ export const entryLegendKeys = (raw: unknown, ring = false): unknown => {
 		"swatchOutlineColors",
 		"swatchOutlineWidths",
 	]) {
-		const v = rekeyLegendMap(cfg[key], "", key === "hidden" ? extra : {})
+		const v = rekeyLegendMap(cfg[key])
 		if (v !== cfg[key]) {
 			next[key] = v
 			changed = true
@@ -116,10 +118,9 @@ export const entryLegendKeys = (raw: unknown, ring = false): unknown => {
 /** The labels config's legend keys (v1 → v2): the titles, and every map
  *  keyed by a `legend:<key>` font key. Idempotent; same reference when
  *  nothing moves. */
-export const entryLegendTitleKeys = (raw: unknown, ring = false): unknown => {
+export const entryLegendTitleKeys = (raw: unknown): unknown => {
 	const cfg = recordOrNull(raw)
 	if (!cfg) return raw
-	const extra: Record<string, readonly string[]> = ring ? { partPointOutline: ["outlineHue"] } : {}
 	const next: Record<string, unknown> = { ...cfg }
 	let changed = false
 	const maps: [string, string][] = [
@@ -134,24 +135,13 @@ export const entryLegendTitleKeys = (raw: unknown, ring = false): unknown => {
 		["titleOffsets", "legend:"],
 	]
 	for (const [key, prefix] of maps) {
-		const v = rekeyLegendMap(cfg[key], prefix, extra)
+		const v = rekeyLegendMap(cfg[key], prefix)
 		if (v !== cfg[key]) {
 			next[key] = v
 			changed = true
 		}
 	}
 	return changed ? next : raw
-}
-
-/** An area chart (Length and Connection mapped, not both X and Y — the
- *  bar + line combo): its Point outline key also stood for the ring. */
-const looksLikeAreaChart = (vis: Record<string, unknown>): boolean => {
-	const encodings = recordOrNull(vis.encodings)
-	const mapped = (channel: string): boolean => {
-		const field = recordOrNull(encodings?.[channel])?.field
-		return typeof field === "string" && field !== ""
-	}
-	return mapped("length") && mapped("connection") && !(mapped("x") && mapped("y"))
 }
 
 /** The v20 → v21 step over a whole visual: its legend config's and its
@@ -161,9 +151,8 @@ const looksLikeAreaChart = (vis: Record<string, unknown>): boolean => {
 export const entryLegendKeysInVisual = <T>(visual: T): T => {
 	const vis = recordOrNull(visual)
 	if (!vis) return visual
-	const ring = looksLikeAreaChart(vis)
-	const legendConfig = entryLegendKeys(vis.legendConfig, ring)
-	const labelsConfig = entryLegendTitleKeys(vis.labelsConfig, ring)
+	const legendConfig = entryLegendKeys(vis.legendConfig)
+	const labelsConfig = entryLegendTitleKeys(vis.labelsConfig)
 	if (legendConfig === vis.legendConfig && labelsConfig === vis.labelsConfig) return visual
 	return { ...vis, legendConfig, labelsConfig } as T
 }
