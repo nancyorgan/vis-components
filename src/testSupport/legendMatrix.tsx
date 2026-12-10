@@ -6,7 +6,7 @@ import { composeVisual, editVisual } from "../contexts/chartBuilder/lib/chartSpe
 import { getChartModeDef } from "../contexts/chartBuilder/lib/chartMode"
 import { slotVaryByFilter } from "../contexts/chartBuilder/lib/legend/canShow"
 import { PART_TAG, partPaint, type ModelPart } from "../contexts/chartBuilder/lib/legend/partTags"
-import { LIGHT_THEME_BASE } from "../contexts/chartBuilder/lib/systemThemes"
+import { LIGHT_THEME_BASE, SYSTEM_DARK_THEME, themeOf } from "../contexts/chartBuilder/lib/systemThemes"
 import type { Theme, Visual } from "../contexts/chartBuilder/lib/types"
 import { currentThemeIdAtom, loadedDatasetsAtom, themeAtom } from "../contexts/chartBuilder/store/atoms"
 import { hydrateDraftFromVisual } from "../contexts/chartBuilder/store/saveVisual"
@@ -108,6 +108,9 @@ export const FILL_THEME: Theme = {
 }
 export const LIGHT: MatrixTheme = { id: "light", theme: LIGHT_THEME_BASE, themeColors: false }
 export const FILL_PALETTE: MatrixTheme = { id: "fill-palette", theme: FILL_THEME, themeColors: true }
+/** The system dark theme, Color on its own palette: its neutrals, ink and
+ *  backgrounds differ from the light theme's everywhere. */
+export const DARK: MatrixTheme = { id: "dark", theme: themeOf(SYSTEM_DARK_THEME), themeColors: true }
 
 export const LEVELS: Record<string, string[]> = {
 	grp: ["A", "B", "C"],
