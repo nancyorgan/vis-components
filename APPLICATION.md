@@ -7954,20 +7954,22 @@ With "Combine legends with same variables" off, each encoding is a row
 of its own again.
 
 **One plan for the legend and the panels.** Which legends draw, and what
-each holds, is planned once for the chart (`store/legendPlan`): the
-Legend draws from it, and the Legend and Labels panels read it through
-`useLegendView` (`lib/legendView`) — the "Legends shown" rows and their
-names ("Line color", "Point outline thickness"), the legend title rows
-(one per legend drawn), the boxes while legends are formatted
-separately, and whether "Combine legends with same variables" has
-anything to combine (some variable has two legends drawn uncombined).
+each holds, is planned once for the chart (`store/legendPlan`:
+`legendPlanV2Atom`, as drawn; `legendPlanOpenAtom`, every box shown and
+no order of the user's, which "Legends shown" lists its rows from;
+`legendPlanSeparateAtom`, uncombined). The Legend draws from it, and the
+Legend and Labels panels read it through `useLegendView`
+(`lib/legendView`) — the "Legends shown" rows and their names ("Line
+color", "Point outline thickness", "Line color (follows Color)"), the
+legend title rows (one per legend drawn), the boxes while legends are
+formatted separately, and whether "Combine legends with same variables"
+has anything to combine (some variable has two legends drawn uncombined).
 No panel works out its own list of legends, so none can offer a control
 for a legend that isn't drawn. The legend-against-chart test
 (`legendVsChart.smoke.test.tsx`) holds each drawn legend to a box and
-each ticked box to a change in the legend. Nothing new is stored: each part
-is still its own key in `legendConfig.hidden`. (Chosen from three
-sketches on 2026-12-08, over toggles in the row and over a separate
-"Legend order" subsection.)
+each ticked box to a change in the legend. Each box is its own key in
+`legendConfig.hidden`. (Chosen from three sketches on 2026-12-08, over
+toggles in the row and over a separate "Legend order" subsection.)
 
 **One key per "Vary by".** A legend entry — its "Legends shown" box, its
 title, its title's font, its place in the legend order, its own box and
@@ -8087,7 +8089,7 @@ the same ones (an `insideX` / `insideY` sent for a legend on a side floats
 it from that side).
 
 **A floating legend stays in view** (`computeInsideExtras` in
-ChartCanvas, and the position clamp in `legendSections`). X / Y place
+ChartCanvas, and the position clamp in `lib/legendLayout`). X / Y place
 the legend's top-left corner as a fraction of the plot, and values
 outside 0–1 put it beside the plot. When the box would pass the canvas
 edge:
@@ -8276,381 +8278,112 @@ shares its variable with a Group channel (Color → Stack and Pattern →
 Group, both on `category`), so each bar holds one slice and the bars sit
 side by side (`stackHiddenByGrouping`, `lib/stackMode.ts`).
 
-**The intervals' legend.** Encodings get legends, the intervals' parts
-included (`lib/intervalLegend.ts`). Whenever the Interval fill or the
-Interval line varies by a variable — a real one, or "Intervals" (§3.3) —
-through a menu whose encoding draws a legend for the points (Color,
-Opacity, Saturation, Brightness, and Pattern: the fill's pattern, the
-line's dash) or through Size (the line's thickness), the legend has a
-section for it, titled by the variable
-("Intervals" for the derived one, its entries named "from – to"), each
-swatch drawn as the interval mark looks through the same paint the
-layer draws with: a body (the Interval fill, its opacity and pattern,
-outlined in the Interval line where the level draws one) or a line (the
-Interval line, its opacity and dash) — a box's whiskers a line under
-its body. Only an explicit pick counts: untouched, both parts follow the
-Color variable, which the Color legend already decodes, so an untouched
-chart gains no section; a pattern or dash counts once some level draws
-one. Both parts on one variable are one section. A part on a variable
-another section already shows:
-- FOLDS into it while it shows the same thing (an Interval line whose
-  per-level colors are Color's draws no duplicate) — the rule the rug's
-  and the density curve's color-slot legends follow;
-- otherwise, when only the Interval line differs (Color on `division`,
-  one error-bar color edited), the line is drawn THROUGH that
-  section's swatches — each category's glyph with its interval line
-  across it, in the line's own color, opacity and dash, as a line chart's
-  swatch draws its line — so one section decodes both, the way an
-  Outline color on Color's variable composes into Color's swatches
-  (`CombinedSection.intervalLine`);
-- a fill that differs keeps a section of its own, placed right after
-  that one (a body can't be drawn through a point's swatch).
-A title of its own on the part, distinct from that section's, keeps it
-apart too. "Combine legends with same variables" off: none of this folds
-or composes — each part draws its own section, and the Interval fill and
-the Interval line on one variable are a section each (combined, they
-are one, unless each is given its own distinct title). A part on a
-variable no other section shows (Color moved from `division` to
-`priority`, the error bars still on `division`) always draws its section,
-so the chart says what the error bars' colors mean. Each part is offered
-separately like any legend (see "Mark legends in the sidebar", below):
-a "Legends shown" toggle for each of its "Vary by"s (**Interval fill
-color**, **Interval fill pattern**, **Interval line color**, **Interval
-line dash**, **Interval line thickness**, …), folded or not; a title row
-of its own (a section showing several writes them all), or — folded
-into, or drawn through, another section — a place in that section's row
-("Color · Interval line color legend"); and a swatch
-subsection. It hovers like any categorical section: an entry of
-Intervals lights that interval and fades the others; a real variable's
-entry lights its rows' interval marks as it lights their points. The Interval line's thickness is one
-more of its members (see "Thickness legends", below): each swatch's line
-draws at its level's thickness (`IntervalSwatch.lineWidth`) — through
-Color's swatches when the thickness varies by Color's variable, in a
-section of its own when it varies by one no other section shows. A line
-swatch ends as the marks' strokes do — the Interval panel's Line cap
-under error bars and ticks (Square ends it flush), round otherwise
-(`resolveIntervalLineCap`) — and, while the Interval line's "Fill dash
-gaps" is on, a dashed swatch (a line, or a body's outline) draws over
-its gap color as the marks do (`IntervalSwatch` `cap` / `line.gap`).
-The other parts' "Vary by"s — the Violin / box parts among them — are
-the part legends' (below).
+**Which legends draw.** Nancy's model (2026-12-09): visual elements get a
+"Vary by" so they can vary by a variable; what varies gets a legend to
+decode it; what doesn't vary needs none; things on one variable may
+combine into one legend; any of them may be hidden. One planner draws
+every legend from it (`lib/legend/plan.ts`), over a model of what the
+chart DRAWS (`lib/legend/drawnModel.ts`):
 
-**Thickness legends.** A thickness varying by a variable is an encoding
-too, so it decodes in the legend (`lib/thicknessLegend.ts`): every
-stroke the Size menu offers a "Vary by" for — the marks' own outline
-(Point, Bar, Slice, Cell, Region, Node or Circle outline, by a variable
-or by "Interval ends"), line segments, the connecting Line (by its
-variable, or — a chart saved before `connection.thicknessField` — by
-the Connection variable its `thicknessByValue` is keyed by), and the
-Interval line (by a variable or "Intervals", as a member of the
-intervals' legend above). Stems, the density curve, the violin / box,
-the regression line and a dot map's regions take one thickness, so they
-draw none.
-- **When it counts** (`thicknessVaries`): once two of the variable's
-  levels draw at different thicknesses AND some level draws at a
-  thickness other than its untouched one. A level's thickness is what
-  its marks draw — its own, else the single thickness (0 included: that
-  level draws no stroke); its untouched one is the single thickness, or
-  under "Intervals" the thick error bar's 2.5 ×. So one thickness, a
-  "Vary by" just picked (every level seeded at the single value), every
-  level edited to the same value, or error bars varied by Intervals and
-  never edited add nothing — the rule the pattern and dash legends
-  follow ("counts once some level draws one").
-- **Combined, not duplicated**: on the variable of a section whose
-  swatches draw the marks — a Color / Outline color / Saturation /
-  Brightness / Pattern / Opacity section, or a Shape section — the
-  thickness folds into its swatches and no section is added: each glyph
-  or rectangle outlined at its level's outline thickness, the line drawn
-  across each swatch at its level's thickness (the line-chart dash
-  route, in its dash, with the point glyph where points are drawn), the
-  segment swatch at its level's thickness, the Interval line through the
-  glyph at its own (`CombinedSection.thickness` /
-  `intervalLineWidths`). So a line chart whose Color, Pattern and line
-  thickness all vary by `region` keeps one `region` section. "Combine
-  legends with same variables" off, a title of its own on the thickness
-  legend, or a variable no such section shows (a Size or Length legend
-  cannot carry it) gives it a section of its own, placed right after the
-  section on its variable, else after the rest — unless a part legend
-  on the variable already draws the stroke (the Line's color, the
-  Outline's opacity: "Part legends", below), whose swatches then take
-  each level's thickness too — one per variable while legends combine,
-  however many strokes vary by it (two strokes given distinct titles
-  split it, one per title), one per stroke with the toggle off, titled
-  by the variable ("Interval ends" for the derived one), its entries the
-  levels in the order the Size section lists them (flipped with every
-  other list on stacked vertical bars).
-- **Swatches**: a line sample for the Line (in its dash), the segment
-  for Segment, the marks' glyph (on a chart of glyphs) or a rectangle
-  (bars, slices, cells, regions, nodes) outlined for an outline — a line
-  through an outlined glyph when both vary by the variable — each the
-  starting value of the section's swatch shape, which the user can change
-  like any legend's (below). A part with one color draws in it; one whose
-  color varies by another variable draws in the NEUTRAL color — a color
-  there would claim a meaning it doesn't have. The neutral color is the
-  one every legend with no color encoding draws in, by what it paints: a
-  FILL takes the swatch color a Size, Length, Angle or Opacity legend's
-  swatches take (the theme's `legendSwatchColor`, #e0e0e0 on the stock
-  light theme); a STROKE — a line, a segment, an outline — takes the
-  dark stroke the Shape legend's glyph outlines take (the theme's
-  `legendNeutralStroke`, Settings → Themes → Legend → Swatch color →
-  Stroke; empty = #1f2937, and the System (Dark) theme sets its
-  near-white ink), so a thin line still shows on a light legend and a
-  dark one. One theme setting governs every legend stroke with no color
-  encoding (`resolveLegendNeutralStroke`). The section's swatch
-  subsection offers the shared **Swatch color** row
-  (`auxLegendSwatchColor`), which overrides fills and strokes alike;
-  empty, it shows its default as the placeholder — the dark stroke when
-  the section paints only strokes neutral, else the swatch color — and
-  its dot lights only once a color is set. An interval section's line
-  likewise, when the Interval line's color varies by another variable
-  than the section's. An outline is centered on the
-  glyph's or rectangle's edge, as on the marks, and the glyphs of a
-  section grow alike (`outlineSwatchRadius`) so the fill shows inside
-  the thickest. Every level draws at its TRUE thickness, however thick —
-  no cap, no scaling: the row grows to fit the stroke (a thick line, or
-  segment, stays at least 16–20 px longer than it is thick so it still
-  reads as a line), the rows reserve the widest swatch so the labels
-  line up, a horizontal legend's single row grows wider, and the
-  legend's width estimate budgets for it.
-- **Like any section**: each stroke has a "Legends shown" toggle named
-  for the chart's stroke — **Point outline thickness** (Bar outline …),
-  **Segment thickness**, **Line thickness**, **Interval line
-  thickness** — stored in the same `hidden` map (`thickness:outline`,
-  `thickness:segment`, `thickness:line`, `thickness:intervalLine`), so
-  hiding one is a saved choice like any other. A section of its own has a legend-title
-  row and a "Titles shown" box; one folded in is titled by its host and
-  named in its row ("Color · Line thickness legend"). Hovering an entry
-  lights the marks with that level (points, lines,
-  segments, interval marks and ends; a bar segment or a slice by its
-  first row, the row its outline reads) and fades the rest. Horizontal
-  orientation lays it in one row, and exports draw it like every
-  section.
+- **The drawn model.** The elements the chart paints now (`drawnParts`:
+  marks, a Line, points, a stem, a body, an interval's fill and line, a
+  rug, a density curve, a regression, a flow's ribbons, data labels),
+  each property with its source: one look (constant), a variable, or a
+  follow link to another part's property (an untouched Line follows its
+  layer's fill, a radar's Line the polygon's fill, which follows Color).
+  Follow links are walked to what they finally are.
+- **Varies** means one thing: a "Vary by" dropdown holds a variable (its
+  own, or one it follows). Not "the levels happen to look different": a
+  Vary by just seeded with every level alike still decodes its variable.
+- **Entries.** Each dropdown that varies is an entry: a "Legends shown"
+  box, keyed as below. A part that borrows its look through its own
+  Auto dropdown gets a box of its own, named for what it follows ("Line
+  color (follows Color)"), so it can leave the swatch on its own; a
+  part with no dropdown (a flow's ribbon) rides on the entry it takes
+  its look from. Where the followed box doesn't exist (a filled radar
+  with points off: Color's own part isn't drawn), the follower stands
+  on its own, named plainly.
+- **Gone where nothing draws.** A variable the chart draws nothing by
+  has no entry: a derived one whose chart isn't drawing it (Point count
+  once y is unmapped, a hierarchy's depth with no parent column), Interval
+  ends while no Segment draws (`lib/legend/values.ts`: a variable with no
+  values to list). The menus don't offer a "Vary by" the chart can't draw
+  (decision 12, `lib/legend/canShow.ts`).
+- **Shown or hidden** by its box (`legendConfig.hidden`); a layout's
+  Size starts off (`modeDef.legend`); Length on bars and Angle on pies
+  never draw a legend.
+- **Combined**: with "Combine legends with same variables" on (the
+  default), one legend per variable, holding every shown entry on it —
+  Color, Shape, the Line's color, a thickness, an interval's parts, the
+  data labels' color alike. Off: one legend per shown entry. Titles never
+  split a legend: it heads with the first title stored among its entries
+  (hidden ones too), else its variable's name ("Interval ends",
+  "Intervals", "Count", "Top-level group", a column's name).
+- **Order**: the shelf's channels first (Color, Outline color,
+  Saturation, Brightness, Pattern, Opacity, Shape, Length, Angle, Size),
+  then each part's own "Vary by" in the drawn order; the user's order
+  (`legendConfig.order`) wins. A legend keeps its place by its best-placed
+  entry, hidden ones included, so hiding a member never moves it.
+- **A gradient bar** draws for a legend of one entry, on a number, whose
+  look is a color, opacity, saturation or brightness, while that
+  property's Gradient legend style is "bar". Every other legend on a
+  number lists its breaks; one showing a shape, a pattern or a dash
+  lists every level (those can't draw in between).
+- **Levels**: a variable's values as its marks are drawn from — a
+  flow's nodes from both endpoint columns together, a hierarchy's
+  groups or depths, a histogram's Count range, a hexbin's Point count
+  range, the variables at a Segment's ends, the intervals named "from –
+  to" — in the Fields panel's level order; on stacked vertical bars
+  every listed legend runs top of the stack first.
 
-This is a deliberate change to saved charts: one that already varied a
-thickness by a variable, with levels that differ, gains the legend on
-load. Nothing is stored for it; "Legends shown" hides it.
+**What each legend draws** is built once (`lib/legend/content.ts`): its
+title, then each level's swatch (or the gradient's stops, the bar's color
+sampled 32 times so an HSB or OKLCH ramp draws true). The Legend draws it
+(`PlannedLegendSection`) and the box sizes itself from it
+(`lib/legendLayout.ts`), measuring the very swatches through the one size
+function (`swatchSpecSize`), so the estimate can't drift from the
+drawing. Hover lights the marks of a level: a column's legend by the
+column, a derived variable's by its key (the hierarchy's, Intervals',
+Interval ends'); the rug's and the density curve's legends light nothing.
 
-**Part legends.** Every other "Vary by" a part takes decodes in the
-legend too (`lib/partLegend.ts`): the Color, Opacity, Saturation and
-Brightness items of the Line (a line chart's, a combo's, a radar's
-outline; an area chart's Line through Saturation / Brightness), Polygon
-fill, Point fill and Point outline (an area chart's, a combo's, a bubble
-map's), Stem, Regression line, Confidence interval, Violin / box fill
-and outline, the density curve's fill and outline (their shading), the
-Rug (its opacity and shading — its color is the Rug legend) and the
-marks' own Outline (its opacity and shading, by a variable or "Interval
-ends"; its color is the Outline color legend); the Violin / box fill's
-own pattern "Vary by" (Pattern menu); and the data labels' text color —
-the label layer's Color and a multi-variable label's (or a split
-variable's) own color. The intervals' parts stay the intervals' legend.
-- **What counts**: an explicit pick only — the visual's STORED item names
-  a variable. An untouched part draws one color or follows Color (a
-  violin / box, a polygon, a confidence band in the fill palette, points
-  in their line's color, a regression line in its group's), which the
-  Color legend decodes, so an untouched chart gains nothing. So is a
-  color item that varies by Color's own variable in Color's own colors —
-  what a line chart stores for its Line when Color is mapped, and labels
-  on Color's variable in any palette at Color's palette POSITIONS (the
-  default text palette): it follows Color and adds nothing, whatever the
-  combine toggle or Color's own "Legends shown" box says. One untouched
-  part does count: a bar + line combo's **Point fill** on Auto takes its
-  line's color, so wherever the Line's color draws a legend the points
-  join it on the Line's variable — each swatch is the line with its point
-  on it, in the line's color, exactly what a Point fill picked to vary by
-  that variable draws. It answers to the Point fill's own "Legends shown"
-  box; a Point fill given one color of its own follows nothing and stays
-  out. So does an **area chart's Line**: its layers' edges take each
-  level's color as the layers draw them — a Line item where one is kept
-  (a line chart stores one when Color is mapped, and it survives a switch
-  to an area chart), else the Color menu's Line palette and per-level
-  picks (`areaLineColorAt`). It is a member on that item's variable, or
-  Color's — dropped, like any color that follows Color, while each edge is
-  its layer's color. On Color's variable it is the BORDER of the Area fill
-  swatches (`partComposes`, `PartLooks.outline` with `edge`): an area
-  swatch outlined by its line, not a line across a glyph. So that section
-  offers every swatch shape, the rectangle included — picking one apart
-  from the points' glyph tells area from point — and no swatch outline
-  color (the Line's color is the border; `SwatchContext.areaEdge`). Its
-  **Outline thickness** row is the border's width and starts at the
-  line's own thickness (Size → Line, `partLineWidth`, via
-  `sectionOutlineWidthAuto`), so the row and the legend both say what the
-  chart draws; a value typed there draws as typed (0 = no border). A
-  line thickness varying by the section's variable (Size → Line → Vary
-  by) draws each border at its level's width instead, and the row goes
-  (`areaEdge` on `CombinedGroupLegend`, whether or not the Line's color
-  is drawn there); on another variable the border starts at the line's
-  base thickness and the thickness keeps its own legend.
-  The old "ring the swatch in the line color" border goes wherever the
-  Line is drawn there or a Line item is kept (it read only the palette).
-  The area chart's **points** are decoded on a point: their Point fill
-  (on Auto it takes the line's color) and their **Point outline** color —
-  the Outline color "Vary by", which on an area chart rings the points
-  and nothing else (`outlineRingsPoints`), so it draws no Outline color
-  section of its own, never rings the area's swatches, and has no
-  "Outline color" row under "Legends shown" (its row is "Point outline
-  color").
-- **One legend per variable on an area chart or a filled radar**
-  (combining on; `drawsLayers` in `lib/markParts.ts`): everything that
-  varies by one variable is ONE section: the layers' fill (Color, or a
-  filled radar's Polygon fill,
-  Pattern, Opacity, Saturation, Brightness), the Line, the points' fill
-  and ring, and Shape and Size on it (`CombinedSection.layer`). Its
-  "Legends shown" row names each part ("Color · Shape · Point fill
-  color"), and each part keeps its own toggle. Each entry draws the
-  level as the chart does: the patch (the swatch shape: the theme's, the
-  rectangle out of the box, or the one picked) at the swatch's opacity
-  (a filled radar's keeps its polygon pattern); its edge in the Line's
-  color, opacity, dash and thickness, only where the Line differs by
-  level (by default it follows Color); and, while points are drawn and
-  only where they differ by level, the point centered on it in its fill,
-  ring, glyph and size (the `ComposedSwatch` layer route,
-  `WithLayerLooks`). A single-color point fill or one Line color leaves
-  the point or the edge out; with no edge, the patch takes the ordinary
-  swatch outline rows. The swatch box
-  grows to fit a sized or ringed point, and the legend box reserves it.
-  A part switched off draws its default: the edge in the layer's color,
-  the point in the Line's color, the ring in the marks' outline color.
-  The point stays at the chart's radius, and Swatch size scales the
-  patch. Its Swatch entry sets the patch only (shape, size, color where
-  nothing encodes the fill, the edge's thickness), with no Outline color
-  row: the edge is the Line's. With points off, Shape, Size, Point fill
-  and Point outline draw nothing on the chart, so they draw no legend and
-  have no "Legends shown" row. Parts on another variable keep legends of
-  their own, as does everything with combining off. Not drawn in the
-  swatch yet: the points' own fill pattern (Pattern → Point fill).
-- **When it shows**: once two of its levels draw differently — two
-  different resolved colors (rules and per-value picks included),
-  opacities, saturation or brightness levels, or patterns; a number's or
-  a date's at two of its legend breaks. Levels all picked alike, or a
-  flat range, add nothing — the thickness legend's rule. A pattern counts
-  once some level has a pick (a level with none draws plain).
-- **Combined, not duplicated**: on the variable of a section that shows
-  the same thing (a Line opacity equal to the Opacity legend's, say) it
-  folds away. One that differs is drawn THROUGH that section's swatches
-  where the part is drawn through the mark — the Line of a line chart or
-  a combo across each swatch in its level's color and opacity (the dash
-  route, with the point glyph where points are drawn), the marks' Outline
-  around each glyph or rectangle in its level's outline color, opacity
-  and shading (`CombinedSection.parts`) — as the Outline color and the
-  Interval line compose. A **Shape** section with no Color in it draws
-  the points themselves, so the points on a combo's or an area chart's
-  lines draw through it too: their Point fill fills each level's glyph
-  (a per-level Shape fill pick still wins) and the Line they sit on runs
-  across it — one section decodes the shapes, the line and the points
-  (a lone Shape section takes them by turning combined, Shape alone, in
-  its place). Any other part (a body, a point on another part,
-  an overlay, the labels) keeps a section of its own, right after the
-  section on its variable, else after the rest: one per variable,
-  whatever parts and menus vary by it. "Combine legends with same
-  variables" off, or a title of its own, keeps it apart.
-- **Swatches**, drawn as the part looks through the same slots the layers
-  paint with: a line sample for the Line, a Stem, the Regression line and
-  the density curve's outline (in the part's dash and thickness while one
-  for every mark, or each level's when its thickness varies by the
-  variable too); a body for Polygon fill, Confidence interval, the Violin
-  / box fill and the density fill (its pattern tiled over it), outlined
-  for the Violin / box outline; a point glyph for the point fills, its
-  ring for their outlines and for a chart of glyphs' Outline, a rectangle
-  outlined for bars, slices, cells and regions; a tick for the Rug;
-  "Aa" in each level's color for the data labels. Opacity, saturation and
-  brightness apply as on the marks. A part's color says something only
-  while it is one color or varies by the section's variable
-  (`partColorSource`); otherwise it draws in the neutral color, as
-  thickness swatches do (the swatch color for a fill, the dark legend
-  stroke for a line, a tick or an outline — `PART_STROKE_FORMS`; its
-  **Swatch color** row changes both). Each form is the
-  starting value of the section's swatch shape, which the user can
-  change like any legend's (below). On a number or a date a lone color draws as Color's does (the
-  gradient bar, or stepped swatches in the "swatches" style); a lone
-  opacity, saturation or brightness as that menu's legend does (stepped
-  swatches, or its ramp bar); several draw stepped swatches at the
-  breaks.
-- **Like any section**: each part's "Vary by" has a "Legends shown"
-  toggle named for the chart's part and what varies — **Line color**,
-  **Line opacity**, **Point outline brightness**, **Violin / box fill
-  pattern**, **Data label color** — stored in the same `hidden` map, one
-  key per "Vary by" (see "One key per Vary by" below); offered whether or
-  not it is combined — a member that folds into another legend keeps its
-  toggle, as a Color and a Shape legend on one variable each keep theirs
-  while drawn as one (only a color that merely follows Color, the
-  untouched default, has none). A section of its own has a legend-title
-  row and a "Titles shown" box; one folded into or drawn through another
-  is titled by its host and named in its row ("Color · Line color
-  legend"). Combined, the parts on one variable are one section (two
-  given distinct titles split it); "Combine legends with same variables"
-  off, each part is a section of its own. Hovering an entry lights the marks drawn with that
-  level and fades the rest: points, stems and labels by their row; a
-  line, a radar polygon and an area layer by the row its parts resolve
-  off; a regression fit and a violin / box by their group's first row
-  (their colors' row), so a fit or a body lights by its group and by any
-  variable its parts vary by. The Rug and density-curve parts, like their
-  color legends, light nothing. Horizontal orientation lays each section
-  in one row, and exports draw them like every section.
+**The swatch** (`lib/legend/swatchSpec.ts`): a small copy of what the
+chart draws for that level. It draws every element the legend decodes,
+plus a carrier where a varying property needs one (an outline's fill, a
+ring's point); an element hidden or not decoded here is left out (a
+hidden part leaves the swatch). Each property paints by one rule (rule
+7): decoded here, the level's look; one look on the chart, the chart's
+own (blue points give blue Size dots); a variable this legend doesn't
+show, one neutral — the theme's swatch color for a fill, the legend's
+dark stroke for a stroke. A Saturation legend whose color shows another
+variable shades the neutral gray (Nancy: use Brightness to show it
+there). Every look is read through the renderers' own resolvers at a
+stand-in row for the level (`lib/legend/looks.ts`): colors and their
+rules, opacity, shading, glyphs, radii (proportional where Size lays the
+marks out), widths, dashes with their gap colors, caps, patterns (a
+violin's or an interval's body pattern by its own "Vary by"), segment
+length and angle. The elements are arranged as the chart arranges them:
 
-This is a deliberate change to saved charts: one that already varied a
-part's color, opacity, saturation, brightness or pattern by a variable
-(or its labels' color), with levels that differ, gains the legend on
-load. Nothing is stored for it; "Legends shown" hides it.
+- point + line: the point on the line;
+- an area's or a filled radar's body + line (+ point): the line along
+  the body's top edge, the point on it;
+- any other patch + line (a combo's bars and line, a regression band and
+  its line, a density fill and its outline): the line across the middle;
+- a fill + its own outline: the outline strokes the fill's shape;
+- a violin's or box's body + point: the point on the body;
+- a glyph + its stem: the stem runs down from the glyph;
+- a flow's node + its ribbon: a narrow bar and a translucent band from
+  it (a node that only receives: the bar alone);
+- a patch Size decodes (packed circles, a treemap, a flow): a circle at
+  the level's radius;
+- a rug's tick, the labels' "Aa": beside the mark, or alone and centered
+  where the marks don't vary in that legend.
 
-**Mark legends in the sidebar.** The interval, thickness and part
-legends (together the "mark" legends: their swatch draws one of the
-chart's marks — `MarkSwatchChannel`) behave like every other legend in
-the sidebar, following exactly how the channel legends do it
-(`useLegendView` hands the sidebar the plan the Legend draws from):
-- **Legends shown**: one toggle each, offered whether the legend is
-  combined with another or not.
-- **Combine legends with same variables** counts each of them like a
-  channel on its variable (once per legend drawn uncombined), so the
-  toggle is offered whenever one shares a variable with another legend —
-  a Color legend, or another mark legend (the Interval fill and the
-  Interval line on one variable).
-- **Legend titles** (Labels panel) and **Titles shown**: a section of
-  its own is a row of its own; one folded into or drawn through another
-  section joins that section's row, named with it ("Color · Line
-  thickness legend"), and the row's edits fan out to every legend it
-  names — which is what keeps them combined, as for channels sharing a
-  variable (`sectionLegendKeys`).
-- **Swatches**: a section of its own gets its own sub-heading under
-  Swatch ("Line thickness", "Interval fill · Interval line", "Data
-  labels color"), keyed by its lead key and stored in the
-  same per-legend maps as any legend (`swatchShapes` / `swatchSizes` /
-  `swatchColors` / `swatchOutlineColors` / `swatchOutlineWidths`), so it
-  takes the same Swatch rows as any legend (see "Swatch" below; rules in
-  `legendSwatchControls`). One folded into or drawn through another
-  section is named in that section's sub-heading ("Color · Line
-  thickness"), whose rows then follow what it draws there: a line drawn
-  through the glyph takes the line-chart rule (a glyph or a line, no
-  rectangle); the marks' outline thickness IS the outline (no Outline
-  rows — a Shape glyph keeps its Outline color); the Outline's look owns
-  the outline color; a segment is the whole swatch (no shape, size or
-  outline rows).
-
-A mark legend's swatch shape STARTS by the rule every legend follows
-("Starting form", under Swatch below): a line for a line, a segment, an
-Interval line or a rug's tick (the line with its point where points sit
-on it); the marks' glyph for a point, a point's outline, or the outline
-of a chart of glyphs; the theme's swatch shape for a body (an interval's,
-a polygon, a band, a violin / box) or another mark's outline (bars,
-slices, cells), which is the rectangle out of the box; "Aa" for the data
-labels' color. The picker marks that form "(as the mark)" or "(theme
-default)", and a reset to it clears the setting. "Aa" (Text) is a swatch
-shape of its own, offered only to the data labels' color legend. Picking
-another form redraws every level in it (`reshapeMarkSwatch`): the level's
-fill fills the shape and its stroke draws it — a line in the stroke's
-color, dash and width; a rectangle or glyph outlined in it (hollow when
-the mark has no fill); "Aa" in the fill's color. So a THICKNESS shows as
-the line's width, or as the width of the outline around a rectangle or a
-glyph (a square per level, outlined at that level's thickness); a line
-running through a glyph stays across whatever shape is picked. Swatch
-size scales every form (5 = the historical look). The outline rows show
-only where no member is itself a stroke (an interval fill, a point fill,
-a body; not for "Aa"), starting at no outline whatever the theme's
-swatch outline (`sectionOutlineWidthAuto`). The **Swatch color** row (the
-legend's own `swatchColors` entry) shows where the section paints the
-neutral color (`sectionNeutralPaints`), empty until the user picks, over
-a placeholder of what it draws (the dark legend stroke where only
-strokes paint neutral, else the swatch color). Nothing is stored until
-the user picks; no migration.
+Each swatch node names the chart part it stands for
+(`data-vc-swatch-part`), and the legend-against-chart test
+(`legendVsChart.smoke.test.tsx`, its named failures in
+`legendVsChart.ledger.json`) holds every swatch to what the chart painted
+(`data-vc-part`), every drawn legend to a "Legends shown" box, and every
+box to a change in the legend.
 
 **Draw order** ("Draw order" → by a variable) has no legend: it decides
 which marks sit on top, not how any mark looks, so there is nothing for
@@ -8803,125 +8536,91 @@ left beside a vertical one.
 
 **Swatch** subsection: the last in the Legend panel (after Label format
 and Gradient legend style). Its rule: **a swatch is a small copy of what
-the chart draws for that level.** Each part of a swatch (its form, size,
-swatch color, outline thickness and outline color) is either ENCODED (it
-differs from level to level, because that difference is the meaning) or
-FREE (the same for every level). Swatch offers only the free parts, and
-a stored value for an encoded part is ignored: a Shape legend has no
+the chart draws for that level**, and every setting is offered only
+while it changes the drawing and decodes nothing — a look a variable
+encodes in this legend is never offered (a Shape legend has no point
 shape picker, a legend whose outline color varies has no Outline color
-row. A row shows only while its effect does: Outline color only while
-Outline thickness is above 0, no outline rows while the swatch is a line
-or "Aa", and a row only where that legend's drawing honors it. Every row
-that shows changes the drawn legend. The swatch contract test
-(`components/viz/legend/legendSwatchContract.smoke.test.tsx`) checks all
-of this across chart types and variable combinations; add a chart there
-whenever a legend learns a new way to draw.
+row). A row shows only while its effect does: Outline color only while
+Outline thickness is above 0, no size or outline while the swatch is
+drawn as a line or "Aa", Line length only where a line runs across the
+swatch. The swatch contract test
+(`components/viz/legend/legendSwatchContract.smoke.test.tsx`) checks it
+across chart types and variable combinations, each element's rows in
+turn; add a chart there whenever a legend learns a new way to draw.
 
-**Entries.** One per DRAWN legend that has discrete swatches and at least
-one free part, read from the plan the legend draws from
-(`legendSections`), never worked out separately. They come in the legends'
-order (the "Legends shown" rows, arrows included), named as those rows
-are ("Color", "Color · Pattern", "Size · Shape", "Point fill color ·
-Shape", "Line thickness"), each a collapsible sub-heading, the way
-Position and arrangement and Box list each legend while legends are
-formatted separately. With only one, Swatch opens straight onto its
-rows, with no sub-heading. Swatch's dot lights when any entry's does. A
-gradient bar has no entry.
+**Entries.** One per drawn legend that has discrete swatches and
+something to set, read off the content the Legend draws, in the legends'
+order and named as their "Legends shown" rows are ("Color", "Color ·
+Pattern", "Line thickness"), each a collapsible sub-heading; with only
+one, Swatch opens straight onto its rows. A gradient bar has no entry
+(an Opacity, Saturation or Brightness bar's color is its "Bar color"
+under Gradient legend style).
 
-**One resolver.** `resolveSectionSwatch` (`lib/legendSwatch.ts`) settles
-every part of one drawn legend: what it draws, its default, whether a
-value is stored, and whether the panel offers it. The Legend draws from
-it, the legend box's width estimate measures from it (the planner's
-`swatchOf` lookup), and the panel's rows read it, so none of them can
-disagree.
+**A group per element** (Nancy, 2026-12-09): the rows come in a group for
+each element the swatch draws — **Patch**, **Line**, **Point**,
+**Label** — under its own header; with one element, its rows alone
+(`lib/legend/swatchSettings.ts`, `resolveLegendSwatch`):
+- **Patch**: Swatch shape (rectangle or a glyph), Swatch size, Swatch
+  color, Outline thickness and color. A patch carrying its line along its
+  top (an area's, a filled radar's) or a flow's node and ribbon keeps its
+  rectangle: no shape row.
+- **Line**: Line length, Swatch color. A line that leads the swatch (a
+  line chart's legend, a thickness) also takes a Swatch shape: drawn as a
+  rectangle or glyph its stroke becomes the outline, at the line's own
+  thickness, so a thickness legend can be a square outlined at each
+  level's thickness.
+- **Point**: Swatch shape (unless Shape decodes it; glyphs only while
+  Size does), Swatch size (unless Size decodes it), Swatch color,
+  Outline thickness and color.
+- **Label**: Swatch shape ("Aa", or another form) and color.
 
-**Storage.** Each legend keeps its own settings, keyed by its lead key
-(`sectionSwatchKey`), in `swatchShapes`, `swatchSizes`, `swatchColors`,
-`swatchOutlineColors` and `swatchOutlineWidths`. Every legend has its
-own Swatch color (there is no longer one color shared by the Size,
-Length, Angle and Opacity legends). A value is stored only when it
-differs from the default; a reset drops it, or stores `null` ("the
-default") where an older field would otherwise show through. Fields from
-before per-legend settings are read only as fallbacks, so saved charts
-keep their look with no migration, and the panel never writes them:
-`hueLegendSwatchShape` / `hueLegendSwatchSize` (the Color legend's), the
-shared `auxLegendSwatchColor` / `auxLegendSwatchShape` /
-`auxLegendSwatchStroke` / `auxLegendSwatchStrokeWidth` (the shared color
-also starts every legend that used it), `shapeLegendFillColor` /
-`shapeLegendStrokeColor` / `shapeLegendStrokeWidth` (the Shape glyphs'),
-the global `swatchOutlineColor` / `swatchOutlineWidth`, and
-`swatchSizes.shape` (the glyph size of a legend Shape joins but doesn't
-lead).
+**The lead element** — the swatch's patch, else its point, else its line
+— stands in for the legend. It is where the legend's starting form and
+every older per-legend setting live:
+- **Starting form.** A swatch STARTS AS THE MARK (Nancy, 2026-12-08): a
+  point is the marks' glyph, a line stays a line (with its point where
+  points draw on it and differ by the variable), a patch — a bar, an
+  area's body, a cell, a slice, a region, a polygon, a body — is the
+  theme's swatch shape (Settings → Themes → Legend → "Legend swatches",
+  the rectangle out of the box). The picker marks that form "(as the
+  mark)" or "(theme default)"; picking it clears the setting. A form
+  picked redraws the lead in its paint.
+- **Saved before the rule.** Charts saved before 2026-12 keep the rule
+  they were made under: visuals content version 20
+  (`pinLegacySwatchStartInVisual`, the legend draft's version 5) stamps
+  `legendConfig.swatchStart: "theme"` on every existing visual, and
+  older bundles and stock example seeds are stamped on import when
+  exported before `SWATCH_START_AS_MARK_AT`. Under it a legend of the
+  shelf's channels starts as the theme's swatch shape, and the chart's
+  line through it — drawn only in Color's colors again — is left out.
+  The flag is internal: no control shows it; template diffs ignore it.
+- **Defaults**: the theme sets the lead's size and outline (Shape
+  glyphs outline 1 px in the dark legend stroke; Size glyphs 1 px in the
+  theme's swatch stroke); a point riding on a line or a layer keeps the
+  chart's own size and ring until set; a color left unset is the one
+  the chart draws (rule 7), shown as the row's placeholder.
 
-**Starting form.** Until a chart stores a Swatch shape of its own, every
-legend's swatch (variable and part legends alike) starts as a copy of
-how the chart's mark draws its level (`chartMarkOf`, resolved in
-`lib/legendSwatch.ts`), keeping ONLY the parts that differ from level to
-level (`lib/legendDiffers.ts`). A part drawn the same for every level is
-left out: a dumbbell's one-color connector, a lollipop's one-color stem,
-a single-color point.
-- the mark is a LINE (a line chart's or an unfilled radar's line, a Line
-  part, a stem, a regression line, a density curve's outline, segments, a
-  rug tick, the Interval line): a line at the chart's own line thickness
-  (each level's, where the thickness varies by the legend's variable).
-  On a line chart the line joins the swatch only where it differs by the
-  legend's variable (its color, thickness, dash or shading; the quick
-  start stores a Line following Color), drawn through the point glyph
-  where the points differ too; lines in one color leave the dot alone. A
-  thickness legend is the line alone ("Line segment (as the mark)");
-- the mark is a POINT with a defined shape (a scatter's points, radar or
-  combo points, a dot map's dots): the marks' glyph;
-- anything else (bars, area patches, cells, slices, map regions, filled
-  polygons, bodies, hexbins, ribbons, packed circles): the theme's swatch
-  shape (Settings → Themes → Legend → "Legend swatches"), the rectangle
-  out of the box. The theme's shape is this fallback only.
-The picker's default chip always names the form actually drawn.
-Encoded forms stay encoded (Shape's glyphs, segments), and the data
-labels' color legend keeps "Aa". So, out of the box, a scatter's Color
-legend shows dots, a line chart's a line with its point, and a bar
-chart's rectangles. Charts saved before this rule keep the one they were
-made under: visuals content version 20 (`pinLegacySwatchStartInVisual`,
-and the legend draft's version 5) stamps `legendConfig.swatchStart:
-"theme"` on every existing visual, and older library bundles and stock
-example seeds are stamped on import when exported before
-`SWATCH_START_AS_MARK_AT`. Under the old rule, variable legends start
-from the theme's shape on every chart. The flag is internal: no control
-shows it, and template diffs ignore it. New visuals, including ones made
-through `lib/chartSpec.ts`, carry none.
+**Storage.** `legendConfig.swatchGroups[legendKey][element]` — `shape`,
+`size`, `color`, `outlineWidth`, `outlineColor`, `length` — keyed by the
+legend's own key (`legendStoreKey`: the first of its entries with
+settings stored, else its first shown entry; the same rule as its
+title and, formatted separately, its box). A value is stored only when it
+differs from the default; a reset drops it, or stores `null` where an
+older value would show through. The older per-legend maps
+(`swatchShapes`, `swatchSizes`, `swatchColors`, `swatchOutlineColors`,
+`swatchOutlineWidths`) and the single fields before them
+(`hueLegendSwatchShape` / `…Size`, the shared `auxLegendSwatchColor` /
+`…Shape` / `…Stroke` / `…StrokeWidth`, `shapeLegendFillColor` /
+`…StrokeColor` / `…StrokeWidth`, the global `swatchOutlineColor` /
+`swatchOutlineWidth`, `swatchSizes.shape`) are read as the lead
+element's, as before, so saved charts keep their look with no
+migration; the panel never writes them.
 
-**Rows**, in order:
-- **Swatch shape**: the glyph picker (rectangle / line segment / the
-  shape palette, "Aa" for the data labels' color). Its default is the
-  legend's starting form (below), marked "(as the mark)" when it is the
-  mark's line or glyph and "(theme default)" when it is the theme's swatch
-  shape. Glyph legends (Size or Angle folded in) take glyphs only;
-  picking the default clears the setting.
-- **Swatch size** (px, radius-like; the theme's default, 5 out of the
-  box): the symbol radius for a glyph, and it scales the default
-  rectangle (pattern-filled ones too), so it is live for every form.
-- **Swatch color**: where the swatch has no color encoding to draw in (a
-  Size, Length, Angle, Opacity, Saturation or Brightness legend with no
-  Color; the Shape legend's glyphs; a mark legend's neutral color; a line
-  chart's dash line through Pattern tiles). Empty follows the legend's
-  default, shown as its placeholder: the theme's legend-swatch color, the
-  Shape legend's neutral gray, or the dark legend stroke where only
-  strokes paint neutral.
-- **Background / Pattern color**: where Pattern tiles fill the swatch
-  and no Color does (per-level picks from the Pattern menu still win).
-- **Outline thickness**: width is the switch (0 draws none, no separate
-  toggle). The default is the theme's (0 out of the box) for color
-  swatches, 1 px for Shape and Size glyphs, the Line's thickness where
-  an area chart's Line borders the swatches, and none for a mark legend.
-- **Outline color**: shows once the thickness is above 0. Empty follows
-  the default: the theme's legend-swatch outline color when it has one,
-  else the marks' outline color (Color → Outline, falling back to
-  `#cccccc`); a Shape legend on its own outlines its glyphs in the dark
-  legend stroke, and Size glyphs and Opacity / Saturation / Brightness
-  swatches take the theme's swatch stroke. The area / radar split outline (line-color
-  borders) wins over it per swatch.
-- **Swatches**: a quantitative legend drawn as swatches keeps its swatch
-  count and breaks here (Label format keeps only the number format for
-  it). The Size legend draws at least 3.
+**Other rows**: **Background / Pattern color** where Pattern tiles fill
+a patch no Color colors here (per-level picks from the Pattern menu
+still win), and **Swatches** where a quantitative legend drawn as
+swatches keeps its swatch count and breaks (Label format keeps only the
+number format for it; the Size legend draws at least 3).
 
 For **left-aligned** legend section titles, the title text indents to
 line up with the LABEL text below (past the swatch + gap), not the

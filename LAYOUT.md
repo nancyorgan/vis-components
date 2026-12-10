@@ -482,7 +482,7 @@ their room from above: the plot shrinks in fit mode, the canvas grows
 in scroll mode. `clampBaselineY` receives the lift as `extraAbove` so
 the FIRST line is what stays inside the top buffer. The x / y axis
 titles keep the first-line convention (their bands already size by
-line count). `legendSections` mirrors the grown bands in its
+line count). `legendPlotInsets` (`lib/legendLayout`) mirrors the grown bands in its
 `plotTopOffset`, so an outside legend still lands on the plot's top
 edge under a two-line chart title — and a right / left legend whose
 own section title wraps lifts by the extra height
@@ -1526,7 +1526,7 @@ center, an inside legend's corner 170 px from the plot's).
   (`plotInsetsOf` → `currentRenderedPlotInsetsAtom`): the union of every
   panel's plot rect, so a faceted grid is one plot. Each panel's `<g>`
   also carries its rect as `data-inner-left / -top / -right / -bottom`.
-- `planLegendSections` takes those insets (`plotInsets`) for all four
+- `layoutLegendBox` (`lib/legendLayout`) takes those insets (`plotInsets`) for all four
   placements and for the inside legend's `calc()`s. With no chart solved
   — the legend alone in a split embed — it falls back to the base margins
   and title bands, as before.
