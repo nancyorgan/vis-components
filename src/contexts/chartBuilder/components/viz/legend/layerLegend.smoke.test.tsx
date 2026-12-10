@@ -7,7 +7,8 @@ import { installInMemoryLocalStorage } from "../../../../../testSupport/localSto
 import { DEFAULT_CATEGORICAL_HUE_CONFIG, EMPTY_CHANNEL_CONFIGS, type ChannelConfigs } from "../../../lib/channelConfig"
 import { DEFAULT_LABELS_CONFIG, DEFAULT_LEGEND_CONFIG, type LegendConfig } from "../../../lib/labelsConfig"
 import { CATEGORICAL_HUE_PALETTE } from "../../../lib/scales"
-import { emptyEncodings, type Encodings } from "../../../lib/types"
+import { LIGHT_THEME_BASE } from "../../../lib/systemThemes"
+import { emptyEncodings, type Encodings, type Theme } from "../../../lib/types"
 import {
 	currentChannelConfigsAtom,
 	currentDatasetIdAtom,
@@ -16,8 +17,10 @@ import {
 	currentFieldOverridesAtom,
 	currentLabelsAtom,
 	currentLegendConfigAtom,
+	currentThemeIdAtom,
 	loadedDatasetsAtom,
 	previewVersionIdAtom,
+	themeAtom,
 } from "../../../store/atoms"
 import { useLegendPanelModel } from "../../sidebar/legend/useLegendPanelModel"
 import { Legend } from "../Legend"
@@ -48,7 +51,8 @@ const ShownRows = () => {
 const mount = (
 	encodings: Partial<Encodings>,
 	configs: Partial<ChannelConfigs> = {},
-	legend: Partial<LegendConfig> = {}
+	legend: Partial<LegendConfig> = {},
+	theme?: Theme
 ) => {
 	installInMemoryLocalStorage()
 	const init = (s: TestStore) => {
@@ -82,6 +86,11 @@ const mount = (
 		s.set(currentFieldLevelOrdersAtom, {})
 		s.set(currentLabelsAtom, { ...DEFAULT_LABELS_CONFIG, legendTitles: {} })
 		s.set(currentLegendConfigAtom, { ...DEFAULT_LEGEND_CONFIG, ...legend })
+		if (theme) {
+			// Not in the themes list: the current theme falls back to this one.
+			s.set(themeAtom, theme)
+			s.set(currentThemeIdAtom, "test-theme-not-listed")
+		}
 	}
 	const { container } = render(
 		<TestProvider initializeState={init}>
@@ -258,6 +267,36 @@ describe("an area chart's legend: one per variable, drawn as the layers", () => 
 		expect(c.sectionKeys()).toEqual(["hue", "shape", "color:line", "color:areaPointFill"])
 		expect(c.entry("A").point).toBeNull()
 		expect(c.entry("A").edge).toBeNull()
+	})
+
+	it("a filled radar on Auto, on a theme with a fill palette: the outline keeps Color's palette, as the chart draws it", () => {
+		// The body on Auto takes the theme's FILL palette; the outline, on
+		// Auto too, keeps the points' color (RadarPlot's \`bodyOnAuto\`) — not
+		// the body's, which the legend drew before (\`RADAR_LINE_INHERIT\`).
+		const fills = ["#aa0000", "#00aa00", "#0000aa", "#aaaa00"]
+		const theme = {
+			...LIGHT_THEME_BASE,
+			categoricalPalettes: [...LIGHT_THEME_BASE.categoricalPalettes, { id: "fills", name: "Fills", colors: fills }],
+			defaultFillPaletteId: "fills",
+		} as Theme
+		const RADAR = { r: { field: "value" }, angle: { field: "year" }, connection: { field: "cat" }, hue: { field: "cat" } }
+		// Color on the theme's own palette (`colorAtThemePalette`).
+		const own = theme.categoricalPalettes.find((p) => p.id === theme.defaultCategoricalPaletteId)
+		const c = mount(
+			RADAR,
+			{
+				connection: { fillPolygon: true } as never,
+				categoricalPaletteId: theme.defaultCategoricalPaletteId,
+				categoricalPalette: [...(own?.colors ?? [])],
+			},
+			{},
+			theme
+		)
+		for (const [i, level] of CATS.entries()) {
+			const e = c.entry(level)
+			expect(e.patch).toBe(fills[i])
+			expect(e.edge?.stroke).toBe(e.point?.fill)
+		}
 	})
 
 	it("a filled radar: its legend is the polygon's patch, its Line the edge, the point on top", () => {

@@ -283,6 +283,12 @@ const THICKNESS_ENTRY: Partial<Record<SizeSection["kind"], EntryKey>> = {
 	intervalLine: "thickness:intervalLine",
 }
 
+/** Modulation slots whose part takes its followed color UNSHADED: a combo's
+ *  points (`comboPointFillResolver` reads the line's color chain, not its
+ *  shading) and a regression's line and band (RegressionLayer reads the hue
+ *  scale directly). Their own Saturation / Brightness slots still shade. */
+const SHADING_NOT_PASSED: ReadonlySet<string> = new Set(["comboPointFill", "regressionStroke", "regressionCiFill"])
+
 /** Build the drawn model of a chart. */
 export const buildDrawnModel = ({ parts: ctx, render, labels }: ModelContext): DrawnModel => {
 	const { modeDef, encodings, configs: stored } = ctx
@@ -299,6 +305,9 @@ export const buildDrawnModel = ({ parts: ctx, render, labels }: ModelContext): D
 	// point at a part that isn't drawn (an area's Line follows its layer's
 	// fill under Fill "Line").
 	const rows = new Map<string, Row>()
+	/** Parts whose color follows Color through a slot the render configs
+	 *  seed (`withColorSlotDefaults`): the color follows, the shading not. */
+	const seededFollow = new Set<ModelPart>()
 	const keyOf = (part: ModelPart, property: Property) => `${part}:${property}`
 	const set = (
 		part: ModelPart,
@@ -344,8 +353,10 @@ export const buildDrawnModel = ({ parts: ctx, render, labels }: ModelContext): D
 			if (key === "line") {
 				const radar = s.radarLine ? RADAR_LINE_INHERIT.of(tctx) : null
 				source = lineColorSource({ render, series, fallback: radar ? follow(radar) : CONSTANT })
-			} else if (followsColor) source = follow("ownFill")
-			else if (storedSlot || renderSlot) source = colorSlotSource(renderSlot ?? storedSlot) ?? CONSTANT
+			} else if (followsColor) {
+				source = follow("ownFill")
+				seededFollow.add(part)
+			} else if (storedSlot || renderSlot) source = colorSlotSource(renderSlot ?? storedSlot) ?? CONSTANT
 			else source = inheritOf ? follow(inheritOf) : CONSTANT
 			set(part, "color", { source, varyBy, target: key })
 		}
@@ -371,10 +382,14 @@ export const buildDrawnModel = ({ parts: ctx, render, labels }: ModelContext): D
 		const part: ModelPart = s.part === own.fill ? ownFill : s.part
 		const slot = stored.opacitySlots?.[s.def.key]
 		const follows = OPACITY_FOLLOWS[s.def.key]
+		// A stored level is the part's own opacity (BarPlot: a combo's points
+		// follow the bars only while nothing is stored), except where the
+		// chart MULTIPLIES it into the followed one (a radar polygon's fill).
+		const keepsFollowing = follows !== undefined && (!slot || s.def.key === "polygonFill")
 		set(part, "opacity", {
 			source: slot?.field
 				? (levelSlotSource(slot) ?? CONSTANT)
-				: follows
+				: keepsFollowing && follows
 					? follow(follows, "opacity")
 					: (levelSlotSource(slot) ?? CONSTANT),
 			varyBy: s.def.acceptsFieldMapping && !s.hideVaryBy ? `opacity:${s.def.key}` : null,
@@ -393,10 +408,19 @@ export const buildDrawnModel = ({ parts: ctx, render, labels }: ModelContext): D
 			const slots = property === "saturation" ? stored.saturationSlots : stored.brightnessSlots
 			const level = levelSlotSource(slots?.[s.def.key])
 			// Untouched, a part whose color follows another's takes that
-			// part's shading with it (an Auto point on an area's edge).
+			// part's shading with it where the renderer hands the shaded color
+			// along: an area's edge its layer's, an Auto point its edge's, a
+			// radar's outline its points' or body's, an untouched radar body
+			// its points'. Not where the follow is a slot the render configs
+			// seed on Color (a violin, an interval, a radar body on the theme's
+			// fill palette): the renderer resolves that slot's own color and
+			// shades it by its own slots only. Nor a combo's points or a
+			// regression's line and band, which take their color unshaded.
 			const color = rows.get(keyOf(part, "color"))?.source
+			const passesShading =
+				color?.kind === "follows" && !seededFollow.has(part) && !SHADING_NOT_PASSED.has(s.def.key)
 			set(part, property, {
-				source: level ?? (color?.kind === "follows" ? { ...color, property } : CONSTANT),
+				source: level ?? (passesShading && color ? { ...color, property } : CONSTANT),
 				varyBy: s.def.acceptsFieldMapping === false ? null : `${property}:${s.def.key}`,
 				target: s.def.key,
 			})

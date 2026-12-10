@@ -14,6 +14,7 @@ import {
 } from "../../../../../testSupport/legendMatrix"
 import { varies, type DrawnModel, type DrawnProperty } from "../../../lib/legend/drawnModel"
 import type { Property } from "../../../lib/legend/sources"
+import type { Visual } from "../../../lib/types"
 import { useDrawnModel } from "../../../store/useDrawnModel"
 
 /** THE DRAWN MODEL AGAINST THE CANVAS (`lib/legend/drawnModel`). For every
@@ -167,4 +168,50 @@ describe("the drawn model against the canvas", () => {
 			expect({ unexpected: unexpected.map((k) => `${k}: ${found[k]}`), stale }).toEqual({ unexpected: [], stale: [] })
 		})
 	}
+})
+
+/** Shading follows a followed color only where the renderer hands the shaded
+ *  color along (an area's points their line's); a part that follows Color
+ *  through a seeded slot (a violin) or takes it unshaded (a regression line)
+ *  is shaded only by its own slots. */
+describe("a followed color's shading", () => {
+	const modelOf = (chartId: string, enc: Record<string, string>, post?: (v: Visual) => void): DrawnModel => {
+		const chart = CHARTS.find((c) => c.id === chartId)
+		if (!chart) throw new Error(chartId)
+		const base = composeBase(chart)
+		const { visual } = compose(base.visual!, { id: "shading", enc, ...(post ? { post } : {}) })
+		const container = mountCanvas(visual!, <ModelProbe />)
+		return JSON.parse(container.querySelector("[data-model]")?.getAttribute("data-model") ?? "null") as DrawnModel
+	}
+	const prop = (model: DrawnModel, part: string, property: Property) =>
+		model.elements.find((e) => e.part === part)?.properties.find((p) => p.property === property)
+
+	it("a violin following Color doesn't take the marks' Saturation", () => {
+		const model = modelOf("violin", { hue: "grp", saturation: "sex" })
+		const sat = prop(model, "violinFill", "saturation")
+		expect(sat && varies(sat)).toBeFalsy()
+	})
+
+	it("a regression line following its group's color doesn't take the marks' Saturation", () => {
+		const model = modelOf("scatter-regression", { hue: "grp", saturation: "sex" })
+		const sat = prop(model, "regressionLine", "saturation")
+		expect(sat && varies(sat)).toBeFalsy()
+	})
+
+	it("an area chart's point on Auto takes its line's shading", () => {
+		const model = modelOf("area-overlay", { hue: "grp", saturation: "grp" })
+		const sat = prop(model, "pointFill", "saturation")
+		expect(sat && varies(sat)).toBe(true)
+	})
+
+	it("a combo's points fade with the bars until a Point fill opacity of their own is stored", () => {
+		const follows = modelOf("combo-bars-line", { opacity: "grp" })
+		const o = prop(follows, "pointFill", "opacity")
+		expect(o && varies(o)).toBe(true)
+		const own = modelOf("combo-bars-line", { opacity: "grp" }, (v) => {
+			;(v.channelConfigs as unknown as Record<string, unknown>).opacitySlots = { comboPointFill: { field: null, level: 0.5 } }
+		})
+		const p = prop(own, "pointFill", "opacity")
+		expect(p && varies(p)).toBeFalsy()
+	})
 })

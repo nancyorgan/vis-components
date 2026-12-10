@@ -405,8 +405,11 @@ export const PART_TARGETS: readonly PartTarget[] = [
 			acceptsFieldMapping: false,
 			inherit: {
 				label: FOLLOW_LABEL,
-				help: "The points' outline color.",
-				of: () => "pointOutline",
+				help: "The points' single outline color.",
+				// The regions take the points' ONE outline color (GeoPointPlot's
+				// `baseOutlineColor`), never an Outline variable: a region is no
+				// point, so a color by point has nothing to follow there.
+				of: () => null,
 			},
 		},
 		opacity: { defaultLevel: 1, acceptsFieldMapping: false },

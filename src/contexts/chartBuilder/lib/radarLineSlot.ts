@@ -10,8 +10,13 @@ import type { ColorInherit } from "./partTargets"
 export const RADAR_LINE_INHERIT: ColorInherit = {
 	label: FOLLOW_LABEL,
 	help: "Each polygon's outline takes its series' color — or the polygon's, once the polygon has a color of its own.",
-	// The polygon's body where one is drawn, else the series' points.
-	of: ({ configs }) => (configs.connection?.fillPolygon === true ? "body" : "ownFill"),
+	// The polygon's body once it is drawn with a color of its own (a stored
+	// Polygon fill), else the series' points — on Auto the body takes the
+	// theme's FILL palette while the outline keeps Color's (RadarPlot's
+	// `bodyOnAuto`), so following the body there drew the legend's outline
+	// in the fill palette.
+	of: ({ configs }) =>
+		configs.connection?.fillPolygon === true && configs.colorSlots?.polygonFill != null ? "body" : "ownFill",
 }
 
 /** The outline state the old radar Outline editor stored on the CONNECTION
