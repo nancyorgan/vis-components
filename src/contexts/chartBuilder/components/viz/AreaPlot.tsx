@@ -925,6 +925,7 @@ const buildAreas = ({
 	// outline exactly as a scatter / line-chart point is (`shape.outlineColor`
 	// / `outlineWidth`, the `outlineHue` mapping and the outline color rules).
 	const lineModulation = slotModulationResolver("line", channelConfigs, aestheticScales)
+	const lineUnits = slotModulationUnitsResolver("line", channelConfigs, aestheticScales)
 	const pointFillCfg = channelConfigs.colorSlots?.areaPointFill
 	const pointFillSlot = aestheticScales.colorSlots.areaPointFill ?? null
 	const pointFillUnits = slotModulationUnitsResolver(
@@ -1234,18 +1235,25 @@ const buildAreas = ({
 		const lineColor = lineModulation(layerStroke, repRow)
 		const effStroke = mh.outline ?? mh.fill ?? lineColor
 		// Point fill: its own color slot when set (shaded only by its own
-		// saturation / brightness), else the line's color — as drawn, unless
-		// the points carry their own shading, which then replaces the line's.
+		// saturation / brightness), else the line's color with the line's
+		// shading — each of saturation and brightness the points' own where
+		// they have one, else the line's (a point's own Saturation used to drop
+		// the line's Brightness).
 		const pointBase = pointFillCfg
 			? resolveSlotColor(pointFillSlot, pointFillCfg, repRow, layerStroke, layerRows)
 			: layerStroke
 		const pointUnits = pointFillUnits ? pointFillUnits(repRow) : null
-		const pointFill = pointUnits
-			? pointUnits.sat === null && pointUnits.bri === null
-				? pointBase
-				: modulateColor(pointBase, pointUnits.sat, pointUnits.bri)
-			: pointFillCfg
-				? pointBase
+		const pointFill = pointFillCfg
+			? pointUnits && (pointUnits.sat !== null || pointUnits.bri !== null)
+				? modulateColor(pointBase, pointUnits.sat, pointUnits.bri)
+				: pointBase
+			: pointUnits
+				? (() => {
+						const line = lineUnits ? lineUnits(repRow) : null
+						const sat = pointUnits.sat ?? line?.sat ?? null
+						const bri = pointUnits.bri ?? line?.bri ?? null
+						return sat === null && bri === null ? layerStroke : modulateColor(layerStroke, sat, bri)
+					})()
 				: lineColor
 		// Point outline: the marks' outline (mapped / rule color, else the
 		// single outline color), shaded by its own saturation / brightness.

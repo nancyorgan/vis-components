@@ -182,3 +182,34 @@ describe("a number on a thickness Vary by", () => {
 		expect(ascending(widths)).toBe(true)
 	})
 })
+
+/** An area's point on Auto takes its line's color and shading; a shading
+ *  of its own replaces only that property (the model's per-property
+ *  follow). A point's own Saturation used to drop the line's Brightness. */
+describe("an area point's own shading", () => {
+	const pointFills = (lineBrightness: boolean) => {
+		const chart = CHARTS.find((c) => c.id === "area-overlay")!
+		const { visual } = compose(composeBase(chart).visual!, {
+			id: "pt",
+			enc: { hue: "grp" },
+			post: (v) => {
+				const c = v.channelConfigs as unknown as Record<string, unknown>
+				c.saturationSlots = { areaPointFill: { field: null, level: 0.2 } }
+				if (lineBrightness) c.brightnessSlots = { line: { field: null, level: 0.8 } }
+			},
+		})
+		const container = mountCanvas(visual!)
+		const fills = [...container.querySelectorAll("[data-area-point]")].map(
+			(p) => p.getAttribute("fill") ?? p.querySelector("[fill]")?.getAttribute("fill")
+		)
+		cleanup()
+		return fills
+	}
+
+	it("keeps the line's Brightness under its own Saturation", () => {
+		const without = pointFills(false)
+		const withBri = pointFills(true)
+		expect(withBri.length).toBeGreaterThan(0)
+		expect(withBri).not.toEqual(without)
+	})
+})
