@@ -10,11 +10,9 @@
  *  only picks a menu offers. A pick already stored stays listed, so a saved
  *  chart still shows what it holds.
  *
- *  NOT IN EFFECT (Nancy, 2026-12-10). The SHELF's lists are never trimmed
- *  by chart type: any variable can go on any channel, in any order, and the
- *  chart type follows. So a pick the chart can't show — a shelf channel's,
- *  or a part's stored before the chart became what it is — stays, but is
- *  not in effect (`findNotInEffect`): its row says so (`notInEffectText`),
+ *  NOT IN EFFECT (Nancy, 2026-12-10). A pick the chart can't show — a
+ *  shelf channel's, or a part's stored before the chart became what it
+ *  is — stays, but is not in effect (`findNotInEffect`): its row says so (`notInEffectText`),
  *  and the chart, the legend's model and everything else draw as if it
  *  were unset (`withoutNotInEffect`, applied to the encodings and configs
  *  they read: `store/notInEffect.ts`). One rule, asked everywhere:
@@ -28,6 +26,12 @@
  *  - an area chart's point (one per layer at each category) by a Shape or
  *    a Size, a number too, that changes within the point;
  *  - any Line pick on a chart that draws no line.
+ *
+ *  The SHELF's lists leave out a variable the chart can't show (Nancy,
+ *  2026-12-10, reversing the morning's "never trim"): `shelfVaryByFilter`,
+ *  from the same rules (`shelfRulesOf`) the marking reads. The chart type
+ *  still follows the shelf; only a variable that could never show on that
+ *  channel, given the rest of the shelf, is left out.
  *
  *  Pure. */
 
@@ -148,6 +152,76 @@ export const labelVaryByFilter = (args: {
 	return (name, current) => constant.has(name) || name === current
 }
 
+/** What a SHELF channel's variable must be for this chart to show it: one
+ *  of `names` (a flow's node columns), or one that stays the same within
+ *  each `unit` (an area's point, an area's layer). A channel not listed
+ *  takes any variable. The one place both the "not in effect" marking and
+ *  the shelf's lists (`shelfVaryByFilter`) read. */
+type ShelfRule = { reason: NotInEffectReason } & ({ names: readonly string[] } | { unit: readonly string[] })
+
+const shelfRulesOf = (
+	canvas: Canvas,
+	encodings: Encodings,
+	flowEnds: FlowEnds | null
+): Partial<Record<EncodingChannel, ShelfRule>> => {
+	const rules: Partial<Record<EncodingChannel, ShelfRule>> = {}
+	if (canvas.flowGeometry !== undefined && flowEnds) {
+		const nodeFields = [...new Set([flowEnds.sourceField, flowEnds.targetField].filter((f): f is string => !!f))]
+		for (const ch of FLOW_SHADING)
+			rules[ch] = { names: nodeFields, reason: { kind: "flow", nodeFields, geometry: canvas.flowGeometry } }
+	}
+	if (canvas.connectionRole === "layer") {
+		const split = seriesSplitOf(canvas, encodings) ?? []
+		// An area's points: one per layer at each category (AreaPlot), its
+		// glyph and its size off the first of the rows it gathers — a number
+		// on Size too, not their total (Nancy, 2026-12-10: "Size doesn't
+		// apply on these dots"). Its ring's color is the layer's.
+		const categoryField = canvas.measureAxis === "x" ? encodings.y?.field : encodings.x?.field
+		if (categoryField) {
+			const point: ShelfRule = { unit: [...split, categoryField], reason: { kind: "point", splitFields: split, categoryField } }
+			rules.shape = point
+			rules.area = point
+		}
+		rules.outlineHue = { unit: split, reason: { kind: "series", role: "layer", splitFields: split } }
+	}
+	return rules
+}
+
+/** Which variables a shelf channel's list offers (Nancy, 2026-12-10: "leave
+ *  it out of the list"): those this chart can show there
+ *  (`shelfRulesOf`), and the one already picked, which shows "not in
+ *  effect". So the list follows the rest of the shelf: with nothing on
+ *  Color an area is one layer, and its points' Shape can't take what
+ *  changes across it. */
+export const shelfVaryByFilter = (args: {
+	canvas: Canvas
+	encodings: Encodings
+	rows: ReadonlyArray<Row>
+	flowEnds: FlowEnds | null
+	fields: readonly string[]
+}): ((channel: EncodingChannel, name: string, current?: string | null) => boolean) => {
+	const rules = shelfRulesOf(args.canvas, args.encodings, args.flowEnds)
+	const allowed = new Map<EncodingChannel, ReadonlySet<string>>()
+	const byUnit = new Map<string, ReadonlySet<string>>()
+	const allowedFor = (channel: EncodingChannel, rule: ShelfRule): ReadonlySet<string> => {
+		const known = allowed.get(channel)
+		if (known) return known
+		let set: ReadonlySet<string>
+		if ("names" in rule) set = new Set(rule.names)
+		else {
+			const key = rule.unit.join("\u0001")
+			set = byUnit.get(key) ?? fieldsConstantPerSplit(args.rows, rule.unit, args.fields)
+			byUnit.set(key, set)
+		}
+		allowed.set(channel, set)
+		return set
+	}
+	return (channel, name, current) => {
+		const rule = rules[channel]
+		return !rule || name === current || allowedFor(channel, rule).has(name)
+	}
+}
+
 /** The picks this chart can't show (see the file's note). `rows`: the whole
  *  data set's, as every renderer splits series by. */
 export const findNotInEffect = (args: {
@@ -191,20 +265,6 @@ export const findNotInEffect = (args: {
 		if (labels?.size?.field && !constant.has(labels.size.field)) out.picks["labels:size"] = reason
 	}
 
-	if (canvas.flowGeometry !== undefined && flowEnds) {
-		const nodeFields = [...new Set([flowEnds.sourceField, flowEnds.targetField].filter((f): f is string => !!f))]
-		for (const ch of FLOW_SHADING) {
-			const f = encodings[ch]?.field
-			if (f && !nodeFields.includes(f)) out.shelf[ch] = { kind: "flow", nodeFields, geometry: canvas.flowGeometry }
-		}
-	}
-
-	const role = canvas.connectionRole
-	const split = seriesSplitOf(canvas, encodings)
-	if (split === null || (role !== "layer" && role !== "line" && role !== "polygon")) return out
-	const parts = PER_SERIES_PARTS[role] ?? new Set<string>()
-	const reason: NotInEffectReason = { kind: "series", role, splitFields: split }
-
 	// Every variable a pick holds, by the unit it's drawn per (a series, or
 	// an area's point), then one pass per unit for which stay the same in it.
 	type Unit = { splitFields: readonly string[]; pending: { f: string; mark: () => void }[] }
@@ -216,28 +276,33 @@ export const findNotInEffect = (args: {
 		units.set(key, unit)
 		unit.pending.push({ f, mark })
 	}
-	const held = { add: (f: string | null | undefined, mark: () => void) => hold(split, f, mark) }
-
-	if (role === "layer") {
-		// An area's points: one per layer at each category (AreaPlot), its
-		// glyph and its size off the first of the rows it gathers — a number
-		// on Size too, not their total (Nancy, 2026-12-10: "Size doesn't
-		// apply on these dots"). Its ring's color is the layer's.
-		const categoryField = canvas.measureAxis === "x" ? encodings.y?.field : encodings.x?.field
-		if (categoryField) {
-			const pointSplit = [...split, categoryField]
-			const point: NotInEffectReason = { kind: "point", splitFields: split, categoryField }
-			hold(pointSplit, encodings.shape?.field, () => {
-				out.shelf.shape = point
-			})
-			hold(pointSplit, encodings.area?.field, () => {
-				out.shelf.area = point
-			})
+	const settle = (): NotInEffect => {
+		for (const unit of units.values()) {
+			const constant = fieldsConstantPerSplit(rows, unit.splitFields, [...new Set(unit.pending.map((p) => p.f))])
+			for (const p of unit.pending) if (!constant.has(p.f)) p.mark()
 		}
-		held.add(encodings.outlineHue?.field, () => {
-			out.shelf.outlineHue = reason
-		})
+		return out
 	}
+
+	// The shelf's channels (`shelfRulesOf`).
+	for (const [ch, rule] of Object.entries(shelfRulesOf(canvas, encodings, flowEnds)) as [EncodingChannel, ShelfRule][]) {
+		const f = encodings[ch]?.field
+		if (!f) continue
+		if ("names" in rule) {
+			if (!rule.names.includes(f)) out.shelf[ch] = rule.reason
+		} else
+			hold(rule.unit, f, () => {
+				out.shelf[ch] = rule.reason
+			})
+	}
+
+	// The parts' own picks, drawn one look per series.
+	const role = canvas.connectionRole
+	const split = seriesSplitOf(canvas, encodings)
+	if (split === null || (role !== "layer" && role !== "line" && role !== "polygon")) return settle()
+	const parts = PER_SERIES_PARTS[role] ?? new Set<string>()
+	const reason: NotInEffectReason = { kind: "series", role, splitFields: split }
+	const held = { add: (f: string | null | undefined, mark: () => void) => hold(split, f, mark) }
 	const slotKinds = [
 		["color", configs.colorSlots, COLOR_SLOT_DEFS],
 		["opacity", configs.opacitySlots, OPACITY_SLOT_DEFS],
@@ -259,11 +324,7 @@ export const findNotInEffect = (args: {
 		held.add(configs.shape?.outlineWidthField, () => {
 			out.picks["thickness:pointOutline"] = reason
 		})
-	for (const unit of units.values()) {
-		const constant = fieldsConstantPerSplit(rows, unit.splitFields, [...new Set(unit.pending.map((p) => p.f))])
-		for (const p of unit.pending) if (!constant.has(p.f)) p.mark()
-	}
-	return out
+	return settle()
 }
 
 const SLOT_GROUPS = {

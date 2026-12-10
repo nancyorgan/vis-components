@@ -69,7 +69,7 @@ import { Disclosure } from "@headlessui/react"
 import { RowChevron } from "../../../../components/ui/Chevron"
 import { LABEL_COL, LabelSpacer } from "../../../../components/ui/LabeledField"
 import { notInEffectText } from "../../lib/legend/canShow"
-import { notInEffectAtom } from "../../store/notInEffect"
+import { notInEffectAtom, shelfOfferedAtom } from "../../store/notInEffect"
 import { SelectInput } from "../../../../components/ui/SelectInput"
 import { encodingRowId } from "../../../../components/ui/SidebarJumpLink"
 import { ChannelOptionsPanel } from "./channelOptions/ChannelOptionsPanel"
@@ -171,17 +171,19 @@ export const EncodingShelf = ({ channel }: Props) => {
 	// mapped variable's do (its changed dot).
 	const variesBy = !!value || (intervalEndsSource && intervalEndsOpts.length > 0)
 
-	// Field options are filtered ONLY by the channel's `accepts` type
-	// rule (e.g. pattern accepts categorical+ordinal, not quantitative).
-	// No chart-mode-specific filtering: the user must always be able to
-	// reassign any channel to any compatible field. A previous version
-	// trimmed Hue to the strip-plot category-axis field when a violin/box
-	// overlay was on — that paternalism conflicts with the product's
-	// core promise that any encoding can be changed at any time. If the
-	// reassignment produces an inert or unusual chart, that's fine; the
-	// renderer handles it.
-	const constrainedEligible = (dataset?.fields ?? []).filter((f) =>
-		channelAccepts(channel, overrides[f.name] ?? f.inferredType)
+	// Field options are filtered by the channel's `accepts` type rule (e.g.
+	// pattern accepts categorical+ordinal, not quantitative), and leave out
+	// a variable the chart could never show on this channel given the rest
+	// of the shelf (`shelfOfferedAtom`, lib/legend/canShow; Nancy,
+	// 2026-12-10): an area point's Shape by one that changes within the
+	// point, a flow's Saturation by one that names no node. The one already
+	// picked stays listed. No other chart-mode-specific filtering: a
+	// previous version trimmed Hue to the strip-plot category-axis field
+	// when a violin/box overlay was on, and any reassignment that makes an
+	// inert or unusual chart is the renderer's to handle.
+	const shelfOffers = useAtomValue(shelfOfferedAtom)
+	const constrainedEligible = (dataset?.fields ?? []).filter(
+		(f) => channelAccepts(channel, overrides[f.name] ?? f.inferredType) && shelfOffers(channel, f.name, value)
 	)
 	// The Interval row's one exception, by what a single variable MEANS
 	// rather than by chart type: it is "that amount either side of the
@@ -605,8 +607,8 @@ export const EncodingShelf = ({ channel }: Props) => {
 	// at 0.9 over the #fafafa sidebar is 4.52:1 (0.85 would be 4.05:1, under
 	// AA). That alone reads as barely dimmed, so the label also goes italic —
 	// a cue that isn't color-only — and the row carries a tooltip saying why.
-	// A variable the chart can't show stays on the shelf (any variable can go
-	// on any channel, in any order) but is NOT IN EFFECT: the row reads like
+	// A variable the chart can't show — picked before the rest of the shelf
+	// made it so — stays on the shelf but is NOT IN EFFECT: the row reads like
 	// a shadowed one and says why, and no legend is drawn for it
 	// (`notInEffectAtom`; the chart and the legend draw as if it were
 	// unset). E.g. Saturation on a flow by a variable naming no node, Shape

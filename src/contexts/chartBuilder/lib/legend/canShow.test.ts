@@ -9,6 +9,7 @@ import {
 	labelsWithoutNotInEffect,
 	notInEffectText,
 	seriesSplitOf,
+	shelfVaryByFilter,
 	slotVaryByFilter,
 	withoutNotInEffect,
 } from "./canShow"
@@ -222,6 +223,23 @@ describe("not in effect: a pick the chart can't show stays, and draws as unset",
 		// Not one label per bar (a line chart's points): any.
 		const any = labelVaryByFilter({ canvas: LINE_X, encodings: encodings({ connection: "region" }), configs: configs({}), rows: ROWS, fields: FIELDS })
 		expect(FIELDS.every((f) => any(f))).toBe(true)
+	})
+
+	it("the shelf's lists leave out what can't show there, from the same rules", () => {
+		const area = shelfVaryByFilter({ canvas: AREA_X, encodings: encodings({ x: "year", hue: "region" }), rows: YEARS, flowEnds: null, fields: FIELDS.concat(["year", "value"]) })
+		expect(["region", "country", "sex", "year", "value"].filter((f) => area("shape", f))).toEqual(["region", "country", "year", "value"])
+		expect(area("shape", "sex", "sex")).toBe(true)
+		// The ring by the layer: one per region.
+		expect(["region", "country", "sex"].filter((f) => area("outlineHue", f))).toEqual(["region", "country"])
+		// Every other channel: any.
+		expect(area("hue", "sex")).toBe(true)
+		// One layer (nothing on Color): only what stays the same at each year.
+		const one = shelfVaryByFilter({ canvas: AREA_X, encodings: encodings({ x: "year" }), rows: YEARS, flowEnds: null, fields: ["region", "value"] })
+		expect(one("shape", "region")).toBe(false)
+		expect(one("shape", "value")).toBe(true)
+		// A flow's shading: the node columns.
+		const flow = shelfVaryByFilter({ canvas: chord, encodings: encodings({}), rows: [], flowEnds: ends, fields: ["grp", "sex", "region"] })
+		expect(["grp", "sex", "region"].filter((f) => flow("saturation", f))).toEqual(["grp", "sex"])
 	})
 
 	it("takes a label pick out of the labels' encodings", () => {

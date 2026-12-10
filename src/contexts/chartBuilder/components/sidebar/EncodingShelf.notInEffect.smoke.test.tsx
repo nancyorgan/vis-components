@@ -19,10 +19,10 @@ vi.mock("react-use-measure", () => ({
 
 afterEach(cleanup)
 
-/** A variable the chart can't show stays on the shelf, NOT IN EFFECT
- *  (Nancy, 2026-12-10): any variable can go on any channel, in any order,
- *  so the list isn't trimmed; the row says why instead. Today: Saturation
- *  or Brightness on a flow by a variable that names no node. */
+/** A variable the chart can't show isn't offered on the shelf, and one
+ *  picked before stays, NOT IN EFFECT (Nancy, 2026-12-10): the row says
+ *  why. E.g. Saturation or Brightness on a flow by a variable that names
+ *  no node. */
 describe("a shelf row not in effect", () => {
 	const mount = (chartId: string, enc: Record<string, string>, channel: "saturation" | "shape" = "saturation") => {
 		const chart = CHARTS.find((c) => c.id === chartId)
@@ -45,8 +45,26 @@ describe("a shelf row not in effect", () => {
 		const row = mount("chord", { hue: "grp", saturation: "sex" })
 		expect(row.note).toBe("Not in effect on a chord: its nodes are named by grp and grp_to, not sex.")
 		expect(row.label?.className).toContain("italic")
-		// The list isn't trimmed: every variable is still offered.
+		// Kept, it stays listed; the others that name no node aren't offered.
 		expect(row.options).toContain("sex")
+		expect(row.options).toContain("grp_to")
+		expect(row.options).not.toContain("region")
+	})
+
+	it("the list leaves out what the chart can't show there", () => {
+		// A chord's nodes are named by grp and grp_to.
+		const chord = mount("chord", { hue: "grp" }).options
+		expect(chord).toContain("grp")
+		expect(chord).toContain("grp_to")
+		expect(chord).not.toContain("sex")
+		// An area's points by region (on Color): Shape takes what stays the
+		// same within a point, not what changes in it.
+		const area = mount("area-overlay", { hue: "grp" }, "shape").options
+		expect(area).toContain("grp")
+		expect(area).toContain("year")
+		expect(area).not.toContain("sex")
+		// Off those charts, any.
+		expect(mount("scatter", { hue: "grp" }).options).toContain("sex")
 	})
 
 	it("on a sankey, a variable that names nodes is in effect", () => {

@@ -3233,9 +3233,17 @@ introduced, but is retained as a legacy channel for back-compat: the
 renderer still honors `encodings.text.field`, and tile-heatmap
 detection treats it as an alternative to `hue`.)
 
-A shelf's list of variables is never trimmed by chart type: any variable
-can go on any channel, in any order, and the chart type follows. Where
-the chart can't show a pick, it stays but is **not in effect**
+A shelf's list leaves out a variable the chart could never show on that
+channel, given the rest of the shelf (Nancy, 2026-12-10: "leave it out of
+the list"; `shelfVaryByFilter`, from the same rules the marking reads,
+`shelfRulesOf`): an area point's Shape or Size by one that changes within
+a point, its Outline color by one that changes within a layer, a flow's
+Saturation or Brightness by one that names no node. So the list follows
+the rest of the shelf: with nothing on Color an area is one layer, and
+its points' Shape can't take Store until Store is on Color. The chart
+type still follows the shelf; nothing else is trimmed. Where the chart
+can't show a pick already made (the rest of the shelf changed after it),
+it stays but is **not in effect**
 (`findNotInEffect`, `lib/legend/canShow.ts`; Nancy, 2026-12-10): its row
 reads like a shadowed one (italic label, dimmed options) with a line under
 it saying why, and the chart, the legend and everything else draw as if it

@@ -7,13 +7,14 @@ import {
 	findNotInEffect,
 	labelVaryByFilter,
 	NOTHING_OFF,
+	shelfVaryByFilter,
 	notInEffectText,
 	withoutNotInEffect,
 	type NotInEffect,
 	type PickKey,
 } from "../lib/legend/canShow"
 import { drawnParts, partsContext } from "../lib/markParts"
-import type { Encodings } from "../lib/types"
+import type { EncodingChannel, Encodings } from "../lib/types"
 import {
 	currentChannelConfigsAtom,
 	currentDataLabelsEncodingsAtom,
@@ -33,7 +34,9 @@ const ruleInputsAtom = atom((get) => {
 	const overrides = get(currentFieldOverridesAtom)
 	const getType = (name: string) => effectiveType(dataset, name, overrides)
 	const parts = partsContext({ encodings, configs, mapConfig: get(currentMapConfigAtom), getType })
-	return { dataset, encodings, configs, parts }
+	const ends = parts.modeDef.canvas.flowGeometry !== undefined ? resolveFlowEndpoints(encodings, configs.connection, dataset) : null
+	const flowEnds = ends ? { sourceField: ends.sourceField, targetField: ends.targetField } : null
+	return { dataset, encodings, configs, parts, flowEnds }
 })
 
 /** The picks the chart can't show (`findNotInEffect`, lib/legend/canShow):
@@ -43,15 +46,13 @@ const ruleInputsAtom = atom((get) => {
 export const notInEffectAtom = atom((get): NotInEffect => {
 	const inputs = get(ruleInputsAtom)
 	if (!inputs) return NOTHING_OFF
-	const { dataset, encodings, configs, parts } = inputs
-	const canvas = parts.modeDef.canvas
-	const ends = canvas.flowGeometry !== undefined ? resolveFlowEndpoints(encodings, configs.connection, dataset) : null
+	const { dataset, encodings, configs, parts, flowEnds } = inputs
 	return findNotInEffect({
-		canvas,
+		canvas: parts.modeDef.canvas,
 		encodings,
 		configs,
 		rows: dataset.rows,
-		flowEnds: ends ? { sourceField: ends.sourceField, targetField: ends.targetField } : null,
+		flowEnds,
 		labels: get(currentDataLabelsEncodingsAtom),
 		lineDrawn: drawnParts(parts).line,
 	})
@@ -71,6 +72,23 @@ export const labelVaryByOfferedAtom = atom((get): ((name: string, current?: stri
 		fields: dataset.fields.map((f) => f.name),
 	})
 })
+
+/** Which variables a shelf channel's list offers (`shelfVaryByFilter`):
+ *  `(channel, name, current) => boolean`. */
+export const shelfOfferedAtom = atom(
+	(get): ((channel: EncodingChannel, name: string, current?: string | null) => boolean) => {
+		const inputs = get(ruleInputsAtom)
+		if (!inputs) return () => true
+		const { dataset, encodings, parts, flowEnds } = inputs
+		return shelfVaryByFilter({
+			canvas: parts.modeDef.canvas,
+			encodings,
+			rows: dataset.rows,
+			flowEnds,
+			fields: dataset.fields.map((f) => f.name),
+		})
+	}
+)
 
 /** The encodings and configs as the chart DRAWS them: the stored ones with
  *  every pick not in effect taken out (`withoutNotInEffect`). The render
