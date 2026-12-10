@@ -19,6 +19,7 @@ import {
 	DEFAULT_CONNECTION_CONFIG,
 	DEFAULT_FILL,
 	DEFAULT_OPACITY,
+	DEFAULT_DENSITY_CURVE_WIDTH,
 	DEFAULT_SHAPE_CONFIG,
 	type ChannelConfigs,
 	type ColorSlotKey,
@@ -297,7 +298,15 @@ export const makeLooks = (ctx: LookContext): Looks => {
 				}
 				case "markOutline":
 				case "pointOutline":
-					return outline(row).strokeWidth || (configs.shape?.outlineWidth ?? DEFAULT_SHAPE_CONFIG.outlineWidth)
+					// A level's 0 is a width (no outline), not "unset".
+					return outline(row).strokeWidth
+				// The violin / box overlay's strokes and the density curve, at
+				// the widths the chart draws them (`distributions`, the density
+				// layer) — the legend's swatch strokes them the same.
+				case "violinOutline":
+					return configs.shape?.distributionOutlineWidth ?? DEFAULT_SHAPE_CONFIG.distributionOutlineWidth ?? 1
+				case "densityOutline":
+					return configs.shape?.densityCurveOutlineWidth ?? DEFAULT_DENSITY_CURVE_WIDTH
 				// A segment's stroke, as the segment marks draw it.
 				case "segment":
 					return resolveSegmentThickness(configs.length, row, scales.thickness?.segment)
