@@ -57,8 +57,9 @@ import {
  *    the legend unchanged.
  *
  *  Not checked: position and stacking (happy-dom does no layout), shape and
- *  size decoding (glyph paths differ by size on the chart), gradient
- *  legends' colors, and maps (their geometry loads asynchronously).
+ *  size decoding (glyph paths differ by size on the chart), whether a
+ *  gradient's colors match the chart's (only that a ramp isn't one color
+ *  where the chart paints several: \`flat-ramp\`), and maps (their geometry loads asynchronously).
  *
  *  A test file runs the matrix on one theme (`MatrixTheme`; one worker
  *  can't hold two runs): the light theme, and one with a fill palette of
@@ -118,7 +119,16 @@ export const legendVsChartSuite = (mt: MatrixTheme = LIGHT) => {
 	 *  scale at breaks: no painted mark need match one exactly). */
 	/** `targets`: what a rebuilt legend decodes, `part.property` (none for
 	 *  the old legend's sections). */
-	type Section = { key: string; title: string; levels: string[]; swatches: Swatch[]; continuous: boolean; targets: string[] }
+	type Section = {
+		key: string
+		title: string
+		levels: string[]
+		swatches: Swatch[]
+		continuous: boolean
+		targets: string[]
+		/** A gradient bar's colors, as its CSS draws them. */
+		ramp: string[]
+	}
 
 	const readSwatch = (row: Element): Swatch => {
 		const svg = row.querySelector(":scope > svg, :scope > * svg")
@@ -173,6 +183,11 @@ export const legendVsChartSuite = (mt: MatrixTheme = LIGHT) => {
 				title: sec.querySelector("[data-legend-title]")?.textContent?.trim() ?? "",
 				levels: labels.map((l) => l.getAttribute("data-legend-label") ?? ""),
 				swatches: labels.map((l) => readSwatch(l.parentElement as Element)),
+				ramp: [...sec.querySelectorAll<HTMLElement>("[style*='linear-gradient']")].flatMap((g) =>
+					[...(g.getAttribute("style")?.match(/linear-gradient\(([^;]*)\)/)?.[1] ?? "").matchAll(/#[0-9a-f]{3,8}\b|rgba?\([^)]*\)/gi)].map(
+						(m) => m[0].toLowerCase().replace(/\s+/g, "")
+					)
+				),
 			}
 		})
 
@@ -315,6 +330,23 @@ export const legendVsChartSuite = (mt: MatrixTheme = LIGHT) => {
 			const saturationOnly = s.targets.length > 0 && s.targets.every((t) => t.endsWith(".saturation"))
 			if (s.swatches.length >= 2 && !saturationOnly && new Set(s.swatches.map((w) => w.sig)).size === 1)
 				out.push({ check: "decodes-nothing", subject, message: `all ${s.swatches.length} swatches look the same` })
+		}
+
+		// A gradient bar drawn in ONE color while the chart paints its part in
+		// several (2026-12-10: the hexbin's Point count ramp was flat).
+		for (const s of sections) {
+			if (s.ramp.length < 2 || new Set(s.ramp).size > 1) continue
+			for (const t of s.targets) {
+				const [part, property] = t.split(".") as [ModelPart, string]
+				if (property !== "color") continue
+				const painted = [...(chart.parts.get(part) ?? [])].filter((c) => c !== "pattern")
+				if (painted.length >= 2)
+					out.push({
+						check: "flat-ramp",
+						subject: part,
+						message: `the ${s.title} ramp is one color (${s.ramp[0]}); the chart paints ${part} in ${painted.length}`,
+					})
+			}
 		}
 
 		// Rule 3, the chart's side: a part painted in several colors is decoded.

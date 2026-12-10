@@ -18,6 +18,7 @@ import { decodesNodes, flowNodes, hierarchyLevels, variableValues, type Variable
 import { resolveFlowEndpoints } from "../lib/buildFlowGraph"
 import { resolveIntervalPlan } from "../lib/intervals"
 import { partsContext, type PartsContext } from "../lib/markParts"
+import { HEXBIN_COUNT_LABEL, hexbinSourceOf } from "../lib/hexbinMeasure"
 import { hierarchyHighlightField } from "../lib/packedMeasure"
 import { radarSeriesShading } from "../lib/radarLineSlot"
 import { makeHueScale } from "../lib/scales"
@@ -178,7 +179,18 @@ export const legendLooksAtom = atom((get): LegendLooks | null => {
 	const hueSource = encodings.hue?.measureSource
 	const derivedHue = hueSource === "rootGroup" || hueSource === "depth" ? hueSource : null
 	const hueField = encodings.hue?.field ?? null
-	const baseScales: AestheticScales = derivedHue
+	// A hexbin's Point count: [0, the fullest cell] through the count
+	// gradient, the scale HexbinPlot colors its cells with.
+	const hexCount = hexbinSourceOf(encodings.hue) === "hexCount" ? variableValues({ kind: "derived", source: "hexCount" }, valuesCtx) : null
+	const baseScales: AestheticScales = hexCount && hexCount.length === 2
+		? {
+				...scales,
+				hue: {
+					scale: makeHueScale(hexCount as [number, number], "quantitative", configs.hue),
+					field: { name: HEXBIN_COUNT_LABEL, type: "quantitative" as const },
+				},
+			}
+		: derivedHue
 		? {
 				...scales,
 				hue: {
