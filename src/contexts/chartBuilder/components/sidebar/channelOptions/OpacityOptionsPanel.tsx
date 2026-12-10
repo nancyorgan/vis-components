@@ -1,3 +1,4 @@
+import { useNotInEffectNote } from "../../../store/notInEffect"
 import { useAtom, useAtomValue } from "jotai"
 import {
 	DEFAULT_OPACITY_CATEGORICAL,
@@ -569,6 +570,8 @@ const OpacitySlotSubsection = ({
 	// This slot deviates when it has a field mapped or its level moved off the
 	// part's default — shared with the top-level Opacity dot so they can't drift.
 	const slotChanged = opacitySlotEdited(def.key, slotCfg, def.defaultLevel)
+	// A pick kept from another chart type that this one can't show.
+	const offNote = useNotInEffectNote(`opacity:${def.key}`)
 
 	return (
 		<CollapsibleSubsection
@@ -602,6 +605,11 @@ const OpacitySlotSubsection = ({
 					)}
 					{bandPart && field !== null && band.note(field) && (
 						<p className="vc-help">{band.note(field)}</p>
+					)}
+					{offNote(field) && (
+						<p className="vc-help" data-not-in-effect>
+							{offNote(field)}
+						</p>
 					)}
 					{endsActive && !hideVaryBy ? (
 						<EndsOpacityList slotCfg={slotCfg} levels={intervalEnds.levels} updateSlot={updateSlot} />

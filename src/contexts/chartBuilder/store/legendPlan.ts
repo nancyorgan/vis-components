@@ -9,7 +9,7 @@ import { intervalEndLevels } from "../lib/intervalEnds"
 import { intervalEndView } from "../lib/intervalEndScales"
 import { intervalsView } from "../lib/intervalsScales"
 import { DEFAULT_LEGEND_CONFIG, resolveRampLegendStyle, type RampLegendChannel } from "../lib/labelsConfig"
-import { seriesFieldOf } from "../lib/legend/canShow"
+import { seriesSplitOf } from "../lib/legend/canShow"
 import { buildDrawnModel, NO_FACTS, type DrawnModel, type ModelFacts } from "../lib/legend/drawnModel"
 import { levelRow, makeLooks, type Looks } from "../lib/legend/looks"
 import { isShelfEntry, planLegends, type LegendPlanV2, type PlanEntry } from "../lib/legend/plan"
@@ -38,6 +38,7 @@ import {
 	renderLegendConfigAtom,
 } from "./renderConfigs"
 import { aestheticScalesAtom, type AestheticScales } from "./useAestheticScales"
+import { effectiveChannelConfigsAtom, effectiveEncodingsAtom } from "./notInEffect"
 import { currentDatasetViewAtom } from "./useCurrentDatasetView"
 
 /** THE LEGEND'S PLAN, read once. The Legend draws from it and the Legend
@@ -82,7 +83,7 @@ export const modelFactsAtom = atom((get): ModelFacts => {
 			: null
 	return {
 		seriesShading: radarSeriesShading({
-			seriesField: seriesFieldOf(modeDef.canvas, encodings),
+			seriesField: modeDef.canvas.connectionRole === "polygon" ? (seriesSplitOf(modeDef.canvas, encodings)?.[0] ?? null) : null,
 			encodings,
 			rows: dataset.rows,
 		}),
@@ -90,10 +91,19 @@ export const modelFactsAtom = atom((get): ModelFacts => {
 	}
 })
 
+/** The chart as it DRAWS: the parts context with the picks not in effect
+ *  taken out of its encodings and configs (`notInEffectAtom`); the chart's
+ *  mode stays the stored one's. What the legend's model is built from. */
+export const drawnPartsContextAtom = atom((get): PartsContext | null => {
+	const parts = get(partsContextAtom)
+	if (!parts) return null
+	return { ...parts, encodings: get(effectiveEncodingsAtom), configs: get(effectiveChannelConfigsAtom) }
+})
+
 /** The drawn model of the chart (`lib/legend/drawnModel`). Null while there
  *  is no data set. */
 export const drawnModelAtom = atom((get): DrawnModel | null => {
-	const parts = get(partsContextAtom)
+	const parts = get(drawnPartsContextAtom)
 	if (!parts) return null
 	return buildDrawnModel({
 		parts,

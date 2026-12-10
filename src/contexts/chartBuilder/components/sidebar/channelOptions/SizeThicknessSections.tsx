@@ -1,3 +1,4 @@
+import { useNotInEffectNote } from "../../../store/notInEffect"
 import { useMemo } from "react"
 import { useAtom, useAtomValue } from "jotai"
 
@@ -127,6 +128,9 @@ type ThicknessModel = {
 		byValue: Record<string, number>
 		pick: (field: string | null) => void
 		setFor: (level: string, n: number) => void
+		/** Why the pick is not in effect on this chart (`notInEffectAtom`),
+		 *  or null. */
+		offNote?: string | null
 	}
 }
 
@@ -161,6 +165,7 @@ const useLineThickness = (noun: string): ThicknessModel => {
 	const encodings = useAtomValue(currentEncodingsAtom)
 	const theme = useCurrentTheme()
 	const fields = useFieldLevels()
+	const lineOff = useNotInEffectNote("thickness:line")
 
 	const themeCfg = connectionConfigFromTheme(theme)
 	const cfg: ConnectionConfig = { ...themeCfg, ...configs.connection }
@@ -197,6 +202,7 @@ const useLineThickness = (noun: string): ThicknessModel => {
 		},
 		varyBy: {
 					field,
+					offNote: lineOff(field),
 					// The connection field is always offered: a line's thickness
 					// is looked up off its first row, so any variable constant
 					// within a line works, and the one the lines are grouped by
@@ -298,6 +304,7 @@ const useOutlineThickness = (noun: string): ThicknessModel => {
 	const { cfg, update, theme } = useShapeConfig()
 	const [configs, setConfigs] = useAtom(currentChannelConfigsAtom)
 	const fields = useFieldLevels()
+	const ringOff = useNotInEffectNote("thickness:pointOutline")
 	const canVary = useVaryByFieldFilter()
 	// "Interval ends": each end of a Segment takes its variable's outline
 	// thickness (lib/intervalEnds); kept listed after it lapses.
@@ -320,6 +327,7 @@ const useOutlineThickness = (noun: string): ThicknessModel => {
 		set: (outlineWidth) => update({ outlineWidth }),
 		varyBy: {
 			field,
+			offNote: ringOff(field),
 			derived: {
 				option:
 					endsOption ??
@@ -603,6 +611,11 @@ const ThicknessControl = ({
 				selectClassName="flex-1"
 			/>
 			{derived?.note && <p className="vc-help">{derived.note}</p>}
+			{varyBy.offNote && (
+				<p className="vc-help" data-not-in-effect>
+					{varyBy.offNote}
+				</p>
+			)}
 			{varyBy.field === null && !derived?.varies ? (
 				single
 			) : (

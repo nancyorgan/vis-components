@@ -1,6 +1,15 @@
 import { describe, expect, it } from "vitest"
 
-import { flowRibbonShaded, seriesFieldOf, shelfNotInEffect, slotVaryByFilter } from "./canShow"
+import type { ChannelConfigs } from "../channelConfig"
+import type { Encodings } from "../types"
+import {
+	findNotInEffect,
+	flowRibbonShaded,
+	notInEffectText,
+	seriesSplitOf,
+	slotVaryByFilter,
+	withoutNotInEffect,
+} from "./canShow"
 
 // Lines by region; sex changes along each line; country stays with its region.
 const ROWS = [
@@ -13,6 +22,9 @@ const FIELDS = ["region", "country", "sex"]
 const LINE = { connectionRole: "line" as const }
 const AREA = { connectionRole: "layer" as const }
 const enc = (hue: string | null, connection: string | null) => ({ hue: { field: hue }, connection: { field: connection } })
+const encodings = (fields: Partial<Record<keyof Encodings, string>>): Encodings =>
+	Object.fromEntries(Object.entries(fields).map(([k, f]) => [k, { field: f }])) as unknown as Encodings
+const configs = (c: Record<string, unknown>) => c as unknown as ChannelConfigs
 
 describe("decision 12: a Vary by the chart can't draw isn't offered", () => {
 	it("a line's color offers only variables that stay the same along each line", () => {
@@ -22,12 +34,16 @@ describe("decision 12: a Vary by the chart can't draw isn't offered", () => {
 		expect(ok("sex", "sex")).toBe(true)
 	})
 
-	it("an area's points go by its layers: Color, else Connection", () => {
-		expect(seriesFieldOf(AREA, enc("region", "country"))).toBe("region")
-		expect(seriesFieldOf(AREA, enc(null, "country"))).toBe("country")
+	it("an area's layers split by every channel AreaPlot groups by; Connection splits none", () => {
+		expect(seriesSplitOf(AREA, enc("region", "country"))).toEqual(["region"])
+		expect(seriesSplitOf(AREA, enc(null, "country"))).toEqual([])
+		expect(seriesSplitOf(AREA, { hue: { field: "region" }, saturation: { field: "sex" } })).toEqual(["region", "sex"])
 		const ok = slotVaryByFilter({ slot: "areaPointFill", canvas: AREA, encodings: enc("region", null), rows: ROWS, fields: FIELDS })
 		expect(ok("sex")).toBe(false)
 		expect(ok("country")).toBe(true)
+		// One layer: nothing that changes across the data set.
+		const one = slotVaryByFilter({ slot: "line", canvas: AREA, encodings: enc(null, "region"), rows: ROWS, fields: FIELDS })
+		expect(FIELDS.filter((f) => one(f))).toEqual([])
 	})
 
 	it("leaves every other slot, and a chart with no series, alone", () => {
@@ -36,24 +52,121 @@ describe("decision 12: a Vary by the chart can't draw isn't offered", () => {
 	})
 })
 
-describe("the shelf: a variable the chart can't show is not in effect", () => {
-	const chord = { flowGeometry: "ring" as const }
-	const sankey = { flowGeometry: "columns" as const }
+describe("not in effect: a pick the chart can't show stays, and draws as unset", () => {
+	const chord = { flowGeometry: "ring" as const, connectionRole: "key" as const, measureAxis: null }
+	const sankey = { flowGeometry: "columns" as const, connectionRole: "key" as const, measureAxis: null }
+	const AREA_X = { connectionRole: "layer" as const, measureAxis: "y" as const }
+	const LINE_X = { connectionRole: "line" as const, measureAxis: null }
 	const ends = { sourceField: "grp", targetField: "sex" }
+	const typeOf = (name: string) => (name === "value" ? ("quantitative" as const) : ("categorical" as const))
+	// Areas over year, layers by region; at each year a region gathers both sexes.
+	const YEARS = ["2016", "2017"].flatMap((year) => ROWS.map((r) => ({ ...r, year, value: year === "2016" ? 1 : 2 })))
 
 	it("Saturation or Brightness on a flow reaches only a variable that names nodes", () => {
-		expect(shelfNotInEffect({ channel: "saturation", field: "region", canvas: sankey, flowEnds: ends })).toEqual({
-			nodeFields: ["grp", "sex"],
-		})
-		expect(shelfNotInEffect({ channel: "brightness", field: "region", canvas: chord, flowEnds: ends })).not.toBeNull()
-		expect(shelfNotInEffect({ channel: "saturation", field: "grp", canvas: sankey, flowEnds: ends })).toBeNull()
-		expect(shelfNotInEffect({ channel: "saturation", field: "sex", canvas: sankey, flowEnds: ends })).toBeNull()
+		const off = (canvas: typeof chord | typeof sankey, fields: Partial<Record<keyof Encodings, string>>) =>
+			findNotInEffect({ canvas, encodings: encodings(fields), configs: configs({}), rows: [], flowEnds: ends, typeOf }).shelf
+		expect(Object.keys(off(sankey, { saturation: "region", brightness: "sex" }))).toEqual(["saturation"])
+		expect(off(chord, { brightness: "region" }).brightness).toEqual({ kind: "flow", nodeFields: ["grp", "sex"], geometry: "ring" })
+		expect(off(sankey, { saturation: "grp", hue: "region" })).toEqual({})
 	})
 
-	it("is in effect on any other chart, on any other channel, and with nothing mapped", () => {
-		expect(shelfNotInEffect({ channel: "saturation", field: "region", canvas: {}, flowEnds: null })).toBeNull()
-		expect(shelfNotInEffect({ channel: "hue", field: "region", canvas: chord, flowEnds: ends })).toBeNull()
-		expect(shelfNotInEffect({ channel: "saturation", field: null, canvas: chord, flowEnds: ends })).toBeNull()
+	it("an area's point takes the first of its rows: Shape by a variable that changes within one is off", () => {
+		const off = findNotInEffect({
+			canvas: AREA_X,
+			encodings: encodings({ x: "year", hue: "region", shape: "sex", outlineHue: "sex" }),
+			configs: configs({}),
+			rows: YEARS,
+			flowEnds: null,
+			typeOf,
+		})
+		expect(Object.keys(off.shelf).sort()).toEqual(["outlineHue", "shape"])
+		expect(notInEffectText(off.shelf.shape!, "sex")).toBe(
+			"Not in effect: an area draws one point per layer at each year, and sex changes within one."
+		)
+		// By the category or a layer's variable: one value per point.
+		const ok = findNotInEffect({
+			canvas: AREA_X,
+			encodings: encodings({ x: "year", hue: "region", shape: "year", area: "country" }),
+			configs: configs({}),
+			rows: YEARS,
+			flowEnds: null,
+			typeOf,
+		})
+		expect(ok.shelf).toEqual({})
+	})
+
+	it("an area point's size by a number shows the total of its rows", () => {
+		const off = findNotInEffect({
+			canvas: AREA_X,
+			encodings: encodings({ x: "year", hue: "region", area: "value" }),
+			configs: configs({}),
+			rows: YEARS,
+			flowEnds: null,
+			typeOf,
+		})
+		expect(off.shelf).toEqual({})
+	})
+
+	it("an area layer's own picks by a variable that changes within a layer", () => {
+		const off = findNotInEffect({
+			canvas: AREA_X,
+			encodings: encodings({ x: "year", hue: "region" }),
+			configs: configs({
+				colorSlots: { line: { field: "sex" }, areaPointFill: { field: "country" }, stem: { field: "sex" } },
+				opacitySlots: { areaPointOutline: { field: "sex" } },
+				connection: { thicknessField: "sex" },
+				shape: { outlineWidthField: "country" },
+			}),
+			rows: YEARS,
+			flowEnds: null,
+			typeOf,
+		})
+		expect(Object.keys(off.picks).sort()).toEqual(["color:line", "opacity:areaPointOutline", "thickness:line"])
+		expect(notInEffectText(off.picks["color:line"]!, "sex")).toBe(
+			"Not in effect: each area layer is drawn one way, and sex changes within a layer."
+		)
+	})
+
+	it("an area with nothing splitting it is one layer", () => {
+		const off = findNotInEffect({
+			canvas: AREA_X,
+			encodings: encodings({ x: "year", connection: "region", outlineHue: "region" }),
+			configs: configs({}),
+			rows: YEARS,
+			flowEnds: null,
+			typeOf,
+		})
+		expect(notInEffectText(off.shelf.outlineHue!, "region")).toBe(
+			"Not in effect: with nothing on Color this area chart draws one layer, and region changes within it."
+		)
+	})
+
+	it("a line chart's points are per row: only the line is per series", () => {
+		const off = findNotInEffect({
+			canvas: LINE_X,
+			encodings: encodings({ connection: "region", shape: "sex" }),
+			configs: configs({ colorSlots: { line: { field: "sex" } }, connection: { thicknessField: "country" } }),
+			rows: ROWS,
+			flowEnds: null,
+			typeOf,
+		})
+		expect(off.shelf).toEqual({})
+		expect(Object.keys(off.picks)).toEqual(["color:line"])
+	})
+
+	it("takes the picks out, so whatever reads them draws as if unset", () => {
+		const enc0 = encodings({ x: "year", hue: "region", shape: "sex" })
+		const cfg0 = configs({ colorSlots: { line: { field: "sex" }, stem: { field: "sex" } }, connection: { thicknessField: "sex", thickness: 2 } })
+		const off = findNotInEffect({ canvas: AREA_X, encodings: enc0, configs: cfg0, rows: YEARS, flowEnds: null, typeOf })
+		const out = withoutNotInEffect(enc0, cfg0, off)
+		expect(out.encodings.shape?.field).toBeNull()
+		expect(out.encodings.hue?.field).toBe("region")
+		expect(out.configs.colorSlots).toEqual({ stem: { field: "sex" } })
+		expect(out.configs.connection).toEqual({ thicknessField: null, thickness: 2 })
+		// Nothing off: the same objects back.
+		const none = withoutNotInEffect(enc0, cfg0, { shelf: {}, picks: {} })
+		expect(none.encodings).toBe(enc0)
+		expect(none.configs).toBe(cfg0)
 	})
 
 	it("a ribbon takes its source node's shading: a sankey's by the source column, a chord's by either", () => {

@@ -45,7 +45,7 @@ import {
 import type { FollowedPart, TargetContext } from "../partTargets"
 import { patternMenu } from "../patternMenu"
 import { ALL_SHADING, RADAR_LINE_INHERIT, type SeriesShading } from "../radarLineSlot"
-import { flowRibbonShaded, shelfNotInEffect, type FlowEnds } from "./canShow"
+import { flowRibbonShaded, type FlowEnds } from "./canShow"
 import type { DataLabelsEncodings } from "../types"
 import type { ModelPart } from "./partTags"
 import {
@@ -249,7 +249,10 @@ const layoutLabels = (canvas: PartsContext["modeDef"]["canvas"]): boolean =>
 export const seriesVariable = (ctx: PartsContext): VariableRef | null => {
 	const { modeDef, encodings } = ctx
 	const role = modeDef.canvas.connectionRole
-	if (role === "layer") return encodingVariable(encodings.hue) ?? encodingVariable(encodings.connection)
+	// An area chart keys a layer's own picks (Line colors, thickness per
+	// level) by its Color value (AreaPlot's `groupKey`); Connection splits
+	// no layer.
+	if (role === "layer") return encodingVariable(encodings.hue)
 	if (role === "line" || role === "polygon") return encodingVariable(encodings.connection)
 	return null
 }
@@ -420,12 +423,7 @@ export const buildDrawnModel = ({ parts: ctx, render, labels, facts = NO_FACTS }
 	for (const s of modulationSections(ctx))
 		for (const property of ["saturation", "brightness"] as const) {
 			if (s.kind === "fill") {
-				// A shelf channel the chart can't show is not in effect: no look,
-				// so no legend (`shelfNotInEffect`).
-				const off =
-					flowEnds !== null &&
-					shelfNotInEffect({ channel: property, field: encodings[property]?.field, canvas: modeDef.canvas, flowEnds }) !== null
-				set(ownFill, property, { source: off ? CONSTANT : encodingSource(encodings[property]), varyBy: property })
+				set(ownFill, property, { source: encodingSource(encodings[property]), varyBy: property })
 				continue
 			}
 			const part: ModelPart = s.part === own.fill ? ownFill : s.part

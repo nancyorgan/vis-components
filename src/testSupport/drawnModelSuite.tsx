@@ -84,23 +84,10 @@ const MAY_BE_EMPTY: readonly string[] = ["label"]
  *  its menu stops offering that pick (the case then no longer builds the
  *  same way) or the chart learns to draw it. */
 const CANT_SHOW: Record<string, readonly string[]> = {
-	// (A line's color by a variable that changes inside one line, and an area
-	// layer's points by one that changes inside a layer, are no longer
-	// offered: lib/legend/canShow, decision 12.)
-	// An area chart draws each layer from one row naming its Color level: a
-	// layer's Line, points, their glyph, size and ring vary only by the
-	// variable that splits the layers. On a chart with nothing on Color, by
-	// none (a Line slot kept from a line chart, too).
-	"an area layer's line and points take one look per layer": [
-		"area-stacked › shape=A › pointFill › glyph",
-		"area-stacked › size=number › pointFill › glyph",
-		"area-stacked › outlineColor=A › pointOutline › color",
-		"area-stacked › color=A+shape=B › pointFill › glyph",
-		"area-stacked › line thickness=A › line › thickness",
-		"area-stacked › stale line slot=A (from a line chart) › line › color",
-		"area-stacked › stale line slot=A (from a line chart) › pointFill › color",
-		"area-overlay › color=A+shape=B › pointFill › glyph",
-	],
+	// (A part drawn one look per series by a variable that changes along a
+	// series — an area layer's line, points and ring; a line's color — is not
+	// offered by its menu, and a stored or shelf pick is NOT IN EFFECT: the
+	// chart and the model draw it as unset. lib/legend/canShow.)
 	// A treemap paints only its leaves: on a hierarchy whose leaves all sit at
 	// one depth, Nesting depth colors every tile alike. (Its legend lists only
 	// the depths drawn: `hierarchyLeafDepths`.)
@@ -113,9 +100,13 @@ const CANT_SHOW: Record<string, readonly string[]> = {
 		"chord › color=number › ribbon › color",
 	],
 }
-/** Where the canvas paints fewer colors than the model's levels because
- *  two levels come out as one color: not the model's mistake. */
+/** Where the canvas paints fewer looks than the model's levels because
+ *  two levels come out alike: not the model's mistake. */
 const COLOR_LIMITS: Record<string, readonly string[]> = {
+	// An area's point sums its rows' sizes (AreaPlot's `pointRadiusFor`), but
+	// the Size scale spans single rows: on a stacked area every total is past
+	// its range, so every point draws the largest size. To decide (2026-12-10).
+	"an area point's summed size is past the Size scale's range": ["area-stacked › size=number › pointFill › glyph"],
 	// Saturation's levels above the middle push a color toward full
 	// saturation (anchored: the middle is the color itself). A palette color
 	// already there — the light theme's yellow, #FFD166, on Region N — can't

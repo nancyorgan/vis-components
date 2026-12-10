@@ -52,6 +52,37 @@ export const fieldsConstantPerSeries = (
 	return out
 }
 
+/** Every variable in `fields` holding one value within each series, where
+ *  a series is one combination of `splitFields`' values (an area chart's
+ *  layers split by every channel that splits them). No split fields: the
+ *  whole data set is one series. The split variables themselves always do.
+ *  One pass over the rows. */
+export const fieldsConstantPerSplit = (
+	rows: ReadonlyArray<Row>,
+	splitFields: readonly string[],
+	fields: readonly string[]
+): Set<string> => {
+	const first = new Map<string, Row>()
+	const varying = new Set<string>()
+	for (const row of rows) {
+		// In memory only: the series' key, never stored.
+		const series = splitFields.map((f) => keyOf(row[f]) ?? "\u0000").join("\u0001")
+		const head = first.get(series)
+		if (!head) {
+			first.set(series, row)
+			continue
+		}
+		for (const f of fields) {
+			if (varying.has(f)) continue
+			if (keyOf(row[f]) !== keyOf(head[f])) varying.add(f)
+		}
+	}
+	const out = new Set<string>()
+	for (const f of fields) if (!varying.has(f)) out.add(f)
+	for (const f of splitFields) out.add(f)
+	return out
+}
+
 /** The levels of `field` a band draws: each series' FIRST row's value, in
  * first-seen order — what the band's part resolves off (`renderIntervalMarks`
  * styles a band by its series' first row). */

@@ -1,4 +1,4 @@
-import { fireEvent, render } from "@testing-library/react"
+import { cleanup, fireEvent, render } from "@testing-library/react"
 import { rgb as d3Rgb } from "d3-color"
 import { TestProvider, type TestStore } from "../../../../testSupport/TestProvider"
 import { installInMemoryLocalStorage } from "../../../../testSupport/localStorageShim"
@@ -1192,13 +1192,22 @@ describe("Hierarchy-derived Color legend (Top-level group / Nesting depth)", () 
 		expect(container.textContent).not.toContain("Apple")
 	})
 
-	it("colored by Nesting depth lists one entry per level", () => {
-		const { container } = mountLegend({ source: "depth", layout: "treemap" })
-		expect(container.textContent).toContain("Nesting depth")
-		const labels = Array.from(container.querySelectorAll("span")).map(
-			(el) => el.textContent?.trim()
-		)
-		for (const lvl of ["1", "2", "3"]) expect(labels).toContain(lvl)
+	it("colored by Nesting depth lists one entry per level drawn", () => {
+		const labelsOf = (layout: "sunburst" | "treemap") => {
+			const { container } = mountLegend({ source: "depth", layout })
+			expect(container.textContent).toContain("Nesting depth")
+			const labels = Array.from(container.querySelectorAll("span")).map((el) => el.textContent?.trim())
+			cleanup()
+			return labels
+		}
+		// A sunburst draws every ring.
+		const ring = labelsOf("sunburst")
+		for (const lvl of ["1", "2", "3"]) expect(ring).toContain(lvl)
+		// A treemap paints only its leaves (Apple, Lemon at 2; Mini at 3): its
+		// top-level groups are covered by their children.
+		const tiles = labelsOf("treemap")
+		for (const lvl of ["2", "3"]) expect(tiles).toContain(lvl)
+		expect(tiles).not.toContain("1")
 	})
 
 	it("honors the 'Legends shown' Color toggle", () => {

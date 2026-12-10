@@ -3235,19 +3235,37 @@ detection treats it as an alternative to `hue`.)
 
 A shelf's list of variables is never trimmed by chart type: any variable
 can go on any channel, in any order, and the chart type follows. Where
-the chart can't show a channel's variable, the pick stays but is **not
-in effect** (`shelfNotInEffect`, `lib/legend/canShow.ts`; Nancy,
-2026-12-10): the row reads like a shadowed one (italic label, dimmed
-options) with a line under it saying why, the drawn model gives it no
-look, and no legend or "Legends shown" box is drawn for it. Switching to
-a chart that can show it puts it in effect. So far: **Saturation or
-Brightness on a flow** (sankey, chord) by a variable that names no node.
-A flow shades a node by its NAME, so only its source or target column
-reaches one ("Not in effect on a chord: its nodes are named by grp and
-grp_to, not sex."). The flow renderer asks the same function. A ribbon
-takes its source node's shading: by the source column, or on a chord by
-either column; a sankey's target column shades its right-hand nodes
-only.
+the chart can't show a pick, it stays but is **not in effect**
+(`findNotInEffect`, `lib/legend/canShow.ts`; Nancy, 2026-12-10): its row
+reads like a shadowed one (italic label, dimmed options) with a line under
+it saying why, and the chart, the legend and everything else draw as if it
+were unset (`notInEffectAtom` strips it from the encodings and configs the
+render configs, the aesthetic scales and the legend's model read; the
+sidebar and saving keep the stored pick). Switching to a chart that can
+show it puts it back in effect. A part's own "Vary by" kept from another
+chart type (decision 12: its menu no longer offers it) says so the same
+way under its "Vary by". The picks:
+
+- **One look per series.** A part drawn once per series can't show a
+  variable that changes along a series: a line chart's or combo's line, a
+  radar's outline and body, and an area chart's layer (its Line, Border,
+  point fill and ring, and their thickness). An area's layers split by
+  every channel AreaPlot groups by: Color, Saturation, Brightness, Pattern
+  and Opacity; Connection splits none, so with none of those mapped an
+  area is ONE layer ("Not in effect: with nothing on Color this area chart
+  draws one layer, and grp changes within it."). A line chart's line by a
+  number that changes along it is off too: each line took its first row's
+  color.
+- **An area's points.** One point per layer at each category, its glyph off
+  the first of the rows it gathers: Shape (or a category Size) by a
+  variable that changes within one point is off. A number on Size shows
+  the total of the point's rows. The ring's color is the layer's.
+- **Saturation or Brightness on a flow** (sankey, chord) by a variable that
+  names no node. A flow shades a node by its NAME, so only its source or
+  target column reaches one ("Not in effect on a chord: its nodes are
+  named by grp and grp_to, not sex."). A ribbon takes its source node's
+  shading: by the source column, or on a chord by either column; a
+  sankey's target column shades its right-hand nodes only.
 
 ### 3.3 Chart mode is emergent
 The chart mode is computed from which channels are mapped:

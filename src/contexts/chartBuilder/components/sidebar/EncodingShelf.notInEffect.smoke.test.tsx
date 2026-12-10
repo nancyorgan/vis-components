@@ -1,7 +1,9 @@
-import { cleanup, render } from "@testing-library/react"
+import { cleanup, fireEvent, render } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
-import { CHARTS, compose, composeBase, init, ownHue } from "../../../../testSupport/legendMatrix"
+import { CHARTS, compose, composeBase, init, ownHue, setSlot } from "../../../../testSupport/legendMatrix"
+import type { Visual } from "../../lib/types"
+import { ChannelOptionsPanel } from "./channelOptions/ChannelOptionsPanel"
 import { TestProvider } from "../../../../testSupport/TestProvider"
 import { installInMemoryLocalStorage } from "../../../../testSupport/localStorageShim"
 import { EncodingShelf } from "./EncodingShelf"
@@ -21,14 +23,14 @@ afterEach(cleanup)
  *  so the list isn't trimmed; the row says why instead. Today: Saturation
  *  or Brightness on a flow by a variable that names no node. */
 describe("a shelf row not in effect", () => {
-	const mount = (chartId: string, enc: Record<string, string>) => {
+	const mount = (chartId: string, enc: Record<string, string>, channel: "saturation" | "shape" = "saturation") => {
 		const chart = CHARTS.find((c) => c.id === chartId)
 		if (!chart) throw new Error(chartId)
 		const { visual } = compose(composeBase(chart).visual!, { id: "shelf", enc, post: ownHue("grp") })
 		installInMemoryLocalStorage()
 		const { container } = render(
 			<TestProvider initializeState={init(visual!)}>
-				<EncodingShelf channel="saturation" />
+				<EncodingShelf channel={channel} />
 			</TestProvider>
 		)
 		return {
@@ -55,5 +57,40 @@ describe("a shelf row not in effect", () => {
 
 	it("off a flow, nothing is marked", () => {
 		expect(mount("scatter", { hue: "grp", saturation: "sex" }).note).toBeNull()
+	})
+
+	it("an area point's Shape by a variable that changes within one point", () => {
+		expect(mount("area-overlay", { shape: "sex" }, "shape").note).toBe(
+			"Not in effect: an area draws one point per layer at each year, and sex changes within one."
+		)
+		// By the layers' own variable: in effect.
+		expect(mount("area-overlay", { shape: "grp" }, "shape").note).toBeNull()
+	})
+})
+
+/** A part's own pick kept from before (a Line color by a variable that
+ *  changes along each line, which its menu no longer offers) says so under
+ *  its "Vary by". */
+describe("a part's Vary by not in effect", () => {
+	it("a line chart's Line color by a variable that changes along a line", () => {
+		const chart = CHARTS.find((c) => c.id === "line")!
+		const { visual } = compose(composeBase(chart).visual!, {
+			id: "stale",
+			post: setSlot("line", "sex", { stored: true }) as (v: Visual) => void,
+		})
+		installInMemoryLocalStorage()
+		const { container } = render(
+			<TestProvider initializeState={init(visual!)}>
+				<ChannelOptionsPanel channel="hue" />
+			</TestProvider>
+		)
+		// The Line subsection's header: its title is the button's only text.
+		const header = [...container.querySelectorAll<HTMLButtonElement>("button")].find(
+			(b) => b.getAttribute("aria-expanded") !== null && b.textContent?.trim() === "Line"
+		)
+		expect(header, "the Line subsection").toBeDefined()
+		if (header?.getAttribute("aria-expanded") === "false") fireEvent.click(header)
+		const notes = [...container.querySelectorAll(".vc-help")].map((p) => p.textContent)
+		expect(notes).toContain("Not in effect: each line is drawn one way, and sex changes along a line.")
 	})
 })

@@ -50,10 +50,10 @@ import { Legend } from "../Legend"
 
 const ID = "ds-part-legend"
 const ROWS = [
-	{ day: "1", value: "5", region: "North", tier: "Gold" },
-	{ day: "2", value: "6", region: "North", tier: "Gold" },
-	{ day: "1", value: "4", region: "South", tier: "Silver" },
-	{ day: "2", value: "3", region: "South", tier: "Silver" },
+	{ day: "1", value: "5", region: "North", tier: "Gold", weight: "10" },
+	{ day: "2", value: "6", region: "North", tier: "Gold", weight: "10" },
+	{ day: "1", value: "4", region: "South", tier: "Silver", weight: "20" },
+	{ day: "2", value: "3", region: "South", tier: "Silver", weight: "20" },
 ]
 const OTHER = ["#111111", "#222222", "#333333"]
 
@@ -88,6 +88,7 @@ const mount = (
 					{ name: "value", inferredType: "quantitative" },
 					{ name: "region", inferredType: "categorical" },
 					{ name: "tier", inferredType: "categorical" },
+					{ name: "weight", inferredType: "quantitative" },
 				],
 				rows: ROWS,
 			}),
@@ -285,14 +286,21 @@ describe("the Legend draws a part's Vary by", () => {
 	})
 
 	it("by a number: Color's gradient bar, or stepped swatches in the swatches style", () => {
-		const configs: Partial<ChannelConfigs> = { colorSlots: { line: slot("value", { hue: GRADIENT, palette: null }) } }
+		// A number that stays the same along each line (one per region).
+		const configs: Partial<ChannelConfigs> = { colorSlots: { line: slot("weight", { hue: GRADIENT, palette: null }) } }
 		let c = mount("legend", { encodings: LINE, configs })
-		expect(titles(c)).toEqual(["value"])
+		expect(titles(c)).toEqual(["weight"])
 		expect(partSwatches(c)).toHaveLength(0)
 		expect(c.querySelector("[data-legend-root]")?.innerHTML).toContain("linear-gradient")
 		cleanup()
 		c = mount("legend", { encodings: LINE, configs, legend: { gradientLegendStyle: "swatches" } })
 		expect(partSwatches(c).length).toBeGreaterThanOrEqual(2)
+		cleanup()
+		// One that changes along each line is not in effect: each line drew
+		// its first row's color. No legend.
+		const along: Partial<ChannelConfigs> = { colorSlots: { line: slot("value", { hue: GRADIENT, palette: null }) } }
+		c = mount("legend", { encodings: LINE, configs: along })
+		expect(titles(c)).toEqual([])
 	})
 
 	it("every level picked alike: no legend until two levels differ", () => {

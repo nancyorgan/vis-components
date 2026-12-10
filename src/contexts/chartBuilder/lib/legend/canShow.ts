@@ -10,52 +10,88 @@
  *  only picks a menu offers. A pick already stored stays listed, so a saved
  *  chart still shows what it holds.
  *
- *  The SHELF's lists are never trimmed by chart type: any variable can go
- *  on any channel, in any order, and the chart type follows. Where a shelf
- *  channel can't show its variable, it stays but is NOT IN EFFECT
- *  (`shelfNotInEffect`): the row says so, the drawn model gives it no look,
- *  and no legend is drawn for it (Nancy, 2026-12-10). So far: Saturation
- *  and Brightness on a flow. Not yet here: Shape on an area chart's points,
- *  and a label's color inside one bar.
+ *  NOT IN EFFECT (Nancy, 2026-12-10). The SHELF's lists are never trimmed
+ *  by chart type: any variable can go on any channel, in any order, and the
+ *  chart type follows. So a pick the chart can't show — a shelf channel's,
+ *  or a part's stored before the chart became what it is — stays, but is
+ *  not in effect (`findNotInEffect`): its row says so (`notInEffectText`),
+ *  and the chart, the legend's model and everything else draw as if it
+ *  were unset (`withoutNotInEffect`, applied to the encodings and configs
+ *  they read: `store/notInEffect.ts`). One rule, asked everywhere:
+ *  - a part drawn in one look per series (`PER_SERIES_PARTS`) by a variable
+ *    that changes along a series: an area layer's line, points and ring
+ *    (Shape, Size, Outline color on the shelf; the parts' own Vary bys), a
+ *    line chart's or a combo's line, a radar's outline and body;
+ *  - Saturation or Brightness on a flow by a variable naming no node.
+ *  Not yet here: a data label's color inside one bar.
  *
  *  Pure. */
 
-import { fieldsConstantPerSeries } from "../bandVaryBy"
+import { fieldsConstantPerSplit } from "../bandVaryBy"
+import type { ChannelConfigs } from "../channelConfig"
 import type { ChartModeDef } from "../chartModes/types"
-import type { Encodings } from "../types"
+import { COLOR_SLOT_DEFS } from "../colorSlots"
+import { MODULATION_SLOT_REGISTRY } from "../modulationSlots"
+import { OPACITY_SLOT_DEFS } from "../opacitySlots"
+import type { EncodingChannel, Encodings, FieldType } from "../types"
 
-/** The color slots drawn in one look per series. */
-const PER_SERIES_SLOTS: ReadonlySet<string> = new Set(["line", "areaPointFill"])
+type Canvas = Pick<ChartModeDef["canvas"], "connectionRole" | "flowGeometry" | "measureAxis">
+type Row = Readonly<Record<string, unknown>>
 
-/** The variable that splits a chart's drawn series: an area chart's layers
- *  go by Color (else Connection); a line chart's, a radar's and a combo's
- *  lines by Connection. Null where nothing does. */
-export const seriesFieldOf = (
-	canvas: Pick<ChartModeDef["canvas"], "connectionRole">,
-	encodings: Pick<Encodings, "hue" | "connection">
-): string | null => {
+/** The variables that split a chart's drawn series, where it draws parts
+ *  one look per series; null where it draws none. An area chart's layers
+ *  split by every channel AreaPlot groups by (Color, Saturation,
+ *  Brightness, Pattern, Opacity; none mapped: ONE layer, whatever
+ *  Connection holds). A line chart's, a radar's and a combo's lines split
+ *  by Connection (none mapped: no line). */
+export const seriesSplitOf = (
+	canvas: Pick<Canvas, "connectionRole">,
+	encodings: Partial<Pick<Encodings, "hue" | "saturation" | "brightness" | "pattern" | "opacity" | "connection">>
+): string[] | null => {
 	const role = canvas.connectionRole
-	if (role === "layer") return encodings.hue?.field ?? encodings.connection?.field ?? null
-	if (role === "line" || role === "polygon") return encodings.connection?.field ?? null
+	if (role === "layer")
+		return [encodings.hue, encodings.saturation, encodings.brightness, encodings.pattern, encodings.opacity]
+			.map((e) => e?.field)
+			.filter((f): f is string => !!f)
+	if (role === "line" || role === "polygon") {
+		const c = encodings.connection?.field
+		return c ? [c] : null
+	}
 	return null
 }
 
-/** Which variables a color slot's "Vary by" offers: for a part drawn in one
- *  look per series, those constant along each series (and the one already
- *  picked); for every other slot, any. */
-export const slotVaryByFilter = (args: {
-	slot: string
-	canvas: Pick<ChartModeDef["canvas"], "connectionRole">
-	encodings: Pick<Encodings, "hue" | "connection">
-	rows: ReadonlyArray<Record<string, unknown>>
-	fields: readonly string[]
-}): ((name: string, current?: string | null) => boolean) => {
-	if (!PER_SERIES_SLOTS.has(args.slot)) return () => true
-	const series = seriesFieldOf(args.canvas, args.encodings)
-	if (!series) return () => true
-	const constant = fieldsConstantPerSeries(args.rows, series, args.fields)
-	return (name, current) => constant.has(name) || name === current
+/** The parts each series draws in one look, by how the chart draws series:
+ *  an area layer's edge (its Line and Border), body, points and their ring;
+ *  a line's line; a radar's outline and body. */
+const PER_SERIES_PARTS: Record<string, ReadonlySet<string>> = {
+	layer: new Set(["line", "ownOutline", "body", "pointFill", "pointOutline"]),
+	line: new Set(["line"]),
+	polygon: new Set(["line", "body"]),
 }
+
+const MODULATION_SLOT_DEFS: Record<string, { part: string }> = Object.fromEntries(
+	MODULATION_SLOT_REGISTRY.map((d) => [d.key, d])
+)
+
+
+/** A part slot's key in `NotInEffect.picks`: `color:line`,
+ *  `opacity:areaPointFill`, `saturation:line`, `thickness:line` (a line's
+ *  Thickness Vary by), `thickness:pointOutline` (a point ring's). */
+export type PickKey = string
+
+/** Why a pick is not in effect. */
+export type NotInEffectReason =
+	| { kind: "flow"; nodeFields: string[]; geometry: "ring" | "columns" }
+	| { kind: "series"; role: "layer" | "line" | "polygon"; splitFields: string[] }
+	/** An area chart's point: one per layer at each category, drawn from the
+	 *  first of the rows it gathers. */
+	| { kind: "point"; splitFields: string[]; categoryField: string }
+
+export type NotInEffect = {
+	shelf: Partial<Record<EncodingChannel, NotInEffectReason>>
+	picks: Record<PickKey, NotInEffectReason>
+}
+export const NOTHING_OFF: NotInEffect = { shelf: {}, picks: {} }
 
 /** A flow's two endpoint columns: its nodes are named by their values. */
 export type FlowEnds = { sourceField: string | null; targetField: string | null }
@@ -63,21 +99,165 @@ export type FlowEnds = { sourceField: string | null; targetField: string | null 
 /** A flow shades a node by its NAME (useFlowScaffold's `nodeUnit`): only a
  *  variable that names nodes, the source or the target column, reaches one.
  *  Saturation or Brightness by any other variable shades nothing. */
-const FLOW_SHADING: ReadonlySet<string> = new Set(["saturation", "brightness"])
+const FLOW_SHADING: readonly EncodingChannel[] = ["saturation", "brightness"]
 
-/** Why a shelf channel holding `field` is not in effect on this chart, or
- *  null when it is. Today: Saturation or Brightness on a flow (sankey,
- *  chord) by a variable that names no node. */
-export const shelfNotInEffect = (args: {
-	channel: string
-	field: string | null | undefined
-	canvas: Pick<ChartModeDef["canvas"], "flowGeometry">
+/** The picks this chart can't show (see the file's note). `rows`: the whole
+ *  data set's, as every renderer splits series by. */
+export const findNotInEffect = (args: {
+	canvas: Canvas
+	encodings: Encodings
+	configs: ChannelConfigs
+	rows: ReadonlyArray<Row>
 	flowEnds: FlowEnds | null
-}): { nodeFields: string[] } | null => {
-	const { channel, field, canvas, flowEnds } = args
-	if (!field || canvas.flowGeometry === undefined || !FLOW_SHADING.has(channel)) return null
-	const nodeFields = [flowEnds?.sourceField, flowEnds?.targetField].filter((f): f is string => !!f)
-	return nodeFields.includes(field) ? null : { nodeFields: [...new Set(nodeFields)] }
+	/** A variable's type, as the chart reads it. */
+	typeOf: (name: string) => FieldType
+}): NotInEffect => {
+	const { canvas, encodings, configs, rows, flowEnds, typeOf } = args
+	const out: NotInEffect = { shelf: {}, picks: {} }
+
+	if (canvas.flowGeometry !== undefined && flowEnds) {
+		const nodeFields = [...new Set([flowEnds.sourceField, flowEnds.targetField].filter((f): f is string => !!f))]
+		for (const ch of FLOW_SHADING) {
+			const f = encodings[ch]?.field
+			if (f && !nodeFields.includes(f)) out.shelf[ch] = { kind: "flow", nodeFields, geometry: canvas.flowGeometry }
+		}
+	}
+
+	const role = canvas.connectionRole
+	const split = seriesSplitOf(canvas, encodings)
+	if (split === null || (role !== "layer" && role !== "line" && role !== "polygon")) return out
+	const parts = PER_SERIES_PARTS[role] ?? new Set<string>()
+	const reason: NotInEffectReason = { kind: "series", role, splitFields: split }
+
+	// Every variable a pick holds, by the unit it's drawn per (a series, or
+	// an area's point), then one pass per unit for which stay the same in it.
+	type Unit = { splitFields: readonly string[]; pending: { f: string; mark: () => void }[] }
+	const units = new Map<string, Unit>()
+	const hold = (splitFields: readonly string[], f: string | null | undefined, mark: () => void) => {
+		if (!f) return
+		const key = splitFields.join("\u0001")
+		const unit = units.get(key) ?? { splitFields, pending: [] }
+		units.set(key, unit)
+		unit.pending.push({ f, mark })
+	}
+	const held = { add: (f: string | null | undefined, mark: () => void) => hold(split, f, mark) }
+
+	if (role === "layer") {
+		// An area's points: one per layer at each category (AreaPlot), its
+		// glyph off the first of the rows it gathers, its size off them all
+		// (a number summed: it shows their total). Its ring's color is the
+		// layer's.
+		const categoryField = canvas.measureAxis === "x" ? encodings.y?.field : encodings.x?.field
+		if (categoryField) {
+			const pointSplit = [...split, categoryField]
+			const point: NotInEffectReason = { kind: "point", splitFields: split, categoryField }
+			hold(pointSplit, encodings.shape?.field, () => {
+				out.shelf.shape = point
+			})
+			const size = encodings.area?.field
+			if (size && typeOf(size) !== "quantitative")
+				hold(pointSplit, size, () => {
+					out.shelf.area = point
+				})
+		}
+		held.add(encodings.outlineHue?.field, () => {
+			out.shelf.outlineHue = reason
+		})
+	}
+	const slotKinds = [
+		["color", configs.colorSlots, COLOR_SLOT_DEFS],
+		["opacity", configs.opacitySlots, OPACITY_SLOT_DEFS],
+		["saturation", configs.saturationSlots, MODULATION_SLOT_DEFS],
+		["brightness", configs.brightnessSlots, MODULATION_SLOT_DEFS],
+	] as const
+	for (const [kind, slots, defs] of slotKinds)
+		for (const [key, slot] of Object.entries(slots ?? {})) {
+			const part = (defs as Record<string, { part: string } | undefined>)[key]?.part
+			if (!part || !parts.has(part)) continue
+			held.add((slot as { field?: string | null } | undefined)?.field, () => {
+				out.picks[`${kind}:${key}`] = reason
+			})
+		}
+	held.add(configs.connection?.thicknessField, () => {
+		out.picks["thickness:line"] = reason
+	})
+	if (role === "layer")
+		held.add(configs.shape?.outlineWidthField, () => {
+			out.picks["thickness:pointOutline"] = reason
+		})
+	for (const unit of units.values()) {
+		const constant = fieldsConstantPerSplit(rows, unit.splitFields, [...new Set(unit.pending.map((p) => p.f))])
+		for (const p of unit.pending) if (!constant.has(p.f)) p.mark()
+	}
+	return out
+}
+
+const SLOT_GROUPS = {
+	color: "colorSlots",
+	opacity: "opacitySlots",
+	saturation: "saturationSlots",
+	brightness: "brightnessSlots",
+} as const
+
+/** The encodings and configs with every pick not in effect taken out, so
+ *  whatever reads them draws as if it were unset: a shelf channel unmapped,
+ *  a part's slot back on Auto, a thickness Vary by back to one width. */
+export const withoutNotInEffect = (
+	encodings: Encodings,
+	configs: ChannelConfigs,
+	off: NotInEffect
+): { encodings: Encodings; configs: ChannelConfigs } => {
+	const shelf = Object.keys(off.shelf) as EncodingChannel[]
+	const picks = Object.keys(off.picks)
+	if (shelf.length === 0 && picks.length === 0) return { encodings, configs }
+	const enc = { ...encodings }
+	for (const ch of shelf) enc[ch] = { ...enc[ch], field: null } as never
+	let cfg: ChannelConfigs = configs
+	for (const pick of picks) {
+		const [kind, key] = pick.split(":") as [string, string]
+		if (kind === "thickness") {
+			if (key === "line") cfg = { ...cfg, connection: { ...cfg.connection, thicknessField: null } as ChannelConfigs["connection"] }
+			else cfg = { ...cfg, shape: { ...cfg.shape, outlineWidthField: null } as ChannelConfigs["shape"] }
+			continue
+		}
+		const group = SLOT_GROUPS[kind as keyof typeof SLOT_GROUPS]
+		const { [key]: _gone, ...rest } = (cfg[group] ?? {}) as Record<string, unknown>
+		cfg = { ...cfg, [group]: rest }
+	}
+	return { encodings: enc, configs: cfg }
+}
+
+/** What a row not in effect says, in plain words. */
+export const notInEffectText = (reason: NotInEffectReason, field: string): string => {
+	if (reason.kind === "flow")
+		return `Not in effect on a ${reason.geometry === "ring" ? "chord" : "sankey"}: its nodes are named by ${reason.nodeFields.join(" and ")}, not ${field}.`
+	if (reason.kind === "point")
+		return `Not in effect: an area draws one point per ${reason.splitFields.length > 0 ? "layer at each " : ""}${reason.categoryField}, and ${field} changes within one.`
+	if (reason.role === "layer")
+		return reason.splitFields.length === 0
+			? `Not in effect: with nothing on Color this area chart draws one layer, and ${field} changes within it.`
+			: `Not in effect: each area layer is drawn one way, and ${field} changes within a layer.`
+	return reason.role === "polygon"
+		? `Not in effect: each radar series is drawn one way, and ${field} changes along a series.`
+		: `Not in effect: each line is drawn one way, and ${field} changes along a line.`
+}
+
+/** Which variables a color slot's "Vary by" offers (decision 12): for a
+ *  part drawn in one look per series, those constant along each series
+ *  (and the one already picked); for every other slot, any. */
+export const slotVaryByFilter = (args: {
+	slot: string
+	canvas: Pick<Canvas, "connectionRole">
+	encodings: Partial<Pick<Encodings, "hue" | "saturation" | "brightness" | "pattern" | "opacity" | "connection">>
+	rows: ReadonlyArray<Row>
+	fields: readonly string[]
+}): ((name: string, current?: string | null) => boolean) => {
+	const part = COLOR_SLOT_DEFS[args.slot as keyof typeof COLOR_SLOT_DEFS]?.part
+	const role = args.canvas.connectionRole
+	const split = seriesSplitOf(args.canvas, args.encodings)
+	if (!part || split === null || !role || !PER_SERIES_PARTS[role]?.has(part)) return () => true
+	const constant = fieldsConstantPerSplit(args.rows, split, args.fields)
+	return (name, current) => constant.has(name) || name === current
 }
 
 /** A flow's ribbon takes its SOURCE node's color, so a shading reaches the

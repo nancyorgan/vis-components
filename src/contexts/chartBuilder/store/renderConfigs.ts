@@ -43,6 +43,7 @@ import {
 	themeAtom,
 	themesAtom,
 } from "./atoms"
+import { effectiveChannelConfigsAtom, effectiveEncodingsAtom } from "./notInEffect"
 import { currentDatasetViewAtom } from "./useCurrentDatasetView"
 
 /** Default format spec per current-view field whose raw cells were
@@ -82,9 +83,10 @@ export const chartBackgroundAtom = atom(
  * still shows Auto, the theme-diff "changed" dot stays honest, and clearing
  * a user spec returns to the hint default rather than baking it in. */
 export const renderChannelConfigsAtom = atom((get): ChannelConfigs => {
-	const encodings = get(currentEncodingsAtom)
+	// As the chart draws them: picks not in effect taken out.
+	const encodings = get(effectiveEncodingsAtom)
 	const formatted = applyFormatHintsToChannelConfigs(
-		get(currentChannelConfigsAtom),
+		get(effectiveChannelConfigsAtom),
 		encodings,
 		get(hintedFormatsAtom),
 	)

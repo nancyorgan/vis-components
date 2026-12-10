@@ -30,13 +30,12 @@ import {
 import type { DatasetView, Encodings, FieldType, Theme } from "../lib/types"
 
 import {
-	currentChannelConfigsAtom,
-	currentEncodingsAtom,
 	currentFieldLevelOrdersAtom,
 	currentFieldOverridesAtom,
 	currentLegendConfigAtom,
 } from "./atoms"
 import { currentThemeAtom } from "./renderConfigs"
+import { effectiveChannelConfigsAtom, effectiveEncodingsAtom } from "./notInEffect"
 import { currentDatasetViewAtom } from "./useCurrentDatasetView"
 
 export type AestheticFieldInfo = {
@@ -142,9 +141,10 @@ const themeInkFallbackAtom = atom((get) => buildThemeInkFallback(get(currentThem
 export const aestheticScalesAtom = atom(
 	(get): AestheticScales =>
 		buildAestheticScales({
-			encodings: get(currentEncodingsAtom),
+			// As the chart draws them: picks not in effect taken out.
+			encodings: get(effectiveEncodingsAtom),
 			overrides: get(currentFieldOverridesAtom),
-			channelConfigs: get(currentChannelConfigsAtom),
+			channelConfigs: get(effectiveChannelConfigsAtom),
 			legendCfg: get(currentLegendConfigAtom),
 			// Pinned level orders re-rank ordinal SIZE: the first pinned level
 			// draws smallest, the last largest — so a Fields reorder moves the

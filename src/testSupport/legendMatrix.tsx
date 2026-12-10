@@ -151,9 +151,12 @@ export const ownHue = (field: string) => (v: Visual) => {
 /** A pick no menu offers (decision 12): the case doesn't build. */
 export class NotOffered extends Error {}
 
-export const setSlot = (key: string, field: string | null) => (v: Visual) => {
+/** A part's "Vary by" set as its menu would set it: a pick the menu doesn't
+ *  offer is no case (`NotOffered`). `stored`: as a pick already saved (one
+ *  kept from another chart type), whatever the menu offers now. */
+export const setSlot = (key: string, field: string | null, opts: { stored?: boolean } = {}) => (v: Visual) => {
 	const c = cfg(v)
-	if (field) {
+	if (field && !opts.stored) {
 		const typeOf = (name: string) => FIELDS.find((f) => f.name === name)?.inferredType ?? "categorical"
 		const mode = getChartModeDef(v.encodings, typeOf, v.channelConfigs, v.mapConfig)
 		const offered = slotVaryByFilter({
@@ -238,7 +241,7 @@ export const LINE_PARTS = (A: string, B: string): Case[] => [
  *  can still be there. */
 export const AREA_PARTS = (A: string, B: string): Case[] => [
 	...LINE_PARTS(A, B).filter((c) => c.id !== "line color=A (no Color)" && c.id !== "color=A+line color=B"),
-	{ id: "stale line slot=A (from a line chart)", post: setSlot("line", A) },
+	{ id: "stale line slot=A (from a line chart)", post: setSlot("line", A, { stored: true }) },
 	{ id: "fill as line", enc: { hue: A }, post: both(ownHue(A), setConn({ fill: "line" })) },
 	{ id: "color=A+point color=B", enc: { hue: A }, post: both(ownHue(A), setSlot("areaPointFill", B)) },
 ]

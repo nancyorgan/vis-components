@@ -68,8 +68,8 @@ import { Disclosure } from "@headlessui/react"
 
 import { RowChevron } from "../../../../components/ui/Chevron"
 import { LABEL_COL, LabelSpacer } from "../../../../components/ui/LabeledField"
-import { shelfNotInEffect } from "../../lib/legend/canShow"
-import { modelFactsAtom } from "../../store/legendPlan"
+import { notInEffectText } from "../../lib/legend/canShow"
+import { notInEffectAtom } from "../../store/notInEffect"
 import { SelectInput } from "../../../../components/ui/SelectInput"
 import { encodingRowId } from "../../../../components/ui/SidebarJumpLink"
 import { ChannelOptionsPanel } from "./channelOptions/ChannelOptionsPanel"
@@ -608,15 +608,12 @@ export const EncodingShelf = ({ channel }: Props) => {
 	// A variable the chart can't show stays on the shelf (any variable can go
 	// on any channel, in any order) but is NOT IN EFFECT: the row reads like
 	// a shadowed one and says why, and no legend is drawn for it
-	// (`shelfNotInEffect`, which the legend's model asks too). Today:
-	// Saturation or Brightness on a flow by a variable naming no node.
-	const flowEnds = useAtomValue(modelFactsAtom).flowEnds
-	const notInEffect = shelfNotInEffect({ channel, field: value, canvas: modeDef.canvas, flowEnds })
-	const notInEffectText =
-		notInEffect && value
-			? `Not in effect on a ${modeDef.canvas.flowGeometry === "ring" ? "chord" : "sankey"}: its nodes are named by ${notInEffect.nodeFields.join(" and ")}, not ${value}.`
-			: null
-	const inert = blockedByConflict || !!notInEffect
+	// (`notInEffectAtom`; the chart and the legend draw as if it were
+	// unset). E.g. Saturation on a flow by a variable naming no node, Shape
+	// on an area chart by one that changes within a layer.
+	const notInEffect = useAtomValue(notInEffectAtom).shelf[channel]
+	const offText = notInEffect && value ? notInEffectText(notInEffect, value) : null
+	const inert = blockedByConflict || !!offText
 	const rowOpacity = inert ? "opacity-90" : ""
 
 	const row = (
@@ -644,11 +641,11 @@ export const EncodingShelf = ({ channel }: Props) => {
 				disabled={!dataset}
 				selectClassName={selectClass}
 			/>
-			{notInEffectText && (
+			{offText && (
 				<div className="flex gap-2">
 					<LabelSpacer />
 					<p className="vc-help min-w-0 flex-1" data-not-in-effect>
-						{notInEffectText}
+						{offText}
 					</p>
 				</div>
 			)}

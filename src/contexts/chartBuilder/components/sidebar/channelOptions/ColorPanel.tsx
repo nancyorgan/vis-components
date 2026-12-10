@@ -1,4 +1,5 @@
 import { intervalEndsSourceOf } from "../../../lib/intervalEnds"
+import { useNotInEffectNote } from "../../../store/notInEffect"
 import { useSlotVaryByFilter } from "../../../store/useSlotVaryByFilter"
 import { useAtom, useAtomValue } from "jotai"
 import {
@@ -555,6 +556,8 @@ const ColorSlotSubsection = ({
 	// Decision 12: a part drawn one look per series (a line, an area's points)
 	// offers only variables constant along each series.
 	const perSeries = useSlotVaryByFilter(def.key)
+	// A pick kept from another chart type that this one can't show.
+	const offNote = useNotInEffectNote(`color:${def.key}`)
 
 	return (
 		<CollapsibleSubsection
@@ -576,7 +579,7 @@ const ColorSlotSubsection = ({
 				derived={derived}
 				canVary={bandPart ? band.canVary : perSeries}
 				drawnLevels={bandPart ? band.drawnLevels : undefined}
-				levelNote={bandPart ? band.note : undefined}
+				levelNote={bandPart ? band.note : offNote}
 			/>
 			{/* Conditional line-color rules — the same "+ Add color rule" editor
 			 *  Fill and Outline carry. Stored on the slot (`colorRules`), so the

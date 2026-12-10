@@ -1,3 +1,4 @@
+import { useNotInEffectNote } from "../../../store/notInEffect"
 import { useAtom, useAtomValue } from "jotai"
 import { resolveHierarchyIdField } from "../../../lib/buildHierarchy"
 import {
@@ -485,6 +486,8 @@ const ModulationSlotSubsection = ({
 	const intervalLevelsShown = intervalsPart ? intervals.levels(intervalsPart) : []
 	const band = useBandVaryBy(def.key === "intervalFill")
 	const bandPart = def.key === "intervalFill" && band.band
+	// A pick kept from another chart type that this one can't show.
+	const offNote = useNotInEffectNote(`${channel}:${def.key}`)
 
 	// Merge a partial update, always carrying a concrete `field` and `level`
 	// so the stored slot is well-formed once created.
@@ -596,6 +599,11 @@ const ModulationSlotSubsection = ({
 					<p className="vc-help">{intervals.note(intervalsPart)}</p>
 				)}
 				{bandPart && field !== null && band.note(field) && <p className="vc-help">{band.note(field)}</p>}
+				{offNote(field) && (
+					<p className="vc-help" data-not-in-effect>
+						{offNote(field)}
+					</p>
+				)}
 				{(field === null && !endsActive && !intervalsActive) || def.acceptsFieldMapping === false ? (
 					<ModulationLevelControl
 						label={label}
