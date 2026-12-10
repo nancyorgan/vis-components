@@ -526,7 +526,7 @@ const useIntervalLineThickness = (noun: string): ThicknessModel => {
 			byValue,
 			pick: (next) => {
 				if (intervalsPicked) setConfigs((prev) => withoutIntervalsPart(prev, "lineWidth"))
-				update(intervalLineWidthVaryBy(cfg, next, next ? fields.levelsOf(next) : [], drawAs, theme))
+				update(intervalLineWidthVaryBy(cfg, next, next ? fields.levelsOf(next) : [], drawAs, theme, next ? fields.typeOf(next) : null))
 			},
 			setFor: (level, n) => update({ intervalLineWidthByValue: { ...byValue, [level]: n } }),
 		},
@@ -704,7 +704,7 @@ const ThicknessControl = ({
 					{(["min", "max"] as const).map((end) => (
 						<div key={end} className="flex items-center gap-2 text-sm">
 							<NumberInput
-								label={end === "min" ? "Lowest value" : "Highest value"}
+								label={end === "min" ? "Min" : "Max"}
 								labelClassName={LABEL_COL}
 								changed={varyBy.numeric?.changed}
 								value={varyBy.numeric?.range[end] ?? 0}

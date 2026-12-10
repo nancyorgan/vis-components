@@ -4,6 +4,7 @@ import {
 	DEFAULT_OUTLINE_THICKNESS_RANGE,
 	numericThicknessOf,
 	numericThicknessWidth,
+	seedThicknessLevels,
 	thicknessVaryByPick,
 } from "./thicknessVaryBy"
 
@@ -40,5 +41,26 @@ describe("a number on a thickness Vary by", () => {
 		expect(
 			thicknessVaryByPick({ type: "quantitative", levels, thickness: 2, range: { min: 1, max: 9 }, defaultRange: DEFAULT_OUTLINE_THICKNESS_RANGE })
 		).toEqual({ byValue: {}, range: { min: 1, max: 9 } })
+	})
+})
+
+describe("a category's levels as a pick seeds them (as Size does)", () => {
+	const range = { min: 1, max: 6 }
+	it("an ordered category: spread thinnest to thickest in the levels' order", () => {
+		expect(seedThicknessLevels({ type: "ordinal", levels: ["Small", "Medium", "Large"], thickness: 2, range })).toEqual({
+			Small: 1,
+			Medium: 3.5,
+			Large: 6,
+		})
+		expect(seedThicknessLevels({ type: "ordinal", levels: ["only"], thickness: 2, range })).toEqual({ only: 2 })
+	})
+	it("any other category: each at the single thickness", () => {
+		expect(seedThicknessLevels({ type: "categorical", levels: ["a", "b"], thickness: 2, range })).toEqual({ a: 2, b: 2 })
+	})
+	it("a pick spreads across the stored range, else the default", () => {
+		const pick = (stored?: { min: number; max: number }) =>
+			thicknessVaryByPick({ type: "ordinal", levels: () => ["g1", "g2", "g3"], thickness: 2, range: stored, defaultRange: range }).byValue
+		expect(pick()).toEqual({ g1: 1, g2: 3.5, g3: 6 })
+		expect(pick({ min: 0, max: 2 })).toEqual({ g1: 0, g2: 1, g3: 2 })
 	})
 })

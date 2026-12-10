@@ -796,7 +796,7 @@ export const applySettingEffects = (
 			...configs(),
 			shape: {
 				...intervalShape,
-				...intervalLineWidthVaryBy(intervalShape, field, field ? levelsOf(field) : [], drawAs, theme),
+				...intervalLineWidthVaryBy(intervalShape, field, field ? levelsOf(field) : [], drawAs, theme, field ? typeOf(field) : null),
 			},
 		})
 	}

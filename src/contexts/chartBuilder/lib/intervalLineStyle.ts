@@ -40,7 +40,8 @@ import {
 } from "./channelConfig"
 import { resolveConnectionThickness } from "./connectionThickness"
 import { resolveIntervalLineWidth, type IntervalThicknessTheme } from "./intervals"
-import { thicknessByLevel } from "./thicknessVaryBy"
+import { DEFAULT_LINE_THICKNESS_RANGE, seedThicknessLevels } from "./thicknessVaryBy"
+import type { FieldType } from "./types"
 
 type Row = Record<string, unknown>
 
@@ -74,20 +75,29 @@ export const intervalLineWidthResolver = (
  *  settings patch's alike. A variable SEEDS one thickness per level (its
  *  `levels`, in display order) at the single thickness the section shows —
  *  the line's own, else its Draw as's default — so nothing changes until a
- *  level is edited; `null` ("— none —") clears both keys. The single
+ *  level is edited; an ordered category's start spread across 1 to 6 px
+ *  (`seedThicknessLevels`); `null` ("— none —") clears both keys. The single
  *  thickness itself is left as it is. */
 export const intervalLineWidthVaryBy = (
 	shape: Pick<ShapeConfig, "intervalLineWidth"> | undefined,
 	field: string | null,
 	levels: readonly string[],
 	drawAs: IntervalDrawAs | null | undefined,
-	theme: IntervalThicknessTheme | null | undefined
+	theme: IntervalThicknessTheme | null | undefined,
+	/** The variable's type: an ordered category's levels start spread
+	 *  (`seedThicknessLevels`). */
+	type?: FieldType | null
 ): Required<Pick<ShapeConfig, "intervalLineWidthField" | "intervalLineWidthByValue">> =>
 	field === null
 		? { intervalLineWidthField: null, intervalLineWidthByValue: {} }
 		: {
 				intervalLineWidthField: field,
-				intervalLineWidthByValue: thicknessByLevel(levels, resolveIntervalLineWidth(shape, drawAs, theme)),
+				intervalLineWidthByValue: seedThicknessLevels({
+					type,
+					levels,
+					thickness: resolveIntervalLineWidth(shape, drawAs, theme),
+					range: DEFAULT_LINE_THICKNESS_RANGE,
+				}),
 			}
 
 /** The variable the Interval line's dash varies by: under Auto (the key

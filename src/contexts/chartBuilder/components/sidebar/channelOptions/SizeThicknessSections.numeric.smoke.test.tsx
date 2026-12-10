@@ -18,9 +18,10 @@ vi.mock("react-use-measure", () => ({
 afterEach(cleanup)
 
 /** A number on a point ring's thickness Vary by: the Size panel shows the
- *  widths its lowest and highest values draw at, not a row per value. */
+ *  widths its lowest and highest values draw at (Min, Max, as Size names
+ *  them), not a row per value. */
 describe("the Size panel: a number on a thickness Vary by", () => {
-	it("shows Lowest value and Highest value widths", () => {
+	it("shows Min and Max widths, as Size does", () => {
 		const chart = CHARTS.find((c) => c.id === "scatter")!
 		const { visual } = compose(composeBase(chart).visual!, {
 			id: "num",
@@ -39,8 +40,8 @@ describe("the Size panel: a number on a thickness Vary by", () => {
 		for (let i = 0; i < 5; i++)
 			for (const b of container.querySelectorAll<HTMLButtonElement>('button[aria-expanded="false"]')) fireEvent.click(b)
 		const labels = [...container.querySelectorAll("label")].map((l) => l.textContent?.trim())
-		expect(labels).toContain("Lowest value")
-		expect(labels).toContain("Highest value")
+		expect(labels).toContain("Min")
+		expect(labels).toContain("Max")
 		// No row per value.
 		expect(container.textContent).not.toContain("No value_upper values")
 	})
@@ -75,13 +76,13 @@ describe("the Size panel: a line's thickness Vary by", () => {
 		expect(options).not.toContain("sex")
 	})
 
-	it("a number picked: Lowest value and Highest value widths", () => {
+	it("a number picked: Min and Max widths", () => {
 		const container = panel(((v: Visual) => {
 			const c = v.channelConfigs as unknown as Record<string, Record<string, unknown>>
 			c.connection = { ...c.connection, thickness: 2, thicknessField: "grp_n", thicknessByValue: {}, thicknessRange: { min: 1, max: 6 } }
 		}) as (v: Visual) => void)
 		const labels = [...container.querySelectorAll("label")].map((l) => l.textContent?.trim())
-		expect(labels).toContain("Lowest value")
-		expect(labels).toContain("Highest value")
+		expect(labels).toContain("Min")
+		expect(labels).toContain("Max")
 	})
 })

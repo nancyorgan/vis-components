@@ -4475,7 +4475,11 @@ mark — the marks' own outline, lines grouped by the Connection variable
 the variable off its first row, as its points do), line segments and the
 Interval line (each interval mark is one row) — it leads with **Vary
 by**: "— none —" is one thickness; a categorical or ordinal variable
-swaps it for one thickness per level, seeded at the single value. (The
+swaps it for one thickness per level, seeded at the single value — an
+ORDINAL one's spread from thinnest to thickest in its levels' order, as
+Size seeds an ordered category (1 to 6 px for a line, a segment and the
+Interval line, 0.5 to 4 px for an outline, or the part's stored range;
+`seedThicknessLevels`; Nancy, 2026-12-10). Every level stays editable. (The
 other overlays' strokes take one thickness.) The Interval line's levels are seeded
 at the thickness its section shows — its own, else its Draw as's
 default — and each interval mark takes its row's level's thickness
@@ -4504,14 +4508,15 @@ Interval line's two more (`shape.intervalLineWidthField` /
 `intervalLineWidthByValue`), absent on every chart saved before them.
 Every thickness "Vary by" draws a legend once its levels differ (§8,
 "Thickness legends") — the marks' outline, the line, segments and the
-Interval line alike; a "Vary by" just picked, its levels seeded at the
-single value, draws none.
+Interval line alike; a categorical "Vary by" just picked, its levels
+seeded at the single value, draws none (an ordinal one, spread, draws at
+once).
 
 **A number on a thickness "Vary by"** (Nancy's parked request,
 2026-12-09: a vector field's segments, a scatter's rings): the segments'
 and the marks' outline "Vary by" also list the quantitative variables.
-A number draws as a range of widths — its lowest value at **Lowest
-value**, its highest at **Highest value** (px, two inputs with one reset,
+A number draws as a range of widths — its lowest value at **Min**, its
+highest at **Max**, as Size names them (Nancy, 2026-12-10; px, two inputs with one reset,
 in place of the per-level rows), linearly between, over the whole data
 set's values so every panel and the legend agree
 (`AestheticScales.thickness`, `lib/thicknessVaryBy`). Stored as
@@ -5574,8 +5579,9 @@ properties** subsection, modeled on Connection → Line properties:
   shows one **Thickness** input (px, default 3; 0 hides the segments).
   Picking a categorical / ordinal variable under **Vary by** swaps it
   for one thickness row per level (in the Fields panel's level order),
-  each seeded at the single thickness with a per-row reset; a number, for
-  a range of widths (Lowest value / Highest value, §4 "A number on a
+  each seeded at the single thickness (an ordinal's spread, as above) with
+  a per-row reset; a number, for
+  a range of widths (Min / Max, §4 "A number on a
   thickness Vary by"). The stored
   `segmentThicknessField` IS the mode — no separate flag; "— none —"
   clears the field and the per-level map. Levels key on the stringified

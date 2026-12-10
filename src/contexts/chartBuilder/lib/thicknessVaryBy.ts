@@ -60,10 +60,30 @@ export const numericThicknessWidth = (t: NumericThickness, raw: unknown): number
 	return t.range.min + f * (t.range.max - t.range.min)
 }
 
+/** A thickness "Vary by"'s levels as picking it seeds them, as Size does
+ *  (Nancy, 2026-12-10): an ORDERED category's spread from the range's
+ *  thinnest to its thickest in the levels' order (`levels` comes in
+ *  display order); any other category's each at the single thickness, so
+ *  nothing changes until a level is edited. Each stays editable. */
+export const seedThicknessLevels = (args: {
+	type: FieldType | null | undefined
+	levels: readonly string[]
+	thickness: number
+	range: ThicknessRange
+}): Record<string, number> => {
+	const { levels, range } = args
+	if (args.type !== "ordinal" || levels.length < 2) return thicknessByLevel(levels, args.thickness)
+	const seeded: Record<string, number> = {}
+	levels.forEach((level, i) => {
+		seeded[level] = Math.round((range.min + (i / (levels.length - 1)) * (range.max - range.min)) * 10) / 10
+	})
+	return seeded
+}
+
 /** What picking a thickness "Vary by" stores, as the panel and a settings
- *  patch both do it: a category's levels each at the current thickness; a
- *  number nothing per level (its widths are a range: the stored one, else
- *  the default). */
+ *  patch both do it: a category's levels (`seedThicknessLevels`); a number
+ *  nothing per level (its widths are a range: the stored one, else the
+ *  default). */
 export const thicknessVaryByPick = (args: {
 	type: FieldType | null | undefined
 	levels: () => readonly string[]
@@ -73,4 +93,11 @@ export const thicknessVaryByPick = (args: {
 }): { byValue: Record<string, number>; range?: ThicknessRange } =>
 	args.type === "quantitative"
 		? { byValue: {}, range: args.range ?? args.defaultRange }
-		: { byValue: thicknessByLevel(args.levels(), args.thickness) }
+		: {
+				byValue: seedThicknessLevels({
+					type: args.type,
+					levels: args.levels(),
+					thickness: args.thickness,
+					range: args.range ?? args.defaultRange,
+				}),
+			}
