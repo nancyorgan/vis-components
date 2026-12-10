@@ -8292,9 +8292,16 @@ chart DRAWS (`lib/legend/drawnModel.ts`):
   follow link to another part's property (an untouched Line follows its
   layer's fill, a radar's Line the polygon's fill, which follows Color).
   Follow links are walked to what they finally are.
-- **Varies** means one thing: a "Vary by" dropdown holds a variable (its
-  own, or one it follows). Not "the levels happen to look different": a
-  Vary by just seeded with every level alike still decodes its variable.
+- **Varies** means a "Vary by" dropdown holds a variable (its own, or
+  one it follows). A shelf channel's legend (Color, Shape, Size, …)
+  draws whenever it holds one. A part's own "Vary by" (Line color, Point
+  outline thickness, …) draws once two of its levels look different:
+  just picked and seeded at one value, every level picked the same, a
+  flat range or a variable with one level, it decodes nothing yet and
+  draws no legend and no "Legends shown" box (Nancy, 2026-12-09: "none
+  until then"). The planner reads each level's look through the same
+  resolvers the swatches do (`legendLooksAtom`, `entryLevelsDiffer` in
+  `store/legendPlan.ts`).
 - **Entries.** Each dropdown that varies is an entry: a "Legends shown"
   box, keyed as below. A part that borrows its look through its own
   Auto dropdown gets a box of its own, named for what it follows ("Line
@@ -8365,7 +8372,16 @@ length and angle. The elements are arranged as the chart arranges them:
 
 - point + line: the point on the line;
 - an area's or a filled radar's body + line (+ point): the line along
-  the body's top edge, the point on it;
+  the body's top edge, the point on it. Its Patch group offers a Swatch
+  shape (the rectangle and the glyphs; it starts on the rectangle,
+  whatever the theme's shape): picked, the patch draws as that glyph
+  with the line as its border. The point is left out where it only
+  repeats what the shape shows (colors, opacity, shading from the same
+  "Vary by" or one both follow; `ridingPointRepeats`), and the sidebar's
+  Point rows with it; one that shows something of its own (a Shape, a
+  Size, its own outline or colors) is drawn on a shape grown to hold it
+  (Nancy, 2026-12-09). Not where the line's dash is what the legend
+  decodes: a border can't show it;
 - any other patch + line (a combo's bars and line, a regression band and
   its line, a density fill and its outline): the line across the middle;
 - a fill + its own outline: the outline strokes the fill's shape;
@@ -8562,8 +8578,11 @@ each element the swatch draws — **Patch**, **Line**, **Point**,
 (`lib/legend/swatchSettings.ts`, `resolveLegendSwatch`):
 - **Patch**: Swatch shape (rectangle or a glyph), Swatch size, Swatch
   color, Outline thickness and color. A patch carrying its line along its
-  top (an area's, a filled radar's) or a flow's node and ribbon keeps its
-  rectangle: no shape row.
+  top (an area's, a filled radar's, a density curve's) offers the
+  rectangle and the glyphs, starting on the rectangle; drawn as a glyph,
+  its border is the line (set in the Line group), so it has no Outline
+  rows. A flow's node and ribbon, or a patch whose line's dash this
+  legend decodes, keeps its rectangle: no shape row.
 - **Line**: Line length, Swatch color. A line that leads the swatch (a
   line chart's legend, a thickness) also takes a Swatch shape: drawn as a
   rectangle or glyph its stroke becomes the outline, at the line's own

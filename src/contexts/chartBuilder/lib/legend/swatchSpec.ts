@@ -389,9 +389,51 @@ export const composeSwatch = (args: ComposeArgs): LegendSwatchSpec => {
 		const find = (...kinds: SwatchLayer["kind"][]) => layers.findIndex((l) => kinds.includes(l.kind))
 		const at = [find("patch", "glyph"), find("line"), find("text", "tick")].find((i) => i >= 0) ?? -1
 		const l = layers[at]
-		if (l) layers[at] = reform(l, set.leadForm, size, glyphOf, set)
+		if (l) {
+			const formed = reform(l, set.leadForm, size, glyphOf, set)
+			// An area's layer or a polygon drawn as a shape: the line along its
+			// top becomes the shape's border, at the line's color and thickness.
+			const top =
+				l.kind === "patch" && EDGED.has(l.part)
+					? layers.find((x): x is Extract<SwatchLayer, { kind: "line" }> => x.kind === "line" && x.place === "top")
+					: undefined
+			if (top && formed.kind === "glyph") {
+				// The point that rode the line: left out where it only repeats the
+				// shape's paint (as the sketch drew it); kept where it shows
+				// something of its own (its glyph, its size, another color), on a
+				// shape grown to hold it.
+				const point = layers.find(
+					(x): x is Extract<SwatchLayer, { kind: "glyph" }> =>
+						x.kind === "glyph" && x !== l && (x.part === "pointFill" || x.part === "pointOutline")
+				)
+				const pointOwn = point !== undefined && !ridingPointRepeats(legend, l.part)
+				const r = point && pointOwn ? Math.max(formed.r, point.r + top.width + 2) : formed.r
+				layers[at] = { ...formed, r, stroke: { part: top.part, color: top.stroke, width: top.width, opacity: top.opacity } }
+				layers = layers.filter((x) => !(x.kind === "line" && x.place === "top") && !(x === point && !pointOwn))
+			} else layers[at] = formed
+		}
 	}
 	return { layers, size, ...(set.line?.length !== undefined ? { lineLength: set.line.length } : {}) }
+}
+
+/** The point riding an area's or a polygon's line only repeats what the
+ *  patch shows: everything it decodes in this legend is a color, an opacity
+ *  or a shading the patch decodes from the same "Vary by" (or one both
+ *  follow). Drawn as a shape, the patch then leaves it out, and the
+ *  sidebar offers no Point rows (`swatchSettings`). */
+export const ridingPointRepeats = (legend: PlannedLegend, patch: ModelPart): boolean => {
+	const hostOf = (e: PlannedLegend["entries"][number]) => e.follows ?? e.key
+	const patchHost = (property: Property) => {
+		const e = legend.entries.find((x) => x.targets.some((t) => t.part === patch && t.property === property))
+		return e ? hostOf(e) : null
+	}
+	for (const e of legend.entries)
+		for (const t of e.targets) {
+			if (t.part !== "pointFill" && t.part !== "pointOutline") continue
+			if (t.part === "pointOutline" || !COLOR_FAMILY.has(t.property)) return false
+			if (patchHost(t.property) !== hostOf(e)) return false
+		}
+	return true
 }
 
 /** A layer drawn as another form, in its paint: a rectangle, a glyph, a
@@ -435,7 +477,8 @@ const reform = (
 			part: l.part,
 			idx: form,
 			glyph: glyphOf(form),
-			r: l.kind === "glyph" ? l.r : l.kind === "line" ? (set.line?.size ?? size) : (set.point?.size ?? size),
+			// A patch's shape at the patch's size (`size` is it); a line's at its own.
+			r: l.kind === "glyph" ? l.r : l.kind === "line" ? (set.line?.size ?? size) : l.kind === "patch" ? size : (set.point?.size ?? size),
 			fill: paint.color,
 			fillOpacity: paint.opacity,
 			...(paint.pattern ? { pattern: paint.pattern } : {}),

@@ -31,13 +31,9 @@ const xAxisLabels = () =>
 		.map((t) => (t.textContent ?? "").trim())
 		.filter((s) => s.length > 0)
 
+/** The legend's entries on the canvas (one per level it lists). */
 const legendSwatchCount = () =>
-	[...document.querySelectorAll("span")].filter(
-		(s) =>
-			s.style.width === "18px" &&
-			s.style.height === "12px" &&
-			!s.closest("aside")
-	).length
+	[...document.querySelectorAll("[data-legend-root] [data-legend-label]")].filter((e) => !e.closest("aside")).length
 
 /** Expand the sidebar's Legend section (it's `defaultCollapsed` and unmounts
  *  its children — including the "Legends shown" subsection — while closed).
@@ -88,7 +84,8 @@ test("item 16b — fill+outline histogram needs BOTH legend toggles to hide it",
 	// missing from LEGEND_CHANNELS, so the "Legends shown" sidebar offered only
 	// a "Color" toggle. With fill (hue) and outline (outlineHue) on the same
 	// field the legend section combines both; unchecking "Color" hid only the
-	// fill half, leaving the outline-color legend stuck on screen.
+	// fill half, leaving the outline-color legend stuck on screen. Combined,
+	// the two are one "Legends shown" row that opens to a box per part.
 	const fx: SeedFixture = {
 		visualId: "h16b",
 		datasetId: "ds-h16b",
@@ -127,6 +124,7 @@ test("item 16b — fill+outline histogram needs BOTH legend toggles to hide it",
 	await expandLegendSection(page)
 	await page.getByRole("button", { name: "Legends shown" }).click()
 	await page.waitForTimeout(150)
+	await page.locator("#aside-section-legend").getByRole("button", { name: /^Parts of / }).click()
 	const colorToggle = page.getByRole("checkbox", { name: "Color", exact: true })
 	const outlineToggle = page.getByRole("checkbox", {
 		name: "Outline color",

@@ -1,13 +1,24 @@
+import { scalePow } from "d3-scale"
 import { atom, type Getter } from "jotai"
 
+import { DEFAULT_AREA_CONFIG, type ChannelConfigs } from "../lib/channelConfig"
+import { comboPointFillResolver } from "../lib/comboOverlay"
+import { dataLabelColorResolver } from "../lib/dataLabelColor"
 import { effectiveType } from "../lib/fieldType"
+import { intervalEndLevels } from "../lib/intervalEnds"
+import { intervalEndView } from "../lib/intervalEndScales"
+import { intervalsView } from "../lib/intervalsScales"
 import { DEFAULT_LEGEND_CONFIG, resolveRampLegendStyle, type RampLegendChannel } from "../lib/labelsConfig"
 import { buildDrawnModel, type DrawnModel } from "../lib/legend/drawnModel"
-import { planLegends, type LegendPlanV2, type PlanEntry } from "../lib/legend/plan"
+import { levelRow, makeLooks, type Looks } from "../lib/legend/looks"
+import { isShelfEntry, planLegends, type LegendPlanV2, type PlanEntry } from "../lib/legend/plan"
 import type { VariableRef } from "../lib/legend/sources"
-import { variableValues, type VariableValuesContext } from "../lib/legend/values"
+import { flowNodes, hierarchyLevels, variableValues, type VariableValuesContext } from "../lib/legend/values"
 import { resolveIntervalPlan } from "../lib/intervals"
 import { partsContext, type PartsContext } from "../lib/markParts"
+import { hierarchyHighlightField } from "../lib/packedMeasure"
+import { makeHueScale } from "../lib/scales"
+import type { FieldType } from "../lib/types"
 import {
 	currentChannelConfigsAtom,
 	currentEncodingsAtom,
@@ -17,10 +28,13 @@ import {
 	renderedLabelsAtom,
 } from "./atoms"
 import {
+	currentThemeAtom,
 	renderChannelConfigsAtom,
+	renderDataLabelsConfigAtom,
 	renderDataLabelsEncodingsAtom,
 	renderLegendConfigAtom,
 } from "./renderConfigs"
+import { aestheticScalesAtom, type AestheticScales } from "./useAestheticScales"
 import { currentDatasetViewAtom } from "./useCurrentDatasetView"
 
 /** THE LEGEND'S PLAN, read once. The Legend draws from it and the Legend
@@ -87,6 +101,211 @@ export const legendValuesContextAtom = atom((get): VariableValuesContext | null 
 	}
 })
 
+/** Each part's look, as the chart draws it (`lib/legend/looks`, through the
+ *  renderers' own resolvers), and the scales and configs those looks read.
+ *  The planner asks it whether a "Vary by"'s levels draw differently; the
+ *  Legend draws every swatch from it. Null while there is no data set. */
+export type LegendLooks = {
+	looks: Looks
+	/** The scales the looks read: the chart's, with the legend's own views
+	 *  (a hierarchy's derived Color, a flow's nodes, Size in a layout's true
+	 *  proportions, the intervals' and their ends' variables). */
+	scales: AestheticScales
+	configs: ChannelConfigs
+	/** A flow's nodes (null when the chart is no flow). */
+	flow: ReturnType<typeof flowNodes>
+}
+
+export const legendLooksAtom = atom((get): LegendLooks | null => {
+	const dataset = get(currentDatasetViewAtom)
+	const model = get(drawnModelAtom)
+	const parts = get(partsContextAtom)
+	const valuesCtx = get(legendValuesContextAtom)
+	if (!dataset || !model || !parts || !valuesCtx) return null
+	const scales = get(aestheticScalesAtom)
+	const configs = get(renderChannelConfigsAtom)
+	const encodings = get(currentEncodingsAtom)
+	const overrides = get(currentFieldOverridesAtom)
+	const theme = get(currentThemeAtom)
+	const labelsCfg = get(renderDataLabelsConfigAtom)
+	const labelsEnc = get(renderDataLabelsEncodingsAtom)
+
+	// A flow colors its nodes from its endpoint columns together: a legend on
+	// either lists every node, on the scale the nodes are drawn with
+	// (`useFlowScaffold`'s `nodeHueScale`).
+	const flow = flowNodes(valuesCtx)
+	const onNodes = (name: string) => flow !== null && (name === flow.sourceField || name === flow.targetField)
+
+	// A hierarchy's derived variables (Top-level group, Nesting depth): the
+	// scale the chart colors them with (`useHierarchyScaffold`).
+	const hueSource = encodings.hue?.measureSource
+	const derivedHue = hueSource === "rootGroup" || hueSource === "depth" ? hueSource : null
+	const hueField = encodings.hue?.field ?? null
+	const baseScales: AestheticScales = derivedHue
+		? {
+				...scales,
+				hue: {
+					scale: makeHueScale(
+						hierarchyLevels(valuesCtx, derivedHue),
+						derivedHue === "depth" ? "ordinal" : "categorical",
+						configs.hue?.kind === "categorical" ? configs.hue : undefined,
+						derivedHue === "depth" ? (configs.ordinalPalette ?? configs.categoricalPalette) : configs.categoricalPalette
+					),
+					field: {
+						name: hierarchyHighlightField(derivedHue),
+						type: (derivedHue === "depth" ? "ordinal" : "categorical") as FieldType,
+					},
+				},
+			}
+		: flow && hueField && onNodes(hueField)
+			? {
+					...scales,
+					hue: {
+						scale: makeHueScale(
+							flow.nodes.map(String),
+							"categorical",
+							configs.hue?.kind === "categorical" ? configs.hue : undefined,
+							configs.categoricalPalette
+						),
+						field: { name: hueField, type: "categorical" as const },
+					},
+				}
+			: scales
+	// Where Size lays the marks out (packed circles, a sunburst, a treemap,
+	// a flow's widths), its swatches keep the layout's true proportions:
+	// zero-anchored, value^exponent — area-true (√), or linear for a flow's
+	// widths and packed circles scaled by diameter.
+	const role = parts.modeDef.canvas.areaRole
+	const sizeScales: AestheticScales = (() => {
+		const area = baseScales.area
+		if (!area || area.scale.kind !== "numeric" || (role !== "proportional" && role !== "layoutRadius")) return baseScales
+		const exponent =
+			parts.modeDef.canvas.flowGeometry !== undefined
+				? 1
+				: role === "layoutRadius" && configs.area?.sizeBy === "diameter"
+					? 1
+					: 0.5
+		const values = dataset.rows.map((r) => Number(r[area.field.name])).filter(Number.isFinite)
+		const max = values.reduce((m, v) => Math.max(m, v), 0) || 1
+		const pow = scalePow()
+			.exponent(exponent)
+			.domain([0, max])
+			.range([0, configs.area?.maxRadius ?? DEFAULT_AREA_CONFIG.maxRadius])
+			.clamp(true)
+		return { ...baseScales, area: { ...area, scale: { kind: "numeric", scale: pow } } } as AestheticScales
+	})()
+	// The intervals' parts varying by Intervals draw through scales over the
+	// intervals (`intervalsView`), as the interval layer paints them; a
+	// Segment's ends through scales over the ends' levels (`intervalEndView`),
+	// as the end glyphs do. The chart's own scales and configs elsewhere.
+	const intervals = intervalsView({ plan: valuesCtx.intervalPlan, channelConfigs: configs, base: sizeScales })
+	const endView = intervalEndView({
+		plan: valuesCtx.intervalPlan,
+		levels: intervalEndLevels(valuesCtx.intervalPlan),
+		encodings,
+		channelConfigs: intervals.configs,
+		base: intervals.scales,
+	})
+	const lookScales = endView.scales
+	const lookConfigs = endView.configs
+
+	// The data labels' color at a row: the labels' own resolver (their Color
+	// through its palette, linked to the chart's Color, per-level picks on
+	// top), as the labels layer draws it.
+	const labelColor = (() => {
+		const field = labelsEnc.hue?.field
+		if (!field) return undefined
+		const at = dataLabelColorResolver({
+			cfg: labelsCfg,
+			configs,
+			field,
+			values: dataset.rows.map((r) => r[field]),
+			type: effectiveType(dataset, field, overrides),
+			chartEncodings: encodings,
+			chartHueType: scales.hue?.field.type ?? null,
+		})
+		return (row: Record<string, unknown>) => at(row[field])
+	})()
+
+	const looks = makeLooks({
+		model,
+		configs: lookConfigs,
+		scales: lookScales,
+		slotTheme: () => theme.connectionColor,
+		lineColor: theme.connectionColor,
+		intervals: valuesCtx.intervalPlan ? { plan: valuesCtx.intervalPlan, theme } : null,
+		...(labelColor ? { labelColor } : {}),
+		comboPointFill: comboPointFillResolver({
+			rows: dataset.rows,
+			encodings,
+			channelConfigs: configs,
+			aestheticScales: lookScales,
+			connectionColor: theme.connectionColor,
+		}),
+	})
+	return { looks, scales: lookScales, configs: lookConfigs, flow }
+})
+
+/** How many of a variable's levels the alike test looks at: past this many
+ *  alike, it counts as alike (a flat range over a long column). */
+const ALIKE_PROBES = 2000
+
+/** An entry's levels draw differently: some property it styles takes two
+ *  looks across the variable's levels. A "Vary by" whose levels all look
+ *  alike — just picked and seeded at one value, every level picked the same
+ *  color, a flat range, a variable with one level — decodes nothing yet, so
+ *  it draws no legend until two levels differ (Nancy, 2026-12-09). */
+export const entryLevelsDiffer = (e: PlanEntry, values: readonly unknown[], ll: LegendLooks): boolean => {
+	const { looks, scales } = ll
+	const lookAt = (row: Record<string, unknown>): string =>
+		e.targets
+			.map(({ part, property }) => {
+				switch (property) {
+					case "color":
+						return looks.color(part, { color: row, saturation: null, brightness: null }, "#000000")
+					// Shading probed on a color with chroma: Saturation can't move a gray.
+					case "saturation":
+						return looks.color(part, { color: null, saturation: row, brightness: null }, "#3366cc")
+					case "brightness":
+						return looks.color(part, { color: null, saturation: null, brightness: row }, "#3366cc")
+					case "opacity":
+						return looks.opacity(part, row)
+					case "pattern": {
+						const t = looks.pattern(part, row, "#ffffff", "#000000")
+						return t ? `${t.paletteIdx}/${t.inkColor}/${t.scale ?? 1}/${t.rotation ?? 0}` : null
+					}
+					case "dash":
+						return looks.dash(part, row)
+					case "shape":
+						return looks.glyph(row)
+					case "size":
+						return looks.radius(row)
+					case "thickness":
+						return looks.width(part, row)
+					case "length":
+						return looks.length(row)
+					case "angle":
+						return looks.angle(row)
+					default:
+						return null
+				}
+			})
+			.map(String)
+			.join("|")
+	const seen = new Set<string>()
+	let first: string | null = null
+	for (const v of values) {
+		const k = String(v)
+		if (seen.has(k)) continue
+		seen.add(k)
+		const look = lookAt(levelRow(e.variable, v, scales))
+		if (first === null) first = look
+		else if (look !== first) return true
+		if (seen.size >= ALIKE_PROBES) return false
+	}
+	return false
+}
+
 /** One run of the planner over the chart (`lib/legend/plan`), with the
  *  legend config's hidden boxes, order and combining as given. Null while
  *  there is no data set. */
@@ -98,6 +317,7 @@ const planRun = (
 	const model = get(drawnModelAtom)
 	const valuesCtx = get(legendValuesContextAtom)
 	if (!dataset || !model || !valuesCtx) return null
+	const looks = get(legendLooksAtom)
 	const overrides = get(currentFieldOverridesAtom)
 	const cfg = { ...DEFAULT_LEGEND_CONFIG, ...get(renderLegendConfigAtom) }
 	const continuous = (v: VariableRef): boolean => {
@@ -120,8 +340,14 @@ const planRun = (
 		continuous,
 		rampStyle,
 		// A variable with no values draws nothing: a derived one the chart
-		// isn't drawing (Point count once y is unmapped).
-		live: (v) => variableValues(v, valuesCtx).length > 0,
+		// isn't drawing (Point count once y is unmapped). A part's own "Vary
+		// by" draws nothing until two of its levels look different.
+		// A shelf channel's always shows.
+		live: (e) => {
+			const values = variableValues(e.variable, valuesCtx)
+			if (values.length === 0) return false
+			return isShelfEntry(e) || looks === null || entryLevelsDiffer(e, values, looks)
+		},
 		showAll: run.hidden === false,
 	})
 }

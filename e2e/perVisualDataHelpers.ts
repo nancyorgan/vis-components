@@ -237,7 +237,9 @@ export const duplicateInLibrary = async (page: Page, name: string): Promise<stri
 	await expect(card).toHaveCount(1)
 	await card.hover()
 	await card.getByRole("button", { name: `Duplicate ${name}`, exact: true }).click()
-	const dialog = page.getByRole("dialog").filter({ hasText: "Duplicate 1 visualization" })
+	// One visual's Duplicate dialog is titled by its name (and asks for the
+	// copy's name, starting at "<name> (copy)").
+	const dialog = page.getByRole("dialog").filter({ hasText: `Duplicate ${name}` })
 	await dialog.getByRole("button", { name: "Duplicate", exact: true }).click()
 	await expect(dialog).toHaveCount(0)
 	const copyName = `${name} (copy)`

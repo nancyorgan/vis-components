@@ -208,12 +208,22 @@ const contractBreaks = (
 	for (const [key, entryRoot] of entries) {
 		// Each element's rows on their own (Patch / Line / Point / Label):
 		// rows of the same name sit in each.
-		const groups = [...entryRoot.querySelectorAll<HTMLElement>("[data-swatch-group]")]
-		for (const root of groups.length > 0 ? groups : [entryRoot]) {
-		const group = root.dataset.swatchGroup
+		const groups = [...entryRoot.querySelectorAll<HTMLElement>("[data-swatch-group]")].map((g) => g.dataset.swatchGroup ?? null)
+		for (const group of groups.length > 0 ? groups : [null]) {
+		// The group as the panel draws it NOW: a pick can hide another group
+		// (a patch drawn as a shape leaves out a point that only repeats it),
+		// and one group left draws its rows with no group wrapper.
+		const rootNow = (): HTMLElement | null => {
+			if (group === null) return entryRoot
+			const el = entryRoot.querySelector<HTMLElement>(`[data-swatch-group="${group}"]`)
+			if (el) return el
+			return entryRoot.querySelector("[data-swatch-group]") === null && entryRoot.isConnected ? entryRoot : null
+		}
 		const at = (p: string | null) => {
 			if (p) problems.push(`"${key}"${group ? ` ${group}` : ""}: ${p}`)
 		}
+		const root = rootNow()
+		if (!root) continue
 		if (colorButton(root, "Outline color") && Number(numberInput(root, "Outline thickness")?.value ?? 1) === 0)
 			problems.push(`"${key}": Outline color shows while Outline thickness is 0`)
 		// On the starting shape: every row changes the legend and none
@@ -221,17 +231,21 @@ const contractBreaks = (
 		tryRows(c, root, at, true, 3)
 		// Then each shape it offers: picking it changes the legend, and
 		// every row still showing still does something with that shape.
-		const chips = () => [...root.querySelectorAll<HTMLButtonElement>("button[aria-pressed]")]
+		const chips = () => [...(rootNow()?.querySelectorAll<HTMLButtonElement>("button[aria-pressed]") ?? [])]
 		const labels = chips().map((b) => b.getAttribute("aria-label") ?? "")
 		// Each shape steps the numbers back and forth (up one, down one), so
 		// no input walks into its bounds.
 		let turn = 0
 		for (const label of labels) {
+			// Hidden by another group's pick: nothing of it to set.
+			if (!rootNow()) break
 			const chip = chips().find((b) => b.getAttribute("aria-label") === label)
 			if (!chip || chip.getAttribute("aria-pressed") === "true") continue
 			at(check(c, `Swatch shape → ${label}`, () => fireEvent.click(chip)))
+			const now = rootNow()
+			if (!now) continue
 			const shapeProblems: string[] = []
-			tryRows(c, root, (p) => {
+			tryRows(c, now, (p) => {
 				if (p) shapeProblems.push(p)
 			}, false, turn++ % 2 === 0 ? 1 : -1)
 			for (const p of shapeProblems) at(`with ${label}, ${p}`)

@@ -39,7 +39,7 @@ import type { Theme } from "../types"
 import type { DrawnModel, EntryKey } from "./drawnModel"
 import type { ModelPart } from "./partTags"
 import { legendKeys, legendStoreKey, type PlannedLegend } from "./plan"
-import { swatchParts } from "./swatchSpec"
+import { ridingPointRepeats, swatchParts } from "./swatchSpec"
 
 /** The swatch color drawn where nothing else gives one. */
 export const DEFAULT_SWATCH_FILL = "#4f8eda"
@@ -276,11 +276,19 @@ export const resolveLegendSwatch = (args: ResolveSwatchArgs): LegendSwatchSettin
 	const theme0: SwatchForm = theme.legendSwatchShape ?? null
 	const leadStart: SwatchForm =
 		lead === "point" ? (legacyStart && shelfLed ? theme0 : marksShape) : lead === "line" ? (legacyStart && shelfLed ? theme0 : "line") : lead === "label" ? "text" : theme0
-	// A patch carrying its line along its top, or a flow's node and ribbon,
-	// keeps its rectangle: its form is the arrangement's.
-	const patchArranged =
-		has("ribbon") ||
-		((has("body") || has("densityFill")) && (has("line") || has("densityOutline")))
+	// A patch carrying its line along its top (an area's layer, a filled
+	// radar's polygon, a density curve): it starts as that rectangle; drawn
+	// as a shape, the line is the shape's border (Nancy, 2026-12-09). Not
+	// where the line's dash is what this legend decodes: a border can't show
+	// it. A flow's node and ribbon keep their rectangle: the arrangement's.
+	const edgedPatch = (has("body") || has("densityFill")) && (has("line") || has("densityOutline"))
+	const edgeDashed = edgedPatch && (isDecoded("line", "dash") || isDecoded("densityOutline", "dash"))
+	const patchArranged = has("ribbon") || edgeDashed
+	// That patch drawn as a glyph, with a point that only repeats it: the
+	// swatch leaves the point out, so the Point group has nothing to set.
+	const patchPick = edgedPatch && !edgeDashed && lead === "patch" ? own("patch").shape : undefined
+	const pointLeftOut =
+		typeof patchPick === "number" && ridingPointRepeats(legend, has("body") ? "body" : "densityFill")
 	const leadOutlineAuto = (): { width: number; color: string } =>
 		!mark && shapeDecoded
 			? { width: 1, color: neutralStroke }
@@ -302,6 +310,7 @@ export const resolveLegendSwatch = (args: ResolveSwatchArgs): LegendSwatchSettin
 		else draw.label = { color }
 	}
 	for (const g of groups) {
+		if (g === "point" && pointLeftOut) continue
 		const isLead = g === lead
 		const gParts = parts.filter((p) => GROUP_OF[p] === g)
 		const fills = gParts.filter((p) => !OUTLINE_PARTS.has(p))
@@ -328,17 +337,28 @@ export const resolveLegendSwatch = (args: ResolveSwatchArgs): LegendSwatchSettin
 			g === "line" && gParts.some((p) => ["dash", "length", "angle"].some((prop) => isDecoded(p, prop)))
 		const sizeDecoded = g === "point" && isDecoded("pointFill", "size")
 		if (isLead && !(g === "patch" && patchArranged) && !(g === "point" && shapeDecoded) && !lineDecodes) {
-			const legacy = legacyOf.shape()
+			// An edged patch starts as its rectangle whatever the theme's shape,
+			// and only a pick made here re-forms it (a shape stored for the old
+			// legend never drew there).
+			const edged = g === "patch" && edgedPatch
+			const legacy = edged ? null : legacyOf.shape()
 			const pick = st.shape !== undefined ? st.shape : legacy
-			const value = pick != null ? formOfChoice(pick) : leadStart
+			const auto: SwatchForm = edged ? null : leadStart
+			const value = pick != null ? formOfChoice(pick) : auto
 			el.shape = {
 				value,
-				auto: leadStart,
+				auto,
 				stored: pick != null,
 				legacy: legacy != null,
 				options:
-					g === "label" ? "withText" : sizeDecoded ? "glyphs" : fills.some((p) => isDecoded(p, "pattern")) ? "filled" : "all",
-				note: g === "patch" || (legacyStart && shelfLed) ? "theme" : "mark",
+					g === "label"
+						? "withText"
+						: sizeDecoded
+							? "glyphs"
+							: edged || fills.some((p) => isDecoded(p, "pattern"))
+								? "filled"
+								: "all",
+				note: edged ? "mark" : g === "patch" || (legacyStart && shelfLed) ? "theme" : "mark",
 			}
 			// Re-formed wherever it isn't the form the composition draws: a
 			// patch's rectangle, a point's glyph, a line, "Aa".
@@ -392,7 +412,8 @@ export const resolveLegendSwatch = (args: ResolveSwatchArgs): LegendSwatchSettin
 		const outlineDecoded =
 			outlinePart !== null &&
 			(isDecoded(outlinePart, "color") || isDecoded(outlinePart, "thickness") || isDecoded(outlinePart, "opacity"))
-		if (!thin && outlinePart && !outlineDecoded && !(g === "patch" && patchArranged)) {
+		// An edged patch's border is its line, set in the Line group.
+		if (!thin && outlinePart && !outlineDecoded && !(g === "patch" && (patchArranged || edgedPatch))) {
 			// A point riding on a line or a layer keeps the chart's ring.
 			const auto = isLead
 				? leadOutlineAuto()
@@ -411,10 +432,11 @@ export const resolveLegendSwatch = (args: ResolveSwatchArgs): LegendSwatchSettin
 		}
 
 		// A line's run: where it runs across the swatch — drawn as a line,
-		// not along a patch's top edge, not a stem.
+		// not along a patch's top edge (or round it as a border), not a stem.
 		const runs =
 			g === "line" &&
 			!patchArranged &&
+			!edgedPatch &&
 			gParts.some((p) => p !== "rug" && p !== "stem" && p !== "densityOutline") &&
 			!gParts.some((p) => isDecoded(p, "length") || isDecoded(p, "angle")) &&
 			(!isLead || el.shape === undefined || leadValue === "line")

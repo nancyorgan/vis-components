@@ -137,14 +137,21 @@ const lineBy = (field: string, byValue: Record<string, number>): Partial<Channel
 })
 
 describe("the Legend draws thickness", () => {
-	it("one thickness: no legend; a Vary by holding a variable: its legend, even with every level alike", () => {
+	it("one thickness, or a Vary by with every level alike: no legend until two levels differ", () => {
 		expect(mount("legend", { encodings: SCATTER }).querySelector("[data-legend-root]")).toBeNull()
 		cleanup()
-		// "Varies" = the Vary by holds a variable (Nancy, 2026-12-09), not
-		// "the levels look different".
-		const c = mount("legend", { encodings: SCATTER, configs: outline("region", { North: 1, South: 1 }) })
+		// Just picked, every level at 1 px: nothing to decode yet (Nancy,
+		// 2026-12-09: "none until then").
+		expect(
+			mount("legend", { encodings: SCATTER, configs: outline("region", { North: 1, South: 1 }) }).querySelector(
+				"[data-legend-root]"
+			)
+		).toBeNull()
+		cleanup()
+		// One level changed: its legend.
+		const c = mount("legend", { encodings: SCATTER, configs: outline("region", { North: 1, South: 2 }) })
 		expect(titles(c)).toEqual(["region"])
-		expect(attrs(swatchStrokes(c, "pointOutline"), "stroke-width")).toEqual(["1", "1"])
+		expect(attrs(swatchStrokes(c, "pointOutline"), "stroke-width")).toEqual(["1", "2"])
 	})
 
 	it("Point outline by a variable: its own section, each glyph outlined at its level's thickness", () => {

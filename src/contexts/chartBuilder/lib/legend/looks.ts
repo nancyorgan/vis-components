@@ -112,6 +112,10 @@ export type Looks = {
  *  this swatch doesn't decode: neutral, unshaded). */
 export type PropertyRows = { color: Row | null; saturation: Row | null; brightness: Row | null }
 
+/** Opacity slots the chart multiplies into the part they follow, rather
+ *  than replacing it: a radar polygon's fill. */
+const OPACITY_MULTIPLIES: ReadonlySet<OpacitySlotKey> = new Set(["polygonFill"])
+
 /** The stand-in row for one level of a variable. */
 export const levelRow = (variable: VariableRef, level: unknown, scales: AestheticScales): Row => {
 	if (variable.kind === "field") return { [variable.name]: level }
@@ -248,8 +252,14 @@ export const makeLooks = (ctx: LookContext): Looks => {
 		if (p.target) {
 			const key = p.target as OpacitySlotKey
 			const slotCfg = configs.opacitySlots?.[key]
+			const own = () =>
+				resolveSlotOpacity(scales.opacitySlots[key] ?? null, slotCfg, row, OPACITY_SLOT_DEFS[key]?.defaultLevel ?? 1)
+			// A radar polygon's fill is a multiplier on its series' own opacity
+			// (RadarPlot: the series' opacity × the Polygon fill opacity), so an
+			// Opacity on the points fades the polygons too.
+			if (follow && OPACITY_MULTIPLIES.has(key)) return own() * opacity(follow, row, seen)
 			if (!slotCfg && follow) return opacity(follow, row, seen)
-			return resolveSlotOpacity(scales.opacitySlots[key] ?? null, slotCfg, row, OPACITY_SLOT_DEFS[key]?.defaultLevel ?? 1)
+			return own()
 		}
 		if (follow) return opacity(follow, row, seen)
 		return 1

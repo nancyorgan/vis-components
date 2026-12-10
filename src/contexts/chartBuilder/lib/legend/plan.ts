@@ -94,7 +94,7 @@ const PROPERTY_ORDER: readonly Property[] = [
 const RAMP_PROPERTIES: ReadonlySet<Property> = new Set(["color", "opacity", "saturation", "brightness"])
 
 /** Step 1: every entry the drawn model holds, in the canonical order. */
-export const legendEntries = (model: DrawnModel): PlanEntry[] => {
+export const legendEntries = (model: DrawnModel, live?: (e: PlanEntry) => boolean): PlanEntry[] => {
 	const byKey = new Map<EntryKey, PlanEntry>()
 	// Parts with no dropdown of their own, joined once every entry is known.
 	const riders: { key: EntryKey; target: EntryTarget; rank: number }[] = []
@@ -128,6 +128,8 @@ export const legendEntries = (model: DrawnModel): PlanEntry[] => {
 		const host = byKey.get(r.key)
 		if (host) host.targets.push(r.target)
 	}
+	// An entry that draws nothing (`live`) is none: its riders with it.
+	if (live) for (const [k, e] of byKey) if (!live(e)) byKey.delete(k)
 	// A follower whose host has no box (Color's own part — the points — not
 	// drawn) follows nothing listed: it stands on its own.
 	for (const e of byKey.values()) if (e.follows !== null && !byKey.has(e.follows)) e.follows = null
@@ -153,6 +155,10 @@ const SHELF_ORDER: readonly string[] = [
 	"angle",
 	"area",
 ]
+
+/** A shelf channel's entry (`hue`, `shape`, …), not a part's own "Vary by"
+ *  (`color:line`, `thickness:outline`, …). */
+export const isShelfEntry = (e: Pick<PlanEntry, "key">): boolean => SHELF_ORDER.includes(e.key)
 
 /** Step 2: the entry's box is on. An explicit pick wins; a layout's Size
  *  starts off. */
@@ -180,9 +186,10 @@ export type PlanLegendsArgs = {
 	 *  gradient bar (Color's own style; Opacity's, Saturation's and
 	 *  Brightness's each their own). Absent = "bar". */
 	rampStyle?: (e: PlanEntry) => "bar" | "swatches"
-	/** The variable has values to list. Absent = every variable. An entry on
-	 *  one that has none is no entry: the chart draws nothing by it. */
-	live?: (v: VariableRef) => boolean
+	/** The entry draws something: its variable has values to list and, for a
+	 *  part's own "Vary by", two of its levels look different. Absent = every
+	 *  entry. One that draws nothing is no entry. */
+	live?: (e: PlanEntry) => boolean
 	/** Every entry shown, those that start off too: the run "Legends shown"
 	 *  lists its rows from. */
 	showAll?: boolean
@@ -191,7 +198,7 @@ export type PlanLegendsArgs = {
 /** Steps 1–5: the legends the chart draws. */
 export const planLegends = (args: PlanLegendsArgs): LegendPlanV2 => {
 	const { model, hidden, order, combine, titles = {}, continuous, rampStyle = () => "bar", live } = args
-	const entries = live ? legendEntries(model).filter((e) => live(e.variable)) : legendEntries(model)
+	const entries = legendEntries(model, live)
 	const shown = args.showAll ? entries : entries.filter((e) => entryShown(e, hidden))
 
 	// Step 3: group.

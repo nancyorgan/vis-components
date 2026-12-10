@@ -96,6 +96,14 @@ const mount = (
 			const glyph = !!svg.querySelector("path, circle")
 			return line && glyph ? "line+glyph" : line ? "line" : glyph ? "glyph" : "rect"
 		},
+		/** The Swatch entry's element groups, as the panel lists them. */
+		swatchGroups: (): string[] => {
+			fireEvent.click(within(panel).getByText("Swatch"))
+			return [...panel.querySelectorAll<HTMLElement>("[data-swatch-group]")].map((g) => g.dataset.swatchGroup ?? "")
+		},
+		/** The first level's swatch. */
+		legendSvg: (): SVGSVGElement | null =>
+			legend.querySelector("[data-legend-label]")?.parentElement?.querySelector("svg") ?? null,
 		/** The first level's line width, where its swatch draws a line. */
 		lineWidth: (): string | null =>
 			legend.querySelector("[data-legend-label]")?.parentElement?.querySelector("svg line")?.getAttribute("stroke-width") ??
@@ -209,18 +217,52 @@ describe("a swatch starts as the chart's mark draws its level", () => {
 		expect(chipForm(chip), `${chip} vs ${drawn}`).toBe(drawn === "line+glyph" ? "glyph" : drawn)
 	})
 
-	it("an area chart's or a filled radar's patch carries its line along its top: it keeps its rectangle", () => {
+	it("an area chart's or a filled radar's patch starts as its rectangle, its line along its top", () => {
 		for (const [encodings, configs] of [
 			[AREA, AREA_FILL],
 			[RADAR, FILLED],
 		] as const) {
 			const c = mount(encodings, { configs })
 			expect(c.form()).toBe("rect")
-			// The Point's own glyph is the first shape offered; the patch's
-			// form is the arrangement's.
-			expect(c.pressedChip()).toBe("Circle (as the mark)")
+			// The patch's own shape row comes first, on its rectangle whatever
+			// the theme's shape.
+			expect(c.pressedChip()).toBe("Rectangle (as the mark)")
 			cleanup()
 		}
+	})
+
+	it("a shape picked for that patch draws it with its line as the border (Nancy, 2026-12-09)", () => {
+		for (const [encodings, configs] of [
+			[AREA, AREA_FILL],
+			[RADAR, FILLED],
+		] as const) {
+			const c = mount(encodings, { configs, legend: { swatchGroups: { hue: { patch: { shape: 0 } } } } })
+			// The patch a circle, the point on it; no line along a top.
+			expect(c.form()).toBe("glyph")
+			const svg = c.legendSvg()
+			expect(svg?.querySelector("line")).toBeNull()
+			const glyphs = [...(svg?.querySelectorAll("path, circle") ?? [])]
+			expect(glyphs.length).toBeGreaterThanOrEqual(1)
+			const border = glyphs[0]?.getAttribute("stroke")
+			expect(border && border !== "none").toBe(true)
+			cleanup()
+		}
+	})
+
+	it("the shape leaves out a point that only repeats it, and the Point rows with it; a point with a Shape of its own stays", () => {
+		const shaped = { swatchGroups: { hue: { patch: { shape: 0 } } } }
+		// Untouched: the patch and the point each have rows.
+		let c = mount(AREA, { configs: AREA_FILL })
+		expect(c.swatchGroups()).toContain("point")
+		cleanup()
+		// A circle picked: the point, Color's colors again, is left out.
+		c = mount(AREA, { configs: AREA_FILL, legend: shaped })
+		expect(c.legendSvg()?.querySelectorAll("path, circle")).toHaveLength(1)
+		expect(c.swatchGroups()).not.toContain("point")
+		cleanup()
+		// Shape on the points: the point shows its glyph, on the circle.
+		c = mount({ ...AREA, shape: { field: "cat" } }, { configs: AREA_FILL, legend: shaped })
+		expect(c.legendSvg()?.querySelectorAll("path, circle").length).toBeGreaterThanOrEqual(2)
 	})
 
 	it("a line chart's Line color legend: the line alone while its points are one color", () => {

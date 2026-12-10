@@ -295,11 +295,19 @@ describe("the Legend draws a part's Vary by", () => {
 		expect(partSwatches(c).length).toBeGreaterThanOrEqual(2)
 	})
 
-	it("every level picked alike: still its legend — the Vary by holds a variable", () => {
-		// "Varies" = a Vary by holds a variable (Nancy, 2026-12-09).
-		const c = mount("legend", { encodings: LINE, configs: { colorSlots: { line: slot("tier", { palette: ["#123456"] }) } } })
+	it("every level picked alike: no legend until two levels differ", () => {
+		// A Vary by whose levels all look the same decodes nothing (Nancy,
+		// 2026-12-09: a legend "once there's any variation at all in levels,
+		// but none until then").
+		let c = mount("legend", { encodings: LINE, configs: { colorSlots: { line: slot("tier", { palette: ["#123456"] }) } } })
+		expect(c.querySelector("[data-legend-root]")).toBeNull()
+		cleanup()
+		c = mount("legend", {
+			encodings: LINE,
+			configs: { colorSlots: { line: slot("tier", { palette: ["#123456", "#654321"] }) } },
+		})
 		expect(titles(c)).toEqual(["tier"])
-		expect(attrs(swatchNodes(c, "line"), "stroke")).toEqual(["#123456", "#123456"])
+		expect(attrs(swatchNodes(c, "line"), "stroke")).toEqual(["#123456", "#654321"])
 	})
 
 	it("horizontal: one row, never wrapping", () => {
