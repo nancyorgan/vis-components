@@ -389,7 +389,16 @@ export const CHARTS: Chart[] = [
 		B: "sex",
 		extra: LINE_PARTS("grp", "sex"),
 	},
-	{ id: "combo-bars-points", variation: "Bars and points", base: { x: "year", length: "value", y: "value2" }, A: "grp", B: "sex" },
+	{
+		id: "combo-bars-points",
+		variation: "Bars and points",
+		base: { x: "year", length: "value", y: "value2" },
+		A: "grp",
+		B: "sex",
+		// A Line color kept from when the chart had a line: no line is drawn,
+		// so it is not in effect and the points draw their own color.
+		extra: [{ id: "leftover line color", post: setSlot("line", "grp", { stored: true }) }],
+	},
 	// A cell holds one row per level of its row variable only: the heatmaps
 	// vary by that, so each cell has one color to show.
 	{ id: "heatmap", variation: "Tile heatmap", base: { x: "year", y: "region", hue: "value" }, A: "region", B: "sex" },

@@ -2,7 +2,6 @@ import { atom, useAtomValue } from "jotai"
 
 import { resolveFlowEndpoints } from "../lib/buildFlowGraph"
 import type { ChannelConfigs } from "../lib/channelConfig"
-import { getChartModeDef } from "../lib/chartMode"
 import { effectiveType } from "../lib/fieldType"
 import {
 	findNotInEffect,
@@ -12,6 +11,7 @@ import {
 	type NotInEffect,
 	type PickKey,
 } from "../lib/legend/canShow"
+import { drawnParts, partsContext } from "../lib/markParts"
 import type { Encodings } from "../lib/types"
 import {
 	currentChannelConfigsAtom,
@@ -33,7 +33,8 @@ export const notInEffectAtom = atom((get): NotInEffect => {
 	const configs = get(currentChannelConfigsAtom)
 	const overrides = get(currentFieldOverridesAtom)
 	const typeOf = (name: string) => effectiveType(dataset, name, overrides)
-	const canvas = getChartModeDef(encodings, typeOf, configs, get(currentMapConfigAtom)).canvas
+	const parts = partsContext({ encodings, configs, mapConfig: get(currentMapConfigAtom), getType: typeOf })
+	const canvas = parts.modeDef.canvas
 	const ends = canvas.flowGeometry !== undefined ? resolveFlowEndpoints(encodings, configs.connection, dataset) : null
 	return findNotInEffect({
 		canvas,
@@ -41,8 +42,8 @@ export const notInEffectAtom = atom((get): NotInEffect => {
 		configs,
 		rows: dataset.rows,
 		flowEnds: ends ? { sourceField: ends.sourceField, targetField: ends.targetField } : null,
-		typeOf,
 		labels: get(currentDataLabelsEncodingsAtom),
+		lineDrawn: drawnParts(parts).line,
 	})
 })
 

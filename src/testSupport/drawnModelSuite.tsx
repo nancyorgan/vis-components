@@ -103,10 +103,6 @@ const CANT_SHOW: Record<string, readonly string[]> = {
 /** Where the canvas paints fewer looks than the model's levels because
  *  two levels come out alike: not the model's mistake. */
 const COLOR_LIMITS: Record<string, readonly string[]> = {
-	// An area's point sums its rows' sizes (AreaPlot's `pointRadiusFor`), but
-	// the Size scale spans single rows: on a stacked area every total is past
-	// its range, so every point draws the largest size. To decide (2026-12-10).
-	"an area point's summed size is past the Size scale's range": ["area-stacked › size=number › pointFill › glyph"],
 	// Saturation's levels above the middle push a color toward full
 	// saturation (anchored: the middle is the color itself). A palette color
 	// already there — the light theme's yellow, #FFD166, on Region N — can't

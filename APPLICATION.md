@@ -3256,10 +3256,10 @@ way under its "Vary by". The picks:
   draws one layer, and grp changes within it."). A line chart's line by a
   number that changes along it is off too: each line took its first row's
   color.
-- **An area's points.** One point per layer at each category, its glyph off
-  the first of the rows it gathers: Shape (or a category Size) by a
-  variable that changes within one point is off. A number on Size shows
-  the total of the point's rows. The ring's color is the layer's.
+- **An area's points.** One point per layer at each category, its glyph
+  and its size off the first of the rows it gathers: Shape or Size by a
+  variable that changes within one point is off, a number on Size too (it
+  is not their total; Nancy, 2026-12-10). The ring's color is the layer's.
 - **A data label on a bar or a pie slice.** One label per bar (or slice),
   drawn from the first of the rows the bar gathers — its category and
   every channel that slices it: its Color or Size by a variable that
@@ -3272,6 +3272,13 @@ way under its "Vary by". The picks:
   named by grp and grp_to, not sex."). A ribbon takes its source node's
   shading: by the source column, or on a chord by either column; a
   sankey's target column shades its right-hand nodes only.
+- **The Line on a chart that draws no line** (bars and points with
+  nothing on Connection; a line chart's points alone): every Line pick
+  kept from when it had one — its color, opacity, shading and thickness,
+  a single color or level as much as a "Vary by" — is off, so what
+  follows the Line (a combo's points) takes its own default (Nancy,
+  2026-12-10: the sidebar shows no Line to see or change it by).
+  Connecting the points again puts it back.
 
 ### 3.3 Chart mode is emergent
 The chart mode is computed from which channels are mapped:
@@ -5035,9 +5042,9 @@ The points no longer follow the Line's opacity. Their size is the
 marks' default size (Size menu → Point → **Size**, `defaultRadius`,
 theme-seeded), as for a scatter or line-chart point. A variable mapped
 to Size sizes them through the Size panel's scale (Scale by, Min /
-Max): each point reads the rows aggregated into it (one layer at one
-category) — their total for a numeric variable, as the measure is
-totalled, else the first row's level — and a point with no rows keeps
+Max): each point reads the first of the rows aggregated into it (one
+layer at one category), a number as any level; a variable that changes
+within a point is not in effect (§3.2), and a point with no rows keeps
 the default size. Size and Shape style only the POINTS, so in the
 legend neither joins the layers' section (whose swatches are areas);
 on one variable they group with each other instead. Where the points

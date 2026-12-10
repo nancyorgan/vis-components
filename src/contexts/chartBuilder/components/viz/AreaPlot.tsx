@@ -941,30 +941,18 @@ const buildAreas = ({
 	// Point size: the marks' default size (Area menu → "Point size",
 	// theme-seeded), the same value a scatter / line-chart point draws at —
 	// or, with a variable on Area, that variable through the Area scale. A
-	// point is one layer at one category, so it reads the rows aggregated
-	// into it: their total for a numeric variable (as the measure is
-	// totalled), the first row's level otherwise. A point with no rows or
-	// no usable value keeps the default size.
+	// point is one layer at one category: it reads the first of the rows
+	// aggregated into it, a number as any other level. A variable that
+	// changes within a point is not in effect (lib/legend/canShow), so it
+	// never reaches here. A point with no rows or no usable value keeps the
+	// default size.
 	const defaultPointRadius = channelConfigs.defaultRadius ?? DEFAULT_RADIUS
 	const areaAes = aestheticScales.area
 	const pointRadiusFor = (
 		rows: ReadonlyArray<Record<string, unknown>> | undefined
 	): number => {
 		if (!areaAes || !rows || rows.length === 0) return defaultPointRadius
-		const name = areaAes.field.name
-		let raw: unknown = rows[0]?.[name]
-		if (areaAes.scale.kind !== "ordinal" && rows.length > 1) {
-			let total = 0
-			let any = false
-			for (const row of rows) {
-				const v = parseValue(row[name], "quantitative")
-				if (typeof v === "number" && Number.isFinite(v)) {
-					total += v
-					any = true
-				}
-			}
-			raw = any ? total : null
-		}
+		const raw: unknown = rows[0]?.[areaAes.field.name]
 		const r = applyAreaScale(areaAes.scale, raw, areaAes.field.type)
 		return r !== null && Number.isFinite(r) ? r : defaultPointRadius
 	}

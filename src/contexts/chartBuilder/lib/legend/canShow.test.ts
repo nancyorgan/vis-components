@@ -60,13 +60,12 @@ describe("not in effect: a pick the chart can't show stays, and draws as unset",
 	const LINE_X = { connectionRole: "line" as const, measureAxis: null, mark: "point" as const }
 	const BARS_X = { connectionRole: "none" as const, measureAxis: "y" as const, mark: "bar" as const }
 	const ends = { sourceField: "grp", targetField: "sex" }
-	const typeOf = (name: string) => (name === "value" ? ("quantitative" as const) : ("categorical" as const))
 	// Areas over year, layers by region; at each year a region gathers both sexes.
 	const YEARS = ["2016", "2017"].flatMap((year) => ROWS.map((r) => ({ ...r, year, value: year === "2016" ? 1 : 2 })))
 
 	it("Saturation or Brightness on a flow reaches only a variable that names nodes", () => {
 		const off = (canvas: typeof chord | typeof sankey, fields: Partial<Record<keyof Encodings, string>>) =>
-			findNotInEffect({ canvas, encodings: encodings(fields), configs: configs({}), rows: [], flowEnds: ends, typeOf }).shelf
+			findNotInEffect({ canvas, encodings: encodings(fields), configs: configs({}), rows: [], flowEnds: ends }).shelf
 		expect(Object.keys(off(sankey, { saturation: "region", brightness: "sex" }))).toEqual(["saturation"])
 		expect(off(chord, { brightness: "region" }).brightness).toEqual({ kind: "flow", nodeFields: ["grp", "sex"], geometry: "ring" })
 		expect(off(sankey, { saturation: "grp", hue: "region" })).toEqual({})
@@ -79,7 +78,6 @@ describe("not in effect: a pick the chart can't show stays, and draws as unset",
 			configs: configs({}),
 			rows: YEARS,
 			flowEnds: null,
-			typeOf,
 		})
 		expect(Object.keys(off.shelf).sort()).toEqual(["outlineHue", "shape"])
 		expect(notInEffectText(off.shelf.shape!, "sex")).toBe(
@@ -92,21 +90,45 @@ describe("not in effect: a pick the chart can't show stays, and draws as unset",
 			configs: configs({}),
 			rows: YEARS,
 			flowEnds: null,
-			typeOf,
 		})
 		expect(ok.shelf).toEqual({})
 	})
 
-	it("an area point's size by a number shows the total of its rows", () => {
-		const off = findNotInEffect({
-			canvas: AREA_X,
-			encodings: encodings({ x: "year", hue: "region", area: "value" }),
-			configs: configs({}),
-			rows: YEARS,
-			flowEnds: null,
-			typeOf,
+	it("an area point's size by a number is its first row's, as Shape: off where it changes within one", () => {
+		const rows = YEARS.map((r) => ({ ...r, n: r.sex === "F" ? 3 : 5 }))
+		const size = (field: string) =>
+			findNotInEffect({
+				canvas: AREA_X,
+				encodings: encodings({ x: "year", hue: "region", area: field }),
+				configs: configs({}),
+				rows,
+				flowEnds: null,
+			}).shelf
+		// One value per year: in effect.
+		expect(size("value")).toEqual({})
+		// Both sexes in every point: not their total, not in effect.
+		expect(notInEffectText(size("n").area!, "n")).toBe(
+			"Not in effect: an area draws one point per layer at each year, and n changes within one."
+		)
+	})
+
+	it("a chart that draws no line: the Line's picks are off, a single color or level too", () => {
+		const COMBO = { connectionRole: "line" as const, measureAxis: "y" as const, mark: "bar" as const }
+		const cfg = configs({
+			colorSlots: { line: { field: "region" }, comboPointFill: { color: "#ff0000" } },
+			opacitySlots: { line: { level: 0.5 } },
+			connection: { thicknessField: "region" },
 		})
-		expect(off.shelf).toEqual({})
+		const off = (lineDrawn: boolean | undefined) =>
+			findNotInEffect({ canvas: COMBO, encodings: encodings({ x: "year", length: "value" }), configs: cfg, rows: ROWS, flowEnds: null, lineDrawn })
+		expect(Object.keys(off(false).picks).sort()).toEqual(["color:line", "opacity:line", "thickness:line"])
+		expect(notInEffectText(off(false).picks["color:line"]!, "region")).toBe("Not in effect: this chart draws no line.")
+		// Taken out, the points' own pick stays.
+		const out = withoutNotInEffect(encodings({ x: "year" }), cfg, off(false))
+		expect(out.configs.colorSlots).toEqual({ comboPointFill: { color: "#ff0000" } })
+		expect(out.configs.connection?.thicknessField).toBeNull()
+		expect(off(true).picks).toEqual({})
+		expect(off(undefined).picks).toEqual({})
 	})
 
 	it("an area layer's own picks by a variable that changes within a layer", () => {
@@ -121,7 +143,6 @@ describe("not in effect: a pick the chart can't show stays, and draws as unset",
 			}),
 			rows: YEARS,
 			flowEnds: null,
-			typeOf,
 		})
 		expect(Object.keys(off.picks).sort()).toEqual(["color:line", "opacity:areaPointOutline", "thickness:line"])
 		expect(notInEffectText(off.picks["color:line"]!, "sex")).toBe(
@@ -136,7 +157,6 @@ describe("not in effect: a pick the chart can't show stays, and draws as unset",
 			configs: configs({}),
 			rows: YEARS,
 			flowEnds: null,
-			typeOf,
 		})
 		expect(notInEffectText(off.shelf.outlineHue!, "region")).toBe(
 			"Not in effect: with nothing on Color this area chart draws one layer, and region changes within it."
@@ -150,7 +170,6 @@ describe("not in effect: a pick the chart can't show stays, and draws as unset",
 			configs: configs({ colorSlots: { line: { field: "sex" } }, connection: { thicknessField: "country" } }),
 			rows: ROWS,
 			flowEnds: null,
-			typeOf,
 		})
 		expect(off.shelf).toEqual({})
 		expect(Object.keys(off.picks)).toEqual(["color:line"])
@@ -159,7 +178,7 @@ describe("not in effect: a pick the chart can't show stays, and draws as unset",
 	it("takes the picks out, so whatever reads them draws as if unset", () => {
 		const enc0 = encodings({ x: "year", hue: "region", shape: "sex" })
 		const cfg0 = configs({ colorSlots: { line: { field: "sex" }, stem: { field: "sex" } }, connection: { thicknessField: "sex", thickness: 2 } })
-		const off = findNotInEffect({ canvas: AREA_X, encodings: enc0, configs: cfg0, rows: YEARS, flowEnds: null, typeOf })
+		const off = findNotInEffect({ canvas: AREA_X, encodings: enc0, configs: cfg0, rows: YEARS, flowEnds: null })
 		const out = withoutNotInEffect(enc0, cfg0, off)
 		expect(out.encodings.shape?.field).toBeNull()
 		expect(out.encodings.hue?.field).toBe("region")
@@ -179,8 +198,7 @@ describe("not in effect: a pick the chart can't show stays, and draws as unset",
 				configs: configs({}),
 				rows: YEARS,
 				flowEnds: null,
-				typeOf,
-				labels: { hue: { field: labelHue } },
+					labels: { hue: { field: labelHue } },
 			}).picks
 		expect(notInEffectText(off("sex")["labels:hue"]!, "sex")).toBe(
 			"Not in effect: each bar has one label, and sex changes within one."

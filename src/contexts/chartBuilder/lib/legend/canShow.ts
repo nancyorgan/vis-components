@@ -24,7 +24,10 @@
  *    line chart's or a combo's line, a radar's outline and body;
  *  - Saturation or Brightness on a flow by a variable naming no node;
  *  - a bar's or a pie slice's data label (one per bar) by a Color or Size
- *    that changes within the bar.
+ *    that changes within the bar;
+ *  - an area chart's point (one per layer at each category) by a Shape or
+ *    a Size, a number too, that changes within the point;
+ *  - any Line pick on a chart that draws no line.
  *
  *  Pure. */
 
@@ -35,7 +38,7 @@ import { COLOR_SLOT_DEFS } from "../colorSlots"
 import { MODULATION_SLOT_REGISTRY } from "../modulationSlots"
 import { OPACITY_SLOT_DEFS } from "../opacitySlots"
 import { GROUP_CHANNEL_ORDER } from "../groupEncodings"
-import type { DataLabelsEncodings, EncodingChannel, Encodings, FieldType } from "../types"
+import type { DataLabelsEncodings, EncodingChannel, Encodings } from "../types"
 
 type Canvas = Pick<ChartModeDef["canvas"], "connectionRole" | "flowGeometry" | "measureAxis" | "mark">
 type Row = Readonly<Record<string, unknown>>
@@ -91,6 +94,8 @@ export type NotInEffectReason =
 	/** A bar's or a pie slice's data label: one per bar (or slice), drawn
 	 *  from the first of the rows it gathers. */
 	| { kind: "labelled"; mark: "bar" | "slice" }
+	/** The Line's pick on a chart that draws no line. */
+	| { kind: "noLine" }
 
 export type NotInEffect = {
 	shelf: Partial<Record<EncodingChannel, NotInEffectReason>>
@@ -114,13 +119,31 @@ export const findNotInEffect = (args: {
 	configs: ChannelConfigs
 	rows: ReadonlyArray<Row>
 	flowEnds: FlowEnds | null
-	/** A variable's type, as the chart reads it. */
-	typeOf: (name: string) => FieldType
 	/** The Data Labels row's Color and Size. */
 	labels?: Partial<Pick<DataLabelsEncodings, "hue" | "size">>
+	/** The chart draws a line (`drawnParts(…).line`). Absent: it does. */
+	lineDrawn?: boolean
 }): NotInEffect => {
-	const { canvas, encodings, configs, rows, flowEnds, typeOf, labels } = args
+	const { canvas, encodings, configs, rows, flowEnds, labels } = args
 	const out: NotInEffect = { shelf: {}, picks: {} }
+
+	// A chart that draws no line — a combo's bars with nothing on
+	// Connection, a line chart's points alone: the Line's picks, kept from
+	// before the chart became what it is, style nothing, and what follows
+	// the Line (a combo's points) takes its own default (Nancy, 2026-12-10:
+	// "Ignore the leftover"). The whole pick, a single color or level too:
+	// the sidebar shows no Line to see or change it by.
+	if (args.lineDrawn === false) {
+		const noLine: NotInEffectReason = { kind: "noLine" }
+		const lineSlots = [
+			["color", configs.colorSlots],
+			["opacity", configs.opacitySlots],
+			["saturation", configs.saturationSlots],
+			["brightness", configs.brightnessSlots],
+		] as const
+		for (const [kind, slots] of lineSlots) if (slots?.line) out.picks[`${kind}:line`] = noLine
+		if (configs.connection?.thicknessField) out.picks["thickness:line"] = noLine
+	}
 
 	// A bar's (or a pie slice's) data label: one per bar, its color and size
 	// off the first of the rows the bar gathers — the bar's category and
@@ -172,9 +195,9 @@ export const findNotInEffect = (args: {
 
 	if (role === "layer") {
 		// An area's points: one per layer at each category (AreaPlot), its
-		// glyph off the first of the rows it gathers, its size off them all
-		// (a number summed: it shows their total). Its ring's color is the
-		// layer's.
+		// glyph and its size off the first of the rows it gathers — a number
+		// on Size too, not their total (Nancy, 2026-12-10: "Size doesn't
+		// apply on these dots"). Its ring's color is the layer's.
 		const categoryField = canvas.measureAxis === "x" ? encodings.y?.field : encodings.x?.field
 		if (categoryField) {
 			const pointSplit = [...split, categoryField]
@@ -182,11 +205,9 @@ export const findNotInEffect = (args: {
 			hold(pointSplit, encodings.shape?.field, () => {
 				out.shelf.shape = point
 			})
-			const size = encodings.area?.field
-			if (size && typeOf(size) !== "quantitative")
-				hold(pointSplit, size, () => {
-					out.shelf.area = point
-				})
+			hold(pointSplit, encodings.area?.field, () => {
+				out.shelf.area = point
+			})
 		}
 		held.add(encodings.outlineHue?.field, () => {
 			out.shelf.outlineHue = reason
@@ -275,6 +296,7 @@ export const labelsWithoutNotInEffect = <L extends Partial<Pick<DataLabelsEncodi
 
 /** What a row not in effect says, in plain words. */
 export const notInEffectText = (reason: NotInEffectReason, field: string): string => {
+	if (reason.kind === "noLine") return "Not in effect: this chart draws no line."
 	if (reason.kind === "flow")
 		return `Not in effect on a ${reason.geometry === "ring" ? "chord" : "sankey"}: its nodes are named by ${reason.nodeFields.join(" and ")}, not ${field}.`
 	if (reason.kind === "labelled")
