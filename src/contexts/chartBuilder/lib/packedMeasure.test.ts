@@ -7,6 +7,7 @@ import {
 import {
 	PACKED_MEASURE_OPTION_VALUE,
 	hierarchyDepthLevels,
+	hierarchyLeafDepths,
 	packedDerivedOptions,
 	packedSourceForOptionValue,
 	packedSourceOf,
@@ -89,6 +90,16 @@ describe("hierarchyDepthLevels", () => {
 			"1",
 			"2",
 		])
+	})
+})
+
+describe("hierarchyLeafDepths", () => {
+	it("lists only the depths a leaf with a value sits at (what a treemap paints)", () => {
+		// Apple, Lemon (2) and Mini (3) are leaves; Watermelon (2) is a container.
+		expect(hierarchyLeafDepths(FRUIT, "Parent", "Child", "Value")).toEqual(["2", "3"])
+		// A leaf with no value paints nothing.
+		expect(hierarchyLeafDepths([...FRUIT, row("Pome", "Pear", "0")], "Parent", "Child", "Value")).toEqual(["2", "3"])
+		expect(hierarchyLeafDepths([row("A", "a1", "1"), row("A", "a2", "2")], "Parent", "Child", "Value")).toEqual(["2"])
 	})
 })
 

@@ -21,7 +21,8 @@ import { histogramMeasureColorDomain } from "../histogramMeasureColor"
 import { intervalEndLevels } from "../intervalEnds"
 import type { IntervalPlan } from "../intervals"
 import { intervalLevels, type IntervalsSide } from "../intervalsVariable"
-import { hierarchyDepthLevels, topLevelGroupNames } from "../packedMeasure"
+import { resolveHierarchyLayout } from "../chartModes/hierarchySignature"
+import { hierarchyDepthLevels, hierarchyLeafDepths, topLevelGroupNames } from "../packedMeasure"
 import type { DatasetView, Encodings, FieldType } from "../types"
 import type { Level } from "./levels"
 import type { VariableRef } from "./sources"
@@ -57,7 +58,11 @@ export const flowNodes = (
 
 /** A hierarchy's derived levels: its Top-level groups, or its Nesting
  *  depths. None without a parent column (no tree to derive from). */
-export const hierarchyLevels = (ctx: VariableValuesContext, source: "rootGroup" | "depth"): string[] => {
+export const hierarchyLevels = (
+	ctx: VariableValuesContext,
+	source: "rootGroup" | "depth",
+	opts: { drawn?: boolean } = {}
+): string[] => {
 	const { dataset, encodings, configs } = ctx
 	const parent = encodings.connection?.field
 	if (!parent) return []
@@ -69,10 +74,16 @@ export const hierarchyLevels = (ctx: VariableValuesContext, source: "rootGroup" 
 		parent,
 		valueField
 	)
+	// A treemap paints only its leaves (TreemapPlot: their containers are
+	// covered): the depths DRAWN are the leaves'. The scale still spans every
+	// depth, so a depth keeps its color.
+	const leavesOnly = opts.drawn === true && resolveHierarchyLayout(configs) === "treemap"
 	return (
 		source === "rootGroup"
 			? topLevelGroupNames(dataset.rows, parent, idField, valueField)
-			: hierarchyDepthLevels(dataset.rows, parent, idField, valueField)
+			: leavesOnly
+				? hierarchyLeafDepths(dataset.rows, parent, idField, valueField)
+				: hierarchyDepthLevels(dataset.rows, parent, idField, valueField)
 	).map(String)
 }
 
@@ -105,7 +116,8 @@ export const variableValues = (
 	switch (v.source) {
 		case "rootGroup":
 		case "depth":
-			return hierarchyLevels(ctx, v.source)
+			// The levels drawn; the scale (legendPlan) spans them all.
+			return hierarchyLevels(ctx, v.source, { drawn: true })
 		// [0, the largest bin], as the bars are colored (a faceted chart's
 		// largest per-panel bin).
 		case "count":

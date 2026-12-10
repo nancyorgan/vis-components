@@ -6,7 +6,7 @@
 // (`measureSource: "rootGroup"`) and the Saturation / Brightness / Opacity
 // menus offer "Depth" (`measureSource: "depth"`).
 
-import { buildHierarchyFromEdges } from "./buildHierarchy"
+import { buildHierarchyFromEdges, hierarchyLeafValue } from "./buildHierarchy"
 import type { Encoding, EncodingChannel } from "./types"
 
 export type PackedDerivedSource = "rootGroup" | "depth"
@@ -111,6 +111,28 @@ export const topLevelGroupNames = (
 	buildHierarchyFromEdges(rows, { parentField, idField, valueField })
 		.root.children.map((n) => n.label)
 		.filter((l) => l !== "")
+
+/** The depths a LEAF sits at, with something to paint (a value above
+ * zero), as ordered strings ("1" = top level). What a treemap paints: its
+ * containers are covered by their children, so only these depths show. */
+export const hierarchyLeafDepths = (
+	rows: ReadonlyArray<Record<string, unknown>>,
+	parentField: string,
+	idField: string | null,
+	valueField: string | null,
+): string[] => {
+	const { root } = buildHierarchyFromEdges(rows, { parentField, idField, valueField })
+	const depths = new Set<number>()
+	const walk = (node: typeof root, depth: number): void => {
+		if (node.children.length === 0) {
+			if (depth > 0 && hierarchyLeafValue(node) > 0) depths.add(depth)
+			return
+		}
+		for (const child of node.children) walk(child, depth + 1)
+	}
+	walk(root, 0)
+	return [...depths].sort((a, b) => a - b).map(String)
+}
 
 /** The depth levels present in the tree, as ordered strings ("1" =
  * top-level … maxDepth). The domain of the "Nesting depth" variable —

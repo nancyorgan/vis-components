@@ -3863,6 +3863,10 @@ ordinal — never a gradient), so each offers a per-value editor:
   over the same tree-order domain the marks are scaled on (so swatch
   slots match the circles/arcs and the panel's override swatches),
   shown by default and toggled under Legends → "Legends shown" → Color.
+  A treemap paints only its leaves (their containers are covered), so
+  its "Nesting depth" legend lists only the depths a leaf with a value
+  sits at (`hierarchyLeafDepths`); each keeps its color on the scale over
+  every depth.
   Hovering an entry highlights that group / level's marks.
 - Fill opacity: one 0–1 value per group / per level
   (`OpacityConfig.overrides`); unset values spread evenly.
