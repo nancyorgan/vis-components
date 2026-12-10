@@ -10,6 +10,7 @@ import { DEFAULT_LABELS_CONFIG } from "../../lib/labelsConfig"
 import { emptyEncodings, type Dataset } from "../../lib/types"
 
 import { ChartCanvas } from "./ChartCanvas"
+import { chartNodes } from "../../../../testSupport/chartNodes"
 
 /** Negative measures used to render as nothing: the measure axis floored at
  *  zero, so a below-zero slice clamped to a zero-height rect. Bars now point
@@ -82,7 +83,7 @@ const mount = () =>
 /** Mark rects only — the stroke attribute is what separates a bar slice from
  *  the chart's background / chrome rects. */
 const markRects = (container: HTMLElement) =>
-	[...container.querySelectorAll("rect")]
+	chartNodes(container, "rect")
 		.filter((r) => r.getAttribute("stroke") !== null)
 		.map((r) => ({
 			x: Number(r.getAttribute("x")),

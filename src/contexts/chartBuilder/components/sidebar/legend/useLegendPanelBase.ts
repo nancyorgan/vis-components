@@ -20,7 +20,8 @@ import {
 } from "../../../lib/labelsConfig"
 import { legendHiddenPatch, legendOrderPatch, legendOwnPatch } from "../../../lib/legendEdits"
 import { legendKeyName } from "../../../lib/legend/entryNames"
-import { sectionLeadKey, sectionLegendKeys } from "../../../lib/legendSections"
+import { legendBoxKey } from "../../../lib/legend/plan"
+import { variableValues } from "../../../lib/legend/values"
 import { drawnParts } from "../../../lib/markParts"
 import { explainLegendCustomization, legendConfigFromTheme, type LegendDotGroup } from "../../../lib/themeConfig"
 import {
@@ -37,6 +38,8 @@ import { useChartModeDef } from "../../../store/useChartModeDef"
 import { useCurrentDatasetView } from "../../../store/useCurrentDatasetView"
 import { useCurrentTheme } from "../../../store/useCurrentTheme"
 import { useLegendView } from "../../../store/useLegendView"
+import { legendValuesContextAtom } from "../../../store/legendPlan"
+import { useLegendContext } from "../../viz/Legend"
 import { usePartsContext } from "../../../store/usePartsContext"
 
 import type { ShownRow } from "../../../lib/legendView"
@@ -59,6 +62,7 @@ export const useLegendPanelBase = () => {
 	)
 	const overrides = useAtomValue(currentFieldOverridesAtom)
 	const levelOrders = useAtomValue(currentFieldLevelOrdersAtom)
+	const valuesCtx = useAtomValue(legendValuesContextAtom)
 	const dataset = useCurrentDatasetView()
 	const theme = useCurrentTheme()
 	const configs = useAtomValue(currentChannelConfigsAtom)
@@ -161,15 +165,17 @@ export const useLegendPanelBase = () => {
 	// The legends as the Legend draws them (`useLegendView`, read off the
 	// one plan): their "Legends shown" rows, their names, the keys drawn.
 	const view = useLegendView()
-	const legendSections = view.sections
-	const coalescedSlots = view.coalescedSlots
+	const legends = view.legends
+	// What each legend draws (`lib/legend/content`): the swatch settings the
+	// Swatch entries edit, read off the very content the Legend draws.
+	const contents = useLegendContext()?.contents ?? []
 	const partsCtx = usePartsContext()
 	const drawn = useMemo(() => drawnParts({ ...partsCtx, configs: renderConfigs }), [partsCtx, renderConfigs])
 	const legendName = (key: LegendChannel): string => view.names[key] ?? legendKeyName(key)
 
 	// Any legend drawn: the position, box and text controls have something
 	// to act on.
-	const anyLegendVisible = legendSections.length > 0
+	const anyLegendVisible = legends.length > 0
 
 	// The "Legends shown" rows — one per legend the chart draws, holding the
 	// legend keys it shows (`parts`: a combined legend's several, else one)
@@ -195,11 +201,12 @@ export const useLegendPanelBase = () => {
 	// shared ones laid under its entry (`legendOwnConfig`). Named as its
 	// "Legends shown" rows are.
 	const separate = merged.separate === true
-	const legendBoxes = legendSections.map((s) => {
-		const key = sectionLeadKey(s)
+	const legendBoxes = legends.map((l) => {
+		const key = legendBoxKey(l, merged.perLegend) as LegendChannel
 		return {
 			key,
-			title: sectionLegendKeys(s).map(legendName).join(" · ") || legendKeyName(key),
+			legend: l,
+			title: l.entries.map((e) => legendName(e.key as LegendChannel)).join(" · ") || legendKeyName(key),
 			own: merged.perLegend?.[key] ?? {},
 			merged: legendOwnConfig(merged, key),
 			update: (next: Partial<LegendConfig>) => update(legendOwnPatch(merged, key, next)),
@@ -273,15 +280,13 @@ export const useLegendPanelBase = () => {
 	}
 	// The hexbin's Point count: its [0, max] is the drawn section's own (the
 	// plan bins the points exactly as the renderer does).
-	if (hueHexMeasureActive) {
-		const hexSection = legendSections.find(
-			(s) => s.kind === "single" && s.channel === "hue" && s.field === HEXBIN_COUNT_LABEL
-		)
-		if (hexSection?.kind === "single")
+	if (hueHexMeasureActive && valuesCtx && view.drawnKeys.has("hue")) {
+		const values = variableValues({ kind: "derived", source: "hexCount" }, valuesCtx)
+		if (values.length > 0)
 			measureFormatGroups.push({
 				channel: "hue",
 				label: HEXBIN_COUNT_LABEL,
-				values: hexSection.values,
+				values: [...values],
 			})
 	}
 
@@ -311,8 +316,8 @@ export const useLegendPanelBase = () => {
 		legendBoxes,
 		drawnKeys: view.drawnKeys,
 		combineOffered: view.combineOffered,
-		coalescedSlots,
-		legendSections,
+		legends,
+		contents,
 		anyLegendVisible,
 		quantChannelGroups,
 		updateChannelGroup,

@@ -30581,6 +30581,217 @@
 				"string"
 			]
 		},
+		"legendConfig.swatchGroups": {
+			"doc": "Per-legend swatch settings, one set per ELEMENT the swatch draws (Patch / Line / Point / Label — `lib/legend/swatchSettings`), keyed by the legend's own key (`legendStoreKey`: the first of its entries with settings stored, else its first shown entry).",
+			"kinds": [
+				"object"
+			]
+		},
+		"legendConfig.swatchGroups.*": {
+			"kinds": [
+				"object"
+			]
+		},
+		"legendConfig.swatchGroups.*.label": {
+			"kinds": [
+				"object"
+			]
+		},
+		"legendConfig.swatchGroups.*.label.color": {
+			"color": true,
+			"kinds": [
+				"null",
+				"string"
+			]
+		},
+		"legendConfig.swatchGroups.*.label.length": {
+			"doc": "A line's run (px).",
+			"kinds": [
+				"null",
+				"number"
+			]
+		},
+		"legendConfig.swatchGroups.*.label.outlineColor": {
+			"color": true,
+			"kinds": [
+				"null",
+				"string"
+			]
+		},
+		"legendConfig.swatchGroups.*.label.outlineWidth": {
+			"kinds": [
+				"null",
+				"number"
+			]
+		},
+		"legendConfig.swatchGroups.*.label.shape": {
+			"kinds": [
+				"null",
+				"number",
+				"string"
+			],
+			"values": [
+				"line",
+				"rect",
+				"text"
+			]
+		},
+		"legendConfig.swatchGroups.*.label.size": {
+			"kinds": [
+				"null",
+				"number"
+			]
+		},
+		"legendConfig.swatchGroups.*.line": {
+			"kinds": [
+				"object"
+			]
+		},
+		"legendConfig.swatchGroups.*.line.color": {
+			"color": true,
+			"kinds": [
+				"null",
+				"string"
+			]
+		},
+		"legendConfig.swatchGroups.*.line.length": {
+			"doc": "A line's run (px).",
+			"kinds": [
+				"null",
+				"number"
+			]
+		},
+		"legendConfig.swatchGroups.*.line.outlineColor": {
+			"color": true,
+			"kinds": [
+				"null",
+				"string"
+			]
+		},
+		"legendConfig.swatchGroups.*.line.outlineWidth": {
+			"kinds": [
+				"null",
+				"number"
+			]
+		},
+		"legendConfig.swatchGroups.*.line.shape": {
+			"kinds": [
+				"null",
+				"number",
+				"string"
+			],
+			"values": [
+				"line",
+				"rect",
+				"text"
+			]
+		},
+		"legendConfig.swatchGroups.*.line.size": {
+			"kinds": [
+				"null",
+				"number"
+			]
+		},
+		"legendConfig.swatchGroups.*.patch": {
+			"kinds": [
+				"object"
+			]
+		},
+		"legendConfig.swatchGroups.*.patch.color": {
+			"color": true,
+			"kinds": [
+				"null",
+				"string"
+			]
+		},
+		"legendConfig.swatchGroups.*.patch.length": {
+			"doc": "A line's run (px).",
+			"kinds": [
+				"null",
+				"number"
+			]
+		},
+		"legendConfig.swatchGroups.*.patch.outlineColor": {
+			"color": true,
+			"kinds": [
+				"null",
+				"string"
+			]
+		},
+		"legendConfig.swatchGroups.*.patch.outlineWidth": {
+			"kinds": [
+				"null",
+				"number"
+			]
+		},
+		"legendConfig.swatchGroups.*.patch.shape": {
+			"kinds": [
+				"null",
+				"number",
+				"string"
+			],
+			"values": [
+				"line",
+				"rect",
+				"text"
+			]
+		},
+		"legendConfig.swatchGroups.*.patch.size": {
+			"kinds": [
+				"null",
+				"number"
+			]
+		},
+		"legendConfig.swatchGroups.*.point": {
+			"kinds": [
+				"object"
+			]
+		},
+		"legendConfig.swatchGroups.*.point.color": {
+			"color": true,
+			"kinds": [
+				"null",
+				"string"
+			]
+		},
+		"legendConfig.swatchGroups.*.point.length": {
+			"doc": "A line's run (px).",
+			"kinds": [
+				"null",
+				"number"
+			]
+		},
+		"legendConfig.swatchGroups.*.point.outlineColor": {
+			"color": true,
+			"kinds": [
+				"null",
+				"string"
+			]
+		},
+		"legendConfig.swatchGroups.*.point.outlineWidth": {
+			"kinds": [
+				"null",
+				"number"
+			]
+		},
+		"legendConfig.swatchGroups.*.point.shape": {
+			"kinds": [
+				"null",
+				"number",
+				"string"
+			],
+			"values": [
+				"line",
+				"rect",
+				"text"
+			]
+		},
+		"legendConfig.swatchGroups.*.point.size": {
+			"kinds": [
+				"null",
+				"number"
+			]
+		},
 		"legendConfig.swatchOutlineColor": {
 			"color": true,
 			"doc": "LEGACY, read-only (fallback of `swatchOutlineColors`). Outline drawn around each COLOR swatch in the legend (hue / rug / combined color sections). Keeps pale swatches — e.g. the white midpoint of a diverging gradient — visible against the legend background.",

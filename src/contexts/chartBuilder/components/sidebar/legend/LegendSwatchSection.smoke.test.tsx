@@ -30,6 +30,14 @@ const buildDataset = (): Dataset =>
 
 afterEach(cleanup)
 
+/** A legend's stored swatch setting, on whichever element holds it
+ *  (`LegendConfig.swatchGroups[key][element]`). */
+const stored = (cfg: LegendConfig | undefined, key: string, prop: string): unknown => {
+	const groups = cfg?.swatchGroups?.[key] ?? {}
+	for (const g of Object.values(groups)) if (g && prop in g) return (g as Record<string, unknown>)[prop]
+	return undefined
+}
+
 /** Mounts the whole panel (the subsections share one model) with the given
  *  channels mapped, and opens the subsection under test. */
 const mount = (
@@ -106,9 +114,9 @@ describe("LegendPanel — swatch subsections", () => {
 		const { input, cfg, resetBeside } = mount({ hue: { field: "Tier" } }, "Swatch")
 		const themeSize = Number(input("Swatch size").value)
 		fireEvent.change(input("Swatch size"), { target: { value: String(themeSize + 4) } })
-		expect(cfg()?.swatchSizes?.hue).toBe(themeSize + 4)
+		expect(stored(cfg(), "hue", "size")).toBe(themeSize + 4)
 		fireEvent.click(resetBeside(input("Swatch size")))
-		expect(cfg()?.swatchSizes?.hue).toBeUndefined()
+		expect(stored(cfg(), "hue", "size")).toBeUndefined()
 	})
 
 	it("Outline thickness on a Color swatch stores per section and resets", () => {
@@ -154,10 +162,10 @@ describe("LegendPanel — swatch subsections", () => {
 		expect(getByText("Swatch shape")).toBeTruthy()
 		// Stored under the Size legend's own key, never the old shared field.
 		fireEvent.change(input("Outline thickness"), { target: { value: "2" } })
-		expect(cfg()?.swatchOutlineWidths?.area).toBe(2)
+		expect(stored(cfg(), "area", "outlineWidth")).toBe(2)
 		expect(cfg()?.auxLegendSwatchStrokeWidth ?? null).toBeNull()
 		fireEvent.click(resetBeside(input("Outline thickness")))
-		expect(cfg()?.swatchOutlineWidths?.area).toBeUndefined()
+		expect(stored(cfg(), "area", "outlineWidth")).toBeUndefined()
 		// The Size legend draws at least 3 stops; its breaks live here, not
 		// under Label format.
 		expect(Number(input("Swatches").value)).toBeGreaterThanOrEqual(3)
@@ -178,7 +186,7 @@ describe("LegendPanel — swatch subsections", () => {
 		// Reset: back to the legend's default, past the old field — which is
 		// never written.
 		fireEvent.click(resetBeside(getByText("Swatch color")))
-		expect(cfg()?.swatchColors).toEqual({ area: null })
+		expect(stored(cfg(), "area", "color")).toBeNull()
 		expect(cfg()?.auxLegendSwatchColor).toBe("#ff0000")
 		expect(hex().value).toBe("")
 	})
@@ -197,12 +205,12 @@ describe("LegendPanel — swatch subsections", () => {
 		const { input, cfg, resetBeside } = mount({ shape: { field: "Tier" } }, "Swatch")
 		expect(input("Outline thickness").value).toBe("1")
 		fireEvent.change(input("Outline thickness"), { target: { value: "2.5" } })
-		expect(cfg()?.swatchOutlineWidths?.shape).toBe(2.5)
+		expect(stored(cfg(), "shape", "outlineWidth")).toBe(2.5)
 		expect(cfg()?.shapeLegendStrokeWidth ?? null).toBeNull()
 		fireEvent.click(resetBeside(input("Outline thickness")))
-		expect(cfg()?.swatchOutlineWidths?.shape).toBeUndefined()
+		expect(stored(cfg(), "shape", "outlineWidth")).toBeUndefined()
 		fireEvent.change(input("Swatch size"), { target: { value: "11" } })
-		expect(cfg()?.swatchSizes?.shape).toBe(11)
+		expect(stored(cfg(), "shape", "size")).toBe(11)
 	})
 
 	it("Size on the Shape variable folds into one Shape · Size sub-heading, which drops the swatch size", () => {

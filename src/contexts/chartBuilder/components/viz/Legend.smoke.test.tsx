@@ -1595,12 +1595,11 @@ describe("Legend — flow modes list hue nodes over the endpoint UNION domain", 
 				r.querySelector("span[data-legend-label]")?.getAttribute("data-legend-label") === "Memphis"
 		)
 		expect(memphisRow).toBeDefined()
-		const swatch = memphisRow?.querySelector<HTMLElement>(
-			"[style*='background']"
-		)
+		// The node's bar in the swatch: the part the chart's nodes paint.
+		const swatch = memphisRow?.querySelector('[data-vc-swatch-part="markFill"]')
 		const norm = (c: string | null | undefined) =>
 			d3Rgb(c ?? "").formatHex()
-		expect(norm(swatch?.style.backgroundColor)).toBe(norm(expected))
+		expect(norm(swatch?.getAttribute("fill"))).toBe(norm(expected))
 	})
 
 	it("hue on the TARGET column (Stop) gets the same union domain", () => {

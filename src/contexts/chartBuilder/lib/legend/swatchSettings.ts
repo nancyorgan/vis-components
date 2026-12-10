@@ -1,0 +1,446 @@
+/** A LEGEND'S SWATCH SETTINGS, one set per element the swatch draws —
+ *  Patch, Line, Point, Label (rule 9: the Swatch entry's groups). Each
+ *  setting is offered only while it changes the drawing and decodes
+ *  nothing: a look a variable encodes in this legend is never offered.
+ *
+ *  THE LEAD ELEMENT — the swatch's patch, else its point, else its line —
+ *  stands in for the legend, so it is where the legend's starting form and
+ *  everything stored before the swatch had elements live:
+ *  - a swatch STARTS AS THE MARK (Nancy, 2026-12-08): a point is the
+ *    marks' glyph; a line stays a line; a patch (a bar, a cell, a slice, an
+ *    area's body) the theme's swatch shape;
+ *  - a chart saved before that (`swatchStart: "theme"`) keeps the rule it
+ *    was made under: a legend of the shelf's channels (Color, Opacity, …)
+ *    starts as the theme's swatch shape, and the chart's line through it
+ *    — only Color's again — is left out;
+ *  - the older per-legend maps (`swatchShapes`, `swatchSizes`,
+ *    `swatchColors`, `swatchOutlineColors`, `swatchOutlineWidths`) and the
+ *    legacy single fields (`hueLegendSwatchShape`, `auxLegendSwatchColor`,
+ *    `shapeLegendFillColor`, …) are read as the lead's, as the old
+ *    resolver read them, so saved charts keep their look.
+ *  The other elements draw as the chart draws them until set.
+ *
+ *  Defaults: the theme sets the lead's size and outline; a point riding on
+ *  a line or a layer keeps the chart's own size and ring.
+ *
+ *  Pure. */
+
+import { DEFAULT_RADIUS, type ChannelConfigs } from "../channelConfig"
+import {
+	resolveLegendNeutralStroke,
+	type LegendConfig,
+	type LegendSwatchShapeChoice,
+	type SwatchElementSettings,
+	type SwatchForm,
+	type SwatchGroupKey,
+	type SwatchShapeChannel,
+} from "../labelsConfig"
+import type { Theme } from "../types"
+import type { DrawnModel, EntryKey } from "./drawnModel"
+import type { ModelPart } from "./partTags"
+import { legendKeys, legendStoreKey, type PlannedLegend } from "./plan"
+import { swatchParts } from "./swatchSpec"
+
+/** The swatch color drawn where nothing else gives one. */
+export const DEFAULT_SWATCH_FILL = "#4f8eda"
+/** A Size glyph's outline where the theme sets none. */
+export const DEFAULT_SWATCH_STROKE = "#ffffff"
+
+export type SwatchSettingsConfig = Pick<
+	LegendConfig,
+	| "swatchGroups"
+	| "swatchShapes"
+	| "swatchSizes"
+	| "swatchColors"
+	| "swatchOutlineColors"
+	| "swatchOutlineWidths"
+	| "hueLegendSwatchShape"
+	| "hueLegendSwatchSize"
+	| "swatchOutlineColor"
+	| "swatchOutlineWidth"
+	| "auxLegendSwatchColor"
+	| "auxLegendSwatchStroke"
+	| "auxLegendSwatchShape"
+	| "auxLegendSwatchStrokeWidth"
+	| "shapeLegendFillColor"
+	| "shapeLegendStrokeColor"
+	| "shapeLegendStrokeWidth"
+	| "swatchStart"
+	| "patternLegendBgColor"
+	| "patternLegendInkColor"
+>
+
+export type SwatchSettingsTheme = Pick<
+	Theme,
+	| "legendSwatchColor"
+	| "legendSwatchStroke"
+	| "legendNeutralStroke"
+	| "legendSwatchShape"
+	| "legendSwatchSize"
+	| "legendSwatchOutlineColor"
+	| "legendSwatchOutlineWidth"
+	| "outlineColor"
+>
+
+/** One setting: what draws, whether a value is stored, whether an older
+ *  field shows through (a reset then stores `null` over it). */
+export type SwatchSetting<T> = { value: T; stored: boolean; legacy: boolean }
+
+/** Which forms a shape picker offers: a patch's rectangle and glyphs (and
+ *  the line and "Aa" where it leads), a point's glyphs. */
+export type ShapeOptions = "all" | "glyphs" | "withText" | "filled"
+
+export type SwatchElementResolved = {
+	group: SwatchGroupKey
+	lead: boolean
+	parts: ModelPart[]
+	/** Each row the panel offers; absent = not offered. */
+	shape?: SwatchSetting<SwatchForm> & { auto: SwatchForm; options: ShapeOptions; note: "mark" | "theme" }
+	size?: SwatchSetting<number> & { auto: number }
+	/** The value null = the color the composition gives it. */
+	color?: SwatchSetting<string | null>
+	outlineWidth?: SwatchSetting<number> & { auto: number }
+	outlineColor?: SwatchSetting<string> & { auto: string }
+	/** The value null = the composition's own run. */
+	length?: SwatchSetting<number | null>
+}
+
+/** What the composition draws with (`composeSwatch`'s `settings`). */
+export type SwatchDraw = {
+	/** The lead re-formed (a stored shape, or the theme's under the old
+	 *  start); absent = as the chart draws it. */
+	leadForm?: SwatchForm
+	/** Leave out what only repeats the lead's color (the old start). */
+	dropRepeats?: boolean
+	patch?: { size?: number; color?: string; outline?: { width: number; color: string } }
+	/** A pattern tiling a fill no Color colors: its Background and ink. */
+	pattern?: { bg?: string; ink?: string }
+	point?: { size?: number; shape?: number; color?: string; outline?: { width: number; color: string } }
+	line?: { length?: number; color?: string; size?: number }
+	label?: { color?: string }
+}
+
+export type LegendSwatchSettings = {
+	/** Where the settings are stored (`legendStoreKey`). */
+	key: EntryKey
+	lead: SwatchGroupKey | null
+	elements: SwatchElementResolved[]
+	draw: SwatchDraw
+	/** Pattern tiles are the fill (no Color here): the Background and
+	 *  Pattern color rows. */
+	patternRows: boolean
+	/** Anything offered. */
+	anyOffered: boolean
+	/** An offered setting holds a stored value. */
+	changed: boolean
+}
+
+const GROUP_OF: Partial<Record<ModelPart, SwatchGroupKey>> = {
+	markFill: "patch",
+	markOutline: "patch",
+	ribbon: "patch",
+	body: "patch",
+	intervalFill: "patch",
+	regressionBand: "patch",
+	violinFill: "patch",
+	violinOutline: "patch",
+	densityFill: "patch",
+	line: "line",
+	stem: "line",
+	intervalLine: "line",
+	regressionLine: "line",
+	densityOutline: "line",
+	segment: "line",
+	rug: "line",
+	pointFill: "point",
+	pointOutline: "point",
+	label: "label",
+}
+const GROUP_ORDER: readonly SwatchGroupKey[] = ["patch", "line", "point", "label"]
+/** An element's own outline, drawn as its stroke. */
+const OUTLINE_PARTS: ReadonlySet<ModelPart> = new Set(["markOutline", "violinOutline", "pointOutline"])
+/** The shelf's channels whose legend is the old start's "Color"-like one. */
+const SHELF: ReadonlySet<string> = new Set([
+	"hue",
+	"outlineHue",
+	"saturation",
+	"brightness",
+	"pattern",
+	"opacity",
+	"shape",
+	"length",
+	"angle",
+	"area",
+])
+/** The legacy "aux" legends: Size, Angle, Length lead. */
+const AUX_LED: ReadonlySet<string> = new Set(["area", "angle", "length"])
+const AUX_PAINTED: ReadonlySet<string> = new Set(["opacity", "saturation", "brightness"])
+
+export type ResolveSwatchArgs = {
+	legend: PlannedLegend
+	model: DrawnModel
+	cfg: SwatchSettingsConfig
+	theme: SwatchSettingsTheme
+	/** RENDER configs. */
+	configs: ChannelConfigs
+	/** Settings a swatch drawn as a gradient bar can't show. */
+	discrete: boolean
+}
+
+const settingOf = <T>(own: T | null | undefined, legacy: T | null | undefined, auto: T): SwatchSetting<T> => {
+	const pick = own !== undefined ? own : (legacy ?? null)
+	return { value: pick !== null ? (pick as T) : auto, stored: pick !== null, legacy: legacy != null }
+}
+
+/** A stored shape choice as the form it draws. */
+const formOfChoice = (c: LegendSwatchShapeChoice): SwatchForm => (c === "rect" ? null : c)
+
+export const resolveLegendSwatch = (args: ResolveSwatchArgs): LegendSwatchSettings => {
+	const { legend, model, cfg, theme, configs, discrete } = args
+	const parts = swatchParts(legend, model)
+	const decoded = new Set(legend.entries.flatMap((e) => e.targets.map((t) => `${t.part}:${t.property}`)))
+	const isDecoded = (part: ModelPart, property: string) => decoded.has(`${part}:${property}`)
+	const groups = GROUP_ORDER.filter((g) => parts.some((p) => GROUP_OF[p] === g))
+	// The lead: the patch, else the point, else the line.
+	const lead: SwatchGroupKey | null =
+		groups.find((g) => g === "patch") ??
+		groups.find((g) => g === "point") ??
+		groups.find((g) => g === "line") ??
+		groups[0] ??
+		null
+	const key = legendStoreKey(legend, (k) =>
+		[cfg.swatchGroups, cfg.swatchShapes, cfg.swatchSizes, cfg.swatchColors, cfg.swatchOutlineColors, cfg.swatchOutlineWidths].some(
+			(m) => (m as Partial<Record<string, unknown>> | undefined)?.[k] !== undefined
+		)
+	)
+	const own = (g: SwatchGroupKey): SwatchElementSettings => cfg.swatchGroups?.[key]?.[g] ?? {}
+	const k = key as SwatchShapeChannel
+	const allKeys = legendKeys(legend)
+	const shelfLed = SHELF.has(key) || allKeys.every((k) => SHELF.has(k))
+	const mark = !shelfLed
+	const auxLed = AUX_LED.has(key)
+	const auxPainted = AUX_PAINTED.has(key)
+	const legacyStart = cfg.swatchStart === "theme"
+	const marksShape = configs.defaultShape ?? 0
+	const themeSize = theme.legendSwatchSize ?? 5
+	const neutralStroke = resolveLegendNeutralStroke(theme as Theme)
+	const marksOutline = configs.shape?.outlineColor ?? theme.outlineColor ?? "#cccccc"
+	const has = (p: ModelPart) => parts.includes(p)
+	const shapeDecoded = isDecoded("pointFill", "shape")
+
+	// --- What the older fields stored, read as the lead's ---
+	const legacyOf = {
+		shape: (): LegendSwatchShapeChoice | null => {
+			const m = cfg.swatchShapes?.[k]
+			if (m !== undefined) return m
+			return key === "hue" ? (cfg.hueLegendSwatchShape ?? null) : auxLed ? (cfg.auxLegendSwatchShape ?? null) : null
+		},
+		size: (): number | null => {
+			const m = cfg.swatchSizes?.[k]
+			if (m !== undefined) return m
+			if (shapeDecoded && key !== "shape") return cfg.swatchSizes?.shape ?? null
+			return key === "hue" ? (cfg.hueLegendSwatchSize ?? null) : null
+		},
+		color: (): string | null => {
+			const m = cfg.swatchColors?.[k]
+			if (m !== undefined) return m
+			if (key === "shape") return cfg.shapeLegendFillColor ?? null
+			if (mark || auxLed || auxPainted) return cfg.auxLegendSwatchColor ?? null
+			const hostsAux = allKeys.some((k) => AUX_LED.has(k) || AUX_PAINTED.has(k))
+			return cfg.shapeLegendFillColor ?? (hostsAux ? (cfg.auxLegendSwatchColor ?? null) : null)
+		},
+		outlineWidth: (): number | null => {
+			const m = cfg.swatchOutlineWidths?.[k]
+			if (m !== undefined) return m
+			if (!mark && shapeDecoded) return cfg.shapeLegendStrokeWidth ?? null
+			if (auxLed) return cfg.auxLegendSwatchStrokeWidth ?? null
+			return cfg.swatchOutlineWidth ?? null
+		},
+		outlineColor: (): string | null => {
+			const m = cfg.swatchOutlineColors?.[k]
+			if (m !== undefined) return m
+			if (!mark && shapeDecoded) return cfg.shapeLegendStrokeColor ?? null
+			if (auxLed) return cfg.auxLegendSwatchStroke ?? null
+			return (
+				cfg.swatchOutlineColor ??
+				(auxPainted && theme.legendSwatchOutlineColor == null ? (cfg.auxLegendSwatchStroke ?? null) : null)
+			)
+		},
+	}
+
+	// --- Defaults ---
+	// Where the lead starts: its point the marks' glyph, its line a line,
+	// its patch the theme's swatch shape; under the old start, a shelf
+	// legend's lead the theme's shape whatever it is.
+	const theme0: SwatchForm = theme.legendSwatchShape ?? null
+	const leadStart: SwatchForm =
+		lead === "point" ? (legacyStart && shelfLed ? theme0 : marksShape) : lead === "line" ? (legacyStart && shelfLed ? theme0 : "line") : lead === "label" ? "text" : theme0
+	// A patch carrying its line along its top, or a flow's node and ribbon,
+	// keeps its rectangle: its form is the arrangement's.
+	const patchArranged =
+		has("ribbon") ||
+		((has("body") || has("densityFill")) && (has("line") || has("densityOutline")))
+	const leadOutlineAuto = (): { width: number; color: string } =>
+		!mark && shapeDecoded
+			? { width: 1, color: neutralStroke }
+			: auxLed
+				? { width: 1, color: theme.legendSwatchStroke ?? DEFAULT_SWATCH_STROKE }
+				: mark
+					? { width: 0, color: theme.legendSwatchOutlineColor ?? marksOutline }
+					: {
+							width: theme.legendSwatchOutlineWidth ?? 0,
+							color: theme.legendSwatchOutlineColor ?? (auxPainted ? (theme.legendSwatchStroke ?? DEFAULT_SWATCH_STROKE) : marksOutline),
+						}
+
+	const elements: SwatchElementResolved[] = []
+	const draw: SwatchDraw = {}
+	const setColor = (g: SwatchGroupKey, color: string) => {
+		if (g === "patch") draw.patch = { ...draw.patch, color }
+		else if (g === "point") draw.point = { ...draw.point, color }
+		else if (g === "line") draw.line = { ...draw.line, color }
+		else draw.label = { color }
+	}
+	for (const g of groups) {
+		const isLead = g === lead
+		const gParts = parts.filter((p) => GROUP_OF[p] === g)
+		const fills = gParts.filter((p) => !OUTLINE_PARTS.has(p))
+		const st = own(g)
+		const el: SwatchElementResolved = { group: g, lead: isLead, parts: gParts }
+		const colorFree = fills.length > 0 && fills.every((p) => !isDecoded(p, "color"))
+		// A gradient bar draws no swatches: only a ramp's color (an Opacity,
+		// Saturation or Brightness bar ramps the swatch color) is its own.
+		if (!discrete) {
+			if (isLead && colorFree) {
+				const s = settingOf<string | null>(st.color, legacyOf.color(), null)
+				el.color = s
+				if (s.value !== null) setColor(g, s.value)
+			}
+			elements.push(el)
+			continue
+		}
+
+		// Shape: the lead's form, or a point's own glyph. Never where a form
+		// would erase what this legend decodes: a line's thickness, dash,
+		// length or turn; a point's glyph (Size keeps to the glyphs).
+		// (A thickness keeps: a shape takes it as its outline.)
+		const lineDecodes =
+			g === "line" && gParts.some((p) => ["dash", "length", "angle"].some((prop) => isDecoded(p, prop)))
+		const sizeDecoded = g === "point" && isDecoded("pointFill", "size")
+		if (isLead && !(g === "patch" && patchArranged) && !(g === "point" && shapeDecoded) && !lineDecodes) {
+			const legacy = legacyOf.shape()
+			const pick = st.shape !== undefined ? st.shape : legacy
+			const value = pick != null ? formOfChoice(pick) : leadStart
+			el.shape = {
+				value,
+				auto: leadStart,
+				stored: pick != null,
+				legacy: legacy != null,
+				options:
+					g === "label" ? "withText" : sizeDecoded ? "glyphs" : fills.some((p) => isDecoded(p, "pattern")) ? "filled" : "all",
+				note: g === "patch" || (legacyStart && shelfLed) ? "theme" : "mark",
+			}
+			// Re-formed wherever it isn't the form the composition draws: a
+			// patch's rectangle, a point's glyph, a line, "Aa".
+			const natural: SwatchForm = g === "patch" ? null : g === "point" ? marksShape : g === "line" ? "line" : "text"
+			if (value !== natural) draw.leadForm = value
+			if (legacyStart && shelfLed && pick == null && (g === "point" || g === "line")) draw.dropRepeats = true
+		} else if (g === "point" && !shapeDecoded) {
+			const pick = st.shape
+			el.shape = {
+				value: pick != null && typeof pick === "number" ? pick : marksShape,
+				auto: marksShape,
+				stored: pick != null,
+				legacy: false,
+				options: "glyphs",
+				note: "mark",
+			}
+			if (typeof pick === "number") draw.point = { ...draw.point, shape: pick }
+		}
+
+		// The lead drawn as a line or "Aa" has no size or outline to set.
+		const leadValue = isLead ? el.shape?.value : undefined
+		const thin = isLead && el.shape !== undefined && (leadValue === "line" || leadValue === "text")
+		// Size: a patch's or a point's, unless Size decodes it; a lead line's
+		// while it is drawn as a shape.
+		const reformedLine = g === "line" && isLead && el.shape !== undefined && leadValue !== "line" && leadValue !== "text"
+		if (!thin && (g === "patch" || (g === "point" && !isDecoded("pointFill", "size")) || reformedLine)) {
+			const auto = isLead ? themeSize : (configs.defaultRadius ?? DEFAULT_RADIUS)
+			const s = settingOf(st.size, isLead ? legacyOf.size() : null, auto)
+			el.size = { ...s, auto }
+			if (g === "patch") draw.patch = { ...draw.patch, size: s.value }
+			else if (g === "point") draw.point = { ...draw.point, size: s.value }
+			else draw.line = { ...draw.line, size: s.value }
+			// A point or a line drawn as a rectangle: the patch's size.
+			if (isLead && g !== "patch" && leadValue === null) draw.patch = { ...draw.patch, size: s.value }
+		}
+
+		// Color: where no variable colors it here.
+		if (colorFree && g !== "label") {
+			const s = settingOf<string | null>(st.color, isLead ? legacyOf.color() : null, null)
+			el.color = s
+			if (s.value !== null) setColor(g, s.value)
+		} else if (g === "label" && colorFree) {
+			const s = settingOf<string | null>(st.color, null, null)
+			el.color = s
+			if (s.value !== null) setColor(g, s.value)
+		}
+
+		// Outline: a patch's or a point's own, where no variable draws it.
+		const outlinePart: ModelPart | null =
+			g === "point" ? "pointOutline" : g === "patch" ? (fills.includes("violinFill") ? "violinOutline" : "markOutline") : null
+		const outlineDecoded =
+			outlinePart !== null &&
+			(isDecoded(outlinePart, "color") || isDecoded(outlinePart, "thickness") || isDecoded(outlinePart, "opacity"))
+		if (!thin && outlinePart && !outlineDecoded && !(g === "patch" && patchArranged)) {
+			// A point riding on a line or a layer keeps the chart's ring.
+			const auto = isLead
+				? leadOutlineAuto()
+				: { width: 0, color: theme.legendSwatchOutlineColor ?? marksOutline }
+			const w = settingOf(st.outlineWidth, isLead ? legacyOf.outlineWidth() : null, auto.width)
+			const c = settingOf(st.outlineColor, isLead ? legacyOf.outlineColor() : null, auto.color)
+			el.outlineWidth = { ...w, auto: auto.width }
+			if (w.value > 0) el.outlineColor = { ...c, auto: auto.color }
+			// The lead's outline always draws (its width the switch); a riding
+			// point's only once set — else it keeps the chart's ring.
+			if (isLead || w.stored) {
+				const outline = { width: w.value, color: c.value }
+				if (g === "patch") draw.patch = { ...draw.patch, outline }
+				else draw.point = { ...draw.point, outline }
+			}
+		}
+
+		// A line's run: where it runs across the swatch — drawn as a line,
+		// not along a patch's top edge, not a stem.
+		const runs =
+			g === "line" &&
+			!patchArranged &&
+			gParts.some((p) => p !== "rug" && p !== "stem" && p !== "densityOutline") &&
+			!gParts.some((p) => isDecoded(p, "length") || isDecoded(p, "angle")) &&
+			(!isLead || el.shape === undefined || leadValue === "line")
+		if (runs) {
+			const s = settingOf<number | null>(st.length, null, null)
+			el.length = s
+			if (s.value !== null) draw.line = { ...draw.line, length: s.value }
+		}
+		elements.push(el)
+	}
+	// Pattern tiles filling a patch no Color colors here: their Background
+	// and ink are the legend's own (`patternLegendBgColor` / …InkColor).
+	const patternRows =
+		discrete && parts.some((p) => GROUP_OF[p] !== undefined && isDecoded(p, "pattern") && !isDecoded(p, "color"))
+	if (patternRows && (cfg.patternLegendBgColor != null || cfg.patternLegendInkColor != null))
+		draw.pattern = {
+			...(cfg.patternLegendBgColor != null ? { bg: cfg.patternLegendBgColor } : {}),
+			...(cfg.patternLegendInkColor != null ? { ink: cfg.patternLegendInkColor } : {}),
+		}
+	const offered = elements.flatMap((e) => [e.shape, e.size, e.color, e.outlineWidth, e.outlineColor, e.length].filter((x) => x !== undefined))
+	return {
+		key,
+		lead,
+		elements,
+		draw,
+		patternRows,
+		anyOffered: offered.length > 0 || patternRows,
+		changed: offered.some((x) => x?.stored) || (patternRows && (cfg.patternLegendBgColor != null || cfg.patternLegendInkColor != null)),
+	}
+}

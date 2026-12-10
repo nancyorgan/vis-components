@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from "vitest"
 
 import { TestProvider, type TestStore } from "../../../../../testSupport/TestProvider"
 import { buildDataset } from "../../../../../testSupport/fixtures"
+import { attrs, entrySwatch, legendSection, swatchNodes, swatchStrokes } from "../../../../../testSupport/legendSwatches"
 import { installInMemoryLocalStorage } from "../../../../../testSupport/localStorageShim"
 import {
 	DEFAULT_CATEGORICAL_HUE_CONFIG,
@@ -136,21 +137,22 @@ const lineBy = (field: string, byValue: Record<string, number>): Partial<Channel
 })
 
 describe("the Legend draws thickness", () => {
-	it("one thickness, or a Vary by just seeded: no legend", () => {
+	it("one thickness: no legend; a Vary by holding a variable: its legend, even with every level alike", () => {
 		expect(mount("legend", { encodings: SCATTER }).querySelector("[data-legend-root]")).toBeNull()
 		cleanup()
+		// "Varies" = the Vary by holds a variable (Nancy, 2026-12-09), not
+		// "the levels look different".
 		const c = mount("legend", { encodings: SCATTER, configs: outline("region", { North: 1, South: 1 }) })
-		expect(c.querySelector("[data-legend-root]")).toBeNull()
+		expect(titles(c)).toEqual(["region"])
+		expect(attrs(swatchStrokes(c, "pointOutline"), "stroke-width")).toEqual(["1", "1"])
 	})
 
 	it("Point outline by a variable: its own section, each glyph outlined at its level's thickness", () => {
 		const c = mount("legend", { encodings: SCATTER, configs: outline("region", { North: 1, South: 4 }) })
 		expect(titles(c)).toEqual(["region"])
 		expect(labels(c)).toEqual(["North", "South"])
-		const widths = [...c.querySelectorAll("[data-thickness-entry] [stroke='#ff0000']")].map((el) =>
-			el.getAttribute("stroke-width")
-		)
-		expect(widths).toEqual(["1", "4"])
+		expect(attrs(swatchStrokes(c, "pointOutline"), "stroke-width")).toEqual(["1", "4"])
+		expect(attrs(swatchStrokes(c, "pointOutline"), "stroke")).toEqual(["#ff0000", "#ff0000"])
 	})
 
 	it("Bar outline: a rectangle per level, its outline centered on its edge at the level's thickness", () => {
@@ -161,10 +163,18 @@ describe("the Legend draws thickness", () => {
 		expect(titles(c)).toEqual(["tier"])
 		// Vertical bars list their legends' levels flipped, like every section.
 		expect(labels(c)).toEqual(["Silver", "Gold"])
-		const rects = [...c.querySelectorAll("[data-thickness-entry] rect[stroke='#ff0000']")]
-		expect(rects.map((r) => r.getAttribute("stroke-width"))).toEqual(["3", "1"])
-		// Centered: inset by half the stroke, so the box holds all of it.
-		expect(rects.map((r) => r.getAttribute("x"))).toEqual(["1.5", "0.5"])
+		const rects = swatchStrokes(c, "markOutline")
+		expect(attrs(rects, "stroke-width")).toEqual(["3", "1"])
+		expect(attrs(rects, "stroke")).toEqual(["#ff0000", "#ff0000"])
+		// Centered on its edge, the box holds all of the stroke.
+		for (const r of rects) {
+			const sw = Number(r.getAttribute("stroke-width"))
+			const svg = r.closest("svg")
+			expect(Number(r.getAttribute("x")) - sw / 2).toBeGreaterThanOrEqual(0)
+			expect(Number(r.getAttribute("x")) + Number(r.getAttribute("width")) + sw / 2).toBeLessThanOrEqual(
+				Number(svg?.getAttribute("width"))
+			)
+		}
 	})
 
 	it("Line thickness on Color's variable: one section, the line drawn across each swatch at its thickness", () => {
@@ -180,18 +190,13 @@ describe("the Legend draws thickness", () => {
 	it("Line thickness with no Color: a line sample per level", () => {
 		const c = mount("legend", { encodings: LINE, configs: lineBy("region", { North: 2, South: 6 }) })
 		expect(titles(c)).toEqual(["region"])
-		const lines = [...c.querySelectorAll("[data-thickness-entry] line")].map((l) => l.getAttribute("stroke-width"))
-		expect(lines).toEqual(["2", "6"])
+		expect(attrs(swatchNodes(c, "line"), "stroke-width")).toEqual(["2", "6"])
 	})
 
 	it("draws a thick stroke at its true width — no cap — and the row grows to fit it", () => {
 		const c = mount("legend", { encodings: LINE, configs: lineBy("region", { North: 6, South: 40 }) })
-		const lines = [...c.querySelectorAll("[data-thickness-entry] line")].map((l) =>
-			Number(l.getAttribute("stroke-width"))
-		)
-		expect(lines).toEqual([6, 40])
-		const svgs = [...c.querySelectorAll("[data-thickness-entry] svg")]
-		const south = svgs[1]
+		expect(attrs(swatchNodes(c, "line"), "stroke-width").map(Number)).toEqual([6, 40])
+		const south = entrySwatch(c, "South")
 		// Taller than the stroke, and longer than it is thick.
 		expect(Number(south?.getAttribute("height"))).toBeGreaterThanOrEqual(44)
 		expect(Number(south?.getAttribute("width"))).toBeGreaterThanOrEqual(60)
@@ -209,8 +214,8 @@ describe("the Legend draws thickness", () => {
 			},
 		})
 		expect(titles(c)).toContain("tier")
-		const lines = [...c.querySelectorAll("[data-thickness-entry] line")].map((l) => l.getAttribute("stroke-width"))
-		expect(lines).toEqual(["1", "5"])
+		// The tier legend's segments (Length's own legend draws them too).
+		expect(attrs(swatchNodes(legendSection(c, "thickness:segment")!, "segment"), "stroke-width")).toEqual(["1", "5"])
 	})
 
 	it("horizontal: one row, never wrapping", () => {
@@ -301,8 +306,8 @@ describe("the Legend draws thickness", () => {
 			},
 		})
 		expect(titles(c)).toEqual(["region", "tier"])
-		const lines = [...c.querySelectorAll("[data-interval-swatch='line'] line")]
-		expect(lines.map((l) => l.getAttribute("stroke-width"))).toEqual(["1", "6"])
+		const lines = swatchNodes(legendSection(c, "thickness:intervalLine")!, "intervalLine")
+		expect(attrs(lines, "stroke-width")).toEqual(["1", "6"])
 		// The line's color follows Color's variable, not tier: neutral, one color.
 		const strokes = new Set(lines.map((l) => l.getAttribute("stroke")?.toLowerCase()))
 		expect(strokes.size).toBe(1)
@@ -328,9 +333,7 @@ describe("the Legend draws thickness", () => {
 			},
 		})
 		expect(titles(c)).toEqual(["Intervals"])
-		const widths = [...c.querySelectorAll("[data-interval-swatch='line'] line")].map((l) =>
-			Number(l.getAttribute("stroke-width"))
-		)
+		const widths = attrs(swatchNodes(c, "intervalLine"), "stroke-width").map(Number)
 		// The thick (inner) error bar keeps its 2.5 × 3; the outer was set to 1.
 		expect(widths).toEqual([7.5, 1])
 		fireEvent.mouseEnter(entryOf(c, "q1 – q3")!)

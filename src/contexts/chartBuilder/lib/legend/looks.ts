@@ -13,6 +13,8 @@
  *  Pure: no React, no DOM types (the scales bundle is a plain object). */
 
 import type { AestheticScales } from "../../store/useAestheticScales"
+import { INTERVAL_ENDS_KEY } from "../intervalEnds"
+import { INTERVALS_KEY, intervalLevels, intervalStrokeWidth } from "../intervalsVariable"
 import {
 	DEFAULT_CONNECTION_CONFIG,
 	DEFAULT_FILL,
@@ -26,6 +28,13 @@ import {
 import { resolveConnectionStroke } from "../connectionStroke"
 import { resolveConnectionThickness } from "../connectionThickness"
 import { dashArrayFor, dashSpecForPatternValue } from "../dashPatterns"
+import { resolveIntervalLineWidth, type IntervalPlan, type IntervalThicknessTheme } from "../intervals"
+import { intervalLineDashResolver, intervalLineGapResolver } from "../intervalLineDash"
+import { intervalLineWidthResolver, resolveIntervalLineCap } from "../intervalLineStyle"
+import { connectionStrokeLinecap } from "../lineEndTicks"
+import { resolveLineStyle } from "../lineStyle"
+import { applyHueScale } from "../scales"
+import { resolveSegmentThickness, segmentStrokeLinecap } from "../segmentStroke"
 import { markOutlineResolver } from "../markOutline"
 import { OPACITY_SLOT_DEFS } from "../opacitySlots"
 import type { PatternDefSpec } from "../patternDefs"
@@ -33,6 +42,8 @@ import { resolvePatternForMark } from "../patterns"
 import { pointStyleResolver } from "../pointStyle"
 import {
 	pairedPatternInk,
+	resolveIntervalPatternDef,
+	resolveViolinPatternDef,
 	resolveGroupFill,
 	resolveSlotColor,
 	resolveSlotOpacity,
@@ -61,13 +72,17 @@ export type LookContext = {
 	/** The data labels' text color, as the labels draw it (their Color
 	 *  through its palette, its per-level picks on top). */
 	labelColor?: (row: Row) => string
+	/** The intervals as they draw (their Interval line's cap, each
+	 *  interval's role and width), and the theme's thickness defaults;
+	 *  absent = no intervals. */
+	intervals?: { plan: Pick<IntervalPlan, "drawAs" | "specs" | "roles">; theme: IntervalThicknessTheme | null } | null
 }
 
 export type Looks = {
 	/** A part's paint: the fill of a patch, a glyph or the label text; the
 	 *  stroke of a line, an outline or a tick. Shaded by its Saturation and
-	 *  Brightness. */
-	color: (part: ModelPart, rows: PropertyRows, neutral: string) => string
+	 *  Brightness. `own`: a swatch color the user set, shaded the same. */
+	color: (part: ModelPart, rows: PropertyRows, neutral: string, own?: string) => string
 	opacity: (part: ModelPart, row: Row) => number
 	/** A point's glyph (an index into the shape palette). */
 	glyph: (row: Row) => number
@@ -77,6 +92,12 @@ export type Looks = {
 	width: (part: ModelPart, row: Row) => number | null
 	/** A line's dash; null = solid. */
 	dash: (part: ModelPart, row: Row) => string | null
+	/** A line's ends, as the chart's strokes of that part end. */
+	cap: (part: ModelPart) => "round" | "butt"
+	/** "Fill dash gaps": the color a dashed line's gaps show at this row,
+	 *  paired with `lineColor` (the line's color before shading); null = the
+	 *  gaps stay empty. */
+	dashGap: (part: ModelPart, row: Row, lineColor: string) => string | null
 	/** A fill's pattern tile over `bg`, its ink paired with `inkKey` (the
 	 *  fill's color before Saturation / Brightness shade it), as the marks
 	 *  pair theirs (`pairedPatternInk`); null = none. */
@@ -94,6 +115,10 @@ export type PropertyRows = { color: Row | null; saturation: Row | null; brightne
 /** The stand-in row for one level of a variable. */
 export const levelRow = (variable: VariableRef, level: unknown, scales: AestheticScales): Row => {
 	if (variable.kind === "field") return { [variable.name]: level }
+	// The intervals' variables: the key their marks' stand-in rows carry
+	// (`intervalRow`, `intervalEndRow`).
+	if (variable.source === "intervals") return { [INTERVALS_KEY]: level }
+	if (variable.source === "intervalEnds") return { [INTERVAL_ENDS_KEY]: level }
 	// A derived variable: the scale that colors by it reads its own key.
 	const derivedKey = scales.hue?.field.name
 	return derivedKey ? { [derivedKey]: level } : {}
@@ -109,6 +134,28 @@ export const makeLooks = (ctx: LookContext): Looks => {
 	const hueField = scales.hue?.field.name ?? null
 	const seriesField = model.series?.kind === "field" ? model.series.name : hueField
 	const hueOrder = scales.hue?.scale.kind === "categorical" ? scales.hue.scale.scale.domain().map(String) : []
+	const patternField = scales.pattern?.field.name ?? null
+	// A line's and a segment's dash gaps, as the line renderers fill them
+	// (`resolveLineStyle`, the segment marks' `resolveDashGapFill`).
+	const lineStyle = resolveLineStyle({
+		channelConfigs: configs,
+		patternField,
+		patternDomain: scales.pattern?.categories ?? [],
+		hueField,
+		hueType: scales.hue?.field.type,
+		themeInkFallback: scales.themeInkFallback,
+	})
+	const lineGapFill = lineStyle.gapFill
+	// The Interval line's dash and its gaps, as the interval layer draws them.
+	const intervalDash = intervalLineDashResolver(configs.pattern, patternField)
+	const intervalGap = intervalLineGapResolver({
+		channelConfigs: configs,
+		hueField,
+		hueType: scales.hue?.field.type,
+		hueColorOf: (row) => (scales.hue ? (applyHueScale(scales.hue.scale, row[scales.hue.field.name], scales.hue.field.type) ?? null) : null),
+		patternField,
+		themeInkFallback: scales.themeInkFallback,
+	})
 
 	/** The marks' own fill: Color's rules and scale, else the default fill. */
 	const hueFill = (row: Row | null): string =>
@@ -209,8 +256,8 @@ export const makeLooks = (ctx: LookContext): Looks => {
 	}
 
 	return {
-		color: (part, rows, neutral) => {
-			const base = rows.color ? baseColor(part, rows.color, new Set()) : neutral
+		color: (part, rows, neutral, own) => {
+			const base = own ?? (rows.color ? baseColor(part, rows.color, new Set()) : neutral)
 			const sat = shade(part, "saturation", rows.saturation)
 			const bri = shade(part, "brightness", rows.brightness)
 			return sat === null && bri === null ? base : modulateColor(base, sat, bri)
@@ -240,11 +287,37 @@ export const makeLooks = (ctx: LookContext): Looks => {
 				case "markOutline":
 				case "pointOutline":
 					return outline(row).strokeWidth || (configs.shape?.outlineWidth ?? DEFAULT_SHAPE_CONFIG.outlineWidth)
+				// A segment's stroke, as the segment marks draw it.
+				case "segment":
+					return resolveSegmentThickness(configs.length, row)
+				// The Interval line: its variable's level, or — varying by the
+				// Intervals — the interval's own (a thick error bar's 2.5 ×
+				// included), as the interval layer strokes it.
+				case "intervalLine": {
+					const iv = ctx.intervals
+					if (!iv) return null
+					const key = row[INTERVALS_KEY]
+					if (key !== undefined && configs.shape?.intervalLineWidthMeasureSource === "intervals") {
+						const level = intervalLevels(iv.plan).find((l) => l.key === String(key))
+						if (level)
+							return intervalStrokeWidth({
+								shape: configs.shape,
+								drawAs: iv.plan.drawAs,
+								byIntervals: true,
+								rowWidth: resolveIntervalLineWidth(configs.shape, iv.plan.drawAs, iv.theme),
+								slot: level.slot,
+								role: level.role,
+								theme: iv.theme,
+							})
+					}
+					return intervalLineWidthResolver(configs.shape, iv.plan.drawAs, iv.theme)(row)
+				}
 				default:
 					return null
 			}
 		},
 		dash: (part, row) => {
+			if (part === "intervalLine") return intervalDash(row) ?? null
 			if (part !== "line" && part !== "segment") return null
 			const c = { ...DEFAULT_CONNECTION_CONFIG, ...configs.connection }
 			const pat = scales.pattern
@@ -263,6 +336,25 @@ export const makeLooks = (ctx: LookContext): Looks => {
 			const pick = groupKey ? c.dashPatterns?.[groupKey] : undefined
 			return pick ? dashArrayFor(pick) : null
 		},
+		cap: (part) => {
+			if (part === "line") return connectionStrokeLinecap(configs.connection?.lineCap)
+			if (part === "segment") return segmentStrokeLinecap(configs.length)
+			if (part === "intervalLine") return resolveIntervalLineCap(configs.interval, ctx.intervals?.plan.drawAs) ?? "butt"
+			return "round"
+		},
+		dashGap: (part, row, lineColor) => {
+			if (part === "intervalLine") return intervalGap?.(row, lineColor) ?? null
+			if (part !== "line" && part !== "segment") return null
+			if (!lineGapFill) return null
+			const hueValue = hueField ? row[hueField] : undefined
+			const patValue = patternField ? row[patternField] : undefined
+			return lineStyle.gapColor({
+				overrideKeys: [hueValue === undefined || hueValue === null ? null : String(hueValue)],
+				patternValue: patValue === undefined || patValue === null ? null : String(patValue),
+				hueColor: scales.hue ? (applyHueScale(scales.hue.scale, hueValue, scales.hue.field.type) ?? null) : null,
+				lineColor,
+			})
+		},
 		length: (row) => {
 			const l = scales.length
 			const v = l ? row[l.field.name] : undefined
@@ -273,7 +365,23 @@ export const makeLooks = (ctx: LookContext): Looks => {
 			const v = a ? row[a.field.name] : undefined
 			return a && v !== undefined ? a.scale(v) : null
 		},
-		pattern: (_part, row, bg, inkKey) => {
+		pattern: (part, row, bg, inkKey) => {
+			// A violin's or an interval's body has a pattern "Vary by" of its
+			// own (absent = the Pattern variable's, null = none), tiled as its
+			// layer tiles it (`resolveViolinPatternDef`,
+			// `resolveIntervalPatternDef`).
+			if (part === "violinFill" || part === "intervalFill") {
+				const varyBy = part === "violinFill" ? configs.pattern?.violinField : configs.pattern?.intervalField
+				const own = part === "violinFill" ? scales.violinPattern : scales.intervalPattern
+				const bodyScales: AestheticScales =
+					varyBy === undefined ? scales : { ...scales, pattern: varyBy === null ? null : (own ?? null) }
+				const field = bodyScales.pattern?.field.name ?? null
+				const item = { patternValue: field ? row[field] : undefined, fill: bg, preModulationHue: inkKey }
+				const bgOverride = configs.pattern?.backgroundColor ?? null
+				return part === "violinFill"
+					? resolveViolinPatternDef(item, bodyScales, configs, bgOverride)
+					: resolveIntervalPatternDef(item, bodyScales, configs, bgOverride)
+			}
 			const pat = scales.pattern
 			if (!pat) return null
 			const v = row[pat.field.name]

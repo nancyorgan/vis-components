@@ -128,8 +128,31 @@ export const legendEntries = (model: DrawnModel): PlanEntry[] => {
 		const host = byKey.get(r.key)
 		if (host) host.targets.push(r.target)
 	}
-	return [...byKey.values()].sort((a, b) => a.rank - b.rank)
+	// A follower whose host has no box (Color's own part — the points — not
+	// drawn) follows nothing listed: it stands on its own.
+	for (const e of byKey.values()) if (e.follows !== null && !byKey.has(e.follows)) e.follows = null
+	// The shelf's channels first, in the shelf's order, then the parts' own
+	// "Vary by"s in the drawn order — the order legends have always listed in.
+	const tier = (e: PlanEntry) => {
+		const i = SHELF_ORDER.indexOf(e.key)
+		return i >= 0 ? i : SHELF_ORDER.length
+	}
+	return [...byKey.values()].sort((a, b) => tier(a) - tier(b) || a.rank - b.rank)
 }
+
+/** The shelf channels that draw legends, in the shelf's order. */
+const SHELF_ORDER: readonly string[] = [
+	"hue",
+	"outlineHue",
+	"saturation",
+	"brightness",
+	"pattern",
+	"opacity",
+	"shape",
+	"length",
+	"angle",
+	"area",
+]
 
 /** Step 2: the entry's box is on. An explicit pick wins; a layout's Size
  *  starts off. */
@@ -157,13 +180,19 @@ export type PlanLegendsArgs = {
 	 *  gradient bar (Color's own style; Opacity's, Saturation's and
 	 *  Brightness's each their own). Absent = "bar". */
 	rampStyle?: (e: PlanEntry) => "bar" | "swatches"
+	/** The variable has values to list. Absent = every variable. An entry on
+	 *  one that has none is no entry: the chart draws nothing by it. */
+	live?: (v: VariableRef) => boolean
+	/** Every entry shown, those that start off too: the run "Legends shown"
+	 *  lists its rows from. */
+	showAll?: boolean
 }
 
 /** Steps 1–5: the legends the chart draws. */
 export const planLegends = (args: PlanLegendsArgs): LegendPlanV2 => {
-	const { model, hidden, order, combine, titles = {}, continuous, rampStyle = () => "bar" } = args
-	const entries = legendEntries(model)
-	const shown = entries.filter((e) => entryShown(e, hidden))
+	const { model, hidden, order, combine, titles = {}, continuous, rampStyle = () => "bar", live } = args
+	const entries = live ? legendEntries(model).filter((e) => live(e.variable)) : legendEntries(model)
+	const shown = args.showAll ? entries : entries.filter((e) => entryShown(e, hidden))
 
 	// Step 3: group.
 	type Group = { id: LegendId; variable: VariableRef; entries: PlanEntry[]; all: PlanEntry[] }
@@ -183,6 +212,12 @@ export const planLegends = (args: PlanLegendsArgs): LegendPlanV2 => {
 	} else
 		for (const e of shown)
 			groups.push({ id: { kind: "entry", entry: e.key }, variable: e.variable, entries: [e], all: [e] })
+
+	// A legend keeps its place by its best-placed entry, hidden ones too:
+	// hiding a member never moves it.
+	const place = new Map(entries.map((e, i) => [e.key, i]))
+	const placeOf = (g: Group) => g.all.reduce((m, e) => Math.min(m, place.get(e.key) ?? Infinity), Infinity)
+	groups.sort((a, b) => placeOf(a) - placeOf(b))
 
 	const legends: PlannedLegend[] = groups.map((g) => {
 		const stored = g.all.find((e) => (titles[e.key] ?? "").trim() !== "")
@@ -226,3 +261,16 @@ export const legendKeys = (l: PlannedLegend): EntryKey[] => [
 	...l.entries.map((e) => e.key),
 	...l.all.filter((e) => !l.entries.includes(e)).map((e) => e.key),
 ]
+
+/** The key a legend's own settings are read from and written to (its box,
+ *  its swatch): the first of its keys holding a stored setting — shown or
+ *  hidden, so hiding a member never moves them — else its first shown
+ *  entry. The same rule as its title (`titleKey`). */
+export const legendStoreKey = (l: PlannedLegend, stored: (key: EntryKey) => boolean): EntryKey =>
+	legendKeys(l).find(stored) ?? l.entries[0]?.key ?? l.titleKey
+
+/** The key a legend's own box is stored under while legends are formatted
+ *  separately (`legendConfig.perLegend`), and its measurements published
+ *  (`legendBoxMeasures`): the Legend and the Legend panel both read it. */
+export const legendBoxKey = (l: PlannedLegend, perLegend: Partial<Record<string, unknown>> | undefined): EntryKey =>
+	legendStoreKey(l, (k) => perLegend?.[k] !== undefined)

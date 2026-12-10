@@ -1,13 +1,11 @@
 /* eslint-disable @vc/use-wrapped-json-functions -- a test: the ledger is plain JSON on disk */
 import { cleanup } from "@testing-library/react"
-import { useAtomValue } from "jotai"
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { afterAll, afterEach, describe, expect, it } from "vitest"
 
 import type { ModelPart } from "../contexts/chartBuilder/lib/legend/partTags"
 import type { Visual } from "../contexts/chartBuilder/lib/types"
-import { legendPlanV2Atom } from "../contexts/chartBuilder/store/legendPlan"
 import { useLegendPanelModel } from "../contexts/chartBuilder/components/sidebar/legend/useLegendPanelModel"
 import {
 	CHARTS,
@@ -20,7 +18,6 @@ import {
 	paintOf,
 	patternInks,
 	readChart,
-	setMatrixLegendPipeline,
 	withLegend,
 	type Chart,
 	type ChartPaint,
@@ -64,8 +61,8 @@ import {
  *  test; so does an entry that no longer fails (take it out — the rebuild
  *  is working). To rewrite the ledger from the code as it is:
  *  `LEGEND_LEDGER=write npx vitest run legendVsChart`. */
-export const legendVsChartSuite = ({ pipeline, ledgerFile }: { pipeline: "old" | "new"; ledgerFile: string }) => {
-	const LEDGER_PATH = resolve(process.cwd(), "src/contexts/chartBuilder/components/viz/legend", ledgerFile)
+export const legendVsChartSuite = () => {
+	const LEDGER_PATH = resolve(process.cwd(), "src/contexts/chartBuilder/components/viz/legend/legendVsChart.ledger.json")
 	const WRITE = process.env.LEGEND_LEDGER === "write"
 	const ONLY = process.env.LEGEND_ONLY ?? ""
 	/** `LEGEND_DUMP=<case id>` (with `LEGEND_ONLY=<chart>`) writes that case's
@@ -77,9 +74,6 @@ export const legendVsChartSuite = ({ pipeline, ledgerFile }: { pipeline: "old" |
 	const found: Record<string, string> = {}
 
 	afterEach(cleanup)
-		setMatrixLegendPipeline(pipeline)
-
-
 
 	/** The "Legends shown" boxes the panel shows ticked: each row's parts that
 	 *  are not hidden now (a box already off has nothing to hide). */
@@ -89,13 +83,7 @@ export const legendVsChartSuite = ({ pipeline, ledgerFile }: { pipeline: "old" |
 		const keys = all.filter((k) => !m.effHidden[k])
 		return <div data-shown-keys={JSON.stringify(keys)} data-row-keys={JSON.stringify(all)} />
 	}
-	/** The rebuilt planner's boxes: every entry, and those its legends show. */
-	const RowsProbeV2 = () => {
-		const plan = useAtomValue(legendPlanV2Atom)
-		const all = plan?.entries.map((e) => e.key) ?? []
-		const keys = plan?.legends.flatMap((l) => l.entries.map((e) => e.key)) ?? []
-		return <div data-shown-keys={JSON.stringify(keys)} data-row-keys={JSON.stringify(all)} />
-	}
+
 
 
 
@@ -370,7 +358,7 @@ export const legendVsChartSuite = ({ pipeline, ledgerFile }: { pipeline: "old" |
 			const { visual } = compose(base.visual, c)
 			if (!visual) continue
 			composed++
-			const container = mountCanvas(visual, pipeline === "new" ? <RowsProbeV2 /> : <RowsProbe />)
+			const container = mountCanvas(visual, <RowsProbe />)
 			const paint = readChart(container)
 			const sections = readLegend(container)
 			const shownKeys = JSON.parse(container.querySelector("[data-shown-keys]")?.getAttribute("data-shown-keys") ?? "[]") as string[]

@@ -7,7 +7,7 @@ import { RadioGroup } from "../../../../../components/ui/RadioGroup"
 import { ResetLink } from "../../../../../components/ui/ResetLink"
 import { rowGroup } from "../../../../../components/ui/rowGroup"
 import { LEGEND_FRIENDLY_NAME, type LegendConfig } from "../../../lib/labelsConfig"
-import { swatchColorPatch } from "../../../lib/legendEdits"
+import { swatchGroupPatch } from "../../../lib/legendEdits"
 import { currentRenderedGradientBarLengthAtom } from "../../../store/atoms"
 import { type LegendPanelModel } from "./useLegendPanelModel"
 
@@ -31,12 +31,12 @@ export const GradientStyleSection = ({ m }: { m: LegendPanelModel }) => {
 	} = m
 	// A ramp drawn as a bar ramps its swatch color (no Color scale to
 	// inherit): every such bar's, from one row (lib/legendSwatch).
-	const barColor = rampBarSwatches[0]?.color ?? null
+	const barColor = rampBarSwatches[0] ?? null
 	const setBarColor = (color: string | null) => {
-		let next: Pick<LegendConfig, "swatchColors"> = merged
+		let next: Pick<LegendConfig, "swatchGroups"> = merged
 		for (const s of rampBarSwatches)
-			next = swatchColorPatch(next, s.key, color, s.color.auto, s.color.legacy)
-		update({ swatchColors: next.swatchColors })
+			next = swatchGroupPatch(next, s.key, s.group, "color", color, { legacy: s.color.legacy })
+		update({ swatchGroups: next.swatchGroups })
 	}
 	// Rendered auto length of the gradient bar, published by the legend's
 	// GradientBarRamp after each render. Placeholder + step start for the
@@ -98,13 +98,13 @@ export const GradientStyleSection = ({ m }: { m: LegendPanelModel }) => {
 					<ColorInput
 						label="Bar color"
 						labelClassName={LABEL_COL}
-						value={barColor.stored ? barColor.value : null}
+						value={barColor.color.stored ? barColor.color.value : null}
 						placeholder={barColor.auto.toUpperCase()}
 						onClear={() => setBarColor(null)}
 						onChange={setBarColor}
 						showHexInput
 					/>
-					{barColor.stored && <ResetLink onClick={() => setBarColor(null)} />}
+					{barColor.color.stored && <ResetLink onClick={() => setBarColor(null)} />}
 				</div>
 			)}
 			{anyGradientBar && (

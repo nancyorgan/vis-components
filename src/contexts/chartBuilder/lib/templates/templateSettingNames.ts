@@ -174,6 +174,7 @@ const SETTING_NAMES: Record<string, string> = {
 	swatchShapes: "Swatch shape",
 	swatchSizes: "Swatch size",
 	swatchColors: "Swatch color",
+	swatchGroups: "Swatch",
 	// Data labels
 	avoidOverlaps: "Avoid overlapping labels",
 	composedLabels: "Compose labels",
@@ -325,6 +326,17 @@ export const readableKey = (key: string): string => {
 
 const LEGEND_KEY = /^legend:(.+)$/
 
+/** A swatch's elements (`legendConfig.swatchGroups[legend][element]`). */
+const SWATCH_ELEMENTS: ReadonlySet<string> = new Set(["patch", "line", "point", "label"])
+const SWATCH_ROW_NAMES: Partial<Record<string, string>> = {
+	shape: "Swatch shape",
+	size: "Swatch size",
+	color: "Swatch color",
+	outlineWidth: "Outline thickness",
+	outlineColor: "Outline color",
+	length: "Line length",
+}
+
 /** One stored key as the sidebar says it. */
 export const settingName = (key: string, root: string, parent: string | undefined): string => {
 	if (/^\d+$/.test(key)) return `#${Number(key) + 1}`
@@ -344,7 +356,12 @@ export const settingName = (key: string, root: string, parent: string | undefine
 	// Per-legend maps ("Legends shown › Color").
 	// A legend's own settings ("Format legends separately › Color"): the
 	// key is always a legend's.
-	if (parent === "perLegend") return legendKeyName(key)
+	if (parent === "perLegend" || parent === "swatchGroups") return legendKeyName(key)
+	// A swatch element's own settings, as its Swatch rows name them.
+	if (root === "legendConfig" && parent !== undefined && SWATCH_ELEMENTS.has(parent)) {
+		const row = SWATCH_ROW_NAMES[key]
+		if (row) return row
+	}
 	if (parent === "hidden" || parent === "channels" || parent?.startsWith("swatch")) {
 		const name = legendKeyName(key)
 		if (name !== key) return name

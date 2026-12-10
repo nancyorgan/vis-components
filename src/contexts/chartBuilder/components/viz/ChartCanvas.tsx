@@ -16,7 +16,6 @@ import {
 	DEFAULT_LABELS_CONFIG,
 	hasChartTitle,
 	DEFAULT_LEGEND_CONFIG,
-	legendOwnConfig,
 	resolveTitleFont,
 	type LegendConfig,
 	type LegendPreset,
@@ -27,7 +26,6 @@ import {
 	OUTER_LEGEND_GAP_PX,
 	legendEdgeBuffers,
 	legendGroupFrame,
-	sectionLeadKey,
 } from "../../lib/legendSections"
 import {
 	BASE_MARGIN,
@@ -569,14 +567,7 @@ const SeparateLegendsLayout = ({
 	const [bottomRef, bottomBounds] = useMeasure({ offsetSize: true })
 	const rowEl = useRef<HTMLDivElement | null>(null)
 
-	const boxes = (ctx?.list.sections ?? []).map((section) => {
-		const boxKey = sectionLeadKey(section)
-		return {
-			boxKey: boxKey as string,
-			section,
-			legendCfg: legendOwnConfig(ctx?.legendCfg ?? DEFAULT_LEGEND_CONFIG, boxKey),
-		}
-	})
+	const boxes = ctx?.boxes ?? []
 	const at = (pos: LegendConfig["position"]) => boxes.filter((b) => b.legendCfg.position === pos)
 	const has = (pos: LegendPreset) => boxes.some((b) => b.legendCfg.position === pos)
 	const leftCol = has("left") && leftBounds.width > 0 ? leftBounds.width + OUTER_LEGEND_GAP_PX : 0
@@ -686,7 +677,7 @@ const SeparateLegendsLayout = ({
 					<LegendBox
 						key={b.boxKey}
 						ctx={ctx}
-						sections={[b.section]}
+						contents={[b.content]}
 						legendCfg={b.legendCfg}
 						boxKey={b.boxKey}
 						grouped
@@ -706,7 +697,7 @@ const SeparateLegendsLayout = ({
 				renderLegend={(b, place) => (
 					<LegendBox
 						ctx={ctx}
-						sections={[b.section]}
+						contents={[b.content]}
 						legendCfg={b.legendCfg}
 						boxKey={b.boxKey}
 						{...place}

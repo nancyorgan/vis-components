@@ -134,9 +134,11 @@ export const SwatchShapePicker = <T extends SwatchForm>({
 	 *  "glyphs" for swatches the data sizes or rotates (Size / Angle), which
 	 *  a rectangle or line can't show; "noRect" where the swatch is always a
 	 *  glyph or a line (Outline-color glyphs, line-chart dash swatches);
-	 *  "withText" every shape plus "Aa", for a text legend. Text is offered
-	 *  nowhere else, so `T` holds it only where "withText" is passed. */
-	options?: "all" | "glyphs" | "noRect" | "withText"
+	 *  "withText" every shape plus "Aa", for a text legend; "filled" the
+	 *  rectangle and glyphs, for a swatch whose pattern tiles tell its levels
+	 *  apart (a line would drop them). Text is offered nowhere else, so `T`
+	 *  holds it only where "withText" is passed. */
+	options?: "all" | "glyphs" | "noRect" | "withText" | "filled"
 }) => (
 	<div className="flex flex-wrap gap-1">
 		{SWATCH_SHAPE_OPTIONS.filter((o) =>
@@ -144,7 +146,9 @@ export const SwatchShapePicker = <T extends SwatchForm>({
 				? options === "withText"
 				: options === "glyphs"
 					? typeof o === "number"
-					: options === "noRect"
+					: options === "filled"
+						? o !== "line"
+						: options === "noRect"
 						? o !== null
 						: true
 		).map((opt) => {

@@ -21,6 +21,7 @@ import {
 } from "../../lib/types"
 
 import { ChartCanvas } from "./ChartCanvas"
+import { chartNodes } from "../../../../testSupport/chartNodes"
 
 /** "Bar side" through the production path (ChartCanvas → PlotCanvas →
  *  BarPlot → DataLabelsLayer): a stacked bar labeled with its level names
@@ -114,7 +115,7 @@ const num = (el: Element, attr: string) => Number(el.getAttribute(attr) ?? NaN)
 /** The bar slices' rects (the ones whose parent group carries the chart's
  *  slices). */
 const barRects = (container: HTMLElement) =>
-	[...container.querySelectorAll("rect")].filter(
+	chartNodes(container, "rect").filter(
 		(r) => r.getAttribute("fill")?.startsWith("#") && num(r, "height") > 0
 	)
 /** How far a slice's outline is drawn past its rect: half its stroke. A
@@ -232,7 +233,7 @@ describe("Data labels — per-variable placement with separate variables", () =>
 		}
 		// Values keep the layer's centered placement: band centers, middle anchor.
 		const centers = new Set(
-			[...container.querySelectorAll("rect")]
+			chartNodes(container, "rect")
 				.filter((r) => r.getAttribute("fill")?.startsWith("#") && num(r, "height") > 0)
 				.map((r) => (num(r, "x") + num(r, "width") / 2).toFixed(3))
 		)

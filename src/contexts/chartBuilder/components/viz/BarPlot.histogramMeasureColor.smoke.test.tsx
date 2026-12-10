@@ -9,6 +9,7 @@ import { DEFAULT_LABELS_CONFIG } from "../../lib/labelsConfig"
 import { emptyEncodings, type Dataset } from "../../lib/types"
 
 import { ChartCanvas } from "./ChartCanvas"
+import { chartNodes } from "../../../../testSupport/chartNodes"
 
 /** Histograms can encode Fill color / opacity by each bin's derived measure
  *  (Count or Density) instead of a data field. These mount the real render
@@ -79,7 +80,7 @@ const mount = () =>
 
 /** Mark rects (stroked), left-to-right, with fill + fillOpacity + height. */
 const markRects = (container: HTMLElement) =>
-	[...container.querySelectorAll("rect")]
+	chartNodes(container, "rect")
 		.filter((r) => r.getAttribute("stroke") !== null)
 		.map((r) => ({
 			x: Number(r.getAttribute("x")),

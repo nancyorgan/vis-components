@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from "vitest"
 
 import { TestProvider, type TestStore } from "../../../../../testSupport/TestProvider"
 import { buildDataset } from "../../../../../testSupport/fixtures"
+import { attrs, legendSection, swatchNodes } from "../../../../../testSupport/legendSwatches"
 import { installInMemoryLocalStorage } from "../../../../../testSupport/localStorageShim"
 import {
 	DEFAULT_CATEGORICAL_HUE_CONFIG,
@@ -131,7 +132,8 @@ describe("the Legend draws the intervals' section", () => {
 	it("untouched: no section beyond Color's", () => {
 		const c = mount("legend", { hue: "division", drawAs: "box" })
 		expect(titles(c)).toEqual(["division"])
-		expect(c.querySelector("[data-interval-swatch]")).toBeNull()
+		// One legend: the parts following Color draw through its swatches.
+		expect(c.querySelectorAll("[data-legend-entries]")).toHaveLength(1)
 	})
 
 	it("a line swatch draws with the Interval line's Line cap, over its gap color while Fill dash gaps is on", () => {
@@ -142,7 +144,9 @@ describe("the Legend draws the intervals' section", () => {
 				interval: { lineCap: "square", dashGapFill: true, dashGapColor: "#00ff00" },
 			},
 		})
-		const lines = [...(c.querySelector("[data-interval-swatch='line']")?.querySelectorAll("line") ?? [])]
+		// The first entry's line: its gap underlay, then the dashed line.
+		const first = swatchNodes(c, "intervalLine")[0]?.closest("svg")
+		const lines = [...(first?.querySelectorAll("[data-vc-swatch-gap='intervalLine'], [data-vc-swatch-part='intervalLine']") ?? [])]
 		expect(
 			lines.map((l) => [
 				l.getAttribute("stroke")?.toLowerCase(),
@@ -157,16 +161,16 @@ describe("the Legend draws the intervals' section", () => {
 
 	it("untouched, a line swatch is round with no underlay, as the marks draw", () => {
 		const c = mount("legend", { configs: LINE_BY_INTERVALS })
-		const lines = [...(c.querySelector("[data-interval-swatch='line']")?.querySelectorAll("line") ?? [])]
-		expect(lines.map((l) => l.getAttribute("stroke-linecap"))).toEqual(["round"])
+		const first = swatchNodes(c, "intervalLine")[0]?.closest("svg")
+		expect(first?.querySelector("[data-vc-swatch-gap]")).toBeNull()
+		expect(attrs([...(first?.querySelectorAll("[data-vc-swatch-part='intervalLine']") ?? [])], "stroke-linecap")).toEqual(["round"])
 	})
 
 	it("Intervals: titled Intervals, entries named from the data, line swatches in each interval's color", () => {
 		const c = mount("legend", { configs: LINE_BY_INTERVALS })
 		expect(titles(c)).toEqual(["Intervals"])
 		expect(labels(c)).toEqual(["lo – hi", "q1 – q3"])
-		const swatches = [...c.querySelectorAll("[data-interval-swatch='line'] line")]
-		expect(swatches.map((l) => l.getAttribute("stroke")?.toLowerCase())).toEqual(["#ff0000", "#0000ff"])
+		expect(attrs(swatchNodes(c, "intervalLine"), "stroke").map((x) => x?.toLowerCase())).toEqual(["#ff0000", "#0000ff"])
 	})
 
 	it("a box: the body's entry a body swatch (fill + its line), the whiskers' a line", () => {
@@ -181,8 +185,11 @@ describe("the Legend draws the intervals' section", () => {
 		// body each), then Intervals (the line: the body's interval and the
 		// whiskers' both a line).
 		expect(titles(c)).toEqual(["priority", "Intervals"])
-		const kinds = [...c.querySelectorAll("[data-interval-swatch]")].map((s) => s.getAttribute("data-interval-swatch"))
-		expect(kinds).toEqual(["body", "body", "line", "line"])
+		// priority's: the body (the Interval fill) each; Intervals': a line each.
+		expect(swatchNodes(legendSection(c, "opacity:intervalFill")!, "intervalFill")).toHaveLength(2)
+		expect(swatchNodes(legendSection(c, "opacity:intervalFill")!, "intervalLine")).toHaveLength(0)
+		expect(swatchNodes(legendSection(c, "color:intervalLine")!, "intervalLine")).toHaveLength(2)
+		expect(swatchNodes(legendSection(c, "color:intervalLine")!, "intervalFill")).toHaveLength(0)
 	})
 
 	it("hovering an Intervals entry publishes its key", () => {
@@ -208,7 +215,7 @@ describe("the Legend draws the intervals' section", () => {
 		})
 		expect(titles(c)).toEqual(["priority", "division"])
 		expect(labels(c)).toEqual(["High", "Low", "Medical", "Surgical"])
-		expect(c.querySelector("[data-interval-swatch='line'] line")?.getAttribute("stroke")).toBe("#111111")
+		expect(swatchNodes(legendSection(c, "color:intervalLine")!, "intervalLine")[0]?.getAttribute("stroke")).toBe("#111111")
 	})
 
 	it("an edited line on Color's own variable: one section, the line drawn through each swatch", () => {
@@ -251,7 +258,10 @@ describe("Color's legend shows only while something draws in Color's colors", ()
 		const c = mount("legend", { hue: "division", drawAs: "box", configs: BOTH_OWN })
 		expect(titles(c)).toEqual(["division"])
 		expect(labels(c)).toEqual(["Medical", "Surgical"])
-		expect(c.querySelectorAll("[data-interval-swatch]").length).toBe(2)
+		// One legend: the box's fill and its line, each in its own colors.
+		expect(legendSection(c, "hue")).toBeNull()
+		expect(attrs(swatchNodes(c, "intervalFill"), "fill")).toEqual(["#aaaaaa", "#bbbbbb"])
+		expect(attrs(swatchNodes(c, "intervalLine"), "stroke")).toEqual(["#111111", "#222222"])
 	})
 
 	it("its Legends shown list drops Color with it", () => {
@@ -278,9 +288,13 @@ describe("Color's legend shows only while something draws in Color's colors", ()
 		expect(c.querySelector("[data-legend-root] svg line")?.getAttribute("stroke")).toBe("#111111")
 	})
 
-	it("points drawn beside the intervals keep it too", () => {
+	it("points drawn beside the intervals keep it too: one legend on the variable", () => {
 		const c = mount("legend", { hue: "division", drawAs: "bars", configs: BOTH_OWN })
-		expect(titles(c)).toEqual(["division", "division"])
+		// Combining on: one legend per variable (Nancy, 2026-12-09) — the
+		// points' Color and the intervals' own colors together.
+		expect(titles(c)).toEqual(["division"])
+		const keys = legendSection(c, "hue")?.getAttribute("data-legend-entries")?.split(" ")
+		expect(keys).toEqual(expect.arrayContaining(["hue", "color:intervalFill", "color:intervalLine"]))
 	})
 })
 

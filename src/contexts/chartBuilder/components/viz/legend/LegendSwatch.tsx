@@ -43,7 +43,13 @@ export const LegendSwatch = ({ spec }: { spec: LegendSwatchSpec }) => {
 			const dy = half * Math.sin(a)
 			return { x1: cx - dx, y1: g.midY + dy, x2: cx + dx, y2: g.midY - dy }
 		}
-		const inset = l.width / 2 + 1
+		// A set Line length: that run, centered.
+		if (spec.lineLength !== undefined) {
+			const half = spec.lineLength / 2
+			return { x1: g.markW / 2 - half, y1: g.midY, x2: g.markW / 2 + half, y2: g.midY }
+		}
+		// A round cap reaches half the stroke past each end.
+		const inset = l.cap === "round" ? l.width / 2 + 1 : 1
 		return { x1: inset, y1: g.midY, x2: g.markW - inset, y2: g.midY }
 	}
 	return (
@@ -99,16 +105,29 @@ export const LegendSwatch = ({ spec }: { spec: LegendSwatchSpec }) => {
 					}
 					case "line":
 						return (
-							<line
-								key={key}
-								data-vc-swatch-part={l.part}
-								{...lineEnds(l)}
-								stroke={l.stroke}
-								strokeOpacity={l.opacity}
-								strokeWidth={l.width}
-								strokeDasharray={l.dash ?? undefined}
-								strokeLinecap={l.place === "middle" ? "butt" : "round"}
-							/>
+							<g key={key}>
+								{/* "Fill dash gaps": the dash over a solid line in the
+								    gap color, as the chart draws it. */}
+								{l.gap !== undefined && l.dash !== null && (
+									<line
+										data-vc-swatch-gap={l.part}
+										{...lineEnds(l)}
+										stroke={l.gap}
+										strokeOpacity={l.opacity}
+										strokeWidth={l.width}
+										strokeLinecap={l.cap}
+									/>
+								)}
+								<line
+									data-vc-swatch-part={l.part}
+									{...lineEnds(l)}
+									stroke={l.stroke}
+									strokeOpacity={l.opacity}
+									strokeWidth={l.width}
+									strokeDasharray={l.dash ?? undefined}
+									strokeLinecap={l.cap}
+								/>
+							</g>
 						)
 					case "glyph":
 						return (

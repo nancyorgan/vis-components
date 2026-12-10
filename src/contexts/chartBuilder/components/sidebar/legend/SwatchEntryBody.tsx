@@ -2,40 +2,50 @@ import { ColorInput } from "../../../../../components/ui/ColorInput"
 import { LABEL_COL } from "../../../../../components/ui/LabeledField"
 import { NumberInput } from "../../../../../components/ui/NumberInput"
 import { ResetLink } from "../../../../../components/ui/ResetLink"
-import {
-	swatchColorPatch,
-	swatchOutlineColorPatch,
-	swatchOutlineWidthPatch,
-	swatchShapePatch,
-	swatchSizePatch,
-} from "../../../lib/legendEdits"
+import type { SwatchElementSettings, SwatchForm, SwatchGroupKey } from "../../../lib/labelsConfig"
+import { swatchGroupPatch } from "../../../lib/legendEdits"
+import type { SwatchElementResolved } from "../../../lib/legend/swatchSettings"
 import { SwatchShapePicker } from "../SwatchShapePicker"
 import { SwatchBreaksRows } from "./LegendBreaksRows"
 import { type SwatchEntryPlan } from "./legendSwatchPlan"
 import { PatternFillRows } from "./PatternFillRows"
 import { type LegendPanelModel } from "./useLegendPanelModel"
 
-/** One drawn legend's rows under "Swatch" — exactly the swatch properties
- *  its resolver (`lib/legendSwatch`) offers, each showing what the legend
- *  draws, with the default as its placeholder: Swatch shape, Swatch size,
- *  Swatch color, Background / Pattern color, Outline thickness, Outline
- *  color, and a quantitative legend's Swatches (its breaks). Every row
- *  writes the legend's own entry, keyed by its lead key. */
-export const SwatchEntryBody = ({ m, entry }: { m: LegendPanelModel; entry: SwatchEntryPlan }) => {
-	const { merged, update, theme } = m
-	const { swatch, breaksField, section } = entry
-	const { key, shape, size, color, outlineWidth, outlineColor } = swatch
-	const setColor = (c: string | null) => update(swatchColorPatch(merged, key, c, color.auto, color.legacy))
-	const setOutlineColor = (c: string | null) =>
-		update(swatchOutlineColorPatch(merged, key, c, outlineColor.auto, outlineColor.legacy))
-	const setOutlineWidth = (w: number | null) =>
-		update(swatchOutlineWidthPatch(merged, key, w, theme, outlineWidth.auto, outlineWidth.legacy))
-	const setSize = (n: number | null) => update(swatchSizePatch(merged, key, n, theme, size.legacy))
-	// The Size legend draws at least 3 stops.
-	const sizeOnly = section.kind === "single" && section.channel === "area"
+const GROUP_TITLE: Record<SwatchGroupKey, string> = {
+	patch: "Patch",
+	line: "Line",
+	point: "Point",
+	label: "Label",
+}
+
+/** An element has a row to show. */
+const hasRows = (e: SwatchElementResolved): boolean =>
+	!!(e.shape || e.size || e.color || e.outlineWidth || e.outlineColor || e.length)
+
+/** One element's rows: Swatch shape, size, color, outline thickness and
+ *  color, a line's length — exactly those its resolver offers
+ *  (`lib/legend/swatchSettings`), each showing what the legend draws, its
+ *  default as the placeholder. */
+const ElementRows = ({
+	m,
+	entry,
+	el,
+}: {
+	m: LegendPanelModel
+	entry: SwatchEntryPlan
+	el: SwatchElementResolved
+}) => {
+	const { merged, update } = m
+	const set = <P extends keyof SwatchElementSettings>(
+		prop: P,
+		value: SwatchElementSettings[P] | null,
+		opts: { auto?: SwatchElementSettings[P] | null; legacy?: boolean } = {}
+	) => update(swatchGroupPatch(merged, entry.key, el.group, prop, value, opts))
+	const autoColor = entry.autoColor(el.group)
+	const { shape, size, color, outlineWidth, outlineColor, length } = el
 	return (
-		<div className="flex flex-col gap-1 text-sm">
-			{shape.offered && (
+		<>
+			{shape && (
 				<div className="flex items-start gap-2">
 					<span className={`${LABEL_COL} shrink-0 pt-1 text-sm`}>Swatch shape</span>
 					{/* Chips start on the label's row and wrap onto the control
@@ -45,11 +55,16 @@ export const SwatchEntryBody = ({ m, entry }: { m: LegendPanelModel; entry: Swat
 						defaultShape={shape.auto}
 						defaultNote={shape.note === "mark" ? "as the mark" : "theme default"}
 						options={shape.options}
-						onChange={(next) => update(swatchShapePatch(merged, key, next, theme, shape.auto, shape.legacy))}
+						onChange={(next: SwatchForm) =>
+							set("shape", next === null ? "rect" : next, {
+								auto: shape.auto === null ? "rect" : shape.auto,
+								legacy: shape.legacy,
+							})
+						}
 					/>
 				</div>
 			)}
-			{size.offered && (
+			{size && (
 				<div className="flex items-center gap-2">
 					<NumberInput
 						label="Swatch size"
@@ -59,32 +74,45 @@ export const SwatchEntryBody = ({ m, entry }: { m: LegendPanelModel; entry: Swat
 						max={20}
 						step={1}
 						clamp
-						onChange={setSize}
+						onChange={(n) => set("size", n, { legacy: size.legacy })}
 						suffix="px"
 					/>
-					{size.stored && <ResetLink onClick={() => setSize(null)} />}
+					{size.stored && <ResetLink onClick={() => set("size", null, { legacy: size.legacy })} />}
 				</div>
 			)}
-			{color.offered && (
+			{color && (
 				<div className="flex flex-wrap items-center gap-2">
 					{/* Empty follows the legend's default (its placeholder). */}
 					<ColorInput
 						label="Swatch color"
 						labelClassName={LABEL_COL}
 						value={color.stored ? color.value : null}
-						placeholder={color.auto.toUpperCase()}
-						onClear={() => setColor(null)}
-						onChange={setColor}
+						placeholder={autoColor.toUpperCase()}
+						onClear={() => set("color", null, { legacy: color.legacy })}
+						onChange={(c) => set("color", c, { legacy: color.legacy })}
 						showHexInput
 					/>
-					{color.stored && <ResetLink onClick={() => setColor(null)} />}
+					{color.stored && <ResetLink onClick={() => set("color", null, { legacy: color.legacy })} />}
 				</div>
 			)}
-			{/* No Color in the legend, Pattern tiles fill it: the tiles'
-			 *  Background and Pattern color (per-level picks from the Pattern
-			 *  menu still win). */}
-			{swatch.pattern && <PatternFillRows m={m} />}
-			{outlineWidth.offered && (
+			{length && (
+				<div className="flex items-center gap-2">
+					<NumberInput
+						label="Line length"
+						labelClassName={LABEL_COL}
+						value={length.value}
+						placeholder="Auto"
+						min={4}
+						max={60}
+						step={1}
+						clamp
+						onChange={(n) => set("length", n)}
+						suffix="px"
+					/>
+					{length.stored && <ResetLink onClick={() => set("length", null)} />}
+				</div>
+			)}
+			{outlineWidth && (
 				<div className="flex items-center gap-2">
 					<NumberInput
 						label="Outline thickness"
@@ -94,27 +122,61 @@ export const SwatchEntryBody = ({ m, entry }: { m: LegendPanelModel; entry: Swat
 						max={10}
 						step={0.5}
 						clamp
-						onChange={setOutlineWidth}
+						onChange={(w) => set("outlineWidth", w, { auto: outlineWidth.auto, legacy: outlineWidth.legacy })}
 						inputClassName="w-16"
 						suffix="px"
 					/>
-					{outlineWidth.stored && <ResetLink onClick={() => setOutlineWidth(null)} />}
+					{outlineWidth.stored && (
+						<ResetLink onClick={() => set("outlineWidth", null, { legacy: outlineWidth.legacy })} />
+					)}
 				</div>
 			)}
-			{outlineColor.offered && (
+			{outlineColor && (
 				<div className="flex flex-wrap items-center gap-2">
 					<ColorInput
 						label="Outline color"
 						labelClassName={LABEL_COL}
 						value={outlineColor.stored ? outlineColor.value : null}
 						placeholder={outlineColor.auto.toUpperCase()}
-						onClear={() => setOutlineColor(null)}
-						onChange={setOutlineColor}
+						onClear={() => set("outlineColor", null, { legacy: outlineColor.legacy })}
+						onChange={(c) => set("outlineColor", c, { auto: outlineColor.auto, legacy: outlineColor.legacy })}
 						showHexInput
 					/>
-					{outlineColor.stored && <ResetLink onClick={() => setOutlineColor(null)} />}
+					{outlineColor.stored && (
+						<ResetLink onClick={() => set("outlineColor", null, { legacy: outlineColor.legacy })} />
+					)}
 				</div>
 			)}
+		</>
+	)
+}
+
+/** One drawn legend's rows under "Swatch": a group per element the swatch
+ *  draws — Patch, Line, Point, Label (Nancy, 2026-12-09) — each with the
+ *  settings that change it and decode nothing; with one element, its rows
+ *  alone. Then pattern tiles' colors where they are the fill, and a
+ *  quantitative legend's Swatches (its breaks). */
+export const SwatchEntryBody = ({ m, entry }: { m: LegendPanelModel; entry: SwatchEntryPlan }) => {
+	const { swatch, breaksField, content } = entry
+	const shown = swatch.elements.filter(hasRows)
+	// The Size legend draws at least 3 stops.
+	const sizeOnly = content.legend.entries.length === 1 && content.legend.entries[0]?.key === "area"
+	return (
+		<div className="flex flex-col gap-1 text-sm">
+			{shown.length === 1 && shown[0] ? (
+				<ElementRows m={m} entry={entry} el={shown[0]} />
+			) : (
+				shown.map((el) => (
+					<div key={el.group} className="vc-divider-group" data-swatch-group={el.group}>
+						<span className="vc-group-header">{GROUP_TITLE[el.group]}</span>
+						<ElementRows m={m} entry={entry} el={el} />
+					</div>
+				))
+			)}
+			{/* No Color in the legend, Pattern tiles fill it: the tiles'
+			 *  Background and Pattern color (per-level picks from the Pattern
+			 *  menu still win). */}
+			{swatch.patternRows && <PatternFillRows m={m} />}
 			{breaksField && (
 				<SwatchBreaksRows m={m} field={breaksField} countLabel="Swatches" floorCount={sizeOnly ? 3 : 2} />
 			)}

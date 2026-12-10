@@ -51,9 +51,12 @@ export const variableLevels = (args: {
 	/** A stacked chart lists its levels top of the stack first. */
 	reverse?: boolean
 	channelCfg?: Partial<LegendChannelConfig>
+	/** List every level even for a number or a date: a look that can't draw
+	 *  in between (a shape, a pattern, a dash) has one per level. */
+	asList?: boolean
 }): Level[] => {
 	const { values, type, pinnedOrder, reverse, channelCfg } = args
-	if (isContinuous(type)) return breakLevels(values, type, channelCfg).levels
+	if (isContinuous(type) && !args.asList) return breakLevels(values, type, channelCfg).levels
 	const ordered = orderCategories(uniqueValues(values, { type }), type, pinnedOrder)
 	const list = reverse ? [...ordered].reverse() : ordered
 	return list.map((v) => ({ key: v, value: v, label: v }))

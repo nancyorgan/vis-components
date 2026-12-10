@@ -141,7 +141,7 @@ describe("LegendPanel — hierarchy-derived swatch subsections", () => {
 			expect(getByText("Swatch shape")).toBeTruthy()
 			const size = getByLabelText("Swatch size") as HTMLInputElement
 			fireEvent.change(size, { target: { value: String(Number(size.value) + 4) } })
-			expect(cfg()?.swatchSizes?.hue).toBe(Number(size.value))
+			expect(Object.values(cfg()?.swatchGroups?.hue ?? {})[0]?.size).toBe(Number(size.value))
 			expect(getByLabelText("Outline thickness")).toBeTruthy()
 		})
 
@@ -160,7 +160,7 @@ describe("LegendPanel — hierarchy-derived swatch subsections", () => {
 		expect(swatchHeadings(container)).toEqual([])
 		const size = getByLabelText("Swatch size") as HTMLInputElement
 		fireEvent.change(size, { target: { value: String(Number(size.value) + 2) } })
-		expect(cfg()?.swatchSizes?.pattern).toBe(Number(size.value))
+		expect(Object.values(cfg()?.swatchGroups?.pattern ?? {})[0]?.size).toBe(Number(size.value))
 	})
 
 	it("no Swatch subsection once the Color legend is hidden", () => {

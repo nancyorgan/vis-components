@@ -344,6 +344,11 @@ const CLAMPS: Record<string, (n: number) => number> = {
 	"legendConfig.gradientBarBorderWidth": (n) => Math.max(0, n),
 	"legendConfig.swatchSizes.*": (n) => clamp(n, 3, 20),
 	"legendConfig.swatchOutlineWidths.*": (n) => clamp(n, 0, 10),
+	// A swatch element's own settings (`swatchGroups[legend][element]`), as
+	// the panel's Swatch rows bound them.
+	"legendConfig.swatchGroups.*.*.size": (n) => clamp(n, 3, 20),
+	"legendConfig.swatchGroups.*.*.outlineWidth": (n) => clamp(n, 0, 10),
+	"legendConfig.swatchGroups.*.*.length": (n) => clamp(n, 4, 60),
 	"tooltipConfig.hoverFadeAmount": (n) => clamp(n, 0, 1),
 	"tooltipConfig.tooltipMaxWidth": (n) => Math.max(40, n),
 	"tooltipConfig.tooltipCornerRadius": (n) => Math.max(0, n),
@@ -405,7 +410,11 @@ const applyClamps = (root: Record<string, unknown>, patch: unknown, at: string[]
 	for (const [key, v] of Object.entries(patch)) {
 		const path = [...at, key]
 		if (typeof v === "number") {
-			const rule = CLAMPS[path.join(".")] ?? CLAMPS[[...at, "*"].join(".")]
+			const rule =
+				CLAMPS[path.join(".")] ??
+				CLAMPS[[...at, "*"].join(".")] ??
+				// Keyed by a legend and an element: both segments open.
+				(path.length === 5 ? CLAMPS[[path[0], path[1], "*", "*", path[4]].join(".")] : undefined)
 			if (rule && typeof sent(root, ...path) === "number") setAt(root, path, rule(v))
 		} else if (isObj(v)) applyClamps(root, v, path)
 	}

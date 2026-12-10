@@ -416,6 +416,23 @@ export const isMarkSwatchChannel = (ch: string): ch is MarkSwatchChannel => isLe
  * legend's own key), Size / Length / Angle-led legends included. */
 export type SwatchShapeChannel = LegendChannel | LegacyLegendKey
 
+/** One swatch element's own settings (`LegendConfig.swatchGroups`): each
+ *  absent = its default, `null` = its default over an older stored value. */
+export type SwatchElementSettings = {
+	shape?: LegendSwatchShapeChoice | null
+	size?: number | null
+	color?: string | null
+	outlineWidth?: number | null
+	outlineColor?: string | null
+	/** A line's run (px). */
+	length?: number | null
+}
+
+/** The elements a swatch groups its settings by. */
+export type SwatchGroupKey = "patch" | "line" | "point" | "label"
+
+export type SwatchGroupsSettings = Partial<Record<SwatchGroupKey, SwatchElementSettings>>
+
 /** Per-channel quantitative-legend display config. Controls how break
  * labels are formatted, how many break stops appear on the gradient /
  * swatch list, and what their values are. Data values that fall outside
@@ -706,6 +723,14 @@ export type LegendConfig = {
 	 *  default (`Theme.legendSwatchOutlineWidth`); `0` = no outline for that
 	 *  section (the width IS the switch), `null` = follow the theme. */
 	swatchOutlineWidths?: Partial<Record<SwatchShapeChannel, number | null>>
+	/** Per-legend swatch settings, one set per ELEMENT the swatch draws
+	 *  (Patch / Line / Point / Label — `lib/legend/swatchSettings`), keyed by
+	 *  the legend's own key (`legendStoreKey`: the first of its entries with
+	 *  settings stored, else its first shown entry). Absent = the element's
+	 *  default; `null` = that default even where an older per-legend map above
+	 *  (`swatchShapes`, …), which the lead element still reads, would show
+	 *  through. */
+	swatchGroups?: { [legendKey: string]: SwatchGroupsSettings }
 	/** LEGACY, read-only (fallback of `swatchColors`; each legend has its
 	 * own color now). Color used for length / angle / area / opacity legend
 	 * swatches when they render as a STANDALONE section (no hue gradient to

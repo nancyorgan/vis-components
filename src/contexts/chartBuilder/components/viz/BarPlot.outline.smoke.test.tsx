@@ -7,6 +7,7 @@ import { DEFAULT_LABELS_CONFIG } from "../../lib/labelsConfig"
 import { emptyEncodings, type Dataset } from "../../lib/types"
 
 import { ChartCanvas } from "./ChartCanvas"
+import { chartNodes } from "../../../../testSupport/chartNodes"
 
 /** User reported: the ability to separate stacked-bar segments with an
  *  outline color (Shape > Outline) no longer takes effect. This test
@@ -77,7 +78,7 @@ const mount = () =>
 	)
 
 const markRectStrokes = (container: HTMLElement) =>
-	[...container.querySelectorAll("rect")]
+	chartNodes(container, "rect")
 		// The legend's swatches (a thickness legend outlines its rectangles)
 		// are not marks.
 		.filter((r) => !r.closest("[data-legend-root]"))
@@ -116,7 +117,7 @@ describe("BarPlot — stack outline (Shape > Outline)", () => {
 			}
 		)
 		const { container } = mount()
-		const outlineOpacities = [...container.querySelectorAll("rect")]
+		const outlineOpacities = chartNodes(container, "rect")
 			.filter((r) => r.getAttribute("stroke") === "#ff0000")
 			.map((r) => r.getAttribute("stroke-opacity"))
 			.sort()
@@ -130,7 +131,7 @@ describe("BarPlot — stack outline (Shape > Outline)", () => {
 			{ opacitySlots: { border: { field: null, level: 0.5 } } }
 		)
 		const { container } = mount()
-		const outlineOpacities = [...container.querySelectorAll("rect")]
+		const outlineOpacities = chartNodes(container, "rect")
 			.filter((r) => r.getAttribute("stroke") === "#ff0000")
 			.map((r) => r.getAttribute("stroke-opacity"))
 		expect(outlineOpacities).toEqual(["0.5", "0.5", "0.5", "0.5"])

@@ -13,8 +13,7 @@ vi.mock("react-use-measure", () => ({
 	],
 }))
 
-/** The legend against the chart, as the legend draws today (the old
- *  planner), with its ledger of known failures. The checks are in
- *  `testSupport/legendVsChartSuite`; `legendVsChart.v2` runs them on the
- *  rebuilt planner. */
-legendVsChartSuite({ pipeline: "old", ledgerFile: "legendVsChart.ledger.json" })
+/** The legend against the chart: every chart in the matrix, every "Vary
+ *  by" it offers. Its ledger (`legendVsChart.ledger.json`) names each known
+ *  failure; a new one fails the test, and so does one that stops failing. */
+legendVsChartSuite()

@@ -9,6 +9,7 @@ import { DEFAULT_LABELS_CONFIG } from "../../lib/labelsConfig"
 import { emptyEncodings, type Dataset } from "../../lib/types"
 
 import { ChartCanvas } from "./ChartCanvas"
+import { chartNodes } from "../../../../testSupport/chartNodes"
 
 /** FACETED histogram with Fill color by Count: every panel's bars and the
  *  single legend gradient must share ONE global [0, max] domain, where max is
@@ -107,7 +108,7 @@ const mount = () =>
 
 /** Mark-rect fills (stroked rects are the bars; legend swatches are HTML). */
 const markFills = (container: HTMLElement) =>
-	[...container.querySelectorAll("rect")]
+	chartNodes(container, "rect")
 		.filter((r) => r.getAttribute("stroke") !== null)
 		.map((r) => r.getAttribute("fill") ?? "")
 

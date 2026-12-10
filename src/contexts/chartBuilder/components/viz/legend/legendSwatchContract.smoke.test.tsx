@@ -27,9 +27,10 @@ import { Legend } from "../Legend"
  *  the Legend and the Legend panel mounted together:
  *
  *  - the panel's Swatch entries are exactly the drawn legends that have
- *    discrete swatches (an entry per drawn section, keyed alike — or none
+ *    discrete swatches (an entry per drawn legend, keyed alike — or none
  *    where nothing is free to set);
- *  - every row an entry offers changes the drawn legend;
+ *  - every row an entry offers, in each element's group (Patch, Line,
+ *    Point, Label), changes the drawn legend;
  *  - no row makes a property that tells the levels apart (form, fill,
  *    outline) the same for every level — what is encoded is never offered;
  *  - Outline color shows only while Outline thickness is above 0.
@@ -121,6 +122,7 @@ const varies = (looks: Look[], k: keyof Look) => new Set(looks.map((l) => l[k]))
 /** Which part of the swatch each row sets. */
 const PART_OF: Record<string, keyof Look> = {
 	"Swatch size": "form",
+	"Line length": "form",
 	"Swatch color": "fill",
 	"Outline thickness": "outline",
 	"Outline color": "outline",
@@ -176,10 +178,12 @@ const nextColor = () => `#${((0x123456 + ++picks * 0x0a1b2c) & 0xffffff).toStrin
 /** Changes every number and color row an entry offers, in turn. A number
  *  steps by `bump`, the other way where that would go below 0. */
 const tryRows = (c: HTMLElement, root: HTMLElement, at: (p: string | null) => void, erase: boolean, bump: number) => {
-	for (const row of ["Swatch size", "Outline thickness"]) {
+	for (const row of ["Swatch size", "Line length", "Outline thickness"]) {
 		const input = numberInput(root, row)
 		const now = Number(input?.value || 0)
-		const next = now + bump < 0 ? now - bump : now + bump
+		// Line length clamps at its 4 px floor: it only steps up.
+		const step = row === "Line length" ? Math.abs(bump) : bump
+		const next = now + step < 0 ? now - step : now + step
 		if (input) at(check(c, row, () => fireEvent.change(input, { target: { value: String(next) } }), erase))
 	}
 	for (const row of ["Swatch color", "Outline color"]) {
@@ -201,9 +205,14 @@ const contractBreaks = (
 	const drawn = new Set(drawnSections(c).map((s) => s.key))
 	for (const key of entries.keys())
 		if (!drawn.has(key)) problems.push(`a Swatch entry "${key}" for a legend that isn't drawn`)
-	for (const [key, root] of entries) {
+	for (const [key, entryRoot] of entries) {
+		// Each element's rows on their own (Patch / Line / Point / Label):
+		// rows of the same name sit in each.
+		const groups = [...entryRoot.querySelectorAll<HTMLElement>("[data-swatch-group]")]
+		for (const root of groups.length > 0 ? groups : [entryRoot]) {
+		const group = root.dataset.swatchGroup
 		const at = (p: string | null) => {
-			if (p) problems.push(`"${key}": ${p}`)
+			if (p) problems.push(`"${key}"${group ? ` ${group}` : ""}: ${p}`)
 		}
 		if (colorButton(root, "Outline color") && Number(numberInput(root, "Outline thickness")?.value ?? 1) === 0)
 			problems.push(`"${key}": Outline color shows while Outline thickness is 0`)
@@ -226,6 +235,7 @@ const contractBreaks = (
 				if (p) shapeProblems.push(p)
 			}, false, turn++ % 2 === 0 ? 1 : -1)
 			for (const p of shapeProblems) at(`with ${label}, ${p}`)
+		}
 		}
 	}
 	cleanup()

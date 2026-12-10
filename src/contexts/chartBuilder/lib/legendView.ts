@@ -1,49 +1,45 @@
 /** What the Legend and Labels panels show about the legends — their
- *  "Legends shown" rows, their names, their title rows, whether "Combine
- *  legends" has anything to combine — read off the legend's own plan
- *  (`planLegendSectionList`), never worked out beside it. A legend the chart
+ *  "Legends shown" rows and boxes, their names, their title rows, whether
+ *  "Combine legends" has anything to combine — read off the legend's own
+ *  plan (`lib/legend/plan`), never worked out beside it. A legend the chart
  *  doesn't draw has no row, no title row and no box.
  *
  *  Pure: the store hands in the plan's runs (`store/legendPlan`). */
 
 import type { LegendChannel } from "./labelsConfig"
+import { variableName } from "./legend/content"
 import { legendKeyName } from "./legend/entryNames"
-import { sectionLegendKeys, sectionTitleKey, type LegendSectionList, type SectionInfo } from "./legendSections"
+import { legendKeys, type LegendPlanV2, type PlannedLegend, type PlanEntry } from "./legend/plan"
+import { sameVariable } from "./legend/sources"
 import { sizeSections, type PartsContext } from "./markParts"
-import { partLegendLabel, partMemberEntry, type PartLegendMember } from "./partLegend"
-import { THICKNESS_LEGEND_KEYS, THICKNESS_STROKES } from "./thicknessLegend"
 
 /** One "Legends shown" row: a legend as the chart draws it with nothing
- *  hidden, and the legend keys it shows. */
+ *  hidden, and a box per "Vary by" it shows. */
 export type ShownRow = {
-	/** The row's lead key: its first part. */
+	/** The row's lead key: its first entry. */
 	key: LegendChannel
-	/** The parts' names, "·"-joined ("Color · Shape"). */
+	/** The entries' names, "·"-joined ("Color · Shape"). */
 	label: string
-	/** A combined legend's several parts, else one. */
+	/** A box per entry: a combined legend's several, else one. */
 	parts: { key: LegendChannel; label: string }[]
 }
 
 /** One drawn legend's title row: every key it shows (its edits fan out to
- *  all, which keeps a combined legend's titles equal), and the text it
- *  heads with untouched where that is its variable's name rather than a
- *  channel's field (a mark legend: "Intervals", a part's variable). */
+ *  all, which keeps a combined legend's titles equal), the key its title is
+ *  read from first, and the text it heads with untouched (its variable's
+ *  name). */
 export type LegendTitleRow = {
 	keys: LegendChannel[]
-	section: SectionInfo
-	/** The variable's name for a mark legend (interval, thickness, part);
-	 *  null where the title follows the lead channel's field. */
-	fallback: string | null
+	legend: PlannedLegend
+	fallback: string
 }
 
 export type LegendView = {
 	/** The legends drawn, in the order they draw. */
-	sections: SectionInfo[]
-	/** Slot legends that folded into another on their field. */
-	coalescedSlots: LegendChannel[]
+	legends: PlannedLegend[]
 	/** Every legend key's name for this chart: a channel's ("Color"), a
-	 *  part's for what varies ("Line color", "Point outline opacity"), a
-	 *  stroke's ("Point outline thickness"). */
+	 *  part's for what varies ("Line color", "Point outline thickness"), a
+	 *  follower's with what it follows ("Line color (follows Color)"). */
 	names: Partial<Record<LegendChannel, string>>
 	/** The "Legends shown" rows, in the automatic order (no user order). */
 	rows: ShownRow[]
@@ -56,89 +52,76 @@ export type LegendView = {
 	combineOffered: boolean
 }
 
-/** A section's variable, as combining groups by it. */
-const variableOf = (s: SectionInfo): string =>
-	s.kind === "single" || s.kind === "combined" ? (s.highlightField ?? s.field) : s.kind === "slot" ? s.field : s.highlightField
-
-const partMembersOf = (s: SectionInfo): PartLegendMember[] =>
-	s.kind === "part" ? s.members : s.kind === "combined" ? (s.parts ?? []) : []
+const THICKNESS_STROKES = ["outline", "segment", "line", "intervalLine"] as const
 
 export const legendView = (args: {
 	/** As drawn. */
-	drawn: LegendSectionList | null
+	drawn: LegendPlanV2 | null
 	/** With nothing hidden and no user order. */
-	open: LegendSectionList | null
-	/** As `open`, uncombined. */
-	openSeparate: LegendSectionList | null
+	open: LegendPlanV2 | null
 	/** As drawn, uncombined. */
-	separate: LegendSectionList | null
+	separate: LegendPlanV2 | null
 	parts: PartsContext | null
 }): LegendView => {
-	const { drawn, open, openSeparate, separate, parts } = args
-	const sections = drawn?.sections ?? []
+	const { drawn, open, separate, parts } = args
+	const legends = drawn?.legends ?? []
 
 	// --- Names ---------------------------------------------------------------
 	const names: Partial<Record<LegendChannel, string>> = {}
 	// A stroke's thickness, named for the chart's stroke.
-	if (parts) {
-		const sizes = sizeSections(parts)
-		for (const stroke of THICKNESS_STROKES) {
-			const title = sizes.find((s) => s.kind === stroke)?.title
-			if (title) names[THICKNESS_LEGEND_KEYS[stroke]] = `${title} thickness`
-		}
+	const strokeTitle: Partial<Record<string, string>> = {}
+	if (parts)
+		for (const s of sizeSections(parts))
+			if ((THICKNESS_STROKES as readonly string[]).includes(s.kind) && "title" in s && s.title)
+				strokeTitle[s.kind] = s.title
+	const baseName = (key: string): string => {
+		const stroke = key.startsWith("thickness:") ? key.slice("thickness:".length) : null
+		const title = stroke ? strokeTitle[stroke] : undefined
+		return title ? `${title} thickness` : legendKeyName(key)
 	}
-	// A part's look, named for the part and what varies on it: every kind
-	// of every legend on it, uncombined, where nothing folds away.
-	for (const s of openSeparate?.sections ?? [])
-		for (const m of partMembersOf(s)) {
-			const key = partMemberEntry(m)
-			// The ring around an area chart's points is Outline color's.
-			if (key !== "outlineHue") names[key] = partLegendLabel(m.title, [m.kind])
-		}
-	const nameOf = (key: LegendChannel): string => names[key] ?? legendKeyName(key)
+	const all: PlanEntry[] = open?.entries ?? drawn?.entries ?? []
+	for (const e of all)
+		names[e.key as LegendChannel] = e.follows ? `${baseName(e.key)} (follows ${baseName(e.follows)})` : baseName(e.key)
+	const nameOf = (key: string): string => names[key as LegendChannel] ?? baseName(key)
 
 	// --- Rows ------------------------------------------------------------------
-	const rows: ShownRow[] = []
-	const claimed = new Set<LegendChannel>()
-	for (const s of open?.sections ?? []) {
-		const keys = sectionLegendKeys(s).filter((k) => !claimed.has(k))
-		for (const k of keys) claimed.add(k)
-		const lead = keys[0]
-		if (lead === undefined) continue
+	// Planned with nothing hidden: a box switched off keeps its row and place.
+	const rows: ShownRow[] = (open?.legends ?? []).map((l) => {
+		const keys = legendKeys(l) as LegendChannel[]
 		const rowParts = keys.map((key) => ({ key, label: nameOf(key) }))
-		rows.push({ key: lead, label: rowParts.map((p) => p.label).join(" · "), parts: rowParts })
-	}
+		return {
+			key: keys[0] ?? (l.titleKey as LegendChannel),
+			label: rowParts.map((p) => p.label).join(" · "),
+			parts: rowParts,
+		}
+	})
 
 	// --- Titles ----------------------------------------------------------------
-	const titleClaimed = new Set<LegendChannel>()
-	const titles: LegendTitleRow[] = []
-	for (const s of sections) {
-		const all = sectionLegendKeys(s)
-		// The key the title is stored under leads, so a row writes and
-		// reads the title the legend heads with.
-		const lead = sectionTitleKey(s)
-		const keys = [lead, ...all.filter((k) => k !== lead)].filter((k) => !titleClaimed.has(k))
-		for (const k of keys) titleClaimed.add(k)
-		if (keys.length === 0) continue
-		titles.push({
-			keys,
-			section: s,
-			fallback: s.kind === "interval" || s.kind === "thickness" || s.kind === "part" ? s.field : null,
-		})
-	}
+	// The key the title is read from leads, so a row writes and reads the
+	// title the legend heads with; every other key it holds follows.
+	const titles: LegendTitleRow[] = legends.map((l) => {
+		const keys = legendKeys(l)
+		return {
+			keys: [l.titleKey, ...keys.filter((k) => k !== l.titleKey)] as LegendChannel[],
+			legend: l,
+			fallback: variableName(l.variable),
+		}
+	})
 
 	// --- Combining -------------------------------------------------------------
-	const perVariable = new Map<string, number>()
-	for (const s of separate?.sections ?? []) perVariable.set(variableOf(s), (perVariable.get(variableOf(s)) ?? 0) + 1)
-	const combineOffered = [...perVariable.values()].some((n) => n >= 2)
+	const perVariable: { v: PlannedLegend["variable"]; n: number }[] = []
+	for (const l of separate?.legends ?? []) {
+		const hit = perVariable.find((x) => sameVariable(x.v, l.variable))
+		if (hit) hit.n += 1
+		else perVariable.push({ v: l.variable, n: 1 })
+	}
 
 	return {
-		sections,
-		coalescedSlots: drawn?.coalescedSlots ?? [],
+		legends,
 		names,
 		rows,
 		titles,
-		drawnKeys: new Set(sections.flatMap(sectionLegendKeys)),
-		combineOffered,
+		drawnKeys: new Set(legends.flatMap((l) => l.entries.map((e) => e.key as LegendChannel))),
+		combineOffered: perVariable.some((x) => x.n >= 2),
 	}
 }

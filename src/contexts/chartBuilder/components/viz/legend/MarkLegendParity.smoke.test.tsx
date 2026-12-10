@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from "vitest"
 
 import { TestProvider, type TestStore } from "../../../../../testSupport/TestProvider"
 import { buildDataset } from "../../../../../testSupport/fixtures"
+import { legendSection, swatchNodes } from "../../../../../testSupport/legendSwatches"
 import { installInMemoryLocalStorage } from "../../../../../testSupport/localStorageShim"
 import {
 	DEFAULT_CATEGORICAL_HUE_CONFIG,
@@ -19,7 +20,7 @@ import {
 	type LegendConfig,
 } from "../../../lib/labelsConfig"
 import { CATEGORICAL_HUE_PALETTE } from "../../../lib/scales"
-import { LIGHT_THEME_BASE, SYSTEM_DARK_THEME, SYSTEM_LIGHT_THEME } from "../../../lib/systemThemes"
+import { SYSTEM_DARK_THEME, SYSTEM_LIGHT_THEME } from "../../../lib/systemThemes"
 import { emptyDataLabelsEncodings, emptyEncodings, type DataLabelsEncodings, type Encodings } from "../../../lib/types"
 import {
 	currentChannelConfigsAtom,
@@ -199,42 +200,39 @@ describe("the ordinary swatch settings apply", () => {
 		const line = within(panel).getByLabelText("Line segment (as the mark)")
 		expect(line.getAttribute("aria-pressed")).toBe("true")
 		fireEvent.click(within(panel).getByLabelText("Square"))
-		expect(snap?.get(currentLegendConfigAtom).swatchShapes).toMatchObject({ "thickness:line": 1 })
+		expect(snap?.get(currentLegendConfigAtom).swatchGroups?.["thickness:line"]?.line?.shape).toBe(1)
 		// Back to the mark's own form: stored as unset.
 		fireEvent.click(within(panel).getByLabelText("Line segment (as the mark)"))
-		expect(snap?.get(currentLegendConfigAtom).swatchShapes?.["thickness:line"]).toBeUndefined()
+		expect(snap?.get(currentLegendConfigAtom).swatchGroups?.["thickness:line"]).toBeUndefined()
 		cleanup()
 		const legend = mount("legend", { ...opts, legend: { swatchShapes: { "thickness:line": 1 }, swatchSizes: { "thickness:line": 9 } } })
-		const rings = [...legend.querySelectorAll("[data-thickness-entry] path")].map((p) => p.getAttribute("stroke-width"))
+		// (A legend saved with the older per-legend maps keeps them.)
+		const rings = swatchNodes(legend, "line").map((g) => g.querySelector("path")?.getAttribute("stroke-width"))
 		expect(rings).toEqual(["2", "30"])
 	})
 
-	it("a thickness drawn in the neutral color offers the shared Swatch color, and draws in it", () => {
+	it("a thickness on lines of one color draws in the chart's own line color; its Swatch color overrides it", () => {
+		// The lines don't vary by Color here (no Line color stored): the
+		// thickness legend's line draws as the chart's lines do (rule 7).
 		const opts = { encodings: { ...LINE, hue: { field: "region" } }, configs: thickness("tier", { Gold: 2, Silver: 6 }) }
 		const lineStrokes = (c: HTMLElement) =>
-			new Set([...c.querySelectorAll("[data-thickness-entry] line")].map((l) => l.getAttribute("stroke")))
-		// A neutral STROKE draws in the dark legend stroke (the Shape
-		// legend's), not the pale swatch color a fill takes.
+			new Set(swatchNodes(legendSection(c, "thickness:line") ?? c, "line").map((l) => l.getAttribute("stroke")))
 		const legend = mount("legend", opts)
-		expect(lineStrokes(legend)).toEqual(new Set([DEFAULT_LEGEND_NEUTRAL_STROKE]))
-		expect(lineStrokes(legend).has(LIGHT_THEME_BASE.legendSwatchColor)).toBe(false)
+		const drawn = lineStrokes(legend)
+		expect(drawn.size).toBe(1)
 		cleanup()
-		// The row shows that default as its placeholder, and is unchanged.
+		// The row shows that color as its placeholder, and is unchanged.
 		const panel = mount("legendPanel", opts)
 		fireEvent.click(within(panel).getByText("Swatch"))
 		fireEvent.click(within(panel).getByText("Line thickness"))
 		const row = within(panel).getByLabelText("Swatch color").closest("div")
 		const hex = row?.parentElement?.querySelector("input[type=text]") as HTMLInputElement | null
 		expect(hex?.value).toBe("")
-		expect(hex?.placeholder).toBe(DEFAULT_LEGEND_NEUTRAL_STROKE.toUpperCase())
+		expect(hex?.placeholder).toBe([...drawn][0]?.toUpperCase())
 		cleanup()
-		// The visual's Swatch color still overrides it.
+		// The visual's Swatch color (an older shared one, too) overrides it.
 		const own = mount("legend", { ...opts, legend: { auxLegendSwatchColor: "#ff0000" } })
 		expect(lineStrokes(own)).toEqual(new Set(["#ff0000"]))
-		cleanup()
-		// The theme's stroke governs it: the dark system theme's near-white.
-		const dark = mount("legend", { ...opts, themeId: SYSTEM_DARK_THEME.id })
-		expect(lineStrokes(dark)).toEqual(new Set([SYSTEM_DARK_THEME.legendNeutralStroke]))
 	})
 
 	it("the Shape legend's glyph outlines take the same theme stroke", () => {
@@ -257,7 +255,7 @@ describe("the ordinary swatch settings apply", () => {
 		fireEvent.click(within(panel).getByText("Swatch"))
 		expect(within(panel).getByLabelText("Text (as the mark)").getAttribute("aria-pressed")).toBe("true")
 		fireEvent.click(within(panel).getByLabelText("Rectangle"))
-		expect(snap?.get(currentLegendConfigAtom).swatchShapes).toMatchObject({ "label:color": "rect" })
+		expect(snap?.get(currentLegendConfigAtom).swatchGroups?.["label:color"]?.label?.shape).toBe("rect")
 		cleanup()
 		const legend = mount("legend", { ...opts, legend: { swatchShapes: { "label:color": "rect" } } })
 		expect(legend.querySelectorAll("[data-part-swatch] text")).toHaveLength(0)

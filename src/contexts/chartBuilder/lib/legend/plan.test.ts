@@ -48,8 +48,8 @@ const LINE = model(
 )
 
 describe("legendEntries (step 1)", () => {
-	it("makes one entry per Vary by that varies, in the elements' order", () => {
-		expect(legendEntries(LINE).map((e) => e.key)).toEqual(["color:line", "hue", "shape"])
+	it("makes one entry per Vary by that varies: the shelf's in its order, then the parts' in the elements' order", () => {
+		expect(legendEntries(LINE).map((e) => e.key)).toEqual(["hue", "shape", "color:line"])
 	})
 
 	it("marks a part that borrows through its own Auto dropdown as following", () => {
@@ -97,7 +97,7 @@ describe("show or hide (step 2)", () => {
 describe("planLegends", () => {
 	it("combining on: one legend per variable (rule 4)", () => {
 		const legends = plan(LINE).legends
-		expect(legends.map((l) => l.entries.map((e) => e.key))).toEqual([["color:line", "hue"], ["shape"]])
+		expect(legends.map((l) => l.entries.map((e) => e.key))).toEqual([["hue", "color:line"], ["shape"]])
 		expect(legends.map((l) => l.id)).toEqual([
 			{ kind: "variable", variable: A },
 			{ kind: "variable", variable: B },
@@ -106,8 +106,8 @@ describe("planLegends", () => {
 
 	it("combining off: one legend per shown entry (rule 5)", () => {
 		const legends = plan(LINE, { combine: false }).legends
-		expect(legends.map((l) => l.entries.map((e) => e.key))).toEqual([["color:line"], ["hue"], ["shape"]])
-		expect(legends[0]?.id).toEqual({ kind: "entry", entry: "color:line" })
+		expect(legends.map((l) => l.entries.map((e) => e.key))).toEqual([["hue"], ["shape"], ["color:line"]])
+		expect(legends[2]?.id).toEqual({ kind: "entry", entry: "color:line" })
 	})
 
 	it("hiding a box takes its entry out; a legend with nothing left is gone (rule 6)", () => {
@@ -119,8 +119,10 @@ describe("planLegends", () => {
 
 	it("keeps every entry, hidden ones too, so a box that is off keeps its place", () => {
 		const p = plan(LINE, { hidden: { "color:line": true } })
-		expect(p.entries.map((e) => e.key)).toEqual(["color:line", "hue", "shape"])
-		expect(p.legends[0]?.all.map((e) => e.key)).toEqual(["color:line", "hue"])
+		expect(p.entries.map((e) => e.key)).toEqual(["hue", "shape", "color:line"])
+		expect(p.legends[0]?.all.map((e) => e.key)).toEqual(["hue", "color:line"])
+		// Hiding Color keeps its legend's place, ahead of Shape's.
+		expect(plan(LINE, { hidden: { hue: true } }).legends.map((l) => l.entries[0]?.key)).toEqual(["color:line", "shape"])
 	})
 
 	it("titles: the first stored title on the variable, so hiding a member never moves it", () => {
@@ -128,14 +130,14 @@ describe("planLegends", () => {
 		expect(plan(LINE, { titles }).legends[0]?.titleKey).toBe("hue")
 		expect(plan(LINE, { titles, hidden: { hue: true } }).legends[0]?.titleKey).toBe("hue")
 		// Untitled: the first shown entry.
-		expect(plan(LINE).legends[0]?.titleKey).toBe("color:line")
+		expect(plan(LINE).legends[0]?.titleKey).toBe("hue")
 		// Titles never split a legend.
 		expect(plan(LINE, { titles: { hue: "Region", "color:line": "Lines" } }).legends).toHaveLength(2)
 	})
 
 	it("orders by the user's order, by any of a legend's entries", () => {
 		const legends = plan(LINE, { order: ["shape", "hue"] }).legends
-		expect(legends.map((l) => l.entries[0]?.key)).toEqual(["shape", "color:line"])
+		expect(legends.map((l) => l.entries[0]?.key)).toEqual(["shape", "hue"])
 	})
 
 	it("draws the gradient bar for a number on one color look where the style is bar", () => {

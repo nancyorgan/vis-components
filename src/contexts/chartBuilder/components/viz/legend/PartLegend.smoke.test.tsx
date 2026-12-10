@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from "vitest"
 
 import { TestProvider, type TestStore } from "../../../../../testSupport/TestProvider"
 import { buildDataset } from "../../../../../testSupport/fixtures"
+import { attrs, legendSection, swatchNodes, swatchStrokes } from "../../../../../testSupport/legendSwatches"
 import { installInMemoryLocalStorage } from "../../../../../testSupport/localStorageShim"
 import {
 	DEFAULT_AXIS_CONFIG,
@@ -40,7 +41,7 @@ import { LabelsPanel } from "../../sidebar/LabelsPanel"
 import { LegendPanel } from "../../sidebar/LegendPanel"
 import { ChartCanvas } from "../ChartCanvas"
 import { Legend } from "../Legend"
-import { partSwatchSize, withAlpha } from "./PartLegend"
+import { partSwatchSize } from "./PartLegend"
 
 /** Part legends, as drawn: a part's color / opacity / shading varying by a
  *  variable decodes in the legend — its own section, or drawn through the
@@ -165,8 +166,7 @@ describe("the Legend draws a part's Vary by", () => {
 		})
 		expect(titles(c)).toEqual(["region", "tier"])
 		expect(labels(c)).toEqual(["North", "South", "Gold", "Silver"])
-		const lines = [...c.querySelectorAll("[data-part-entry] [data-part-swatch] line")]
-		expect(lines.map((l) => l.getAttribute("stroke"))).toEqual(["#111111", "#222222"])
+		expect(attrs(swatchNodes(legendSection(c, "color:line")!, "line"), "stroke")).toEqual(["#111111", "#222222"])
 	})
 
 	it("a combo's points on Auto: each line sample carries its point, in the line's color", () => {
@@ -177,9 +177,12 @@ describe("the Legend draws a part's Vary by", () => {
 		expect(titles(c)).toEqual(["tier"])
 		// A combo lists its levels top-down as they stack.
 		expect(labels(c)).toEqual(["Silver", "Gold"])
-		const swatches = [...c.querySelectorAll("[data-part-entry] [data-part-swatch]")]
-		expect(swatches.map((s) => s.querySelector("line")?.getAttribute("stroke"))).toEqual(["#222222", "#111111"])
-		expect(swatches.map((s) => s.querySelector("path")?.getAttribute("fill"))).toEqual(["#222222", "#111111"])
+		const section = legendSection(c, "color:line")!
+		expect(attrs(swatchNodes(section, "line"), "stroke")).toEqual(["#222222", "#111111"])
+		expect(swatchNodes(section, "pointFill").map((g) => g.querySelector("path")?.getAttribute("fill"))).toEqual([
+			"#222222",
+			"#111111",
+		])
 	})
 
 	it("a combo with Shape on the line's variable: ONE legend, each glyph filled in its line's color, the line across it", () => {
@@ -194,7 +197,7 @@ describe("the Legend draws a part's Vary by", () => {
 			configs: { length: { ...DEFAULT_LENGTH_CONFIG, render: "bars" }, colorSlots: { line: slot("tier") } },
 		})
 		expect(titles(c)).toEqual(["tier"])
-		expect(partSwatches(c)).toHaveLength(0)
+		expect(c.querySelectorAll("[data-legend-entries]")).toHaveLength(1)
 		const svgs = ["Silver", "Gold"].map((l) => entryOf(c, l)?.querySelector("svg") ?? null)
 		expect(svgs.map((s) => s?.querySelector("line")?.getAttribute("stroke"))).toEqual(["#222222", "#111111"])
 		expect(svgs.map((s) => s?.querySelector("path")?.getAttribute("fill"))).toEqual(["#222222", "#111111"])
@@ -209,7 +212,9 @@ describe("the Legend draws a part's Vary by", () => {
 			configs: { colorSlots: { line: slot("region", { palette: [...CATEGORICAL_HUE_PALETTE] }) } },
 		})
 		expect(titles(c)).toEqual(["region"])
-		expect(partSwatches(c)).toHaveLength(0)
+		// One legend: the line drawn in Color's very colors through it.
+		expect(c.querySelectorAll("[data-legend-entries]")).toHaveLength(1)
+		expect(attrs(swatchNodes(c, "line"), "stroke")).toEqual(CATEGORICAL_HUE_PALETTE.slice(0, 2))
 	})
 
 	it("Line color on Color's variable in other colors: drawn across Color's swatches", () => {
@@ -218,9 +223,8 @@ describe("the Legend draws a part's Vary by", () => {
 			configs: { colorSlots: { line: slot("region") } },
 		})
 		expect(titles(c)).toEqual(["region"])
-		expect(partSwatches(c)).toHaveLength(0)
-		const strokes = [...c.querySelectorAll("[data-legend-root] svg line")].map((l) => l.getAttribute("stroke"))
-		expect(strokes).toEqual(["#111111", "#222222"])
+		expect(c.querySelectorAll("[data-legend-entries]")).toHaveLength(1)
+		expect(attrs(swatchNodes(c, "line"), "stroke")).toEqual(["#111111", "#222222"])
 	})
 
 	it("Point outline opacity by a variable: a glyph outlined at each level's opacity", () => {
@@ -232,8 +236,9 @@ describe("the Legend draws a part's Vary by", () => {
 			},
 		})
 		expect(titles(c)).toEqual(["tier"])
-		const strokes = partSwatches(c).map((s) => s.querySelector("path")?.getAttribute("stroke"))
-		expect(strokes).toEqual([withAlpha("#ff0000", 0.2), "#ff0000"])
+		const rings = swatchStrokes(c, "pointOutline")
+		expect(attrs(rings, "stroke")).toEqual(["#ff0000", "#ff0000"])
+		expect(attrs(rings, "stroke-opacity").map(Number)).toEqual([0.2, 1])
 	})
 
 	it("Point outline brightness on Color's variable: drawn around Color's swatches", () => {
@@ -245,7 +250,7 @@ describe("the Legend draws a part's Vary by", () => {
 			},
 		})
 		expect(titles(c)).toEqual(["region"])
-		expect(partSwatches(c)).toHaveLength(0)
+		expect(c.querySelectorAll("[data-legend-entries]")).toHaveLength(1)
 		// A scatter's swatches start as its marks' glyphs, outlined.
 		const borders = [...c.querySelectorAll("[data-legend-root] svg path")].map((p) => p.getAttribute("stroke"))
 		expect(borders).toHaveLength(2)
@@ -273,10 +278,11 @@ describe("the Legend draws a part's Vary by", () => {
 			},
 		})
 		expect(titles(c)).toEqual(["tier"])
-		const fills = partSwatches(c).map((s) => s.querySelector(":scope > rect")?.getAttribute("fill") ?? "")
+		const bodies = swatchNodes(c, "violinFill")
+		const fills = attrs(bodies, "fill").map((f) => f ?? "")
 		expect(fills[0]?.startsWith("url(")).toBe(false)
-		expect(fills[1]?.startsWith("url(#legend-part-")).toBe(true)
-		expect(partSwatches(c)[1]?.querySelector("pattern")).not.toBeNull()
+		expect(fills[1]?.startsWith("url(#vc-legend-")).toBe(true)
+		expect(bodies[1]?.closest("svg")?.querySelector("pattern")).not.toBeNull()
 	})
 
 	it("by a number: Color's gradient bar, or stepped swatches in the swatches style", () => {
@@ -290,9 +296,11 @@ describe("the Legend draws a part's Vary by", () => {
 		expect(partSwatches(c).length).toBeGreaterThanOrEqual(2)
 	})
 
-	it("every level picked alike: no section", () => {
+	it("every level picked alike: still its legend — the Vary by holds a variable", () => {
+		// "Varies" = a Vary by holds a variable (Nancy, 2026-12-09).
 		const c = mount("legend", { encodings: LINE, configs: { colorSlots: { line: slot("tier", { palette: ["#123456"] }) } } })
-		expect(c.querySelector("[data-legend-root]")).toBeNull()
+		expect(titles(c)).toEqual(["tier"])
+		expect(attrs(swatchNodes(c, "line"), "stroke")).toEqual(["#123456", "#123456"])
 	})
 
 	it("horizontal: one row, never wrapping", () => {
@@ -394,7 +402,10 @@ describe("the sidebar lists part legends like any other", () => {
 		expect(snap?.get(currentLegendConfigAtom).hidden).toMatchObject({ "color:line": true })
 	})
 
-	it("an untouched line chart colored by its series offers neither a part toggle nor Combine", () => {
+	it("a line chart colored by its series: the Line's Vary by holds the variable, so it has a box, and Combine shows", () => {
+		// "Varies" = the Vary by holds a variable (Nancy, 2026-12-09): the
+		// Line stored on the series variable in Color's colors is one more
+		// box on Color's legend.
 		const q = within(
 			mount("legendPanel", {
 				encodings: { ...LINE, hue: { field: "region" } },
@@ -402,8 +413,9 @@ describe("the sidebar lists part legends like any other", () => {
 			})
 		)
 		fireEvent.click(q.getByText("Legends shown"))
-		expect(q.queryByLabelText("Line color")).toBeNull()
-		expect(q.queryByLabelText("Combine legends with same variables")).toBeNull()
+		expect(q.getByLabelText("Combine legends with same variables")).toBeTruthy()
+		fireEvent.click(q.getByLabelText("Parts of Color · Line color"))
+		expect(q.getByLabelText("Line color")).toBeTruthy()
 	})
 
 	it("Combine legends is offered once a part shares a variable with another legend", () => {

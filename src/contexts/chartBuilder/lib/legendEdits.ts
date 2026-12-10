@@ -13,6 +13,8 @@ import {
 	type LegendPreset,
 	type LegendSwatchShapeChoice,
 	type SwatchForm,
+	type SwatchElementSettings,
+	type SwatchGroupKey,
 	type SwatchShapeChannel,
 } from "./labelsConfig"
 import type { Theme } from "./types"
@@ -288,4 +290,31 @@ export const legendOwnPatch = (
 		else (own as Record<string, unknown>)[f] = sent[f]
 	}
 	return { perLegend: { ...cfg.perLegend, [key]: own } }
+}
+
+/** One swatch element's setting (`LegendConfig.swatchGroups`, keyed by the
+ *  legend's own key — `lib/legend/swatchSettings`): `null` = its default.
+ *  Picking the default drops the entry — or stores `null` where an older
+ *  value (`legacy`) would show through. Empty records are dropped. */
+export const swatchGroupPatch = <P extends keyof SwatchElementSettings>(
+	cfg: Pick<LegendConfig, "swatchGroups">,
+	key: string,
+	group: SwatchGroupKey,
+	prop: P,
+	value: SwatchElementSettings[P] | null,
+	opts: { auto?: SwatchElementSettings[P] | null; legacy?: boolean } = {}
+): Pick<LegendConfig, "swatchGroups"> => {
+	const groups = { ...cfg.swatchGroups }
+	const record = { ...groups[key] }
+	const element: SwatchElementSettings = { ...record[group] }
+	const isDefault = value === null || value === undefined || (opts.auto !== undefined && value === opts.auto)
+	if (isDefault) {
+		if (opts.legacy) element[prop] = null as SwatchElementSettings[P]
+		else delete element[prop]
+	} else element[prop] = value as SwatchElementSettings[P]
+	if (Object.keys(element).length > 0) record[group] = element
+	else delete record[group]
+	if (Object.keys(record).length > 0) groups[key] = record
+	else delete groups[key]
+	return { swatchGroups: groups }
 }

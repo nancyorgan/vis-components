@@ -11,6 +11,7 @@ import { DEFAULT_AXIS_CONFIG, type MirrorAxisConfig } from "../../lib/channelCon
 import { emptyEncodings, type Dataset } from "../../lib/types"
 
 import { ChartCanvas } from "./ChartCanvas"
+import { chartNodes } from "../../../../testSupport/chartNodes"
 
 /** "Use a mirrored axis" on a bar chart's measure axis: a two-level direction
  *  variable sends each row's bar to one side of zero while the data stays
@@ -105,7 +106,7 @@ const mount = () =>
 /** Mark rects only — the stroke attribute separates a bar slice from the
  *  chart's background / chrome rects. */
 const markRects = (container: HTMLElement) =>
-	[...container.querySelectorAll("rect")]
+	chartNodes(container, "rect")
 		.filter((r) => r.getAttribute("stroke") !== null)
 		.map((r) => ({
 			x: Number(r.getAttribute("x")),

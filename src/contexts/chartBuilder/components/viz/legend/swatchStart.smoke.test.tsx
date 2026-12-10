@@ -91,7 +91,7 @@ const mount = (
 			const row = legend.querySelector("[data-legend-label]")?.parentElement
 			const svg = row?.querySelector("svg")
 			if (!svg) return row?.querySelector("span[style]") ? "rect" : "none"
-			if (svg.querySelector("[data-layer-patch]")?.tagName.toLowerCase() === "rect") return "rect"
+			if (svg.querySelector("rect[data-vc-swatch-part]")) return "rect"
 			const line = !!svg.querySelector("line")
 			const glyph = !!svg.querySelector("path, circle")
 			return line && glyph ? "line+glyph" : line ? "line" : glyph ? "glyph" : "rect"
@@ -114,6 +114,9 @@ const BAR = { x: { field: "year" }, length: { field: "value" }, ...HUE }
 const SCATTER = { x: { field: "value" }, y: { field: "value" }, ...HUE }
 const LINE = { x: { field: "year" }, y: { field: "value" }, connection: { field: "cat" }, ...HUE }
 const AREA = { x: { field: "year" }, length: { field: "value" }, connection: { field: "cat" }, ...HUE }
+/** An area chart fills its layers (Connection → Fill "Area"; untouched,
+ *  "Line" draws no patch). */
+const AREA_FILL: Partial<ChannelConfigs> = { connection: { fill: "area" } as never }
 const HEATMAP = { x: { field: "year" }, y: { field: "other" }, ...HUE }
 const PIE = { angle: { field: "value" }, ...HUE }
 const RADAR = { r: { field: "value" }, angle: { field: "year" }, connection: { field: "cat" }, ...HUE }
@@ -154,10 +157,10 @@ describe("a swatch starts as the chart's mark draws its level", () => {
 		["a scatter: the marks' glyph", SCATTER, {}, "glyph"],
 		["a line chart: the line with its point", LINE, LINE_FOLLOWS, "line+glyph"],
 		["a line chart whose lines are one color (a dumbbell's connector): the glyph", LINE, {}, "glyph"],
-		["a line chart with no points: the line", LINE, POINTS_OFF, "line"],
+		["a line chart with no points: the line", LINE, { ...LINE_FOLLOWS, ...POINTS_OFF }, "line"],
 		["an unfilled radar: the line with its point", RADAR, {}, "line+glyph"],
 		["a bar chart: the theme's shape (the rectangle)", BAR, {}, "rect"],
-		["an area chart's patch: the theme's shape", AREA, {}, "rect"],
+		["an area chart's patch: the theme's shape", AREA, AREA_FILL, "rect"],
 		["a heatmap: the theme's shape", HEATMAP, {}, "rect"],
 		["a pie: the theme's shape", PIE, {}, "rect"],
 		["a combo's bars: the theme's shape", COMBO, BARS_COMBO, "rect"],
@@ -179,7 +182,7 @@ describe("a swatch starts as the chart's mark draws its level", () => {
 		cleanup()
 		expect(mount(LINE).pressedChip()).toBe("Circle (as the mark)")
 		cleanup()
-		expect(mount(LINE, { configs: POINTS_OFF }).pressedChip()).toBe("Line segment (as the mark)")
+		expect(mount(LINE, { configs: { ...LINE_FOLLOWS, ...POINTS_OFF } }).pressedChip()).toBe("Line segment (as the mark)")
 		cleanup()
 		expect(mount(BAR).pressedChip()).toBe("Rectangle (theme default)")
 	})
@@ -188,11 +191,9 @@ describe("a swatch starts as the chart's mark draws its level", () => {
 		["a scatter's Color", SCATTER, {}, undefined],
 		["a line chart's Color", LINE, LINE_FOLLOWS, undefined],
 		["a line chart's Color, its lines one color", LINE, {}, undefined],
-		["a line chart's Color, no points", LINE, POINTS_OFF, undefined],
+		["a line chart's Color, no points", LINE, { ...LINE_FOLLOWS, ...POINTS_OFF }, undefined],
 		["an unfilled radar's Color", RADAR, {}, undefined],
-		["a filled radar's Color (its patch)", RADAR, FILLED, undefined],
 		["a bar chart's Color", BAR, {}, undefined],
-		["an area chart's Color (its patch)", AREA, {}, undefined],
 		["a heatmap's Color", HEATMAP, {}, undefined],
 		["a pie's Color", PIE, {}, undefined],
 		["a combo's Color", COMBO, BARS_COMBO, undefined],
@@ -206,6 +207,20 @@ describe("a swatch starts as the chart's mark draws its level", () => {
 		// The line through the glyph is the glyph's chip (a line chart's
 		// line runs through whatever glyph is picked).
 		expect(chipForm(chip), `${chip} vs ${drawn}`).toBe(drawn === "line+glyph" ? "glyph" : drawn)
+	})
+
+	it("an area chart's or a filled radar's patch carries its line along its top: it keeps its rectangle", () => {
+		for (const [encodings, configs] of [
+			[AREA, AREA_FILL],
+			[RADAR, FILLED],
+		] as const) {
+			const c = mount(encodings, { configs })
+			expect(c.form()).toBe("rect")
+			// The Point's own glyph is the first shape offered; the patch's
+			// form is the arrangement's.
+			expect(c.pressedChip()).toBe("Circle (as the mark)")
+			cleanup()
+		}
 	})
 
 	it("a line chart's Line color legend: the line alone while its points are one color", () => {
@@ -252,7 +267,7 @@ describe("a swatch starts as the chart's mark draws its level", () => {
 		const theme = { ...themeOf(SYSTEM_LIGHT_THEME), legendSwatchShape: 0 }
 		expect(mount(BAR, { theme }).form()).toBe("glyph")
 		cleanup()
-		expect(mount(LINE, { theme, configs: POINTS_OFF }).form()).toBe("line")
+		expect(mount(LINE, { theme, configs: { ...LINE_FOLLOWS, ...POINTS_OFF } }).form()).toBe("line")
 		cleanup()
 		expect(mount(LINE, { theme, configs: LINE_FOLLOWS }).form()).toBe("line+glyph")
 	})

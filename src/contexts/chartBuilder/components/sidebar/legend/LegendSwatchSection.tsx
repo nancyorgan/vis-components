@@ -6,9 +6,7 @@ import { type LegendPanelModel } from "./useLegendPanelModel"
 /** An entry's changed dot: a row it offers holds a stored value — its
  *  pattern tiles' colors, its breaks included. */
 const entryChanged = (m: LegendPanelModel, entry: SwatchEntryPlan): boolean =>
-	entry.swatch.changed ||
-	(entry.swatch.pattern && (m.merged.patternLegendBgColor != null || m.merged.patternLegendInkColor != null)) ||
-	(entry.breaksField !== null && m.breaksSet(entry.breaksField))
+	entry.swatch.changed || (entry.breaksField !== null && m.breaksSet(entry.breaksField))
 
 /** "Swatch" — the swatch settings of every DRAWN legend with discrete
  *  swatches and something to set (`swatchEntries`, in the order the legends
