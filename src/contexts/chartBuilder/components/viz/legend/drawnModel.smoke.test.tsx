@@ -66,3 +66,36 @@ describe("a followed color's shading", () => {
 		expect(p && varies(p)).toBeFalsy()
 	})
 })
+
+/** A radar series is one outline (and one body): it takes only a shading
+ *  that stays the same along the series (`radarSeriesShading`, which the
+ *  renderer asks too). Shading by a variable that changes along it stays on
+ *  the points; the outline draws as if there were none. */
+describe("a radar series' outline and body", () => {
+	const mount = (chartId: string, enc: Record<string, string>) => {
+		const chart = CHARTS.find((c) => c.id === chartId)
+		if (!chart) throw new Error(chartId)
+		const { visual } = compose(composeBase(chart).visual!, { id: "radar", enc })
+		const container = mountCanvas(visual!, <ModelProbe />)
+		const model = JSON.parse(container.querySelector("[data-model]")?.getAttribute("data-model") ?? "null") as DrawnModel
+		const outlines = [...container.querySelectorAll("polygon")]
+			.filter((p) => !p.closest("[data-legend-root]") && p.getAttribute("stroke") && p.getAttribute("stroke") !== "none")
+			.map((p) => `${p.getAttribute("stroke")} ${p.getAttribute("fill")}`)
+		cleanup()
+		return { model, outlines }
+	}
+
+	for (const chartId of ["radar-polygon", "radar-filled"])
+		it(`${chartId}: Saturation by a variable that changes along a series leaves the outline${chartId === "radar-filled" ? " and body" : ""} unshaded`, () => {
+			const plain = mount(chartId, { hue: "grp" })
+			const along = mount(chartId, { hue: "grp", saturation: "sex" })
+			expect(along.outlines).toEqual(plain.outlines)
+			const line = along.model.elements.find((e) => e.part === "line")?.properties.find((p) => p.property === "saturation")
+			expect(line && varies(line)).toBeFalsy()
+			// By the series' own variable, one shade per series: it reaches.
+			const per = mount(chartId, { hue: "grp", saturation: "grp" })
+			expect(per.outlines).not.toEqual(plain.outlines)
+			const perLine = per.model.elements.find((e) => e.part === "line")?.properties.find((p) => p.property === "saturation")
+			expect(perLine && varies(perLine)).toBe(true)
+		})
+})

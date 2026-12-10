@@ -44,7 +44,7 @@ import {
 } from "../markParts"
 import type { FollowedPart, TargetContext } from "../partTargets"
 import { patternMenu } from "../patternMenu"
-import { RADAR_LINE_INHERIT } from "../radarLineSlot"
+import { ALL_SHADING, RADAR_LINE_INHERIT, type SeriesShading } from "../radarLineSlot"
 import type { DataLabelsEncodings } from "../types"
 import type { ModelPart } from "./partTags"
 import {
@@ -131,6 +131,9 @@ export type ModelContext = {
 	render: ChannelConfigs
 	/** The Data Labels row's encodings (their Color and Size). */
 	labels?: Pick<DataLabelsEncodings, "hue" | "size"> & { value?: Pick<DataLabelsEncodings["value"], "field" | "multiField" | "fields"> }
+	/** The marks' shadings that reach a radar series' outline and body
+	 *  (`radarSeriesShading`, decided from the data; all, when not given). */
+	seriesShading?: SeriesShading
 }
 
 const FORM: Record<ModelPart, { group: SwatchGroup; form: ElementForm }> = {
@@ -290,7 +293,7 @@ const THICKNESS_ENTRY: Partial<Record<SizeSection["kind"], EntryKey>> = {
 const SHADING_NOT_PASSED: ReadonlySet<string> = new Set(["comboPointFill", "regressionStroke", "regressionCiFill"])
 
 /** Build the drawn model of a chart. */
-export const buildDrawnModel = ({ parts: ctx, render, labels }: ModelContext): DrawnModel => {
+export const buildDrawnModel = ({ parts: ctx, render, labels, seriesShading = ALL_SHADING }: ModelContext): DrawnModel => {
 	const { modeDef, encodings, configs: stored } = ctx
 	const drawn = drawnParts(ctx)
 	const own = ownParts(modeDef)
@@ -417,8 +420,14 @@ export const buildDrawnModel = ({ parts: ctx, render, labels }: ModelContext): D
 			// shades it by its own slots only. Nor a combo's points or a
 			// regression's line and band, which take their color unshaded.
 			const color = rows.get(keyOf(part, "color"))?.source
+			// A radar's outline and body are one per series: they take only a
+			// shading that stays the same along it (`radarSeriesShading`).
+			const perSeries = modeDef.canvas.connectionRole === "polygon" && (part === "line" || part === "body")
 			const passesShading =
-				color?.kind === "follows" && !seededFollow.has(part) && !SHADING_NOT_PASSED.has(s.def.key)
+				color?.kind === "follows" &&
+				!seededFollow.has(part) &&
+				!SHADING_NOT_PASSED.has(s.def.key) &&
+				(!perSeries || seriesShading[property])
 			set(part, property, {
 				source: level ?? (passesShading && color ? { ...color, property } : CONSTANT),
 				varyBy: s.def.acceptsFieldMapping === false ? null : `${property}:${s.def.key}`,

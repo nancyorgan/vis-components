@@ -4724,6 +4724,16 @@ it follows) because they used to match their marks exactly:
   color. The polygon's outline (the **Line**) on Auto stays in Color's
   palette: the series' point color. Once the polygon is given a color of
   its own the outline follows that, as before.
+  A series is ONE outline and one body, so of the marks' Saturation and
+  Brightness they take only a shading whose variable stays the same along
+  each series (Saturation by the series' own variable, say). Shading by a
+  variable that changes along a series (sex, on series by group) stays on
+  the points, and the outline and body draw in the series' color without
+  it; they used to take whatever shade the series' first point had, while
+  the legend drew the line in every shade (Nancy, 2026-12-10). Decided
+  over the whole data set by `radarSeriesShading` (`lib/radarLineSlot.ts`),
+  which RadarPlot and the legend's model both ask, so the Saturation
+  legend then shows the points alone.
 - **Confidence interval** (a regression band): when the fits are split by
   the Color variable, each band takes its group's fill-palette color. A
   pooled band keeps the theme's band color.

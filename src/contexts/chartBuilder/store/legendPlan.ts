@@ -9,6 +9,7 @@ import { intervalEndLevels } from "../lib/intervalEnds"
 import { intervalEndView } from "../lib/intervalEndScales"
 import { intervalsView } from "../lib/intervalsScales"
 import { DEFAULT_LEGEND_CONFIG, resolveRampLegendStyle, type RampLegendChannel } from "../lib/labelsConfig"
+import { seriesFieldOf } from "../lib/legend/canShow"
 import { buildDrawnModel, type DrawnModel } from "../lib/legend/drawnModel"
 import { levelRow, makeLooks, type Looks } from "../lib/legend/looks"
 import { isShelfEntry, planLegends, type LegendPlanV2, type PlanEntry } from "../lib/legend/plan"
@@ -17,6 +18,7 @@ import { flowNodes, hierarchyLevels, variableValues, type VariableValuesContext 
 import { resolveIntervalPlan } from "../lib/intervals"
 import { partsContext, type PartsContext } from "../lib/markParts"
 import { hierarchyHighlightField } from "../lib/packedMeasure"
+import { ALL_SHADING, radarSeriesShading, type SeriesShading } from "../lib/radarLineSlot"
 import { makeHueScale } from "../lib/scales"
 import type { FieldType } from "../lib/types"
 import {
@@ -64,6 +66,19 @@ export const partsContextAtom = atom((get): PartsContext | null => {
 // ---------------------------------------------------------------------------
 // THE PLANNER (`lib/legend/plan.ts`).
 
+/** The marks' shadings that reach a radar series' outline and body
+ *  (`radarSeriesShading`), over the whole data set as RadarPlot decides. */
+export const seriesShadingAtom = atom((get): SeriesShading => {
+	const parts = get(partsContextAtom)
+	const dataset = get(currentDatasetViewAtom)
+	if (!parts || !dataset) return ALL_SHADING
+	return radarSeriesShading({
+		seriesField: seriesFieldOf(parts.modeDef.canvas, parts.encodings),
+		encodings: parts.encodings,
+		rows: dataset.rows,
+	})
+})
+
 /** The drawn model of the chart (`lib/legend/drawnModel`). Null while there
  *  is no data set. */
 export const drawnModelAtom = atom((get): DrawnModel | null => {
@@ -73,6 +88,7 @@ export const drawnModelAtom = atom((get): DrawnModel | null => {
 		parts,
 		render: get(renderChannelConfigsAtom),
 		labels: get(renderDataLabelsEncodingsAtom),
+		seriesShading: get(seriesShadingAtom),
 	})
 })
 

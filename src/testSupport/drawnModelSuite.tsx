@@ -121,23 +121,6 @@ const CANT_SHOW: Record<string, readonly string[]> = {
 		"chord › color=A+brightness=B › ribbon › color › by",
 	],
 }
-/** Found by the count check (2026-12-09), to decide: not a pick a menu
- *  should stop offering (the points show it), but a part that can't. */
-const TO_DECIDE: Record<string, readonly string[]> = {
-	// RadarPlot draws a series' outline — and a filled polygon's body — in
-	// the shade of the series' FIRST point (`repRow`). With Saturation or
-	// Brightness on a variable that changes inside a series, each polygon
-	// takes whichever level its first point has; the model says it shows
-	// them all.
-	"a radar outline and body take their first point's shade": [
-		"radar-polygon › color=A+saturation=B › line › color › by",
-		"radar-polygon › color=A+brightness=B › line › color › by",
-		"radar-filled › color=A+saturation=B › line › color › by",
-		"radar-filled › color=A+brightness=B › line › color › by",
-		"radar-filled › color=A+saturation=B › body › color › by",
-		"radar-filled › color=A+brightness=B › body › color › by",
-	],
-}
 /** Where the canvas paints fewer colors than the model's levels because
  *  two levels come out as one color: not the model's mistake. */
 const COLOR_LIMITS: Record<string, readonly string[]> = {
@@ -152,17 +135,8 @@ const COLOR_LIMITS: Record<string, readonly string[]> = {
 	],
 }
 const EXPECTED: Record<string, string> = Object.fromEntries(
-	[...Object.entries(CANT_SHOW), ...Object.entries(TO_DECIDE), ...Object.entries(COLOR_LIMITS)].flatMap(([why, keys]) => keys.map((k) => [k, why]))
+	[...Object.entries(CANT_SHOW), ...Object.entries(COLOR_LIMITS)].flatMap(([why, keys]) => keys.map((k) => [k, why]))
 )
-/** Entries of `EXPECTED` that hold on one theme only, by its id. On a
- *  theme with a fill palette a filled radar's body takes its own seeded
- *  slot, which isn't shaded. */
-const ONLY_ON: Record<string, string> = {
-	"radar-filled › color=A+saturation=B › body › color › by": "light",
-	"radar-filled › color=A+brightness=B › body › color › by": "light",
-}
-const expectedOn = (mt: MatrixTheme): Record<string, string> =>
-	Object.fromEntries(Object.entries(EXPECTED).filter(([k]) => (ONLY_ON[k] ?? mt.id) === mt.id))
 
 const said = (p: DrawnProperty) =>
 	`${p.property}=${p.resolved.kind === "variable" ? JSON.stringify(p.resolved.variable) : p.resolved.kind}`
@@ -232,7 +206,6 @@ const mismatches = (model: DrawnModel, painted: Map<string, PartLooks>): Record<
 
 export const drawnModelSuite = (mt: MatrixTheme = LIGHT) => {
 	afterEach(cleanup)
-	const expected = expectedOn(mt)
 
 	describe(mt === LIGHT ? "the drawn model against the canvas" : `the drawn model against the canvas (${mt.id})`, () => {
 		for (const chart of CHARTS) {
@@ -252,8 +225,8 @@ export const drawnModelSuite = (mt: MatrixTheme = LIGHT) => {
 						appendFileSync(process.env.LEGEND_MODEL_DUMP, `${JSON.stringify({ chart: chart.id, case: c.id, model })}\n`)
 					for (const [k, v] of Object.entries(mismatches(model, painted))) found[`${chart.id} › ${c.id} › ${k}`] = v
 				}
-				const unexpected = Object.keys(found).filter((k) => !(k in expected))
-				const stale = Object.keys(expected).filter((k) => k.startsWith(`${chart.id} › `) && !(k in found))
+				const unexpected = Object.keys(found).filter((k) => !(k in EXPECTED))
+				const stale = Object.keys(EXPECTED).filter((k) => k.startsWith(`${chart.id} › `) && !(k in found))
 				expect({ unexpected: unexpected.map((k) => `${k}: ${found[k]}`), stale }).toEqual({ unexpected: [], stale: [] })
 			})
 		}

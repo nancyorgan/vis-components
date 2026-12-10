@@ -23,6 +23,7 @@ import {
 	slotOpacityResolver,
 } from "../../lib/resolveLayerColor"
 import { polygonBodyResolver } from "../../lib/radarPolygonFill"
+import { ALL_SHADING, radarSeriesShading, seriesColors, type SeriesShading } from "../../lib/radarLineSlot"
 import { resolveMarkAesthetics } from "../../lib/resolveMarkAesthetics"
 import { dashArrayFor, sanitizeCustomDasharray } from "../../lib/dashPatterns"
 import { splitLoopAtRange } from "../../lib/dashLoopRange"
@@ -146,6 +147,18 @@ export const RadarPlot = (props: RadarPlotProps = {}) => {
 	// dedups by svgId.
 	const patternBgOverride =
 		channelConfigs.pattern?.backgroundColor ?? null
+	// The marks' shadings that reach each series' outline and body: those
+	// that stay the same along a series (`radarSeriesShading`, which the
+	// legend asks too), decided over the whole data set.
+	const seriesShading = useMemo(
+		() =>
+			radarSeriesShading({
+				seriesField: connectionField,
+				encodings,
+				rows: dataset?.rows ?? rowsForChart,
+			}),
+		[connectionField, encodings, dataset?.rows, rowsForChart],
+	)
 	const polygonFilled =
 		!!connectionField && channelConfigs.connection?.fillPolygon === true
 	const patternDefs = useMemo<PatternDefSpec[]>(() => {
@@ -183,7 +196,7 @@ export const RadarPlot = (props: RadarPlotProps = {}) => {
 			}
 			if (wantsPolygonPattern) {
 				const d = resolvePolygonPatternDef(
-					{ patternValue, ...polygonBody({ ...aes, row }) },
+					{ patternValue, ...polygonBody({ ...seriesColors(aes, seriesShading), row }) },
 					aestheticScales,
 					channelConfigs,
 					patternBgOverride
@@ -199,6 +212,7 @@ export const RadarPlot = (props: RadarPlotProps = {}) => {
 		connectionField,
 		polygonFilled,
 		patternBgOverride,
+		seriesShading,
 	])
 	// Per-axis scale sources. PlotCanvas can hand different rows to
 	// the angle vs. R scale (e.g. shareAngle="all" + shareR="perRow"
@@ -479,6 +493,7 @@ export const RadarPlot = (props: RadarPlotProps = {}) => {
 						return Number.isFinite(numeric) ? angleScale(numeric) : null
 					},
 					polygonBodyOnAuto,
+					seriesShading,
 				)
 			: null
 
@@ -715,6 +730,9 @@ const buildPolygons = <P extends LocalPoint>(
 	/** The polygon body's color is on Auto (`colorSlotOnAuto`): the user has
 	 *  not given the body a color of its own. */
 	bodyOnAuto = true,
+	/** The marks' shadings that reach a series' outline and body
+	 *  (`radarSeriesShading`). */
+	seriesShading: SeriesShading = ALL_SHADING,
 ): RadarSeries<P>[] => {
 	const cfg: ConnectionConfig = {
 		...DEFAULT_CONNECTION_CONFIG,
@@ -807,8 +825,11 @@ const buildPolygons = <P extends LocalPoint>(
 		const groupIdx = paletteIdxByKey.get(key) ?? 0
 		const sorted = [...groupPoints].sort((a, b) => a.angle - b.angle)
 		const pts = sorted.map((p) => `${p.cx},${p.cy}`).join(" ")
-		// The representative point: the first by angle (sorted has ≥ 2).
-		const rep = sorted[0]
+		// The representative point: the first by angle (sorted has ≥ 2) —
+		// its colors as the outline and body take them, with only the
+		// shading that stays the same along the series.
+		const first = sorted[0]
+		const rep = first ? seriesColors(first, seriesShading) : first
 		const repRow = rep?.row ?? { [connectionField]: key }
 		// Body color: the Polygon fill slots' color when the body is filled —
 		// on Auto the theme's fill palette, or the series' point color where
