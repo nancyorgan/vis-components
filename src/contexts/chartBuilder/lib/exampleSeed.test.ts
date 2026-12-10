@@ -351,6 +351,22 @@ describe("installEphemeralExamples", () => {
 		).toBe(11)
 	})
 
+	it("keeps the old swatch start for a visual an older build wrote, whatever the seed's stamp", async () => {
+		// An older build stored the backgrounds as theme copies.
+		const seed = makeSeed({
+			exportedAt: "2026-12-11T00:00:00.000Z",
+			visuals: [
+				{ ...makeVisual("old"), legendConfig: { backgroundColor: "#ffffff" } } as unknown as Visual,
+				{ ...makeVisual("new"), legendConfig: {} } as unknown as Visual,
+			],
+		})
+		await installEphemeralExamples(seed)
+		const start = (id: string) =>
+			(loadVisuals().find((v) => v.id === id)?.legendConfig as Record<string, unknown> | undefined)?.swatchStart
+		expect(start("old")).toBe("theme")
+		expect(start("new")).toBeUndefined()
+	})
+
 	it("takes the persisted ids from the caller (server mode) instead of reading the browser", async () => {
 		// A leftover browser-local copy of an example is not "already
 		// persisted" on a server; the HTTP adapter adopts on load instead.

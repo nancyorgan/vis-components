@@ -8744,7 +8744,10 @@ every older per-legend setting live:
   (`pinLegacySwatchStartInVisual`, the legend draft's version 5) stamps
   `legendConfig.swatchStart: "theme"` on every existing visual, and
   older bundles and stock example seeds are stamped on import when
-  exported before `SWATCH_START_AS_MARK_AT`. Under it a legend of the
+  exported before `SWATCH_START_AS_MARK_AT`, or when the visual itself
+  was written by an older build, whatever its export date
+  (`importPinsSwatchStart`: it still carries the theme-copied
+  `backgroundColor` the v18 / v19 steps take out). Under it a legend of the
   shelf's channels starts as the theme's swatch shape, and the chart's
   line through it — drawn only in Color's colors again — is left out.
   The flag is internal: no control shows it; template diffs ignore it.

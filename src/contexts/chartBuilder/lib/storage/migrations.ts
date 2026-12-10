@@ -536,6 +536,29 @@ export const pinLegacySwatchStartInVisual = <T>(visual: T): T => {
  *  version, only this stamp); a later one was made under the new rule. */
 export const SWATCH_START_AS_MARK_AT = "2026-12-10T00:00:00.000Z"
 
+/** A visual written by a build from before the backgrounds followed the
+ *  theme, and so before swatches started as the mark: every such build
+ *  stored the legend's and the chart's background as a copy of the theme's
+ *  (`legendConfig.backgroundColor`, `channelConfigs.backgroundColor`, both
+ *  required fields there), which the visuals v17 → v18 / v18 → v19 steps
+ *  take out. Read off the visual as it arrives, before those steps. */
+const writtenBeforeBackgroundsFollowedTheme = (visual: unknown): boolean => {
+	if (typeof visual !== "object" || visual === null) return false
+	const vis = visual as Record<string, unknown>
+	const has = (cfg: unknown) =>
+		typeof cfg === "object" && cfg !== null && Object.hasOwn(cfg, "backgroundColor")
+	return has(vis.legendConfig) || has(vis.channelConfigs)
+}
+
+/** Whether an imported visual (a bundle's, a seed's) takes the visuals
+ *  v19 → v20 swatch pin: its export is stamped before swatches started as
+ *  the mark, or the visual itself was written by a build from before (a
+ *  build that old can export after the stamp, until this one replaces it).
+ *  The one rule both intakes ask (`libraryBundle`, `exampleSeed`). */
+export const importPinsSwatchStart = (exportedAt: string | null, visual: unknown): boolean =>
+	(exportedAt !== null && exportedAt < SWATCH_START_AS_MARK_AT) ||
+	writtenBeforeBackgroundsFollowedTheme(visual)
+
 /** A stored legend background from before it followed the theme
  *  (`LegendConfig.backgroundColor`, copied from the theme when a chart was
  *  made or re-themed; `null` = transparent). The two values those copies

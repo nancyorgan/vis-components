@@ -662,6 +662,18 @@ describe("mergeBundleIntoLibrary — where swatches start", () => {
 		expect(startAfter("2026-12-11T00:00:00.000Z")).toBeUndefined()
 		expect(startAfter(null)).toBeUndefined()
 	})
+
+	it("a visual an older build wrote keeps the old rule, whenever it was exported", () => {
+		// Such a build stored the backgrounds as theme copies; it can still
+		// export after the stamp until this one replaces it.
+		const pinOf = (v: Record<string, unknown>, exportedAt: string | null) => {
+			const out = merge(bundle({ exportedAt, visuals: [vis({ id: "a", ...v } as never)] }), library())
+			return (out.visuals[0]!.legendConfig as Record<string, unknown>).swatchStart
+		}
+		expect(pinOf({ legendConfig: { backgroundColor: null } }, "2026-12-11T00:00:00.000Z")).toBe("theme")
+		expect(pinOf({ legendConfig: {}, channelConfigs: { backgroundColor: "#ffffff" } }, null)).toBe("theme")
+		expect(pinOf({ legendConfig: { background: { color: "#eeeeee", opacity: 1 } } }, "2026-12-11T00:00:00.000Z")).toBeUndefined()
+	})
 })
 
 describe("mergeBundleIntoLibrary — data sets", () => {
