@@ -15,7 +15,7 @@ import {
 	type PatternDefOptions,
 } from "../../lib/buildPatternDefs"
 import { buildLinePath } from "../../lib/linePath"
-import { partSlotFields } from "../../lib/partLegend"
+import { partSlotFields } from "../../lib/partSlotFields"
 import {
 	DEFAULT_CONNECTION_CONFIG,
 	DEFAULT_RADIUS,

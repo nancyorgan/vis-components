@@ -26,7 +26,7 @@ import {
 	OUTER_LEGEND_GAP_PX,
 	legendEdgeBuffers,
 	legendGroupFrame,
-} from "../../lib/legendSections"
+} from "../../lib/legendLayout"
 import {
 	BASE_MARGIN,
 	CHART_PAD,

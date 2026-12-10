@@ -244,8 +244,9 @@ export const resolveLegendSwatch = (args: ResolveSwatchArgs): LegendSwatchSettin
 		color: (): string | null => {
 			const m = cfg.swatchColors?.[k]
 			if (m !== undefined) return m
-			if (key === "shape") return cfg.shapeLegendFillColor ?? null
 			if (mark || auxLed || auxPainted) return cfg.auxLegendSwatchColor ?? null
+			// A Shape-led or composed legend: the Shape legend's fill, else —
+			// with Size, Length, Angle, Opacity, … in it — the shared color.
 			const hostsAux = allKeys.some((k) => AUX_LED.has(k) || AUX_PAINTED.has(k))
 			return cfg.shapeLegendFillColor ?? (hostsAux ? (cfg.auxLegendSwatchColor ?? null) : null)
 		},

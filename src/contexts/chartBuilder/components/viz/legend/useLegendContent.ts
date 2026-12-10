@@ -1,6 +1,9 @@
+import { scalePow } from "d3-scale"
 import { useAtomValue } from "jotai"
 
+import { DEFAULT_AREA_CONFIG } from "../../../lib/channelConfig"
 import { comboPointFillResolver } from "../../../lib/comboOverlay"
+import { dataLabelColorResolver } from "../../../lib/dataLabelColor"
 import { resolveGlyph } from "../../../lib/customGlyphs"
 import { effectiveType } from "../../../lib/fieldType"
 import { INTERVAL_ENDS_KEY, intervalEndLevels } from "../../../lib/intervalEnds"
@@ -22,7 +25,6 @@ import type { VariableRef } from "../../../lib/legend/sources"
 import { flowNodes, hierarchyLevels, intervalsLevels, variableValues } from "../../../lib/legend/values"
 import { DEFAULT_SWATCH_FILL } from "../../../lib/legend/swatchSettings"
 import { hierarchyHighlightField } from "../../../lib/packedMeasure"
-import { partMemberResolver, type PartLegendMember } from "../../../lib/partLegend"
 import { makeHueScale } from "../../../lib/scales"
 import type { FieldType } from "../../../lib/types"
 import { currentFieldLevelOrdersAtom, currentFieldOverridesAtom } from "../../../store/atoms"
@@ -101,9 +103,32 @@ export const useLegendContent = (ctx: LegendContextBase | null): LegendContent[]
 	// A Segment's ends: what varies by Interval ends draws through scales
 	// over the ends' levels (`intervalEndView`), as the end glyphs do. The
 	// chart's own scales and configs where nothing does.
+	// Where Size lays the marks out (packed circles, a sunburst, a treemap,
+	// a flow's widths), its swatches keep the layout's true proportions:
+	// zero-anchored, value^exponent — area-true (√), or linear for a flow's
+	// widths and packed circles scaled by diameter.
+	const role = ctx.modeDef.canvas.areaRole
+	const sizeScales: AestheticScales = (() => {
+		const area = baseScales.area
+		if (!area || area.scale.kind !== "numeric" || (role !== "proportional" && role !== "layoutRadius")) return baseScales
+		const exponent =
+			ctx.modeDef.canvas.flowGeometry !== undefined
+				? 1
+				: role === "layoutRadius" && configs.area?.sizeBy === "diameter"
+					? 1
+					: 0.5
+		const values = dataset.rows.map((r) => Number(r[area.field.name])).filter(Number.isFinite)
+		const max = values.reduce((m, v) => Math.max(m, v), 0) || 1
+		const pow = scalePow()
+			.exponent(exponent)
+			.domain([0, max])
+			.range([0, configs.area?.maxRadius ?? DEFAULT_AREA_CONFIG.maxRadius])
+			.clamp(true)
+		return { ...baseScales, area: { ...area, scale: { kind: "numeric", scale: pow } } } as AestheticScales
+	})()
 	// The intervals' parts varying by Intervals draw through scales over the
 	// intervals (`intervalsView`), as the interval layer paints them.
-	const intervals = intervalsView({ plan: valuesCtx.intervalPlan, channelConfigs: configs, base: baseScales })
+	const intervals = intervalsView({ plan: valuesCtx.intervalPlan, channelConfigs: configs, base: sizeScales })
 	const endView = intervalEndView({
 		plan: valuesCtx.intervalPlan,
 		levels: intervalEndLevels(valuesCtx.intervalPlan),
@@ -120,17 +145,16 @@ export const useLegendContent = (ctx: LegendContextBase | null): LegendContent[]
 	const labelColor = (() => {
 		const field = labelsEnc.hue?.field
 		if (!field) return undefined
-		const member = { family: "dataLabels", part: "dataLabels", kind: "color", slot: "", field, title: "" } as PartLegendMember
-		const at = partMemberResolver(member, {
+		const at = dataLabelColorResolver({
+			cfg: labelsCfg,
 			configs,
+			field,
 			values: dataset.rows.map((r) => r[field]),
 			type: effectiveType(dataset, field, overrides),
-			dataLabels: { cfg: labelsCfg, chartEncodings: encodings, chartHueType: scales.hue?.field.type ?? null },
+			chartEncodings: encodings,
+			chartHueType: scales.hue?.field.type ?? null,
 		})
-		return (row: Record<string, unknown>) => {
-			const c = at(row[field])
-			return typeof c === "string" ? c : labelsCfg.color
-		}
+		return (row: Record<string, unknown>) => at(row[field])
 	})()
 
 	const looks = makeLooks({

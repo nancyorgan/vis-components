@@ -77,6 +77,7 @@ import {
 import { resolveIntervalPlan } from "./intervals"
 import {
 	isMarkSwatchChannel,
+	type SwatchForm,
 	LEGEND_CHANNELS,
 	legendTitleChannels,
 	mirroredVisualName,
@@ -107,7 +108,6 @@ import {
 	swatchShapePatch,
 	swatchSizePatch,
 } from "./legendEdits"
-import { naturalSwatchShape } from "./legendSwatchControls"
 import { adoptKeptAreaLine, dropKeptAreaLine, keptAreaLineColors } from "./areaLineEdits"
 import { isLayered, partPaletteKind } from "./markParts"
 import { MODULATION_SLOT_REGISTRY, MODULATION_SLOTS_KEY } from "./modulationSlots"
@@ -319,6 +319,18 @@ const modeOf = (visual: Visual, typeOf: (n: string) => FieldType | undefined): C
 const clamp = (n: number, lo: number, hi: number) => Math.min(Math.max(n, lo), hi)
 
 /** The clamps the number inputs apply, by catalog path (`*` = any key). */
+/** A part legend's starting form, by its key (`legend/entryKeys`). */
+const markStartForm = (key: string, glyphMarks: boolean, marksShape: number): SwatchForm => {
+	if (key === "label:color") return "text"
+	const [kind = "", target = ""] = key.split(":")
+	if (kind === "thickness") return target === "outline" ? (glyphMarks ? marksShape : null) : "line"
+	if (/^(line|stem|regressionStroke|densityCurveStroke|rug|intervalLine|violinStroke|geoPointStroke)$/.test(target))
+		return "line"
+	if (/^(areaPointFill|areaPointOutline|comboPointFill|geoPointFill)$/.test(target)) return marksShape
+	if (/^(border|outline)$/.test(target)) return glyphMarks ? marksShape : null
+	return null
+}
+
 const CLAMPS: Record<string, (n: number) => number> = {
 	"channelConfigs.x.categoricalTickStride": (n) => Math.max(1, Math.floor(n)),
 	"channelConfigs.y.categoricalTickStride": (n) => Math.max(1, Math.floor(n)),
@@ -1128,13 +1140,11 @@ export const applySettingEffects = (
 			if (isObj(shapes))
 				for (const ch of Object.keys(shapes) as SwatchShapeChannel[]) {
 					const shape = legend.swatchShapes?.[ch]
-					// A mark legend starts from its mark's own form, as the
-					// panel's picker does (`naturalSwatchShape`, of the key).
+					// A part's legend starts from its part's own form: a line's
+					// (or a stroke's thickness) as a line, the labels' as "Aa", a
+					// point's as the marks' glyph, a body as a rectangle.
 					const auto = isMarkSwatchChannel(ch)
-						? naturalSwatchShape([ch], {
-								glyphMarks: mode.canvas.shapeRole === "glyph",
-								marksShape: v.channelConfigs.defaultShape ?? 0,
-							})
+						? markStartForm(ch, mode.canvas.shapeRole === "glyph", v.channelConfigs.defaultShape ?? 0)
 						: undefined
 					if (shape !== undefined)
 						legend = {

@@ -41,7 +41,6 @@ import { LabelsPanel } from "../../sidebar/LabelsPanel"
 import { LegendPanel } from "../../sidebar/LegendPanel"
 import { ChartCanvas } from "../ChartCanvas"
 import { Legend } from "../Legend"
-import { partSwatchSize } from "./PartLegend"
 
 /** Part legends, as drawn: a part's color / opacity / shading varying by a
  *  variable decodes in the legend — its own section, or drawn through the
@@ -445,12 +444,3 @@ describe("the sidebar lists part legends like any other", () => {
 	})
 })
 
-describe("swatch sizing", () => {
-	it("grows for a thick stroke or a big glyph", () => {
-		expect(partSwatchSize({})).toEqual({ w: 24, h: 16 })
-		expect(partSwatchSize({ lines: [{ stroke: "#000", opacity: 1, width: 12, dash: null }] }).h).toBe(16)
-		expect(
-			partSwatchSize({ glyph: { idx: 0, glyph: { kind: "symbol", idx: 0 }, r: 10, fill: "#000", fillOpacity: 1 } }).w
-		).toBeGreaterThan(24)
-	})
-})

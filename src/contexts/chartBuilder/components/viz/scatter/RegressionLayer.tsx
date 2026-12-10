@@ -17,7 +17,7 @@ import {
 	slotModulationResolver,
 } from "../../../lib/resolveLayerColor"
 import { OPACITY_SLOT_DEFS } from "../../../lib/opacitySlots"
-import { partSlotFields } from "../../../lib/partLegend"
+import { partSlotFields } from "../../../lib/partSlotFields"
 import {
 	applyHueScale,
 	applyPositionScale,

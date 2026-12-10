@@ -13,9 +13,27 @@ import {
 	resolveLegendBreaks,
 	resolveLegendChannelConfig,
 } from "../legendBreaks"
-import { orderCategories } from "../legendSections"
+import { applyLevelOrder } from "../smartSort"
 import type { FieldType } from "../types"
 import { uniqueValues } from "../uniqueFieldValues"
+
+/** Reorder a discovery-ordered category list to follow the user's pinned
+ *  field ordering (from the Fields reorder UI), so the legend lists values
+ *  in the same order the axis / marks already use via `makePositionScale`.
+ *
+ *  No pinned order → discovery order is returned UNCHANGED. This preserves
+ *  the historical behavior (and keeps the legend consistent with the marks)
+ *  for every field the user hasn't explicitly reordered — in particular we
+ *  do NOT smart-sort here, since the per-value color/opacity/etc. scales the
+ *  legend reads are themselves built in discovery order. */
+export const orderCategories = (
+	discovered: string[],
+	type: FieldType,
+	pinnedOrder: readonly string[] | undefined
+): string[] =>
+	pinnedOrder && pinnedOrder.length > 0
+		? applyLevelOrder(discovered, type, pinnedOrder)
+		: discovered
 
 export type Level = {
 	/** What hover highlighting matches marks by. */

@@ -29,13 +29,15 @@
 // sidebar shows the same fallback.
 
 import type { LabelPointsScope } from "./channelConfig"
-import type { GroupChannel } from "./legendSections"
 import {
 	mappedStackChannels,
 	type StackChannel,
 	type StackModeEntry,
 } from "./stackMode"
 import type { Encodings } from "./types"
+
+/** The shelf channels a legend groups a series' levels by. */
+type GroupChannel = "hue" | "outlineHue" | "saturation" | "brightness" | "pattern" | "opacity" | "shape" | "length" | "angle" | "area"
 
 /** Unit separator — can't collide with a data value. */
 const SERIES_SEP = String.fromCharCode(0x1f)

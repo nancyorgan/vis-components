@@ -8,7 +8,7 @@ import {
 	type LegendChannel,
 	type LegendConfig,
 } from "./labelsConfig"
-import { legendEdgeBuffers } from "./legendSections"
+import { legendEdgeBuffers } from "./legendLayout"
 import {
 	legendCoordinateChanged,
 	legendCoordinatePatch,

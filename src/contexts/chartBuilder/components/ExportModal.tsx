@@ -20,7 +20,7 @@ import {
 	renderExport,
 } from "../lib/exportImage"
 import type { ImageFormat } from "../lib/exportImage"
-import { LEGEND_GROUP_GAP_PX } from "../lib/legendSections"
+import { LEGEND_GROUP_GAP_PX } from "../lib/legendLayout"
 import { announceUsage } from "../../../lib/usageEvents"
 import {
 	pxToUnit,

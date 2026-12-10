@@ -23,7 +23,7 @@ import {
 	resolveLegendHidden,
 	type LabelsConfig,
 } from "../../lib/labelsConfig"
-import { orderCategories } from "../../lib/legendSections"
+import { orderCategories } from "../../lib/legend/levels"
 import { applyHueScale, makeHueScale } from "../../lib/scales"
 import { uniqueValues } from "../../lib/uniqueFieldValues"
 import {

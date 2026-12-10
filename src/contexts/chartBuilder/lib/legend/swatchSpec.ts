@@ -32,7 +32,7 @@
  *
  *  Pure. */
 
-import type { ResolvedGlyph } from "../customGlyphs"
+import { glyphExtent, type ResolvedGlyph } from "../customGlyphs"
 import type { SwatchForm } from "../labelsConfig"
 import type { PatternDefSpec } from "../patternDefs"
 import type { DrawnModel } from "./drawnModel"
@@ -265,6 +265,24 @@ export const composeSwatch = (args: ComposeArgs): LegendSwatchSpec => {
 		const outline = (Object.entries(OUTLINE_OF) as [ModelPart, ModelPart][]).find(([o, f]) => f === part && has(o))?.[0]
 		const pattern = patternOf(part, fill)
 		const stroke = outline ? strokeOf(outline) : ownOutline(set.patch?.outline)
+		// A patch Size decodes (a packed circle, a treemap's tile, a flow's
+		// band): drawn as a circle at the level's radius, as Size legends
+		// always have.
+		if (shown.has(`${part}:size`)) {
+			const idx = set.point?.shape ?? 0
+			layers.push({
+				kind: "glyph",
+				part,
+				idx,
+				glyph: glyphOf(idx),
+				r: looks.radius(row) ?? size,
+				fill,
+				fillOpacity: opacityOf(part),
+				...(pattern ? { pattern } : {}),
+				...(stroke ? { stroke } : {}),
+			})
+			continue
+		}
 		layers.push({
 			kind: "patch",
 			part,
@@ -486,7 +504,8 @@ export const swatchGeometry = (spec: LegendSwatchSpec): SwatchGeometry => {
 	const turned = lines.some((l) => l.angle !== undefined)
 	const stroke = (l: SwatchLayer | undefined) =>
 		l && (l.kind === "patch" || l.kind === "glyph") && l.stroke ? l.stroke.width : 0
-	const glyphR = glyph ? glyph.r + stroke(glyph) / 2 + 1 : 0
+	// The glyph's ink: a star's tips reach well past its radius.
+	const glyphR = glyph ? glyphExtent(glyph.glyph, glyph.r) + stroke(glyph) / 2 + 1 : 0
 	// A rug's tick or the labels' "Aa" with no mark beside it: alone,
 	// centered in a box of its own.
 	const alone = (tick || text) && !patch && !glyph && lines.length === 0

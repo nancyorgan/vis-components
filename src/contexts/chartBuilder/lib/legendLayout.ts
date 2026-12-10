@@ -26,18 +26,141 @@ import {
 	type LegendChannel,
 	type LegendConfig,
 	type LegendPadding,
+	type LegendPreset,
+	type LegendSide,
 	type TextFontConfig,
 } from "./labelsConfig"
 import type { LegendContent } from "./legend/content"
 import { isContinuous } from "./legend/levels"
 import { swatchSpecSize } from "./legend/swatchSpec"
 import {
-	INSIDE_AUTO_X_INSET,
-	OUTER_LEGEND_GAP_PX,
-	legendEdgeBuffers,
-	legendPlotInsets,
-} from "./legendSections"
-import { CHART_PAD, type PlotInsets } from "./plotLayout"
+	BASE_MARGIN,
+	CHART_PAD,
+	INSIDE_LEGEND_EDGE_BUFFER,
+	subtitleBand,
+	titleBand,
+	type PlotInsets,
+} from "./plotLayout"
+
+/** Split `items` into `cols` balanced, contiguous groups (reading order
+ * preserved: fill column 1 top-to-bottom, then column 2, …). Column sizes
+ * differ by at most one so the columns end up roughly the same height. */
+export const chunkColumns = <T,>(items: T[], cols: number): T[][] => {
+	if (cols <= 1 || items.length <= 1) return [items]
+	const n = items.length
+	const base = Math.floor(n / cols)
+	const extra = n % cols
+	const groups: T[][] = []
+	let idx = 0
+	for (let c = 0; c < cols; c++) {
+		const size = base + (c < extra ? 1 : 0)
+		if (size > 0) groups.push(items.slice(idx, idx + size))
+		idx += size
+	}
+	return groups
+}
+
+/** Plot-area-normalized inset used by the auto (insideX = null) inside
+ * position: the legend's RIGHT edge sits this far in from the plot's right
+ * edge, mirroring the 0.02 the old top-left default kept off the y-spine. */
+export const INSIDE_AUTO_X_INSET = 0.02
+
+/** The gap (px) a preset legend keeps from the edge of the page it sits
+ * against. */
+export const OUTER_LEGEND_GAP_PX = 30
+
+/** How close (px) a floating legend may come to each canvas edge: what the
+ * room reserved for it (`computeInsideExtras`) and its own position clamp
+ * both solve for. A legend floated from a preset keeps the preset's wider
+ * gap on the side it started against, so the first X or Y typed leaves the
+ * chart and the legend exactly where they were; every other side, and an
+ * old "Custom coordinates" legend, has the tighter floating one. */
+export const legendEdgeBuffers = (
+	cfg: Pick<LegendConfig, "insideFrom">,
+): Record<LegendSide, number> => {
+	const side = (s: LegendSide) =>
+		cfg.insideFrom === s ? OUTER_LEGEND_GAP_PX : INSIDE_LEGEND_EDGE_BUFFER
+	return { top: side("top"), right: side("right"), bottom: side("bottom"), left: side("left") }
+}
+
+/** Where the plot sits in its canvas, for lining a legend up with it: the
+ *  SOLVED plot (`plotInsets`) when a chart has been laid out, else the base
+ *  margins plus the title bands. The bands grow for multi-line titles
+ *  exactly as the solver's do (`titleBand` / `subtitleBand`), so a wrapped
+ *  chart title still leaves the legend's top on the plot's top edge. */
+export const legendPlotInsets = (
+	labels: LabelsConfig,
+	plotInsets: PlotInsets | null | undefined,
+): PlotInsets => {
+	if (plotInsets) return plotInsets
+	const top =
+		BASE_MARGIN.top +
+		(labels.title
+			? titleBand(
+					labels.title,
+					resolveTitleFont(labels.baseFont, "primary", labels.fontOverrides?.title).size
+				)
+			: 0) +
+		(labels.subtitle
+			? subtitleBand(
+					labels.subtitle,
+					resolveTitleFont(labels.baseFont, "subtitle", labels.fontOverrides?.subtitle).size
+				)
+			: 0)
+	return { top, right: BASE_MARGIN.right, bottom: BASE_MARGIN.bottom, left: BASE_MARGIN.left }
+}
+
+/** Gap (px) between the boxes of legends that share a side while legends
+ *  are formatted separately. */
+export const LEGEND_GROUP_GAP_PX = 8
+
+/** The frame around the legends that share one side while legends are
+ *  formatted separately — what a lone legend's outer element does for
+ *  itself (`layoutLegendBox`): the gap from the page edge, the alignment to
+ *  the plot, and giving way (shrinking, scrolling inside itself) when the
+ *  legends outgrow the room. Side legends stack in a column from the plot's
+ *  top edge; top / bottom legends sit side by side. `columns` is the room
+ *  the left / right groups take beside the chart, which a top / bottom
+ *  group spans but the plot does not. */
+export const legendGroupFrame = (
+	position: LegendPreset,
+	labels: LabelsConfig,
+	plotInsets: PlotInsets | null | undefined,
+	columns: { left: number; right: number } = { left: 0, right: 0 },
+): { className: string; style: CSSProperties } => {
+	const insets = legendPlotInsets(labels, plotInsets)
+	const gap = { gap: LEGEND_GROUP_GAP_PX }
+	if (position === "left" || position === "right")
+		return {
+			className: "flex min-w-0 shrink flex-col items-start overflow-auto",
+			style: {
+				...gap,
+				paddingTop: CHART_PAD + insets.top,
+				...(position === "left"
+					? { marginLeft: OUTER_LEGEND_GAP_PX }
+					: { marginRight: OUTER_LEGEND_GAP_PX }),
+			},
+		}
+	if (position === "top")
+		return {
+			className: "flex min-h-0 shrink flex-row items-start self-end overflow-auto",
+			style: {
+				...gap,
+				maxWidth: "100%",
+				marginRight: CHART_PAD + insets.right + columns.right,
+				marginTop: OUTER_LEGEND_GAP_PX,
+			},
+		}
+	return {
+		className: "flex min-h-0 shrink flex-row items-start self-center overflow-auto",
+		style: {
+			...gap,
+			maxWidth: "100%",
+			marginLeft: insets.left + columns.left - insets.right - columns.right,
+			marginBottom: OUTER_LEGEND_GAP_PX,
+		},
+	}
+}
 
 export type MeasureText = (
 	texts: readonly string[],

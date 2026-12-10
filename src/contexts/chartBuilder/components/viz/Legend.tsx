@@ -17,8 +17,7 @@ import {
 } from "../../lib/labelsConfig"
 import type { LegendContent } from "../../lib/legend/content"
 import { legendBoxKey } from "../../lib/legend/plan"
-import { layoutLegendBox, type LegendBoxInput } from "../../lib/legendLayout"
-import { LEGEND_GROUP_GAP_PX, chunkColumns } from "../../lib/legendSections"
+import { LEGEND_GROUP_GAP_PX, chunkColumns, layoutLegendBox, type LegendBoxInput } from "../../lib/legendLayout"
 import { resolveStackMode, stackHiddenByGrouping } from "../../lib/stackMode"
 import {
 	currentEncodingsAtom,
