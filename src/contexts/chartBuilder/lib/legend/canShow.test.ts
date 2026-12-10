@@ -5,6 +5,7 @@ import type { Encodings } from "../types"
 import {
 	findNotInEffect,
 	flowRibbonShaded,
+	labelVaryByFilter,
 	labelsWithoutNotInEffect,
 	notInEffectText,
 	seriesSplitOf,
@@ -206,6 +207,21 @@ describe("not in effect: a pick the chart can't show stays, and draws as unset",
 		// By the bars' own Color variable: one per bar.
 		expect(off("region")).toEqual({})
 		expect(off("country")).toEqual({})
+	})
+
+	it("the labels' Color and Size rows offer only what stays the same within a bar (and the pick kept)", () => {
+		const ok = labelVaryByFilter({
+			canvas: BARS_X,
+			encodings: encodings({ x: "year", length: "value", hue: "region" }),
+			configs: configs({}),
+			rows: YEARS,
+			fields: ["year", "region", "country", "sex", "value"],
+		})
+		expect(["year", "region", "country", "sex", "value"].filter((f) => ok(f))).toEqual(["year", "region", "country", "value"])
+		expect(ok("sex", "sex")).toBe(true)
+		// Not one label per bar (a line chart's points): any.
+		const any = labelVaryByFilter({ canvas: LINE_X, encodings: encodings({ connection: "region" }), configs: configs({}), rows: ROWS, fields: FIELDS })
+		expect(FIELDS.every((f) => any(f))).toBe(true)
 	})
 
 	it("takes a label pick out of the labels' encodings", () => {

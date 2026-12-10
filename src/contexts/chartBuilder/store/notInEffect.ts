@@ -5,6 +5,7 @@ import type { ChannelConfigs } from "../lib/channelConfig"
 import { effectiveType } from "../lib/fieldType"
 import {
 	findNotInEffect,
+	labelVaryByFilter,
 	NOTHING_OFF,
 	notInEffectText,
 	withoutNotInEffect,
@@ -22,18 +23,27 @@ import {
 } from "./atoms"
 import { currentDatasetViewAtom } from "./useCurrentDatasetView"
 
+/** What the rule reads: the STORED encodings and configs, the chart they
+ *  make, and the whole data set. */
+const ruleInputsAtom = atom((get) => {
+	const dataset = get(currentDatasetViewAtom)
+	if (!dataset) return null
+	const encodings = get(currentEncodingsAtom)
+	const configs = get(currentChannelConfigsAtom)
+	const overrides = get(currentFieldOverridesAtom)
+	const getType = (name: string) => effectiveType(dataset, name, overrides)
+	const parts = partsContext({ encodings, configs, mapConfig: get(currentMapConfigAtom), getType })
+	return { dataset, encodings, configs, parts }
+})
+
 /** The picks the chart can't show (`findNotInEffect`, lib/legend/canShow):
  *  stored, listed in the sidebar with a line saying why, and drawn as if
  *  unset. Decided from the STORED encodings and configs over the whole data
  *  set, as the renderers split series. */
 export const notInEffectAtom = atom((get): NotInEffect => {
-	const dataset = get(currentDatasetViewAtom)
-	if (!dataset) return NOTHING_OFF
-	const encodings = get(currentEncodingsAtom)
-	const configs = get(currentChannelConfigsAtom)
-	const overrides = get(currentFieldOverridesAtom)
-	const typeOf = (name: string) => effectiveType(dataset, name, overrides)
-	const parts = partsContext({ encodings, configs, mapConfig: get(currentMapConfigAtom), getType: typeOf })
+	const inputs = get(ruleInputsAtom)
+	if (!inputs) return NOTHING_OFF
+	const { dataset, encodings, configs, parts } = inputs
 	const canvas = parts.modeDef.canvas
 	const ends = canvas.flowGeometry !== undefined ? resolveFlowEndpoints(encodings, configs.connection, dataset) : null
 	return findNotInEffect({
@@ -44,6 +54,21 @@ export const notInEffectAtom = atom((get): NotInEffect => {
 		flowEnds: ends ? { sourceField: ends.sourceField, targetField: ends.targetField } : null,
 		labels: get(currentDataLabelsEncodingsAtom),
 		lineDrawn: drawnParts(parts).line,
+	})
+})
+
+/** Which variables the Data Labels' Color and Size rows offer
+ *  (`labelVaryByFilter`): `(name, current) => boolean`. */
+export const labelVaryByOfferedAtom = atom((get): ((name: string, current?: string | null) => boolean) => {
+	const inputs = get(ruleInputsAtom)
+	if (!inputs) return () => true
+	const { dataset, encodings, configs, parts } = inputs
+	return labelVaryByFilter({
+		canvas: parts.modeDef.canvas,
+		encodings,
+		configs,
+		rows: dataset.rows,
+		fields: dataset.fields.map((f) => f.name),
 	})
 })
 

@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render } from "@testing-library/react"
+import { cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
 import { CHARTS, compose, composeBase, init, labelsBy, ownHue, setSlot } from "../../../../testSupport/legendMatrix"
@@ -96,28 +96,36 @@ describe("a part's Vary by not in effect", () => {
 	})
 })
 
-/** A bar has one data label, drawn from the first of its rows: a label
- *  Color by a variable that changes within a bar says so. */
-describe("a data label's Color not in effect", () => {
-	const notes = (labelHue: string) => {
+/** A bar has one data label, drawn from the first of its rows: its Color
+ *  row offers only what stays the same within a bar, and a pick kept from
+ *  before by one that changes within a bar says it's not in effect. */
+describe("a data label's Color by a variable that changes within a bar", () => {
+	const panel = (labelHue: string, stored = false) => {
 		const chart = CHARTS.find((c) => c.id === "bar-labels")!
-		const { visual } = compose(composeBase(chart).visual!, { id: "labels", post: labelsBy(labelHue) })
+		const { visual } = compose(composeBase(chart).visual!, { id: "labels", post: labelsBy(labelHue, { stored }) })
 		installInMemoryLocalStorage()
 		const { container } = render(
 			<TestProvider initializeState={init(visual!)}>
 				<DataLabelsPanel />
 			</TestProvider>
 		)
-		const out = [...container.querySelectorAll("[data-not-in-effect]")].map((p) => p.textContent)
+		const notes = [...container.querySelectorAll("[data-not-in-effect]")].map((p) => p.textContent)
+		const select = screen.getAllByLabelText("Color")[0] as HTMLSelectElement
+		const options = [...select.options].map((o) => o.value)
 		cleanup()
-		return out
+		return { notes, options }
 	}
 
-	it("by a variable that changes within a bar", () => {
-		expect(notes("grp")).toEqual(["Not in effect: each bar has one label, and grp changes within one."])
+	it("isn't offered", () => {
+		const { notes, options } = panel("region")
+		expect(notes).toEqual([])
+		expect(options).toContain("region")
+		expect(options).not.toContain("grp")
 	})
 
-	it("by the bars' own Color variable: in effect", () => {
-		expect(notes("region")).toEqual([])
+	it("kept from before: listed, and not in effect", () => {
+		const { notes, options } = panel("grp", true)
+		expect(options).toContain("grp")
+		expect(notes).toEqual(["Not in effect: each bar has one label, and grp changes within one."])
 	})
 })

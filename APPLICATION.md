@@ -3264,8 +3264,10 @@ way under its "Vary by". The picks:
   drawn from the first of the rows the bar gathers — its category and
   every channel that slices it: its Color or Size by a variable that
   changes within a bar is off ("Not in effect: each bar has one label,
-  and grp changes within one."). Combos and histograms label by other
-  rules.
+  and grp changes within one."). The Data Labels' Color and Size rows
+  don't offer such a variable (`labelVaryByFilter`; Nancy, 2026-12-10:
+  "that's not a valid encoding"); one kept from before stays listed, not
+  in effect. Combos and histograms label by other rules.
 - **Saturation or Brightness on a flow** (sankey, chord) by a variable that
   names no node. A flow shades a node by its NAME, so only its source or
   target column reaches one ("Not in effect on a chord: its nodes are

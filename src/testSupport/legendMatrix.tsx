@@ -4,7 +4,7 @@ import { Component, type ReactNode } from "react"
 
 import { composeVisual, editVisual } from "../contexts/chartBuilder/lib/chartSpec"
 import { getChartModeDef } from "../contexts/chartBuilder/lib/chartMode"
-import { slotVaryByFilter } from "../contexts/chartBuilder/lib/legend/canShow"
+import { labelVaryByFilter, slotVaryByFilter } from "../contexts/chartBuilder/lib/legend/canShow"
 import { PART_TAG, partPaint, type ModelPart } from "../contexts/chartBuilder/lib/legend/partTags"
 import { LIGHT_THEME_BASE, SYSTEM_DARK_THEME, themeOf } from "../contexts/chartBuilder/lib/systemThemes"
 import type { Theme, Visual } from "../contexts/chartBuilder/lib/types"
@@ -185,8 +185,22 @@ export const setSlot = (key: string, field: string | null, opts: { stored?: bool
 export const setConn = (patch: Record<string, unknown>) => (v: Visual) => {
 	cfg(v).connection = { ...(cfg(v).connection ?? {}), ...patch }
 }
-/** Data labels showing `value`, colored by `field`. */
-export const labelsBy = (field: string) => (v: Visual) => {
+/** Data labels showing `value`, colored by `field`: one the Color row
+ *  offers (`labelVaryByFilter`), else no case; `stored`, as a pick already
+ *  saved. */
+export const labelsBy = (field: string, opts: { stored?: boolean } = {}) => (v: Visual) => {
+	if (!opts.stored) {
+		const typeOf = (name: string) => FIELDS.find((f) => f.name === name)?.inferredType ?? "categorical"
+		const mode = getChartModeDef(v.encodings, typeOf, v.channelConfigs, v.mapConfig)
+		const offered = labelVaryByFilter({
+			canvas: mode.canvas,
+			encodings: v.encodings,
+			configs: v.channelConfigs,
+			rows: ROWS,
+			fields: FIELDS.map((f) => f.name),
+		})
+		if (!offered(field)) throw new NotOffered(`labels by ${field}`)
+	}
 	const enc = (v as unknown as { dataLabelsEncodings?: Record<string, unknown> }).dataLabelsEncodings ?? {}
 	;(v as unknown as { dataLabelsEncodings: Record<string, unknown> }).dataLabelsEncodings = {
 		...enc,
@@ -288,9 +302,10 @@ export const CHARTS: Chart[] = [
 			"color=number",
 		],
 		extra: [
-			// Labels showing the value, colored by a variable of their own; then
-			// by the bars' own Color variable.
-			{ id: "labels by A", post: labelsBy("grp") },
+			// Labels showing the value, colored by a variable of their own — one
+			// that changes within a bar, so the Color row doesn't offer it: kept
+			// from before, not in effect; then by the bars' own Color variable.
+			{ id: "labels by A", post: labelsBy("grp", { stored: true }) },
 			{ id: "labels by Color", post: labelsBy("region") },
 		],
 	},

@@ -1,6 +1,9 @@
+import { useAtomValue } from "jotai"
+
 import {
 	PACKED_MEASURE_OPTION_VALUE,
 } from "../../../lib/packedMeasure"
+import { labelVaryByOfferedAtom } from "../../../store/notInEffect"
 import { DataLabelChannelRow } from "./DataLabelChannelRow"
 import { LabelColorPanel } from "./LabelColorPanel"
 import { SizePanel } from "./SizePanel"
@@ -59,6 +62,11 @@ export const ChannelMappingRows = ({ m }: { m: DataLabelsPanelModel }) => {
 		labelDerivedSizeOptions,
 		derivedHueValues,
 	} = useLabelFieldOptions(m)
+	// A bar's label is one per bar: Color and Size offer only what stays the
+	// same within one (and what's already picked, shown "not in effect").
+	const offered = useAtomValue(labelVaryByOfferedAtom)
+	const hueEligible = allEligible.filter((f) => offered(f.name, encodings.hue.field))
+	const sizeEligible = labelTextEligible.filter((f) => offered(f.name, encodings.size.field))
 
 	return (
 		<>
@@ -180,7 +188,7 @@ export const ChannelMappingRows = ({ m }: { m: DataLabelsPanelModel }) => {
 						: encodings.hue.field
 				}
 				onChange={(v) => setField("hue", v)}
-				eligible={allEligible}
+				eligible={hueEligible}
 				derivedOptions={labelDerivedHueOptions}
 			>
 				<LabelColorPanel
@@ -207,7 +215,7 @@ export const ChannelMappingRows = ({ m }: { m: DataLabelsPanelModel }) => {
 						: encodings.size.field
 				}
 				onChange={(v) => setField("size", v)}
-				eligible={labelTextEligible}
+				eligible={sizeEligible}
 				derivedOptions={[...labelDerivedSizeOptions, ...flowFieldOptions]}
 			>
 				<SizePanel

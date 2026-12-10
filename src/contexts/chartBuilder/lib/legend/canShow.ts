@@ -111,6 +111,43 @@ export type FlowEnds = { sourceField: string | null; targetField: string | null 
  *  Saturation or Brightness by any other variable shades nothing. */
 const FLOW_SHADING: readonly EncodingChannel[] = ["saturation", "brightness"]
 
+/** A bar's (or a pie slice's) data label is one per bar, its color and
+ *  size off the first of the rows the bar gathers: the variables those rows
+ *  share — the bar's category and every channel that slices it
+ *  (`GROUP_CHANNEL_ORDER`). Null where labels aren't one per bar: a combo's
+ *  and a histogram's go by other rules. */
+const labelUnitOf = (canvas: Canvas, encodings: Encodings, configs: ChannelConfigs): string[] | null => {
+	const binned = !!configs.x?.histogram?.enabled || !!configs.y?.histogram?.enabled
+	const sliced =
+		(canvas.mark === "bar" && canvas.connectionRole === "none" && !binned) ||
+		(canvas.mark === "slice" && canvas.connectionRole === "none")
+	if (!sliced) return null
+	const category =
+		canvas.mark === "bar"
+			? canvas.measureAxis === "x"
+				? encodings.y?.field
+				: encodings.x?.field
+			: (encodings.x?.field ?? encodings.y?.field)
+	return [category, ...GROUP_CHANNEL_ORDER.map((ch) => encodings[ch]?.field)].filter((f): f is string => !!f)
+}
+
+/** Which variables the Data Labels' Color and Size rows offer (decision 12,
+ *  Nancy 2026-12-10: "that's not a valid encoding"): on a bar's or a slice's
+ *  label, those that stay the same within a bar (and the one already
+ *  picked, which shows "not in effect"); elsewhere, any. */
+export const labelVaryByFilter = (args: {
+	canvas: Canvas
+	encodings: Encodings
+	configs: ChannelConfigs
+	rows: ReadonlyArray<Row>
+	fields: readonly string[]
+}): ((name: string, current?: string | null) => boolean) => {
+	const unit = labelUnitOf(args.canvas, args.encodings, args.configs)
+	if (!unit) return () => true
+	const constant = fieldsConstantPerSplit(args.rows, unit, args.fields)
+	return (name, current) => constant.has(name) || name === current
+}
+
 /** The picks this chart can't show (see the file's note). `rows`: the whole
  *  data set's, as every renderer splits series by. */
 export const findNotInEffect = (args: {
@@ -145,20 +182,8 @@ export const findNotInEffect = (args: {
 		if (configs.connection?.thicknessField) out.picks["thickness:line"] = noLine
 	}
 
-	// A bar's (or a pie slice's) data label: one per bar, its color and size
-	// off the first of the rows the bar gathers — the bar's category and
-	// every channel that slices it (`GROUP_CHANNEL_ORDER`). A combo's and a
-	// histogram's labels go by other rules: not here.
-	const binned = !!configs.x?.histogram?.enabled || !!configs.y?.histogram?.enabled
-	const sliced = (canvas.mark === "bar" && canvas.connectionRole === "none" && !binned) || (canvas.mark === "slice" && canvas.connectionRole === "none")
-	if (sliced && (labels?.hue?.field || labels?.size?.field)) {
-		const category =
-			canvas.mark === "bar"
-				? canvas.measureAxis === "x"
-					? encodings.y?.field
-					: encodings.x?.field
-				: (encodings.x?.field ?? encodings.y?.field)
-		const unit = [category, ...GROUP_CHANNEL_ORDER.map((ch) => encodings[ch]?.field)].filter((f): f is string => !!f)
+	const unit = labelUnitOf(canvas, encodings, configs)
+	if (unit && (labels?.hue?.field || labels?.size?.field)) {
 		const want = [labels?.hue?.field, labels?.size?.field].filter((f): f is string => !!f)
 		const constant = fieldsConstantPerSplit(rows, unit, want)
 		const reason: NotInEffectReason = { kind: "labelled", mark: canvas.mark === "bar" ? "bar" : "slice" }
