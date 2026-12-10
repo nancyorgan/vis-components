@@ -58,6 +58,7 @@ import { LABEL_COL } from "../../../../../components/ui/LabeledField"
 import { NumberInput } from "../../../../../components/ui/NumberInput"
 import { ResetLink } from "../../../../../components/ui/ResetLink"
 import { CollapsibleSubsection } from "../../../../../components/ui/CollapsibleSubsection"
+import { LevelValueRows } from "./LevelValueRows"
 import { SelectInput } from "../../../../../components/ui/SelectInput"
 import { Slider } from "../../../../../components/ui/Slider"
 import type { ModulationSlotConfig } from "../../../lib/channelConfig"
@@ -284,36 +285,17 @@ const AreaOrdinalLevels = ({ categories }: { categories: string[] }) => {
 		})
 
 	return (
-		<div className="flex flex-col gap-2">
-			<span className="vc-group-header">
-				Size per category
-			</span>
-			{orderedLevels(categories, "ordinal", levelOrder).map(({ value }) => {
-				const overridden = overrides[value] !== undefined
-				const current = overrides[value] ?? spreadFor(value)
-				return (
-					<div key={value} className="flex items-center gap-2 text-sm">
-						<NumberInput
-							label={value}
-							labelClassName={`${LABEL_COL} truncate`}
-							changed={overridden}
-							value={current}
-							min={1}
-							max={200}
-							step={1}
-							onChange={(n) => {
-								if (n >= 1 && n <= 200) setOverride(value, n)
-							}}
-							inputClassName="w-20"
-							suffix="px"
-						/>
-						{overridden && (
-							<ResetLink onClick={() => setOverride(value, null)} />
-						)}
-					</div>
-				)
-			})}
-		</div>
+		<LevelValueRows
+			title="Size per category"
+			levels={orderedLevels(categories, "ordinal", levelOrder).map(({ value }) => value)}
+			spreadFor={spreadFor}
+			overrides={overrides}
+			setOverride={setOverride}
+			min={1}
+			max={200}
+			step={1}
+			suffix="px"
+		/>
 	)
 }
 

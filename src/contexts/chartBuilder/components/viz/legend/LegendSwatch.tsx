@@ -133,7 +133,8 @@ export const LegendSwatch = ({ spec }: { spec: LegendSwatchSpec }) => {
 						return (
 							<g
 								key={key}
-								transform={`translate(${g.glyphAt.x}, ${g.glyphAt.y})`}
+								// Turned as the chart turns its marks (Angle on the points).
+								transform={`translate(${g.glyphAt.x}, ${g.glyphAt.y})${l.angle !== undefined ? ` rotate(${(l.angle * 180) / Math.PI})` : ""}`}
 								data-vc-swatch-part={l.part}
 								data-vc-swatch-stroke-part={l.stroke?.part}
 							>

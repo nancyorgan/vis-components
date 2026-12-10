@@ -17,8 +17,14 @@ import { angleConfigFromTheme, valueChanged } from "../../../lib/themeConfig"
 import {
 	currentChannelConfigsAtom,
 	currentEncodingsAtom,
+	currentFieldLevelOrdersAtom,
+	currentFieldOverridesAtom,
 } from "../../../store/atoms"
 import { useCurrentTheme } from "../../../store/useCurrentTheme"
+import { useCurrentDatasetView } from "../../../store/useCurrentDatasetView"
+import { effectiveType } from "../../../lib/fieldType"
+import { angleCategories, angleLevelDegrees } from "../../../lib/scales"
+import { LevelValueRows } from "./LevelValueRows"
 
 import { CollapsibleSubsection } from "../../../../../components/ui/CollapsibleSubsection"
 import { LABEL_COL } from "../../../../../components/ui/LabeledField"
@@ -50,6 +56,19 @@ export const AngleOptionsPanel = () => {
 	// default matches the "changed" dot's baseline (which is theme-derived).
 	const themeAngle = angleConfigFromTheme(theme)
 	const cfg = configs.angle ?? themeAngle
+	// A category on Angle: its levels in rank order (`angleCategories`).
+	const dataset = useCurrentDatasetView()
+	const fieldOverrides = useAtomValue(currentFieldOverridesAtom)
+	const levelOrders = useAtomValue(currentFieldLevelOrdersAtom)
+	const angleField = encodings.angle?.field ?? null
+	const angleLevels =
+		dataset && angleField
+			? angleCategories(
+					dataset.rows.map((r) => r[angleField]),
+					effectiveType(dataset, angleField, fieldOverrides),
+					levelOrders[angleField]
+				)
+			: null
 
 	// A polar mode that draws its angle axis (radar — declared as
 	// `canvas.polarAxes.angle`) owns the perimeter spokes + labels around
@@ -93,10 +112,32 @@ export const AngleOptionsPanel = () => {
 				updateCfg={updateCfg}
 			/>
 		)
-		// Mark-rotation angle (scatter etc.): the extent range is the only
-		// control, and a lone section needs no header — keep it flat.
+		// Mark-rotation angle (scatter etc.): a category gets one angle per
+		// level, as Size gives one size per level (Nancy, 2026-12-10); a
+		// number the extent range. A lone section needs no header.
 		if (!isRadarMode && !isPieMode) {
-			return <div className="vc-option-panel">{extent}</div>
+			return (
+				<div className="vc-option-panel">
+					{angleLevels ? (
+						<LevelValueRows
+							title="Angle per category"
+							levels={angleLevels}
+							spreadFor={(level) => angleLevelDegrees(angleLevels.indexOf(level), angleLevels.length, cfg.minAngle, cfg.maxAngle)}
+							overrides={cfg.overrides ?? {}}
+							setOverride={(level, deg) => {
+								const { [level]: _gone, ...rest } = cfg.overrides ?? {}
+								updateCfg({ overrides: deg === null ? rest : { ...rest, [level]: deg } })
+							}}
+							min={-360}
+							max={360}
+							step={5}
+							suffix="°"
+						/>
+					) : (
+						extent
+					)}
+				</div>
+			)
 		}
 		// Polar modes (radar, pies) group the controls under collapsible
 		// subsections so the panel opens as a compact list of headers.

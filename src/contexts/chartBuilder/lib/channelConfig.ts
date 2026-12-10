@@ -1403,6 +1403,11 @@ export const AUTO_BAR_GAP_FRACTION = 0.15
 export type AngleConfig = {
 	minAngle: number
 	maxAngle: number
+	/** A category's own angle per level (degrees), keyed by the level; a
+	 *  level with none spreads between Min and Max (`angleLevelDegrees`).
+	 *  The Angle panel's "Angle per category" rows, as Size's per-category
+	 *  sizes (`AreaConfig.overrides`). */
+	overrides?: Record<string, number>
 	// --- Radar-mode axis chrome (only consulted when the active mode is
 	// radar). Each defaults at render-time when absent, so existing
 	// angle configs (which only carried min/max) keep rendering with

@@ -475,6 +475,8 @@ const buildAestheticScales = ({
 						angle.field.type,
 						channelConfigs.angle,
 						angleDomain,
+						true,
+						levelOrders[angle.field.name],
 					),
 					field: angle.field,
 				}

@@ -331,11 +331,14 @@ export const resolveLegendSwatch = (args: ResolveSwatchArgs): LegendSwatchSettin
 
 		// Shape: the lead's form, or a point's own glyph. Never where a form
 		// would erase what this legend decodes: a line's thickness, dash,
-		// length or turn; a point's glyph (Size keeps to the glyphs).
+		// length or turn; a point's glyph (Size keeps to the glyphs); a
+		// point's turn (Angle keeps to the glyphs and starts as the chart's
+		// own, turned: Nancy, 2026-12-10).
 		// (A thickness keeps: a shape takes it as its outline.)
 		const lineDecodes =
 			g === "line" && gParts.some((p) => ["dash", "length", "angle"].some((prop) => isDecoded(p, prop)))
 		const sizeDecoded = g === "point" && isDecoded("pointFill", "size")
+		const turnDecoded = g === "point" && isDecoded("pointFill", "angle")
 		if (isLead && !(g === "patch" && patchArranged) && !(g === "point" && shapeDecoded) && !lineDecodes) {
 			// An edged patch starts as its rectangle whatever the theme's shape,
 			// and only a pick made here re-forms it (a shape stored for the old
@@ -343,8 +346,11 @@ export const resolveLegendSwatch = (args: ResolveSwatchArgs): LegendSwatchSettin
 			const edged = g === "patch" && edgedPatch
 			const legacy = edged ? null : legacyOf.shape()
 			const pick = st.shape !== undefined ? st.shape : legacy
-			const auto: SwatchForm = edged ? null : leadStart
-			const value = pick != null ? formOfChoice(pick) : auto
+			const auto: SwatchForm = edged ? null : turnDecoded ? marksShape : leadStart
+			const chosen = pick != null ? formOfChoice(pick) : auto
+			// A turn shows only on a glyph: any other form (a line, a
+			// rectangle, "Aa") falls back to the chart's own.
+			const value: SwatchForm = turnDecoded && typeof chosen !== "number" ? marksShape : chosen
 			el.shape = {
 				value,
 				auto,
@@ -353,7 +359,7 @@ export const resolveLegendSwatch = (args: ResolveSwatchArgs): LegendSwatchSettin
 				options:
 					g === "label"
 						? "withText"
-						: sizeDecoded
+						: sizeDecoded || turnDecoded
 							? "glyphs"
 							: edged || fills.some((p) => isDecoded(p, "pattern"))
 								? "filled"

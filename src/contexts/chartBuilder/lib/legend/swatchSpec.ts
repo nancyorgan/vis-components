@@ -86,6 +86,9 @@ export type SwatchLayer =
 			idx: number
 			glyph: ResolvedGlyph
 			r: number
+			/** The level's turn (radians) where Angle turns the points: the
+			 *  glyph drawn turned, as the chart turns its marks. */
+			angle?: number
 			fill: string
 			fillOpacity: number
 			pattern?: { def: PatternDefSpec; id: string }
@@ -334,6 +337,7 @@ export const composeSwatch = (args: ComposeArgs): LegendSwatchSpec => {
 		const shapeShown = shown.has("pointFill:shape")
 		const idx = shapeShown && shapeRow ? looks.glyph(shapeRow) : (set.point?.shape ?? looks.glyph({}))
 		const sizeRow = shown.has("pointFill:size") ? row : null
+		const turn = shown.has("pointFill:angle") ? looks.angle(row) : null
 		const fill = has("pointFill") ? colorOf("pointFill") : "none"
 		const pattern = has("pointFill") ? patternOf("pointFill", fill) : undefined
 		// The ring: decoded here, else the swatch's own outline (a setting),
@@ -357,6 +361,7 @@ export const composeSwatch = (args: ComposeArgs): LegendSwatchSpec => {
 			idx,
 			glyph: glyphOf(idx),
 			r: (sizeRow ? looks.radius(sizeRow) : null) ?? set.point?.size ?? size,
+			...(turn !== null ? { angle: turn } : {}),
 			fill,
 			fillOpacity: has("pointFill") ? opacityOf("pointFill") : 0,
 			...(pattern ? { pattern } : {}),
@@ -479,6 +484,7 @@ const reform = (
 			glyph: glyphOf(form),
 			// A patch's shape at the patch's size (`size` is it); a line's at its own.
 			r: l.kind === "glyph" ? l.r : l.kind === "line" ? (set.line?.size ?? size) : l.kind === "patch" ? size : (set.point?.size ?? size),
+			...(l.kind === "glyph" && l.angle !== undefined ? { angle: l.angle } : {}),
 			fill: paint.color,
 			fillOpacity: paint.opacity,
 			...(paint.pattern ? { pattern: paint.pattern } : {}),
@@ -547,8 +553,11 @@ export const swatchGeometry = (spec: LegendSwatchSpec): SwatchGeometry => {
 	const turned = lines.some((l) => l.angle !== undefined)
 	const stroke = (l: SwatchLayer | undefined) =>
 		l && (l.kind === "patch" || l.kind === "glyph") && l.stroke ? l.stroke.width : 0
-	// The glyph's ink: a star's tips reach well past its radius.
-	const glyphR = glyph ? glyphExtent(glyph.glyph, glyph.r) + stroke(glyph) / 2 + 1 : 0
+	// The glyph's ink: a star's tips reach well past its radius; turned, a
+	// corner can reach √2 times its half-side.
+	const glyphR = glyph
+		? glyphExtent(glyph.glyph, glyph.r) * (glyph.angle !== undefined ? Math.SQRT2 : 1) + stroke(glyph) / 2 + 1
+		: 0
 	// A rug's tick or the labels' "Aa" with no mark beside it: alone,
 	// centered in a box of its own.
 	const alone = (tick || text) && !patch && !glyph && lines.length === 0

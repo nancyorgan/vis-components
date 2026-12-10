@@ -128,6 +128,8 @@ export const legendVsChartSuite = (mt: MatrixTheme = LIGHT) => {
 		targets: string[]
 		/** A gradient bar's colors, as its CSS draws them. */
 		ramp: string[]
+		/** The swatches' turns (a glyph's `rotate(…)`, degrees). */
+		turns: string[]
 	}
 
 	const readSwatch = (row: Element): Swatch => {
@@ -183,6 +185,9 @@ export const legendVsChartSuite = (mt: MatrixTheme = LIGHT) => {
 				title: sec.querySelector("[data-legend-title]")?.textContent?.trim() ?? "",
 				levels: labels.map((l) => l.getAttribute("data-legend-label") ?? ""),
 				swatches: labels.map((l) => readSwatch(l.parentElement as Element)),
+				turns: [...sec.querySelectorAll("[data-part-swatch] [transform*='rotate(']")].map((g) =>
+					String(Math.round(Number(/rotate\(([-\d.e]+)/.exec(g.getAttribute("transform") ?? "")?.[1] ?? 0)))
+				),
 				ramp: [...sec.querySelectorAll<HTMLElement>("[style*='linear-gradient']")].flatMap((g) =>
 					[...(g.getAttribute("style")?.match(/linear-gradient\(([^;]*)\)/)?.[1] ?? "").matchAll(/#[0-9a-f]{3,8}\b|rgba?\([^)]*\)/gi)].map(
 						(m) => m[0].toLowerCase().replace(/\s+/g, "")
@@ -345,6 +350,22 @@ export const legendVsChartSuite = (mt: MatrixTheme = LIGHT) => {
 						check: "flat-ramp",
 						subject: part,
 						message: `the ${s.title} ramp is one color (${s.ramp[0]}); the chart paints ${part} in ${painted.length}`,
+					})
+			}
+		}
+
+		// A legend that decodes a turn turns its swatches where the chart turns
+		// its marks (2026-12-10: Angle's swatches were drawn unturned).
+		for (const s of sections) {
+			if (s.swatches.length < 2) continue
+			for (const t of s.targets) {
+				const [part, property] = t.split(".") as [ModelPart, string]
+				if (property !== "angle" || (chart.turns.get(part)?.size ?? 0) < 2) continue
+				if (new Set(s.turns).size < 2)
+					out.push({
+						check: "unturned",
+						subject: part,
+						message: `the chart turns ${part} ${chart.turns.get(part)?.size} ways; the ${s.title} swatches show ${new Set(s.turns).size}`,
 					})
 			}
 		}

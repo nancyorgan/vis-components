@@ -1141,6 +1141,17 @@
 				"number"
 			]
 		},
+		"channelConfigs.angle.overrides": {
+			"doc": "A category's own angle per level (degrees), keyed by the level; a level with none spreads between Min and Max (`angleLevelDegrees`). The Angle panel's \"Angle per category\" rows, as Size's per-category sizes (`AreaConfig.overrides`).",
+			"kinds": [
+				"object"
+			]
+		},
+		"channelConfigs.angle.overrides.*": {
+			"kinds": [
+				"number"
+			]
+		},
 		"channelConfigs.angle.spine": {
 			"doc": "Spoke color + thickness — the lines from center to perimeter at each angle tick. Defaults to the system theme's spine color when unset.",
 			"kinds": [

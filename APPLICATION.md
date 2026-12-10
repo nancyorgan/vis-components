@@ -5637,8 +5637,26 @@ Pies lead with the Pie / Donut chart-type toggle above the sections.
   radially away from the chart (the layout shrinks the radar to keep
   pushed-out labels inside the cell); negative values pull the labels
   onto the disc, where they anchor so they read toward the center.
-Angle mapped to mark rotation (e.g. on a scatter) has only the
-Min / Max range, so that layout stays flat with no headers.
+Angle mapped to mark rotation (e.g. on a scatter) stays flat with no
+headers (Nancy, 2026-12-10):
+- A number turns each mark by value, from **Min** at its lowest to
+  **Max** at its highest (a full turn's two ends are one bearing, as
+  for a wind's direction).
+- A category gets **Angle per category**: one row per level (in its
+  pinned order, else first seen), each showing what that level draws
+  with — its own angle once set (changed dot, Reset), else its place in
+  an even spread from Min toward Max. Over a full turn the spread stops
+  one step short of Max, so the last level never points where the
+  first does (`angleLevelDegrees`; with the default −180° to 180°,
+  three levels turn −180°, −60°, 60°). Stored as `angle.overrides`
+  (degrees by level). Size's "Size per category" is the same control
+  (`LevelValueRows`).
+- The legend that decodes Angle draws each level's swatch as the
+  chart's own glyph, turned by that level's angle (a swatch that decodes
+  a point's turn keeps to the glyphs; a line or rectangle form falls
+  back to the glyph). A circle shows no turn on the chart or in the
+  legend: give the marks a pointed default shape, or pick one for that
+  legend's swatch.
 
 The **Size** panel additionally carries a **Scale by** choice
 (`AreaConfig.sizeBy`) that applies everywhere the channel sizes marks

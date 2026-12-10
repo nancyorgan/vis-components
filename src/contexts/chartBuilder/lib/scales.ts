@@ -1016,16 +1016,64 @@ export const makeLengthScale = (
 	}
 }
 
-// Angle: radians output. Config accepts degrees (-180 to 180 default).
+/** A category's levels on Angle, in rank order: the user's pinned order
+ *  (Fields reorder), else first seen — as Size ranks an ordinal
+ *  (`ordinalAreaCategories`). Null for a number, a date or a numeric
+ *  ordinal, which turn by value. */
+export const angleCategories = (
+	rawValues: unknown[],
+	type: FieldType,
+	pinnedOrder?: readonly string[],
+): string[] | null => {
+	if (type === "quantitative" || type === "temporal") return null
+	const parsed = rawValues.map((v) => parseValue(v, type)).filter((v) => v !== null) as Array<number | string>
+	if (parsed.length === 0) return null
+	if (type === "ordinal" && parsed.every((v) => typeof v === "number")) return null
+	const discovered = [...new Set(parsed.map(String))]
+	return pinnedOrder && pinnedOrder.length > 0 ? applyLevelOrder(discovered, type, pinnedOrder) : discovered
+}
+
+/** Where a category's level turns (degrees) with no angle of its own:
+ *  evenly from Min toward Max in rank order. Over a full turn (Max − Min
+ *  ≥ 360°) the levels stop one step short of Max, so the last never
+ *  points where the first does (−180° and 180° are one direction). */
+export const angleLevelDegrees = (idx: number, n: number, minDeg: number, maxDeg: number): number => {
+	if (n <= 1) return minDeg
+	const span = maxDeg - minDeg
+	const steps = Math.abs(span) >= 360 ? n : n - 1
+	return minDeg + (idx / steps) * span
+}
+
+// Angle: radians output. Config accepts degrees (-180 to 180 default). A
+// number turns by value from Min to Max (a full turn's ends ARE one
+// direction, as for a wind's bearing); a category's levels spread
+// (`angleLevelDegrees`), each with its own angle where one is set
+// (`overrides`, degrees: the Angle panel's per-category rows).
 export const makeAngleScale = (
 	rawValues: unknown[],
 	type: FieldType,
-	config?: { minAngle: number; maxAngle: number },
+	config?: { minAngle: number; maxAngle: number; overrides?: Record<string, number> },
 	domainOverride?: [number, number],
 	clamp = true,
+	/** User-pinned level order for the field (Fields reorder). */
+	pinnedOrder?: readonly string[],
 ): ((raw: unknown) => number | null) => {
-	const minRad = config ? (config.minAngle * Math.PI) / 180 : 0
-	const maxRad = config ? (config.maxAngle * Math.PI) / 180 : 2 * Math.PI
+	const minDeg = config ? config.minAngle : 0
+	const maxDeg = config ? config.maxAngle : 360
+	const categories = angleCategories(rawValues, type, pinnedOrder)
+	if (categories) {
+		const overrides = config?.overrides ?? {}
+		return (raw) => {
+			const v = parseValue(raw, type)
+			if (v === null) return null
+			const key = String(v)
+			const idx = categories.indexOf(key)
+			const deg = overrides[key] ?? (idx === -1 ? null : angleLevelDegrees(idx, categories.length, minDeg, maxDeg))
+			return deg === null ? null : (deg * Math.PI) / 180
+		}
+	}
+	const minRad = (minDeg * Math.PI) / 180
+	const maxRad = (maxDeg * Math.PI) / 180
 	const unit = makeUnitScaleInner(rawValues, type, [0, 1], domainOverride, clamp)
 	return (raw) => {
 		const u = unit(raw)

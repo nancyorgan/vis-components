@@ -186,6 +186,10 @@ export const setSlot = (key: string, field: string | null, opts: { stored?: bool
 		},
 	}
 }
+/** The marks drawn as triangles (a glyph whose turn shows). */
+const triangles = (v: Visual) => {
+	;(cfg(v) as Record<string, unknown>).defaultShape = 2
+}
 export const setConn = (patch: Record<string, unknown>) => (v: Visual) => {
 	cfg(v).connection = { ...(cfg(v).connection ?? {}), ...patch }
 }
@@ -351,6 +355,11 @@ export const CHARTS: Chart[] = [
 		A: "grp",
 		B: "sex",
 		extra: [
+			// Angle turns the points' glyphs (a triangle, so a turn shows): by a
+			// category, alone and with Color on it; by a number.
+			{ id: "angle=A", enc: { angle: "grp" }, post: triangles },
+			{ id: "color=A+angle=A", enc: { hue: "grp", angle: "grp" }, post: both(ownHue("grp"), triangles) },
+			{ id: "angle=number", enc: { angle: "value" }, post: triangles },
 			// A number on the points' outline thickness: a range of widths.
 			{
 				id: "outline thickness=number",
@@ -651,18 +660,27 @@ export type ChartPaint = {
 	all: Set<string>
 	/** Each part's colors, its pattern tiles' inks included. */
 	inks: Map<ModelPart, Set<string>>
+	/** Each part's turns (a glyph's `rotate(…)`, degrees). */
+	turns: Map<ModelPart, Set<string>>
 }
 
 /** What the chart painted, part by part, from its tags (legend excluded). */
 export const readChart = (container: Element): ChartPaint => {
 	const parts = new Map<ModelPart, Set<string>>()
 	const inks = new Map<ModelPart, Set<string>>()
+	const turns = new Map<ModelPart, Set<string>>()
 	const all = new Set<string>()
 	for (const el of container.querySelectorAll(`[${PART_TAG}]`)) {
 		if (el.closest("[data-legend-root]") || el.closest("defs")) continue
+		const turn = /rotate\(([-\d.e]+)/.exec(el.getAttribute("transform") ?? "")?.[1]
 		for (const part of (el.getAttribute(PART_TAG) ?? "").split(/\s+/).filter(Boolean) as ModelPart[]) {
 			const set = parts.get(part) ?? new Set<string>()
 			parts.set(part, set)
+			if (turn !== undefined) {
+				const t = turns.get(part) ?? new Set<string>()
+				turns.set(part, t)
+				t.add(String(Math.round(Number(turn))))
+			}
 			// A group carrying the tag paints through its leaves.
 			const leaves = el.tagName.toLowerCase() === "g" ? [...el.querySelectorAll("rect,path,circle,line,polygon,polyline,ellipse,text")] : [el]
 			for (const leaf of leaves.length > 0 ? leaves : [el]) {
@@ -693,7 +711,7 @@ export const readChart = (container: Element): ChartPaint => {
 			}
 		}
 	}
-	return { parts, all, inks }
+	return { parts, all, inks, turns }
 }
 
 /** The colors a `url(#id)` paint shows when it names a gradient (a line
