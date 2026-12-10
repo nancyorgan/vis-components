@@ -7,8 +7,8 @@ import { getChartModeDef } from "../contexts/chartBuilder/lib/chartMode"
 import { slotVaryByFilter } from "../contexts/chartBuilder/lib/legend/canShow"
 import { PART_TAG, partPaint, type ModelPart } from "../contexts/chartBuilder/lib/legend/partTags"
 import { LIGHT_THEME_BASE } from "../contexts/chartBuilder/lib/systemThemes"
-import type { Visual } from "../contexts/chartBuilder/lib/types"
-import { loadedDatasetsAtom } from "../contexts/chartBuilder/store/atoms"
+import type { Theme, Visual } from "../contexts/chartBuilder/lib/types"
+import { currentThemeIdAtom, loadedDatasetsAtom, themeAtom } from "../contexts/chartBuilder/store/atoms"
 import { hydrateDraftFromVisual } from "../contexts/chartBuilder/store/saveVisual"
 import { ChartCanvas } from "../contexts/chartBuilder/components/viz/ChartCanvas"
 import { Legend } from "../contexts/chartBuilder/components/viz/Legend"
@@ -84,6 +84,31 @@ export const DEPS = {
 	rows: ROWS,
 	now: 1000,
 }
+/** The themes the matrix runs on, each in a test file of its own (one
+ *  worker can't hold both runs).
+ *  - `light`: the light theme, Color's levels each in their own color
+ *    (`OWN`).
+ *  - `fill-palette`: a theme with a fill palette of its own, Color left on
+ *    the theme's palette. Every body that takes the fill palette on Auto
+ *    then does (`colorAtThemePalette`: a radar polygon, a regression band,
+ *    an area, a violin), which is where the renderers' follow rules part
+ *    most from the marks' color. */
+export type MatrixTheme = {
+	id: string
+	theme: Theme
+	/** Color keeps the theme palette's colors: a case's own colors for
+	 *  Color's levels (`ownHue`) are dropped. */
+	themeColors: boolean
+}
+export const FILLS = ["#f7c6d3", "#c3dcf5", "#cbe8c9", "#fbe0b8", "#e2cdef", "#c9ece6", "#f1e6a8", "#dcdcdc"]
+export const FILL_THEME: Theme = {
+	...LIGHT_THEME_BASE,
+	categoricalPalettes: [...LIGHT_THEME_BASE.categoricalPalettes, { id: "matrix-fills", name: "Fills", colors: FILLS }],
+	defaultFillPaletteId: "matrix-fills",
+}
+export const LIGHT: MatrixTheme = { id: "light", theme: LIGHT_THEME_BASE, themeColors: false }
+export const FILL_PALETTE: MatrixTheme = { id: "fill-palette", theme: FILL_THEME, themeColors: true }
+
 export const LEVELS: Record<string, string[]> = {
 	grp: ["A", "B", "C"],
 	sex: ["F", "M"],
@@ -186,6 +211,10 @@ export const GENERIC = (A: string, B: string): Case[] => [
 	{ id: "color=A+shape=B", enc: { hue: A, shape: B }, post: ownHue(A) },
 	{ id: "color=A+pattern=A", enc: { hue: A, pattern: A }, post: ownHue(A) },
 	{ id: "color=A+opacity=A", enc: { hue: A, opacity: A }, post: ownHue(A) },
+	// Shading on another variable: each part Color reaches shades by B only
+	// where its renderer hands the shaded color along.
+	{ id: "color=A+saturation=B", enc: { hue: A, saturation: B }, post: ownHue(A) },
+	{ id: "color=A+brightness=B", enc: { hue: A, brightness: B }, post: ownHue(A) },
 	{ id: "color=number", enc: { hue: "value2" } },
 ]
 
@@ -248,6 +277,8 @@ export const CHARTS: Chart[] = [
 			"color=A+shape=B",
 			"color=A+pattern=A",
 			"color=A+opacity=A",
+			"color=A+saturation=B",
+			"color=A+brightness=B",
 			"color=number",
 		],
 		extra: [
@@ -404,7 +435,7 @@ export const CHARTS: Chart[] = [
 
 /** The chart as its variation makes it — then the case's "Vary by"s added
  *  to it, as a person adds one to a chart they have. */
-export const composeBase = (chart: Chart): { visual: Visual | null; problems: string } => {
+export const composeBase = (chart: Chart, mt: MatrixTheme = LIGHT): { visual: Visual | null; problems: string } => {
 	try {
 		const { visual, problems } = composeVisual(
 			{
@@ -415,7 +446,7 @@ export const composeBase = (chart: Chart): { visual: Visual | null; problems: st
 				encodings: chart.base,
 				settings: chart.settings,
 			} as never,
-			DEPS
+			{ ...DEPS, theme: mt.theme }
 		)
 		return problems.length ? { visual: null, problems: JSON.stringify(problems) } : { visual, problems: "" }
 	} catch (e) {
@@ -423,7 +454,7 @@ export const composeBase = (chart: Chart): { visual: Visual | null; problems: st
 	}
 }
 
-export const compose = (base: Visual, c: Case): { visual: Visual | null; problems: string } => {
+export const compose = (base: Visual, c: Case, mt: MatrixTheme = LIGHT): { visual: Visual | null; problems: string } => {
 	let v = base
 	if (c.enc && Object.keys(c.enc).length > 0) {
 		try {
@@ -433,7 +464,7 @@ export const compose = (base: Visual, c: Case): { visual: Visual | null; problem
 					.map(([k, e]) => [k, (e as { field?: string | null } | undefined)?.field ?? null] as const)
 					.filter((kv): kv is readonly [string, string] => kv[1] !== null)
 			)
-			const { visual, problems } = editVisual(base, { encodings: { ...kept, ...c.enc } } as never, DEPS)
+			const { visual, problems } = editVisual(base, { encodings: { ...kept, ...c.enc } } as never, { ...DEPS, theme: mt.theme })
 			if (problems.length) return { visual: null, problems: JSON.stringify(problems) }
 			v = visual
 		} catch (e) {
@@ -441,12 +472,15 @@ export const compose = (base: Visual, c: Case): { visual: Visual | null; problem
 		}
 	}
 	const out = structuredClone(v)
+	const hueColors = structuredClone(cfg(out).hue?.colors)
 	try {
 		c.post?.(out)
 	} catch (e) {
 		if (e instanceof NotOffered) return { visual: null, problems: `not offered: ${e.message}` }
 		throw e
 	}
+	const hue = cfg(out).hue
+	if (mt.themeColors && hue) cfg(out).hue = { ...hue, colors: hueColors }
 	return { visual: out, problems: "" }
 }
 
@@ -459,10 +493,17 @@ export const withLegend = (v: Visual, patch: Record<string, unknown>): Visual =>
 export const casesOf = (chart: Chart): Case[] =>
 	[...GENERIC(chart.A, chart.B), ...(chart.extra ?? [])].filter((c) => !chart.skip?.includes(c.id))
 
-export const init = (visual: Visual) => (s: TestStore) => {
-	s.set(loadedDatasetsAtom, { [ID]: DATASET })
-	hydrateDraftFromVisual(s.get, s.set, visual)
-}
+export const init =
+	(visual: Visual, mt: MatrixTheme = LIGHT) =>
+	(s: TestStore) => {
+		s.set(loadedDatasetsAtom, { [ID]: DATASET })
+		hydrateDraftFromVisual(s.get, s.set, visual)
+		if (mt !== LIGHT) {
+			// Not in the themes list: the current theme falls back to this one.
+			s.set(themeAtom, mt.theme)
+			s.set(currentThemeIdAtom, "matrix-theme-not-listed")
+		}
+	}
 
 /** A chart that throws is a finding, not a blank: the boundary writes the
  *  error where the test reads it. */
@@ -478,10 +519,10 @@ export class Catch extends Component<{ children: ReactNode }, { error: string | 
 
 /** The whole canvas — chart and legend — for a chart, with `probes` (hooks
  *  read into data attributes) mounted beside it in the same store. */
-export const mountCanvas = (visual: Visual, probes?: ReactNode) => {
+export const mountCanvas = (visual: Visual, probes?: ReactNode, mt: MatrixTheme = LIGHT) => {
 	installInMemoryLocalStorage()
 	const { container } = render(
-		<TestProvider initializeState={init(visual)}>
+		<TestProvider initializeState={init(visual, mt)}>
 			<Catch>
 				{probes}
 				<div style={{ width: 800, height: 600 }}>
@@ -493,10 +534,10 @@ export const mountCanvas = (visual: Visual, probes?: ReactNode) => {
 	return container
 }
 
-export const legendHtml = (visual: Visual): string => {
+export const legendHtml = (visual: Visual, mt: MatrixTheme = LIGHT): string => {
 	installInMemoryLocalStorage()
 	const { container } = render(
-		<TestProvider initializeState={init(visual)}>
+		<TestProvider initializeState={init(visual, mt)}>
 			<Legend />
 		</TestProvider>
 	)

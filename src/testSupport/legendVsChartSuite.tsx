@@ -17,10 +17,12 @@ import {
 	mountCanvas,
 	paintOf,
 	patternInks,
+	LIGHT,
 	readChart,
 	withLegend,
 	type Chart,
 	type ChartPaint,
+	type MatrixTheme,
 } from "./legendMatrix"
 
 /** THE LEGEND AGAINST THE CHART. A legend decodes what the chart DREW, so
@@ -42,7 +44,9 @@ import {
  *    a line across a swatch where no line was drawn).
  *  - `swatch-color-not-drawn` (rule 2): a swatch color that tells levels
  *    apart is not a color the chart painted (for a composite swatch: not
- *    the color that part painted).
+ *    the color that part painted). Not held where two legends decode a
+ *    part together (rule 7): the Color legend draws it unshaded, and the
+ *    Saturation or Brightness legend shades the neutral.
  *  - `undecoded` (rule 3): a part painted in several colors that no single
  *    legend shows.
  *  - `decodes-nothing` (rule 3): a legend whose levels all look the same.
@@ -56,13 +60,21 @@ import {
  *  size decoding (glyph paths differ by size on the chart), gradient
  *  legends' colors, and maps (their geometry loads asynchronously).
  *
- *  THE LEDGER (`legendVsChart.ledger.json`) lists today's known failures,
- *  keyed `chart › case › check › subject`. A failure not in it fails the
- *  test; so does an entry that no longer fails (take it out — the rebuild
- *  is working). To rewrite the ledger from the code as it is:
+ *  A test file runs the matrix on one theme (`MatrixTheme`; one worker
+ *  can't hold two runs): the light theme, and one with a fill palette of
+ *  its own, where the bodies on Auto take it.
+ *
+ *  THE LEDGER (`legendVsChart.ledger.json`; a theme other than the light
+ *  one has its own, `legendVsChart.<theme id>.ledger.json`) lists today's
+ *  known failures, keyed `chart › case › check › subject`. A failure not in
+ *  it fails the test; so does an entry that no longer fails (take it out —
+ *  the rebuild is working). To rewrite the ledgers from the code as it is:
  *  `LEGEND_LEDGER=write npx vitest run legendVsChart`. */
-export const legendVsChartSuite = () => {
-	const LEDGER_PATH = resolve(process.cwd(), "src/contexts/chartBuilder/components/viz/legend/legendVsChart.ledger.json")
+export const legendVsChartSuite = (mt: MatrixTheme = LIGHT) => {
+	const LEDGER_PATH = resolve(
+		process.cwd(),
+		`src/contexts/chartBuilder/components/viz/legend/legendVsChart${mt === LIGHT ? "" : `.${mt.id}`}.ledger.json`
+	)
 	const WRITE = process.env.LEGEND_LEDGER === "write"
 	const ONLY = process.env.LEGEND_ONLY ?? ""
 	/** `LEGEND_DUMP=<case id>` (with `LEGEND_ONLY=<chart>`) writes that case's
@@ -249,6 +261,11 @@ export const legendVsChartSuite = () => {
 				sections.some(
 					(o) => o !== s && (o.targets.includes(`${part}.saturation`) || o.targets.includes(`${part}.brightness`))
 				)
+			// And the other way: a legend that only shades a part whose color
+			// another legend shows draws the shades on the neutral (Nancy,
+			// 2026-12-09), a color no mark paints.
+			const coloredElsewhere = (part: ModelPart) =>
+				!s.targets.includes(`${part}.color`) && sections.some((o) => o !== s && o.targets.includes(`${part}.color`))
 			if (s.swatches.length >= 2 && !s.continuous && tagged) {
 				const partsHere = new Set(s.swatches.flatMap((w) => w.els.map((e) => e.part)))
 				for (const part of partsHere) {
@@ -258,7 +275,7 @@ export const legendVsChartSuite = () => {
 						const vals = els.map((e) => e[paint])
 						if (new Set(vals).size < 2) continue
 						const own = paint === "stroke" ? (els[0]?.strokePart ?? part) : part
-						if (paint === "fill" && shadedElsewhere(own)) continue
+						if (shadedElsewhere(own) || coloredElsewhere(own)) continue
 						const pool = colorsOf([own])
 						const missing = vals.filter((v): v is string => !!v && v !== "pattern" && !pool.has(v))
 						if (missing.length > 0)
@@ -351,14 +368,14 @@ export const legendVsChartSuite = () => {
 		const failures: Record<string, string> = {}
 		let composed = 0
 		const cases = casesOf(chart)
-		const base = composeBase(chart)
+		const base = composeBase(chart, mt)
 		if (!base.visual) throw new Error(`${chart.id} does not build: ${base.problems}`)
 		for (const c of cases) {
 			// A "Vary by" the chart refuses (no Shape on a pie) is no case.
-			const { visual } = compose(base.visual, c)
+			const { visual } = compose(base.visual, c, mt)
 			if (!visual) continue
 			composed++
-			const container = mountCanvas(visual, <RowsProbe />)
+			const container = mountCanvas(visual, <RowsProbe />, mt)
 			const paint = readChart(container)
 			const sections = readLegend(container)
 			const shownKeys = JSON.parse(container.querySelector("[data-shown-keys]")?.getAttribute("data-shown-keys") ?? "[]") as string[]
@@ -378,10 +395,10 @@ export const legendVsChartSuite = () => {
 
 			// Rule 6: every "Legends shown" box hides something.
 			if (shownKeys.length > 0) {
-				const before = legendHtml(visual)
+				const before = legendHtml(visual, mt)
 				const hidden0 = (visual.legendConfig as { hidden?: Record<string, boolean> } | undefined)?.hidden ?? {}
 				for (const key of shownKeys) {
-					const after = legendHtml(withLegend(visual, { hidden: { ...hidden0, [key]: true } }))
+					const after = legendHtml(withLegend(visual, { hidden: { ...hidden0, [key]: true } }), mt)
 					if (after === before) add({ check: "hide-does-nothing", subject: key, message: `unticking "${key}" leaves the legend as it was` })
 				}
 			}
@@ -389,7 +406,7 @@ export const legendVsChartSuite = () => {
 		return { failures, composed }
 	}
 
-	describe("the legend against the chart", () => {
+	describe(mt === LIGHT ? "the legend against the chart" : `the legend against the chart (${mt.id})`, () => {
 		afterAll(() => {
 			if (!WRITE || ONLY) return
 			const sorted = Object.fromEntries(Object.entries(found).sort(([a], [b]) => a.localeCompare(b)))
