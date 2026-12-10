@@ -189,7 +189,7 @@ const useLineThickness = (noun: string): ThicknessModel => {
 	const lineOff = useNotInEffectNote("thickness:line")
 	// Decision 12: a line is drawn one way, so its "Vary by" offers only
 	// what stays the same along each line (and what's already picked).
-	const perSeries = useSlotVaryByFilter("line")
+	const perSeries = useSlotVaryByFilter("line", "thickness")
 
 	const themeCfg = connectionConfigFromTheme(theme)
 	const cfg: ConnectionConfig = { ...themeCfg, ...configs.connection }

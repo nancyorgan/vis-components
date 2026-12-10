@@ -2,6 +2,7 @@ import type { Dataset, DatasetVersion, Visual, EmbedInstance } from "./types"
 import { stringifyJsonDangerous } from "../../../lib/json"
 import { remapImportedFrom } from "./importedFrom"
 import { remapVisualVersionIds } from "./visualDataVersions"
+import { fnv1a } from "./stringHash"
 
 /** Canonical content string for a dataset: name + field shape + every
  *  version's rows, in order. Deliberately EXCLUDES ids and timestamps so two
@@ -13,17 +14,8 @@ const canonicalContent = (d: Pick<Dataset, "name" | "fields" | "versions">): str
 		versions: d.versions.map((v) => v.rows),
 	})
 
-/** Fast, stable non-crypto string hash (FNV-1a, 32-bit) rendered hex. Used as a
- *  cheap bucket key; exact equality is always confirmed separately before any
- *  destructive merge (collisions must never lose data). */
-const fnv1a = (s: string): string => {
-	let h = 0x811c9dc5
-	for (let i = 0; i < s.length; i++) {
-		h ^= s.charCodeAt(i)
-		h = Math.imul(h, 0x01000193)
-	}
-	return (h >>> 0).toString(16)
-}
+// `fnv1a` is a cheap bucket key; exact equality is always confirmed
+// separately before any destructive merge (collisions must never lose data).
 
 export const datasetContentHash = (
 	d: Pick<Dataset, "name" | "fields" | "versions">

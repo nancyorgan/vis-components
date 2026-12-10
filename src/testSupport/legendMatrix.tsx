@@ -171,6 +171,7 @@ export const setSlot = (key: string, field: string | null, opts: { stored?: bool
 			encodings: v.encodings,
 			rows: ROWS,
 			fields: FIELDS.map((f) => f.name),
+			typeOf,
 		})
 		if (!offered(field)) throw new NotOffered(`${key} by ${field}`)
 	}
@@ -671,9 +672,15 @@ export const readChart = (container: Element): ChartPaint => {
 				// A part may paint in the other attribute (a sankey link is a
 				// stroke): read that one when the expected one is empty.
 				const raw = color(paintOf(leaf, want)) ? paintOf(leaf, want) : paintOf(leaf, want === "fill" ? "stroke" : "fill")
-				const c = color(raw)
+				const stops = gradientStopsOf(leaf, raw)
+				const c = stops ? null : color(raw)
 				const inkSet = inks.get(part) ?? new Set<string>()
 				inks.set(part, inkSet)
+				for (const stop of stops ?? []) {
+					set.add(stop)
+					all.add(stop)
+					inkSet.add(stop)
+				}
 				if (c) {
 					set.add(c)
 					all.add(c)
@@ -687,6 +694,18 @@ export const readChart = (container: Element): ChartPaint => {
 		}
 	}
 	return { parts, all, inks }
+}
+
+/** The colors a `url(#id)` paint shows when it names a gradient (a line
+ *  colored along its length), else null. */
+export const gradientStopsOf = (el: Element, raw: string | null): string[] | null => {
+	const id = /url\(#([^)]+)\)/.exec(raw ?? "")?.[1]
+	if (!id) return null
+	const g = el.ownerDocument.getElementById(id)
+	if (!g || g.tagName.toLowerCase() !== "lineargradient") return null
+	return [...g.querySelectorAll("stop")]
+		.map((stop) => color(stop.getAttribute("stop-color")))
+		.filter((c): c is string => !!c && c !== "pattern")
 }
 
 export const patternInks = (el: Element, raw: string | null): string[] => {
@@ -741,7 +760,9 @@ export const readParts = (container: Element): Map<ModelPart, PartLooks> => {
 			const want = partPaint(part)
 			for (const leaf of leaves.length > 0 ? leaves : [el]) {
 				const raw = color(paintOf(leaf, want)) ? paintOf(leaf, want) : paintOf(leaf, want === "fill" ? "stroke" : "fill")
-				const c = color(raw)
+				const stops = gradientStopsOf(leaf, raw)
+				const c = stops ? null : color(raw)
+				for (const stop of stops ?? []) looks.color.add(stop)
 				if (c === "pattern") looks.pattern.add((raw ?? "").replace(/^url\(#|\)$/g, ""))
 				else if (c) looks.color.add(c)
 				const paintAttr = color(paintOf(leaf, want)) ? want : want === "fill" ? "stroke" : "fill"

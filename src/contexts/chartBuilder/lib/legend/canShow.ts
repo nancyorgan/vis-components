@@ -42,7 +42,7 @@ import { COLOR_SLOT_DEFS } from "../colorSlots"
 import { MODULATION_SLOT_REGISTRY } from "../modulationSlots"
 import { OPACITY_SLOT_DEFS } from "../opacitySlots"
 import { GROUP_CHANNEL_ORDER } from "../groupEncodings"
-import type { DataLabelsEncodings, EncodingChannel, Encodings } from "../types"
+import type { DataLabelsEncodings, EncodingChannel, Encodings, FieldType } from "../types"
 
 type Canvas = Pick<ChartModeDef["canvas"], "connectionRole" | "flowGeometry" | "measureAxis" | "mark">
 type Row = Readonly<Record<string, unknown>>
@@ -77,6 +77,13 @@ const PER_SERIES_PARTS: Record<string, ReadonlySet<string>> = {
 	line: new Set(["line"]),
 	polygon: new Set(["line", "body"]),
 }
+
+/** A line chart's or a combo's Line color by a NUMBER draws along the
+ *  line, a gradient through each point's color (Nancy, 2026-12-10;
+ *  `renderConnectionLines`), so it may change along a line. A radar's
+ *  outline and an area's edge still draw one color per series. */
+const colorsAlongLine = (role: string | undefined, slot: string, type: FieldType | undefined): boolean =>
+	role === "line" && slot === "line" && type === "quantitative"
 
 const MODULATION_SLOT_DEFS: Record<string, { part: string }> = Object.fromEntries(
 	MODULATION_SLOT_REGISTRY.map((d) => [d.key, d])
@@ -234,6 +241,9 @@ export const findNotInEffect = (args: {
 	labels?: Partial<Pick<DataLabelsEncodings, "hue" | "size">>
 	/** The chart draws a line (`drawnParts(…).line`). Absent: it does. */
 	lineDrawn?: boolean
+	/** A variable's type, as the chart reads it: a line's color by a number
+	 *  draws along the line (`colorsAlongLine`). */
+	typeOf?: (name: string) => FieldType
 }): NotInEffect => {
 	const { canvas, encodings, configs, rows, flowEnds, labels } = args
 	const out: NotInEffect = { shelf: {}, picks: {} }
@@ -313,7 +323,9 @@ export const findNotInEffect = (args: {
 		for (const [key, slot] of Object.entries(slots ?? {})) {
 			const part = (defs as Record<string, { part: string } | undefined>)[key]?.part
 			if (!part || !parts.has(part)) continue
-			held.add((slot as { field?: string | null } | undefined)?.field, () => {
+			const field = (slot as { field?: string | null } | undefined)?.field
+			if (kind === "color" && field && colorsAlongLine(role, key, args.typeOf?.(field))) continue
+			held.add(field, () => {
 				out.picks[`${kind}:${key}`] = reason
 			})
 		}
@@ -407,13 +419,21 @@ export const slotVaryByFilter = (args: {
 	encodings: Partial<Pick<Encodings, "hue" | "saturation" | "brightness" | "pattern" | "opacity" | "connection">>
 	rows: ReadonlyArray<Row>
 	fields: readonly string[]
+	/** A variable's type: a line chart's Line color offers every number
+	 *  (`colorsAlongLine`). */
+	typeOf?: (name: string) => FieldType
+	/** What the "Vary by" sets: a color (the default), or the part's
+	 *  thickness, which a number doesn't draw along the line. */
+	property?: "color" | "thickness"
 }): ((name: string, current?: string | null) => boolean) => {
 	const part = COLOR_SLOT_DEFS[args.slot as keyof typeof COLOR_SLOT_DEFS]?.part
 	const role = args.canvas.connectionRole
 	const split = seriesSplitOf(args.canvas, args.encodings)
 	if (!part || split === null || !role || !PER_SERIES_PARTS[role]?.has(part)) return () => true
 	const constant = fieldsConstantPerSplit(args.rows, split, args.fields)
-	return (name, current) => constant.has(name) || name === current
+	const along = (args.property ?? "color") === "color"
+	return (name, current) =>
+		constant.has(name) || name === current || (along && colorsAlongLine(role, args.slot, args.typeOf?.(name)))
 }
 
 /** A flow's ribbon takes its SOURCE node's color, so a shading reaches the

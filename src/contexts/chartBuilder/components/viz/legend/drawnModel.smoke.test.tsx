@@ -2,7 +2,7 @@ import { cleanup } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
 import { drawnModelSuite, ModelProbe } from "../../../../../testSupport/drawnModelSuite"
-import { CHARTS, compose, composeBase, mountCanvas } from "../../../../../testSupport/legendMatrix"
+import { CHARTS, compose, composeBase, mountCanvas, setSlot } from "../../../../../testSupport/legendMatrix"
 import { varies, type DrawnModel } from "../../../lib/legend/drawnModel"
 import type { Property } from "../../../lib/legend/sources"
 import type { Visual } from "../../../lib/types"
@@ -211,5 +211,47 @@ describe("an area point's own shading", () => {
 		const withBri = pointFills(true)
 		expect(withBri.length).toBeGreaterThan(0)
 		expect(withBri).not.toEqual(without)
+	})
+})
+
+/** A line chart's Line color by a NUMBER draws along the line (Nancy,
+ *  2026-12-10: "a gradient"): each line's stroke is a gradient through its
+ *  points' colors. By a number the same along each line, solid; by a
+ *  category that changes along a line, not offered. */
+describe("a line colored along its length", () => {
+	const lines = (field: string, opts: { stored?: boolean } = {}) => {
+		const chart = CHARTS.find((c) => c.id === "line")!
+		const { visual, problems } = compose(composeBase(chart).visual!, { id: "along", post: setSlot("line", field, opts) })
+		if (!visual) return { strokes: [], gradients: [], problems }
+		const container = mountCanvas(visual)
+		const strokes = [...container.querySelectorAll('[data-vc-part~="line"]')]
+			.filter((el) => !el.closest("[data-legend-root]"))
+			.map((el) => el.getAttribute("stroke") ?? "")
+		const gradients = [...container.querySelectorAll("linearGradient[id^='vc-line-along-']")].map((g) =>
+			[...g.querySelectorAll("stop")].map((s) => s.getAttribute("stop-color"))
+		)
+		cleanup()
+		return { strokes, gradients, problems }
+	}
+
+	it("by a number that changes along each line: a gradient through its points' colors", () => {
+		const { strokes, gradients } = lines("value2")
+		expect(strokes.length).toBeGreaterThan(0)
+		expect(strokes.every((s) => s.startsWith("url(#vc-line-along-"))).toBe(true)
+		expect(gradients.length).toBe(3)
+		for (const stops of gradients) expect(new Set(stops).size).toBeGreaterThan(1)
+	})
+
+	it("by a number the same along each line: solid", () => {
+		const { strokes, gradients } = lines("grp_n")
+		expect(gradients).toEqual([])
+		expect(strokes.every((s) => s.startsWith("#"))).toBe(true)
+	})
+
+	it("by a category that changes along a line: not offered; kept from before, not in effect", () => {
+		expect(lines("sex").problems).toMatch(/not offered/)
+		const { gradients, strokes } = lines("sex", { stored: true })
+		expect(gradients).toEqual([])
+		expect(new Set(strokes).size).toBe(1)
 	})
 })

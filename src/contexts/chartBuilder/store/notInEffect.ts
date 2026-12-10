@@ -36,7 +36,7 @@ const ruleInputsAtom = atom((get) => {
 	const parts = partsContext({ encodings, configs, mapConfig: get(currentMapConfigAtom), getType })
 	const ends = parts.modeDef.canvas.flowGeometry !== undefined ? resolveFlowEndpoints(encodings, configs.connection, dataset) : null
 	const flowEnds = ends ? { sourceField: ends.sourceField, targetField: ends.targetField } : null
-	return { dataset, encodings, configs, parts, flowEnds }
+	return { dataset, encodings, configs, parts, flowEnds, getType }
 })
 
 /** The picks the chart can't show (`findNotInEffect`, lib/legend/canShow):
@@ -46,7 +46,7 @@ const ruleInputsAtom = atom((get) => {
 export const notInEffectAtom = atom((get): NotInEffect => {
 	const inputs = get(ruleInputsAtom)
 	if (!inputs) return NOTHING_OFF
-	const { dataset, encodings, configs, parts, flowEnds } = inputs
+	const { dataset, encodings, configs, parts, flowEnds, getType } = inputs
 	return findNotInEffect({
 		canvas: parts.modeDef.canvas,
 		encodings,
@@ -55,6 +55,7 @@ export const notInEffectAtom = atom((get): NotInEffect => {
 		flowEnds,
 		labels: get(currentDataLabelsEncodingsAtom),
 		lineDrawn: drawnParts(parts).line,
+		typeOf: getType,
 	})
 })
 

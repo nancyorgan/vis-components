@@ -3261,9 +3261,15 @@ way under its "Vary by". The picks:
   every channel AreaPlot groups by: Color, Saturation, Brightness, Pattern
   and Opacity; Connection splits none, so with none of those mapped an
   area is ONE layer ("Not in effect: with nothing on Color this area chart
-  draws one layer, and grp changes within it."). A line chart's line by a
-  number that changes along it is off too: each line took its first row's
-  color.
+  draws one layer, and grp changes within it."). One exception: a line
+  chart's or combo's Line COLOR by a number draws along the line (Nancy,
+  2026-12-10: "a gradient"): each line's stroke is a gradient along its
+  axis through every point's own color (`renderConnectionLines`, ids
+  `vc-line-along-…`), so its dashes, ranges and end ticks blend too; a line
+  whose points share one color stays solid. The Line color menu offers
+  every number there; the legend's ramp includes the line. A category
+  that changes along a line, a radar's outline and an area's edge still
+  draw one color per series, so those stay off.
 - **An area's points.** One point per layer at each category, its glyph
   and its size off the first of the rows it gathers: Shape or Size by a
   variable that changes within one point is off, a number on Size too (it

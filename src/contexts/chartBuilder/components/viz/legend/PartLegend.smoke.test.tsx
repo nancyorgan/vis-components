@@ -296,11 +296,12 @@ describe("the Legend draws a part's Vary by", () => {
 		c = mount("legend", { encodings: LINE, configs, legend: { gradientLegendStyle: "swatches" } })
 		expect(partSwatches(c).length).toBeGreaterThanOrEqual(2)
 		cleanup()
-		// One that changes along each line is not in effect: each line drew
-		// its first row's color. No legend.
+		// One that changes along each line draws along it, a gradient (Nancy,
+		// 2026-12-10): its legend is the same gradient bar.
 		const along: Partial<ChannelConfigs> = { colorSlots: { line: slot("value", { hue: GRADIENT, palette: null }) } }
 		c = mount("legend", { encodings: LINE, configs: along })
-		expect(titles(c)).toEqual([])
+		expect(titles(c)).toEqual(["value"])
+		expect(c.querySelector("[data-legend-root]")?.innerHTML).toContain("linear-gradient")
 	})
 
 	it("every level picked alike: no legend until two levels differ", () => {

@@ -7,6 +7,7 @@ import {
 } from "../../../lib/channelConfig"
 import { resolveConnectionStroke } from "../../../lib/connectionStroke"
 import { resolveConnectionThickness } from "../../../lib/connectionThickness"
+import { fnv1a } from "../../../lib/stringHash"
 import type { NumericThickness } from "../../../lib/thicknessVaryBy"
 import { splitIntoValueRuns } from "../../../lib/dashPatterns"
 import { partAttrs } from "../../../lib/legend/partTags"
@@ -413,20 +414,59 @@ export const renderConnectionLines = (
 			// color, NOT the point fill).
 			const slotRow = sorted[0]?.row ?? { [connectionField]: groupValue }
 			const seriesOpacity = lineOpacity(slotRow)
-			const baseStroke = resolveConnectionStroke({
-				groupKey: groupValue,
-				lineColors,
-				linePalette: cfg.linePalette ?? null,
-				paletteIdx: groupKeys.indexOf(groupValue),
-				strokeColor: cfg.strokeColor ?? null,
-				fallback: connectionColor,
-				lineSlotCfg: channelConfigs.colorSlots?.line,
-				lineSlot,
-				slotRow,
-				// `{Variable}` line-color rules test every row the line joins.
-				slotRows: sorted.map((m) => m.row),
-			})
-			const stroke = modulateLine(baseStroke, slotRow)
+			const strokeAt = (row: Record<string, unknown>, rows: ReadonlyArray<Record<string, unknown>>) =>
+				resolveConnectionStroke({
+					groupKey: groupValue,
+					lineColors,
+					linePalette: cfg.linePalette ?? null,
+					paletteIdx: groupKeys.indexOf(groupValue),
+					strokeColor: cfg.strokeColor ?? null,
+					fallback: connectionColor,
+					lineSlotCfg: channelConfigs.colorSlots?.line,
+					lineSlot,
+					slotRow: row,
+					slotRows: rows,
+				})
+			// `{Variable}` line-color rules test every row the line joins.
+			const baseStroke = strokeAt(slotRow, sorted.map((m) => m.row))
+			const seriesStroke = modulateLine(baseStroke, slotRow)
+			// A line colored by a NUMBER that changes along it (Nancy,
+			// 2026-12-10: "a gradient"): the stroke runs along the line's axis
+			// through each point's own color, so every branch below — dashes,
+			// ranges, pattern runs, end ticks — inherits it. A line whose
+			// points share one color stays solid.
+			const along = ((): { def: React.ReactElement; stroke: string } | null => {
+				if (!channelConfigs.colorSlots?.line?.field || lineSlot?.field.type !== "quantitative") return null
+				const first = sorted[0]
+				const last = sorted[sorted.length - 1]
+				if (!first || !last) return null
+				const colors = sorted.map((m) => modulateLine(strokeAt(m.row, [m.row]), m.row))
+				const lo = positionOf(first)
+				const hi = positionOf(last)
+				if (!(hi > lo) || new Set(colors).size < 2) return null
+				const id = `vc-line-along-${fnv1a(`${groupValue}|${orderAxis}|${lo}|${hi}|${colors.join(",")}`)}`
+				return {
+					stroke: `url(#${id})`,
+					def: (
+						<defs key={`conn-${groupValue}-along`}>
+							<linearGradient
+								id={id}
+								gradientUnits="userSpaceOnUse"
+								x1={orderAxis === "x" ? lo : 0}
+								x2={orderAxis === "x" ? hi : 0}
+								y1={orderAxis === "y" ? lo : 0}
+								y2={orderAxis === "y" ? hi : 0}
+							>
+								{sorted.map((m, i) => (
+									<stop key={m.i} offset={(positionOf(m) - lo) / (hi - lo)} stopColor={colors[i]} />
+								))}
+							</linearGradient>
+						</defs>
+					),
+				}
+			})()
+			const stroke = along?.stroke ?? seriesStroke
+			const withAlong = (els: React.ReactElement[]): React.ReactElement[] => (along ? [along.def, ...els] : els)
 			// Dash-gap ink key: the color encoding's pre-modulation color for
 			// this series (first-row convention, like the stroke).
 			const gapHueColor = hueField ? hueColorFor(slotRow) : null
@@ -553,7 +593,7 @@ export const renderConnectionLines = (
 					const raw = m.row[patternField]
 					return raw === undefined || raw === null ? null : String(raw)
 				})
-				return withTicks(runs.flatMap((run, ri) => {
+				return withAlong(withTicks(runs.flatMap((run, ri) => {
 					const { dashArray } = line.dashFor({
 						patternValue: run.value,
 						override: dashPatterns[groupValue],
@@ -566,7 +606,7 @@ export const renderConnectionLines = (
 						dashArray,
 						run.value
 					)
-				}))
+				})))
 			}
 			// No pattern encoding: one dash for the whole line (per-line
 			// override > global default, custom dasharray included).
@@ -587,7 +627,7 @@ export const renderConnectionLines = (
 					rangeMaxPx,
 					orderAxis
 				)
-				return withTicks([
+				return withAlong(withTicks([
 					...renderSegment(`conn-${groupValue}-pre`, segs.before, null),
 					...renderSegment(`conn-${groupValue}-post`, segs.after, null),
 					...renderSegment(
@@ -597,9 +637,9 @@ export const renderConnectionLines = (
 						null,
 						blank
 					),
-				])
+				]))
 			}
-			return withTicks(renderSegment(`conn-${groupValue}`, ptObjs, dashArray))
+			return withAlong(withTicks(renderSegment(`conn-${groupValue}`, ptObjs, dashArray)))
 		})
 	return (
 		<g>

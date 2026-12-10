@@ -177,6 +177,20 @@ describe("not in effect: a pick the chart can't show stays, and draws as unset",
 		expect(Object.keys(off.picks)).toEqual(["color:line"])
 	})
 
+	it("a line chart's Line color by a number draws along the line; a radar's outline doesn't", () => {
+		const typeOf = (name: string) => (name === "n" ? ("quantitative" as const) : ("categorical" as const))
+		const rows = ROWS.map((r, i) => ({ ...r, n: String(i) }))
+		const lineColor = configs({ colorSlots: { line: { field: "n" } } })
+		const off = (canvas: typeof LINE_X | { connectionRole: "polygon"; measureAxis: null; mark: "point" }) =>
+			findNotInEffect({ canvas, encodings: encodings({ connection: "region" }), configs: lineColor, rows, flowEnds: null, typeOf }).picks
+		expect(off(LINE_X)).toEqual({})
+		expect(Object.keys(off({ connectionRole: "polygon", measureAxis: null, mark: "point" }))).toEqual(["color:line"])
+		// The Line color menu offers it.
+		const ok = slotVaryByFilter({ slot: "line", canvas: LINE, encodings: enc(null, "region"), rows, fields: ["n", "sex"], typeOf })
+		expect(ok("n")).toBe(true)
+		expect(ok("sex")).toBe(false)
+	})
+
 	it("takes the picks out, so whatever reads them draws as if unset", () => {
 		const enc0 = encodings({ x: "year", hue: "region", shape: "sex" })
 		const cfg0 = configs({ colorSlots: { line: { field: "sex" }, stem: { field: "sex" } }, connection: { thicknessField: "sex", thickness: 2 } })
