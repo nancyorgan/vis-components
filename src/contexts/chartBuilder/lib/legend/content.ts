@@ -104,9 +104,10 @@ export type LegendContentArgs = {
 	/** The scales the stand-in rows are keyed by (`levelRow`). */
 	scales: AestheticScales
 	typeOf: (v: VariableRef) => FieldType
-	/** The variable's values, as its legend lists them (a flow's node union,
-	 *  a hierarchy's derived levels). */
-	valuesOf: (v: VariableRef) => readonly unknown[]
+	/** The variable's values, as this legend lists them (a flow's node
+	 *  union where it decodes the nodes' Color or Pattern, a hierarchy's
+	 *  derived levels). */
+	valuesOf: (v: VariableRef, legend: PlannedLegend) => readonly unknown[]
 	/** The user's order of a variable's levels. */
 	pinnedOrderOf: (v: VariableRef) => readonly string[] | undefined
 	/** A variable that names its own levels (the Intervals: keyed by slot,
@@ -138,7 +139,7 @@ export const buildLegendContent = (args: LegendContentArgs): LegendContent[] => 
 	const { plan, model, looks, scales, neutral, size, glyphOf } = args
 	return plan.legends.map((legend): LegendContent => {
 		const type = args.typeOf(legend.variable)
-		const values = args.valuesOf(legend.variable)
+		const values = args.valuesOf(legend.variable, legend)
 		const stored = args.storedTitle(legend.titleKey)
 		const title = stored ?? variableName(legend.variable)
 		const highlightField = isContinuous(type) ? undefined : args.highlightOf(legend, type)

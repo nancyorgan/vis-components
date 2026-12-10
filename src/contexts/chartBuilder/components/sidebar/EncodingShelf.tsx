@@ -67,7 +67,9 @@ import { useCurrentTheme } from "../../store/useCurrentTheme"
 import { Disclosure } from "@headlessui/react"
 
 import { RowChevron } from "../../../../components/ui/Chevron"
-import { LABEL_COL } from "../../../../components/ui/LabeledField"
+import { LABEL_COL, LabelSpacer } from "../../../../components/ui/LabeledField"
+import { shelfNotInEffect } from "../../lib/legend/canShow"
+import { modelFactsAtom } from "../../store/legendPlan"
 import { SelectInput } from "../../../../components/ui/SelectInput"
 import { encodingRowId } from "../../../../components/ui/SidebarJumpLink"
 import { ChannelOptionsPanel } from "./channelOptions/ChannelOptionsPanel"
@@ -603,7 +605,19 @@ export const EncodingShelf = ({ channel }: Props) => {
 	// at 0.9 over the #fafafa sidebar is 4.52:1 (0.85 would be 4.05:1, under
 	// AA). That alone reads as barely dimmed, so the label also goes italic —
 	// a cue that isn't color-only — and the row carries a tooltip saying why.
-	const rowOpacity = blockedByConflict ? "opacity-90" : ""
+	// A variable the chart can't show stays on the shelf (any variable can go
+	// on any channel, in any order) but is NOT IN EFFECT: the row reads like
+	// a shadowed one and says why, and no legend is drawn for it
+	// (`shelfNotInEffect`, which the legend's model asks too). Today:
+	// Saturation or Brightness on a flow by a variable naming no node.
+	const flowEnds = useAtomValue(modelFactsAtom).flowEnds
+	const notInEffect = shelfNotInEffect({ channel, field: value, canvas: modeDef.canvas, flowEnds })
+	const notInEffectText =
+		notInEffect && value
+			? `Not in effect on a ${modeDef.canvas.flowGeometry === "ring" ? "chord" : "sankey"}: its nodes are named by ${notInEffect.nodeFields.join(" and ")}, not ${value}.`
+			: null
+	const inert = blockedByConflict || !!notInEffect
+	const rowOpacity = inert ? "opacity-90" : ""
 
 	const row = (
 		<div
@@ -611,7 +625,7 @@ export const EncodingShelf = ({ channel }: Props) => {
 		>
 			<SelectInput
 				label={ENCODING_CHANNEL_LABELS[channel]}
-				labelClassName={blockedByConflict ? `${LABEL_COL} italic` : LABEL_COL}
+				labelClassName={inert ? `${LABEL_COL} italic` : LABEL_COL}
 				value={
 					facetPair
 						? FACET_PAIR_OPTION_VALUE
@@ -630,6 +644,14 @@ export const EncodingShelf = ({ channel }: Props) => {
 				disabled={!dataset}
 				selectClassName={selectClass}
 			/>
+			{notInEffectText && (
+				<div className="flex gap-2">
+					<LabelSpacer />
+					<p className="vc-help min-w-0 flex-1" data-not-in-effect>
+						{notInEffectText}
+					</p>
+				</div>
+			)}
 			{pendingConflict && (
 				<div
 					role="alert"
@@ -709,9 +731,7 @@ export const EncodingShelf = ({ channel }: Props) => {
 						// Same 90% cap as the row (brand helper text on the panel
 						// stays 4.88:1), plus a plain-words hint so "not in effect"
 						// doesn't rest on the dim alone.
-						className={
-							blockedByConflict ? "pointer-events-none opacity-90" : undefined
-						}
+						className={inert ? "pointer-events-none opacity-90" : undefined}
 					>
 						{blockedByConflict && (
 							<p className="vc-help mb-1">

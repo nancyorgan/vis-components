@@ -81,11 +81,24 @@ export const hierarchyLevels = (ctx: VariableValuesContext, source: "rootGroup" 
 export const intervalsLevels = (ctx: VariableValuesContext, side?: IntervalsSide): Level[] =>
 	intervalLevels(ctx.intervalPlan, side).map((l) => ({ key: l.key, value: l.key, label: l.label }))
 
-/** The values a variable's legend lists. */
-export const variableValues = (v: VariableRef, ctx: VariableValuesContext): readonly unknown[] => {
+/** On a flow, Color and Pattern by an endpoint column are drawn BY NODE,
+ *  over every node's name (useFlowScaffold's `nodeHueScale`, its pattern by
+ *  node): their legend lists every node. Anything else by an endpoint
+ *  column reads that column's own levels (`nodeUnit`: a node named
+ *  otherwise is left as it is), and lists those. */
+export const decodesNodes = (entries: ReadonlyArray<{ targets: ReadonlyArray<{ property: string }> }>): boolean =>
+	entries.some((e) => e.targets.some((t) => t.property === "color" || t.property === "pattern"))
+
+/** The values a variable's legend lists. `byNode`: on a flow, the node
+ *  union for an endpoint column (`decodesNodes`). */
+export const variableValues = (
+	v: VariableRef,
+	ctx: VariableValuesContext,
+	opts: { byNode: boolean } = { byNode: true }
+): readonly unknown[] => {
 	const { dataset, encodings, configs } = ctx
 	if (v.kind === "field") {
-		const flow = flowNodes(ctx)
+		const flow = opts.byNode ? flowNodes(ctx) : null
 		if (flow && (v.name === flow.sourceField || v.name === flow.targetField)) return flow.nodes
 		return dataset.rows.map((r) => r[v.name])
 	}

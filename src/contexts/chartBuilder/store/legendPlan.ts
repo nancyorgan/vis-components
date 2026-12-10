@@ -10,15 +10,16 @@ import { intervalEndView } from "../lib/intervalEndScales"
 import { intervalsView } from "../lib/intervalsScales"
 import { DEFAULT_LEGEND_CONFIG, resolveRampLegendStyle, type RampLegendChannel } from "../lib/labelsConfig"
 import { seriesFieldOf } from "../lib/legend/canShow"
-import { buildDrawnModel, type DrawnModel } from "../lib/legend/drawnModel"
+import { buildDrawnModel, NO_FACTS, type DrawnModel, type ModelFacts } from "../lib/legend/drawnModel"
 import { levelRow, makeLooks, type Looks } from "../lib/legend/looks"
 import { isShelfEntry, planLegends, type LegendPlanV2, type PlanEntry } from "../lib/legend/plan"
 import type { VariableRef } from "../lib/legend/sources"
-import { flowNodes, hierarchyLevels, variableValues, type VariableValuesContext } from "../lib/legend/values"
+import { decodesNodes, flowNodes, hierarchyLevels, variableValues, type VariableValuesContext } from "../lib/legend/values"
+import { resolveFlowEndpoints } from "../lib/buildFlowGraph"
 import { resolveIntervalPlan } from "../lib/intervals"
 import { partsContext, type PartsContext } from "../lib/markParts"
 import { hierarchyHighlightField } from "../lib/packedMeasure"
-import { ALL_SHADING, radarSeriesShading, type SeriesShading } from "../lib/radarLineSlot"
+import { radarSeriesShading } from "../lib/radarLineSlot"
 import { makeHueScale } from "../lib/scales"
 import type { FieldType } from "../lib/types"
 import {
@@ -66,17 +67,27 @@ export const partsContextAtom = atom((get): PartsContext | null => {
 // ---------------------------------------------------------------------------
 // THE PLANNER (`lib/legend/plan.ts`).
 
-/** The marks' shadings that reach a radar series' outline and body
- *  (`radarSeriesShading`), over the whole data set as RadarPlot decides. */
-export const seriesShadingAtom = atom((get): SeriesShading => {
+/** What the data decides for the drawn model (`ModelFacts`), over the whole
+ *  data set, each by the function its renderer asks: the shadings that
+ *  reach a radar series' outline (`radarSeriesShading`, RadarPlot) and a
+ *  flow's endpoint columns (`resolveFlowEndpoints`, useFlowScaffold). */
+export const modelFactsAtom = atom((get): ModelFacts => {
 	const parts = get(partsContextAtom)
 	const dataset = get(currentDatasetViewAtom)
-	if (!parts || !dataset) return ALL_SHADING
-	return radarSeriesShading({
-		seriesField: seriesFieldOf(parts.modeDef.canvas, parts.encodings),
-		encodings: parts.encodings,
-		rows: dataset.rows,
-	})
+	if (!parts || !dataset) return NO_FACTS
+	const { modeDef, encodings } = parts
+	const ends =
+		modeDef.canvas.flowGeometry !== undefined
+			? resolveFlowEndpoints(encodings, get(renderChannelConfigsAtom).connection, dataset)
+			: null
+	return {
+		seriesShading: radarSeriesShading({
+			seriesField: seriesFieldOf(modeDef.canvas, encodings),
+			encodings,
+			rows: dataset.rows,
+		}),
+		flowEnds: ends ? { sourceField: ends.sourceField, targetField: ends.targetField } : null,
+	}
 })
 
 /** The drawn model of the chart (`lib/legend/drawnModel`). Null while there
@@ -88,7 +99,7 @@ export const drawnModelAtom = atom((get): DrawnModel | null => {
 		parts,
 		render: get(renderChannelConfigsAtom),
 		labels: get(renderDataLabelsEncodingsAtom),
-		seriesShading: get(seriesShadingAtom),
+		facts: get(modelFactsAtom),
 	})
 })
 
@@ -360,7 +371,7 @@ const planRun = (
 		// by" draws nothing until two of its levels look different.
 		// A shelf channel's always shows.
 		live: (e) => {
-			const values = variableValues(e.variable, valuesCtx)
+			const values = variableValues(e.variable, valuesCtx, { byNode: decodesNodes([e]) })
 			if (values.length === 0) return false
 			return isShelfEntry(e) || looks === null || entryLevelsDiffer(e, values, looks)
 		},

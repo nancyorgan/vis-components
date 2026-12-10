@@ -45,6 +45,7 @@ import {
 import type { FollowedPart, TargetContext } from "../partTargets"
 import { patternMenu } from "../patternMenu"
 import { ALL_SHADING, RADAR_LINE_INHERIT, type SeriesShading } from "../radarLineSlot"
+import { flowRibbonShaded, shelfNotInEffect, type FlowEnds } from "./canShow"
 import type { DataLabelsEncodings } from "../types"
 import type { ModelPart } from "./partTags"
 import {
@@ -131,10 +132,21 @@ export type ModelContext = {
 	render: ChannelConfigs
 	/** The Data Labels row's encodings (their Color and Size). */
 	labels?: Pick<DataLabelsEncodings, "hue" | "size"> & { value?: Pick<DataLabelsEncodings["value"], "field" | "multiField" | "fields"> }
-	/** The marks' shadings that reach a radar series' outline and body
-	 *  (`radarSeriesShading`, decided from the data; all, when not given). */
-	seriesShading?: SeriesShading
+	/** What the data decides (`modelFactsAtom`); `NO_FACTS` when not given. */
+	facts?: ModelFacts
 }
+
+/** The rules the model reads that the DATA decides, each from the function
+ *  its renderer asks too. */
+export type ModelFacts = {
+	/** The marks' shadings that reach a radar series' outline and body
+	 *  (`radarSeriesShading`). */
+	seriesShading: SeriesShading
+	/** A flow's endpoint columns (`resolveFlowEndpoints`); null on any
+	 *  other chart. */
+	flowEnds: FlowEnds | null
+}
+export const NO_FACTS: ModelFacts = { seriesShading: ALL_SHADING, flowEnds: null }
 
 const FORM: Record<ModelPart, { group: SwatchGroup; form: ElementForm }> = {
 	markFill: { group: "patch", form: "patch" },
@@ -293,7 +305,8 @@ const THICKNESS_ENTRY: Partial<Record<SizeSection["kind"], EntryKey>> = {
 const SHADING_NOT_PASSED: ReadonlySet<string> = new Set(["comboPointFill", "regressionStroke", "regressionCiFill"])
 
 /** Build the drawn model of a chart. */
-export const buildDrawnModel = ({ parts: ctx, render, labels, seriesShading = ALL_SHADING }: ModelContext): DrawnModel => {
+export const buildDrawnModel = ({ parts: ctx, render, labels, facts = NO_FACTS }: ModelContext): DrawnModel => {
+	const { seriesShading, flowEnds } = facts
 	const { modeDef, encodings, configs: stored } = ctx
 	const drawn = drawnParts(ctx)
 	const own = ownParts(modeDef)
@@ -368,9 +381,12 @@ export const buildDrawnModel = ({ parts: ctx, render, labels, seriesShading = AL
 	if (modeDef.canvas.flowGeometry !== undefined) {
 		set("ribbon", "color", { source: follow("markFill"), varyBy: null })
 		set("ribbon", "pattern", { source: follow("markFill", "pattern"), varyBy: null })
-		// …shaded as their node is (they reuse its fill).
-		set("ribbon", "saturation", { source: follow("markFill", "saturation"), varyBy: null })
-		set("ribbon", "brightness", { source: follow("markFill", "brightness"), varyBy: null })
+		// …shaded as their SOURCE node is (they reuse its fill): only by a
+		// variable that shades the source nodes (`flowRibbonShaded`).
+		for (const property of ["saturation", "brightness"] as const) {
+			const shaded = flowEnds === null || flowRibbonShaded({ field: encodings[property]?.field, canvas: modeDef.canvas, flowEnds })
+			set("ribbon", property, { source: shaded ? follow("markFill", property) : CONSTANT, varyBy: null })
+		}
 	}
 
 	// --- Opacity -------------------------------------------------------------
@@ -404,7 +420,12 @@ export const buildDrawnModel = ({ parts: ctx, render, labels, seriesShading = AL
 	for (const s of modulationSections(ctx))
 		for (const property of ["saturation", "brightness"] as const) {
 			if (s.kind === "fill") {
-				set(ownFill, property, { source: encodingSource(encodings[property]), varyBy: property })
+				// A shelf channel the chart can't show is not in effect: no look,
+				// so no legend (`shelfNotInEffect`).
+				const off =
+					flowEnds !== null &&
+					shelfNotInEffect({ channel: property, field: encodings[property]?.field, canvas: modeDef.canvas, flowEnds }) !== null
+				set(ownFill, property, { source: off ? CONSTANT : encodingSource(encodings[property]), varyBy: property })
 				continue
 			}
 			const part: ModelPart = s.part === own.fill ? ownFill : s.part

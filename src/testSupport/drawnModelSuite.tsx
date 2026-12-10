@@ -112,14 +112,6 @@ const CANT_SHOW: Record<string, readonly string[]> = {
 		"chord › color=number › markFill › color",
 		"chord › color=number › ribbon › color",
 	],
-	// A flow's node holds the rows of every level of another variable, and
-	// its ribbons take its color: shading by another variable draws none.
-	"a flow shades its nodes and ribbons by their own category only": [
-		"sankey › color=A+saturation=B › ribbon › color › by",
-		"sankey › color=A+brightness=B › ribbon › color › by",
-		"chord › color=A+saturation=B › ribbon › color › by",
-		"chord › color=A+brightness=B › ribbon › color › by",
-	],
 }
 /** Where the canvas paints fewer colors than the model's levels because
  *  two levels come out as one color: not the model's mistake. */

@@ -99,3 +99,31 @@ describe("a radar series' outline and body", () => {
 			expect(perLine && varies(perLine)).toBe(true)
 		})
 })
+
+/** A flow shades a node by its name (`shelfNotInEffect`): Saturation by a
+ *  variable that names no node draws no legend; by one that names the
+ *  sankey's right-hand nodes, its legend lists that variable's levels, not
+ *  every node. */
+describe("a flow's Saturation legend", () => {
+	const legendOf = (chartId: string, enc: Record<string, string>) => {
+		const chart = CHARTS.find((c) => c.id === chartId)
+		if (!chart) throw new Error(chartId)
+		const { visual } = compose(composeBase(chart).visual!, { id: "flow", enc })
+		const container = mountCanvas(visual!)
+		const sections = [...container.querySelectorAll("[data-legend-root] [data-legend-section-key]")].map((s) => ({
+			key: s.getAttribute("data-legend-section-key"),
+			levels: [...s.querySelectorAll("[data-legend-label]")].map((l) => l.getAttribute("data-legend-label")),
+		}))
+		cleanup()
+		return sections
+	}
+
+	it("a chord's Saturation by a variable that names no node draws no legend", () => {
+		expect(legendOf("chord", { hue: "grp", saturation: "sex" }).map((s) => s.key)).toEqual(["hue"])
+	})
+
+	it("a sankey's Saturation by its target column lists that column's levels", () => {
+		const sat = legendOf("sankey", { hue: "grp", saturation: "sex" }).find((s) => s.key === "saturation")
+		expect(sat?.levels).toEqual(["F", "M"])
+	})
+})

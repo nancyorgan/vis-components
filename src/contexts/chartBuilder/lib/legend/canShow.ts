@@ -10,8 +10,13 @@
  *  only picks a menu offers. A pick already stored stays listed, so a saved
  *  chart still shows what it holds.
  *
- *  Not yet here: the shelf (a field dragged onto Shape on an area chart is
- *  left as it is), and a label's color inside one bar.
+ *  The SHELF's lists are never trimmed by chart type: any variable can go
+ *  on any channel, in any order, and the chart type follows. Where a shelf
+ *  channel can't show its variable, it stays but is NOT IN EFFECT
+ *  (`shelfNotInEffect`): the row says so, the drawn model gives it no look,
+ *  and no legend is drawn for it (Nancy, 2026-12-10). So far: Saturation
+ *  and Brightness on a flow. Not yet here: Shape on an area chart's points,
+ *  and a label's color inside one bar.
  *
  *  Pure. */
 
@@ -50,4 +55,42 @@ export const slotVaryByFilter = (args: {
 	if (!series) return () => true
 	const constant = fieldsConstantPerSeries(args.rows, series, args.fields)
 	return (name, current) => constant.has(name) || name === current
+}
+
+/** A flow's two endpoint columns: its nodes are named by their values. */
+export type FlowEnds = { sourceField: string | null; targetField: string | null }
+
+/** A flow shades a node by its NAME (useFlowScaffold's `nodeUnit`): only a
+ *  variable that names nodes, the source or the target column, reaches one.
+ *  Saturation or Brightness by any other variable shades nothing. */
+const FLOW_SHADING: ReadonlySet<string> = new Set(["saturation", "brightness"])
+
+/** Why a shelf channel holding `field` is not in effect on this chart, or
+ *  null when it is. Today: Saturation or Brightness on a flow (sankey,
+ *  chord) by a variable that names no node. */
+export const shelfNotInEffect = (args: {
+	channel: string
+	field: string | null | undefined
+	canvas: Pick<ChartModeDef["canvas"], "flowGeometry">
+	flowEnds: FlowEnds | null
+}): { nodeFields: string[] } | null => {
+	const { channel, field, canvas, flowEnds } = args
+	if (!field || canvas.flowGeometry === undefined || !FLOW_SHADING.has(channel)) return null
+	const nodeFields = [flowEnds?.sourceField, flowEnds?.targetField].filter((f): f is string => !!f)
+	return nodeFields.includes(field) ? null : { nodeFields: [...new Set(nodeFields)] }
+}
+
+/** A flow's ribbon takes its SOURCE node's color, so a shading reaches the
+ *  ribbons only where it shades the source nodes: by the source column, or
+ *  on a chord (one ring of nodes, each a source and a target) by either
+ *  column. A sankey's target column shades its right-hand nodes only. */
+export const flowRibbonShaded = (args: {
+	field: string | null | undefined
+	canvas: Pick<ChartModeDef["canvas"], "flowGeometry">
+	flowEnds: FlowEnds | null
+}): boolean => {
+	const { field, canvas, flowEnds } = args
+	if (!field || !flowEnds) return false
+	if (field === flowEnds.sourceField) return true
+	return canvas.flowGeometry === "ring" && field === flowEnds.targetField
 }

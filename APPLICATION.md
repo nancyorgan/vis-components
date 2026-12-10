@@ -3233,6 +3233,22 @@ introduced, but is retained as a legacy channel for back-compat: the
 renderer still honors `encodings.text.field`, and tile-heatmap
 detection treats it as an alternative to `hue`.)
 
+A shelf's list of variables is never trimmed by chart type: any variable
+can go on any channel, in any order, and the chart type follows. Where
+the chart can't show a channel's variable, the pick stays but is **not
+in effect** (`shelfNotInEffect`, `lib/legend/canShow.ts`; Nancy,
+2026-12-10): the row reads like a shadowed one (italic label, dimmed
+options) with a line under it saying why, the drawn model gives it no
+look, and no legend or "Legends shown" box is drawn for it. Switching to
+a chart that can show it puts it in effect. So far: **Saturation or
+Brightness on a flow** (sankey, chord) by a variable that names no node.
+A flow shades a node by its NAME, so only its source or target column
+reaches one ("Not in effect on a chord: its nodes are named by grp and
+grp_to, not sex."). The flow renderer asks the same function. A ribbon
+takes its source node's shading: by the source column, or on a chord by
+either column; a sankey's target column shades its right-hand nodes
+only.
+
 ### 3.3 Chart mode is emergent
 The chart mode is computed from which channels are mapped:
 
@@ -8311,7 +8327,13 @@ chart DRAWS (`lib/legend/drawnModel.ts`):
   draws no legend and no "Legends shown" box (Nancy, 2026-12-09: "none
   until then"). The planner reads each level's look through the same
   resolvers the swatches do (`legendLooksAtom`, `entryLevelsDiffer` in
-  `store/legendPlan.ts`).
+  `store/legendPlan.ts`). A shelf channel that is not in effect (§3.2)
+  holds a variable but varies nothing, so it draws no legend.
+- **A flow's levels.** Color and Pattern by a flow's endpoint column are
+  drawn by node, over every node's name: their legend lists every node.
+  Anything else by an endpoint column (Saturation, Brightness) reads that
+  column's own levels, so its legend lists those (`decodesNodes`,
+  `lib/legend/values.ts`).
 - **Entries.** Each dropdown that varies is an entry: a "Legends shown"
   box, keyed as below. A part that borrows its look through its own
   Auto dropdown gets a box of its own, named for what it follows ("Line

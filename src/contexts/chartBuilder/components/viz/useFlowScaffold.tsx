@@ -52,7 +52,9 @@ import {
 	renderChannelConfigsAtom,
 	renderDataLabelsConfigAtom,
 } from "../../store/renderConfigs"
+import { shelfNotInEffect } from "../../lib/legend/canShow"
 import { useAestheticScales } from "../../store/useAestheticScales"
+import { useChartModeDef } from "../../store/useChartModeDef"
 import { useCurrentDatasetView } from "../../store/useCurrentDatasetView"
 import { useThemeInkFallback } from "../../store/useThemeInkFallback"
 import {
@@ -102,6 +104,7 @@ export const useFlowScaffold = (props: ChartRendererBaseProps = {}) => {
 	}
 	const dataset = useCurrentDatasetView()
 	const aestheticScales = useAestheticScales()
+	const modeDef = useChartModeDef()
 	const themeInkFallback = useThemeInkFallback()
 	const [hovered, setHovered] = useState<TooltipState | null>(null)
 
@@ -180,12 +183,20 @@ export const useFlowScaffold = (props: ChartRendererBaseProps = {}) => {
 		...(targetField ? { [targetField]: name } : {}),
 	})
 	/** Saturation / Brightness level for a node: the channel's scale when it
-	 * varies by an endpoint column, else the single default level. */
+	 * varies by an endpoint column, else the single default level. By any
+	 * other variable it is not in effect (`shelfNotInEffect`, which the
+	 * shelf row and the legend's model ask too). */
 	const nodeUnit = (
 		channel: "saturation" | "brightness",
 		name: string
 	): number | null => {
-		const mapped = aestheticScales[channel]
+		const offShelf = shelfNotInEffect({
+			channel,
+			field: aestheticScales[channel]?.field.name,
+			canvas: modeDef.canvas,
+			flowEnds: { sourceField, targetField },
+		})
+		const mapped = offShelf ? null : aestheticScales[channel]
 		const fromScale = mapped
 			? mapped.scale(nodeRow(name)[mapped.field.name] as never)
 			: null

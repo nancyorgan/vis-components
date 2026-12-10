@@ -15,7 +15,7 @@ import type { Level } from "../../../lib/legend/levels"
 import type { ModelPart } from "../../../lib/legend/partTags"
 import type { PlannedLegend } from "../../../lib/legend/plan"
 import type { VariableRef } from "../../../lib/legend/sources"
-import { intervalsLevels, variableValues } from "../../../lib/legend/values"
+import { intervalsLevels, decodesNodes, variableValues } from "../../../lib/legend/values"
 import { DEFAULT_SWATCH_FILL } from "../../../lib/legend/swatchSettings"
 import { hierarchyHighlightField } from "../../../lib/packedMeasure"
 import type { FieldType } from "../../../lib/types"
@@ -57,7 +57,7 @@ export const useLegendContent = (ctx: LegendContextBase | null): LegendContent[]
 				: v.source === "depth"
 					? "ordinal"
 					: "categorical"
-	const valuesOf = (v: VariableRef) => variableValues(v, valuesCtx)
+	const valuesOf = (v: VariableRef, l: PlannedLegend) => variableValues(v, valuesCtx, { byNode: decodesNodes(l.entries) })
 	/** The Intervals name their levels: those that draw the part the legend
 	 *  shows (an Interval line legend, the intervals with a line). */
 	const namedLevelsOf = (l: PlannedLegend): Level[] | null => {
