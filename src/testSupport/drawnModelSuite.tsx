@@ -112,13 +112,6 @@ const CANT_SHOW: Record<string, readonly string[]> = {
 		"chord › color=number › markFill › color",
 		"chord › color=number › ribbon › color",
 	],
-	// A grouped or stacked bar holds the rows of every level of a variable
-	// that doesn't split the bars: Saturation by one shades the bar as one
-	// of its rows does.
-	"a grouped or stacked bar can't show a variable that changes inside one bar": [
-		"bar-grouped › saturation=A › markFill › color › by",
-		"bar-stacked › saturation=A › markFill › color › by",
-	],
 	// A flow's node holds the rows of every level of another variable, and
 	// its ribbons take its color: shading by another variable draws none.
 	"a flow shades its nodes and ribbons by their own category only": [
@@ -145,8 +138,21 @@ const TO_DECIDE: Record<string, readonly string[]> = {
 		"radar-filled › color=A+brightness=B › body › color › by",
 	],
 }
+/** Where the canvas paints fewer colors than the model's levels because
+ *  two levels come out as one color: not the model's mistake. */
+const COLOR_LIMITS: Record<string, readonly string[]> = {
+	// Saturation's levels above the middle push a color toward full
+	// saturation (anchored: the middle is the color itself). A palette color
+	// already there — the light theme's yellow, #FFD166, on Region N — can't
+	// go further, so its two upper levels both draw the yellow. (The bars
+	// do split by the Saturation variable.)
+	"a fully saturated color can't take more saturation": [
+		"bar-grouped › saturation=A › markFill › color › by",
+		"bar-stacked › saturation=A › markFill › color › by",
+	],
+}
 const EXPECTED: Record<string, string> = Object.fromEntries(
-	[...Object.entries(CANT_SHOW), ...Object.entries(TO_DECIDE)].flatMap(([why, keys]) => keys.map((k) => [k, why]))
+	[...Object.entries(CANT_SHOW), ...Object.entries(TO_DECIDE), ...Object.entries(COLOR_LIMITS)].flatMap(([why, keys]) => keys.map((k) => [k, why]))
 )
 /** Entries of `EXPECTED` that hold on one theme only, by its id. On a
  *  theme with a fill palette a filled radar's body takes its own seeded
