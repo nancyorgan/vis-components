@@ -10,5 +10,6 @@
 	"combo-bars-points › outlineColor=A › swatch-color-not-drawn › grp: pointOutline stroke": "swatch strokes #ef476f are not painted on the chart by pointOutline",
 	"line › color=A+line color=B › swatch-color-not-drawn › sex: line stroke": "swatch strokes #1e88e5 are not painted on the chart by line",
 	"radar-filled › color=A+line color=B › swatch-color-not-drawn › sex: line stroke": "swatch strokes #1e88e5 are not painted on the chart by line",
-	"radar-polygon › color=A+line color=B › swatch-color-not-drawn › sex: line stroke": "swatch strokes #1e88e5 are not painted on the chart by line"
+	"radar-polygon › color=A+line color=B › swatch-color-not-drawn › sex: line stroke": "swatch strokes #1e88e5 are not painted on the chart by line",
+	"treemap › color=Nesting depth › swatch-color-not-drawn › Nesting depth: markFill fill": "swatch fills #f8b4c4 are not painted on the chart by markFill"
 }

@@ -198,6 +198,15 @@ export const AREA_PARTS = (A: string, B: string): Case[] => [
 	{ id: "color=A+point color=B", enc: { hue: A }, post: both(ownHue(A), setSlot("areaPointFill", B)) },
 ]
 
+/** Color by a hierarchy's derived variables: Top-level group, Nesting depth. */
+const derivedHue = (source: "rootGroup" | "depth") => (v: Visual) => {
+	;(v.encodings as unknown as Record<string, unknown>).hue = { field: null, measureSource: source }
+}
+const DERIVED_HUE: Case[] = [
+	{ id: "color=Top-level group", post: derivedHue("rootGroup") },
+	{ id: "color=Nesting depth", post: derivedHue("depth") },
+]
+
 export const CHARTS: Chart[] = [
 	{ id: "bar", variation: "Vertical bars", base: { x: "year", length: "value" }, A: "grp", B: "sex" },
 	{ id: "bar-grouped", variation: "Vertical grouped bars", base: { x: "year", length: "value", hue: "region" }, A: "grp", B: "sex" },
@@ -353,9 +362,9 @@ export const CHARTS: Chart[] = [
 		A: "grp",
 		B: "sex",
 	},
-	{ id: "treemap", variation: "Treemap", base: { area: "value", connection: "item" }, A: "grp", B: "sex" },
+	{ id: "treemap", variation: "Treemap", base: { area: "value", connection: "item" }, A: "grp", B: "sex", extra: DERIVED_HUE },
 	{ id: "packed-circles", variation: "Packed circles", base: { area: "value", connection: "item" }, A: "grp", B: "sex" },
-	{ id: "sunburst", variation: "Sunburst", base: { area: "value", connection: "item" }, A: "grp", B: "sex" },
+	{ id: "sunburst", variation: "Sunburst", base: { area: "value", connection: "item" }, A: "grp", B: "sex", extra: DERIVED_HUE },
 	{
 		id: "sankey",
 		variation: "Sankey diagram",

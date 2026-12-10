@@ -24,7 +24,8 @@ import { levelRow, makeLooks } from "../../../lib/legend/looks"
 import type { PlannedLegend } from "../../../lib/legend/plan"
 import type { VariableRef } from "../../../lib/legend/sources"
 import { composeSwatch, swatchSpecSize } from "../../../lib/legend/swatchSpec"
-import { PACKED_DERIVED_LABELS } from "../../../lib/packedMeasure"
+import { resolveHierarchyIdField } from "../../../lib/buildHierarchy"
+import { PACKED_DERIVED_LABELS, hierarchyDepthLevels, hierarchyHighlightField, topLevelGroupNames } from "../../../lib/packedMeasure"
 import { makeHueScale } from "../../../lib/scales"
 import type { FieldType } from "../../../lib/types"
 import { currentFieldLevelOrdersAtom, currentFieldOverridesAtom } from "../../../store/atoms"
@@ -101,9 +102,42 @@ export const usePlannedLegendNodes = (args: {
 	const sourceField = flow?.sourceField ?? null
 	const senders = sourceField ? new Set(dataset.rows.map((r) => String(r[sourceField]))) : null
 	const NO_RIBBON: ReadonlySet<"ribbon"> = new Set(["ribbon"])
+	// A hierarchy's derived variables (Top-level group, Nesting depth): their
+	// levels and the scale the chart colors them with (`useHierarchyScaffold`).
+	const derivedLevels = (source: "rootGroup" | "depth"): string[] => {
+		const parent = ctx.encodings.connection?.field
+		if (!parent) return []
+		const valueField = ctx.encodings.area?.field ?? null
+		const idField = resolveHierarchyIdField(
+			configs.connection?.hierarchyIdField ?? null,
+			dataset.rows,
+			dataset.fields.map((f) => f.name),
+			parent,
+			valueField
+		)
+		return (
+			source === "rootGroup"
+				? topLevelGroupNames(dataset.rows, parent, idField, valueField)
+				: hierarchyDepthLevels(dataset.rows, parent, idField, valueField)
+		).map(String)
+	}
+	const hueSource = ctx.encodings.hue?.measureSource
+	const derivedHue = hueSource === "rootGroup" || hueSource === "depth" ? hueSource : null
 	const hueField = ctx.encodings.hue?.field ?? null
-	const lookScales =
-		flowNodes && hueField && onNodes(hueField)
+	const lookScales = derivedHue
+		? {
+				...scales,
+				hue: {
+					scale: makeHueScale(
+						derivedLevels(derivedHue),
+						derivedHue === "depth" ? "ordinal" : "categorical",
+						configs.hue?.kind === "categorical" ? configs.hue : undefined,
+						derivedHue === "depth" ? (configs.ordinalPalette ?? configs.categoricalPalette) : configs.categoricalPalette
+					),
+					field: { name: hierarchyHighlightField(derivedHue), type: (derivedHue === "depth" ? "ordinal" : "categorical") as FieldType },
+				},
+			}
+		: flowNodes && hueField && onNodes(hueField)
 			? {
 					...scales,
 					hue: {
@@ -167,6 +201,7 @@ export const usePlannedLegendNodes = (args: {
 					? "ordinal"
 					: "categorical"
 	const valuesOf = (v: VariableRef): unknown[] => {
+		if (v.kind === "derived" && (v.source === "rootGroup" || v.source === "depth")) return derivedLevels(v.source)
 		if (v.kind === "field" && flowNodes && onNodes(v.name)) return flowNodes
 		if (v.kind === "field") return dataset.rows.map((r) => r[v.name])
 		const hue = scales.hue
@@ -233,7 +268,7 @@ export const usePlannedLegendNodes = (args: {
 				spec: composeSwatch({
 					legend,
 					level,
-					row: levelRow(legend.variable, level.value, scales),
+					row: levelRow(legend.variable, level.value, lookScales),
 					model,
 					looks,
 					neutral,

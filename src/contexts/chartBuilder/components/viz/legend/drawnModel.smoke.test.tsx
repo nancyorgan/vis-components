@@ -105,6 +105,10 @@ const CANT_SHOW: Record<string, readonly string[]> = {
 		"area-overlay › color=A+shape=B › pointFill › glyph",
 		"area-overlay › color=A+point color=B › pointFill › color",
 	],
+	// A treemap paints only its leaves: on a hierarchy whose leaves all sit at
+	// one depth, Nesting depth colors every tile alike. (The legend should list
+	// only the depths drawn: to do.)
+	"a treemap paints only its leaves' depth": ["treemap › color=Nesting depth › markFill › color"],
 	// A flow's nodes are colored by category: a number on Color draws one.
 	"a flow colors its nodes by category only": [
 		"sankey › color=number › markFill › color",

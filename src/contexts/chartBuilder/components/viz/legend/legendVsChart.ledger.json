@@ -81,6 +81,7 @@
 	"scatter-regression › saturation=A › undecoded › pointFill": "pointFill is painted in 3 colors (#bd7989, #f2446d, #ff3767); no legend shows them all",
 	"sunburst › saturation=A › decodes-nothing › grp": "all 3 swatches look the same",
 	"sunburst › saturation=A › undecoded › markFill": "markFill is painted in 18 colors (#ef476f, #ffd166, #0ad6a0, #118ab2, #ee7d20, #ff3767); no legend shows them all",
+	"treemap › color=Nesting depth › swatch-color-not-drawn › Nesting depth: rect fill": "swatch fills #f8b4c4 are not painted on the chart",
 	"treemap › saturation=A › decodes-nothing › grp": "all 3 swatches look the same",
 	"treemap › saturation=A › swatch-color-not-drawn › Top-level group: rect fill": "swatch fills #ef476f, #0ad6a0, #118ab2, #ee7d20 are not painted on the chart",
 	"treemap › saturation=A › undecoded › markFill": "markFill is painted in 14 colors (#ff3767, #f2446d, #bd7989, #ffd166, #d1bf94, #00e0a5); no legend shows them all",
