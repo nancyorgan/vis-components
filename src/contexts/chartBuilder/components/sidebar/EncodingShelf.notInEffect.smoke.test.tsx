@@ -1,7 +1,8 @@
 import { cleanup, fireEvent, render } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
-import { CHARTS, compose, composeBase, init, ownHue, setSlot } from "../../../../testSupport/legendMatrix"
+import { CHARTS, compose, composeBase, init, labelsBy, ownHue, setSlot } from "../../../../testSupport/legendMatrix"
+import { DataLabelsPanel } from "./DataLabelsPanel"
 import type { Visual } from "../../lib/types"
 import { ChannelOptionsPanel } from "./channelOptions/ChannelOptionsPanel"
 import { TestProvider } from "../../../../testSupport/TestProvider"
@@ -92,5 +93,31 @@ describe("a part's Vary by not in effect", () => {
 		if (header?.getAttribute("aria-expanded") === "false") fireEvent.click(header)
 		const notes = [...container.querySelectorAll(".vc-help")].map((p) => p.textContent)
 		expect(notes).toContain("Not in effect: each line is drawn one way, and sex changes along a line.")
+	})
+})
+
+/** A bar has one data label, drawn from the first of its rows: a label
+ *  Color by a variable that changes within a bar says so. */
+describe("a data label's Color not in effect", () => {
+	const notes = (labelHue: string) => {
+		const chart = CHARTS.find((c) => c.id === "bar-labels")!
+		const { visual } = compose(composeBase(chart).visual!, { id: "labels", post: labelsBy(labelHue) })
+		installInMemoryLocalStorage()
+		const { container } = render(
+			<TestProvider initializeState={init(visual!)}>
+				<DataLabelsPanel />
+			</TestProvider>
+		)
+		const out = [...container.querySelectorAll("[data-not-in-effect]")].map((p) => p.textContent)
+		cleanup()
+		return out
+	}
+
+	it("by a variable that changes within a bar", () => {
+		expect(notes("grp")).toEqual(["Not in effect: each bar has one label, and grp changes within one."])
+	})
+
+	it("by the bars' own Color variable: in effect", () => {
+		expect(notes("region")).toEqual([])
 	})
 })

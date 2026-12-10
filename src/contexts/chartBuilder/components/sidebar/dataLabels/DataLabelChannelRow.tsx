@@ -1,9 +1,11 @@
 import { useEffect, useId, useRef } from "react"
 import { Disclosure } from "@headlessui/react"
-import { useAtom } from "jotai"
+import { useAtom, useAtomValue } from "jotai"
 
 import { RowChevron } from "../../../../../components/ui/Chevron"
-import { LABEL_COL } from "../../../../../components/ui/LabeledField"
+import { LABEL_COL, LabelSpacer } from "../../../../../components/ui/LabeledField"
+import { notInEffectText } from "../../../lib/legend/canShow"
+import { notInEffectAtom } from "../../../store/notInEffect"
 import { dataLabelRowId } from "../../../../../components/ui/SidebarJumpLink"
 import { sidebarJumpTargetAtom } from "../../../store/atoms"
 import type { DataLabelsChannel } from "./shared"
@@ -56,11 +58,24 @@ export const DataLabelChannelRow = ({
 	// `open`).
 	const toggleRef = useRef<HTMLButtonElement>(null)
 	const selectClass = `flex-1 ${value ? "text-vc-section-header font-semibold" : ""}`
+	// A Color or Size the chart can't show (one label per bar, the variable
+	// changing within a bar) stays, NOT IN EFFECT: italic, and a line says
+	// why (`notInEffectAtom`).
+	const off = useAtomValue(notInEffectAtom).picks[`labels:${channel}`]
+	const offText = off && value ? notInEffectText(off, value) : null
+	const offNote = offText ? (
+		<div className="flex gap-2 px-2">
+			<LabelSpacer />
+			<p className="vc-help min-w-0 flex-1" data-not-in-effect>
+				{offText}
+			</p>
+		</div>
+	) : null
 	const fieldSelect = (
-		<div className="flex min-w-0 flex-1 items-center gap-2">
+		<div className={`flex min-w-0 flex-1 items-center gap-2 ${offText ? "opacity-90" : ""}`}>
 			<label
 				htmlFor={selectId}
-				className={`${LABEL_COL} shrink-0 text-sm ${disabled ? "opacity-60" : ""}`}
+				className={`${LABEL_COL} shrink-0 text-sm ${disabled ? "opacity-60" : ""} ${offText ? "italic" : ""}`}
 			>
 				{label}
 			</label>
@@ -98,12 +113,12 @@ export const DataLabelChannelRow = ({
 	// the chevroned rows' dropdowns do.
 	if (children == null) {
 		return (
-			<div
-				id={dataLabelRowId(channel)}
-				className="vc-jump-target flex items-center gap-1 px-2"
-			>
-				{fieldSelect}
-				<div className="h-6 w-6 flex-shrink-0" aria-hidden="true" />
+			<div id={dataLabelRowId(channel)} className="vc-jump-target flex flex-col gap-1">
+				<div className="flex items-center gap-1 px-2">
+					{fieldSelect}
+					<div className="h-6 w-6 flex-shrink-0" aria-hidden="true" />
+				</div>
+				{offNote}
 			</div>
 		)
 	}
@@ -131,6 +146,7 @@ export const DataLabelChannelRow = ({
 							<RowChevron open={open} />
 						</Disclosure.Button>
 					</div>
+					{offNote}
 					<Disclosure.Panel>
 						{/* Purple option-panel fill so each channel's expanded
 						 *  options match the shaded option groups used elsewhere

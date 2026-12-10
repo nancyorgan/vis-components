@@ -5,6 +5,7 @@ import type { Encodings } from "../types"
 import {
 	findNotInEffect,
 	flowRibbonShaded,
+	labelsWithoutNotInEffect,
 	notInEffectText,
 	seriesSplitOf,
 	slotVaryByFilter,
@@ -53,10 +54,11 @@ describe("decision 12: a Vary by the chart can't draw isn't offered", () => {
 })
 
 describe("not in effect: a pick the chart can't show stays, and draws as unset", () => {
-	const chord = { flowGeometry: "ring" as const, connectionRole: "key" as const, measureAxis: null }
-	const sankey = { flowGeometry: "columns" as const, connectionRole: "key" as const, measureAxis: null }
-	const AREA_X = { connectionRole: "layer" as const, measureAxis: "y" as const }
-	const LINE_X = { connectionRole: "line" as const, measureAxis: null }
+	const chord = { flowGeometry: "ring" as const, connectionRole: "key" as const, measureAxis: null, mark: "node" as const }
+	const sankey = { flowGeometry: "columns" as const, connectionRole: "key" as const, measureAxis: null, mark: "node" as const }
+	const AREA_X = { connectionRole: "layer" as const, measureAxis: "y" as const, mark: "area" as const }
+	const LINE_X = { connectionRole: "line" as const, measureAxis: null, mark: "point" as const }
+	const BARS_X = { connectionRole: "none" as const, measureAxis: "y" as const, mark: "bar" as const }
 	const ends = { sourceField: "grp", targetField: "sex" }
 	const typeOf = (name: string) => (name === "value" ? ("quantitative" as const) : ("categorical" as const))
 	// Areas over year, layers by region; at each year a region gathers both sexes.
@@ -167,6 +169,33 @@ describe("not in effect: a pick the chart can't show stays, and draws as unset",
 		const none = withoutNotInEffect(enc0, cfg0, { shelf: {}, picks: {} })
 		expect(none.encodings).toBe(enc0)
 		expect(none.configs).toBe(cfg0)
+	})
+
+	it("a bar's data label takes the first of its rows: its Color by a variable that changes within a bar is off", () => {
+		const off = (labelHue: string) =>
+			findNotInEffect({
+				canvas: BARS_X,
+				encodings: encodings({ x: "year", length: "value", hue: "region" }),
+				configs: configs({}),
+				rows: YEARS,
+				flowEnds: null,
+				typeOf,
+				labels: { hue: { field: labelHue } },
+			}).picks
+		expect(notInEffectText(off("sex")["labels:hue"]!, "sex")).toBe(
+			"Not in effect: each bar has one label, and sex changes within one."
+		)
+		// By the bars' own Color variable: one per bar.
+		expect(off("region")).toEqual({})
+		expect(off("country")).toEqual({})
+	})
+
+	it("takes a label pick out of the labels' encodings", () => {
+		const off = { shelf: {}, picks: { "labels:hue": { kind: "labelled" as const, mark: "bar" as const } } }
+		expect(labelsWithoutNotInEffect({ hue: { field: "sex" }, size: { field: "value" } }, off)).toEqual({
+			hue: { field: null },
+			size: { field: "value" },
+		})
 	})
 
 	it("a ribbon takes its source node's shading: a sankey's by the source column, a chord's by either", () => {

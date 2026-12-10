@@ -43,7 +43,8 @@ import {
 	themeAtom,
 	themesAtom,
 } from "./atoms"
-import { effectiveChannelConfigsAtom, effectiveEncodingsAtom } from "./notInEffect"
+import { labelsWithoutNotInEffect } from "../lib/legend/canShow"
+import { effectiveChannelConfigsAtom, effectiveEncodingsAtom, notInEffectAtom } from "./notInEffect"
 import { currentDatasetViewAtom } from "./useCurrentDatasetView"
 
 /** Default format spec per current-view field whose raw cells were
@@ -178,7 +179,11 @@ export const renderDataLabelsConfigAtom = atom(
 export const renderDataLabelsEncodingsAtom = atom(
 	(get): DataLabelsEncodings =>
 		resolveDataLabelPositions(
-			{ ...emptyDataLabelsEncodings(), ...get(currentDataLabelsEncodingsAtom) },
+			// A label Color or Size the chart can't show is not in effect.
+			labelsWithoutNotInEffect(
+				{ ...emptyDataLabelsEncodings(), ...get(currentDataLabelsEncodingsAtom) },
+				get(notInEffectAtom),
+			),
 			get(currentEncodingsAtom),
 		),
 )

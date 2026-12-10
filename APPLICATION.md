@@ -3260,6 +3260,12 @@ way under its "Vary by". The picks:
   the first of the rows it gathers: Shape (or a category Size) by a
   variable that changes within one point is off. A number on Size shows
   the total of the point's rows. The ring's color is the layer's.
+- **A data label on a bar or a pie slice.** One label per bar (or slice),
+  drawn from the first of the rows the bar gathers — its category and
+  every channel that slices it: its Color or Size by a variable that
+  changes within a bar is off ("Not in effect: each bar has one label,
+  and grp changes within one."). Combos and histograms label by other
+  rules.
 - **Saturation or Brightness on a flow** (sankey, chord) by a variable that
   names no node. A flow shades a node by its NAME, so only its source or
   target column reaches one ("Not in effect on a chord: its nodes are

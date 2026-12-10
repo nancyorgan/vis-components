@@ -22,8 +22,9 @@
  *    that changes along a series: an area layer's line, points and ring
  *    (Shape, Size, Outline color on the shelf; the parts' own Vary bys), a
  *    line chart's or a combo's line, a radar's outline and body;
- *  - Saturation or Brightness on a flow by a variable naming no node.
- *  Not yet here: a data label's color inside one bar.
+ *  - Saturation or Brightness on a flow by a variable naming no node;
+ *  - a bar's or a pie slice's data label (one per bar) by a Color or Size
+ *    that changes within the bar.
  *
  *  Pure. */
 
@@ -33,9 +34,10 @@ import type { ChartModeDef } from "../chartModes/types"
 import { COLOR_SLOT_DEFS } from "../colorSlots"
 import { MODULATION_SLOT_REGISTRY } from "../modulationSlots"
 import { OPACITY_SLOT_DEFS } from "../opacitySlots"
-import type { EncodingChannel, Encodings, FieldType } from "../types"
+import { GROUP_CHANNEL_ORDER } from "../groupEncodings"
+import type { DataLabelsEncodings, EncodingChannel, Encodings, FieldType } from "../types"
 
-type Canvas = Pick<ChartModeDef["canvas"], "connectionRole" | "flowGeometry" | "measureAxis">
+type Canvas = Pick<ChartModeDef["canvas"], "connectionRole" | "flowGeometry" | "measureAxis" | "mark">
 type Row = Readonly<Record<string, unknown>>
 
 /** The variables that split a chart's drawn series, where it draws parts
@@ -86,6 +88,9 @@ export type NotInEffectReason =
 	/** An area chart's point: one per layer at each category, drawn from the
 	 *  first of the rows it gathers. */
 	| { kind: "point"; splitFields: string[]; categoryField: string }
+	/** A bar's or a pie slice's data label: one per bar (or slice), drawn
+	 *  from the first of the rows it gathers. */
+	| { kind: "labelled"; mark: "bar" | "slice" }
 
 export type NotInEffect = {
 	shelf: Partial<Record<EncodingChannel, NotInEffectReason>>
@@ -111,9 +116,32 @@ export const findNotInEffect = (args: {
 	flowEnds: FlowEnds | null
 	/** A variable's type, as the chart reads it. */
 	typeOf: (name: string) => FieldType
+	/** The Data Labels row's Color and Size. */
+	labels?: Partial<Pick<DataLabelsEncodings, "hue" | "size">>
 }): NotInEffect => {
-	const { canvas, encodings, configs, rows, flowEnds, typeOf } = args
+	const { canvas, encodings, configs, rows, flowEnds, typeOf, labels } = args
 	const out: NotInEffect = { shelf: {}, picks: {} }
+
+	// A bar's (or a pie slice's) data label: one per bar, its color and size
+	// off the first of the rows the bar gathers — the bar's category and
+	// every channel that slices it (`GROUP_CHANNEL_ORDER`). A combo's and a
+	// histogram's labels go by other rules: not here.
+	const binned = !!configs.x?.histogram?.enabled || !!configs.y?.histogram?.enabled
+	const sliced = (canvas.mark === "bar" && canvas.connectionRole === "none" && !binned) || (canvas.mark === "slice" && canvas.connectionRole === "none")
+	if (sliced && (labels?.hue?.field || labels?.size?.field)) {
+		const category =
+			canvas.mark === "bar"
+				? canvas.measureAxis === "x"
+					? encodings.y?.field
+					: encodings.x?.field
+				: (encodings.x?.field ?? encodings.y?.field)
+		const unit = [category, ...GROUP_CHANNEL_ORDER.map((ch) => encodings[ch]?.field)].filter((f): f is string => !!f)
+		const want = [labels?.hue?.field, labels?.size?.field].filter((f): f is string => !!f)
+		const constant = fieldsConstantPerSplit(rows, unit, want)
+		const reason: NotInEffectReason = { kind: "labelled", mark: canvas.mark === "bar" ? "bar" : "slice" }
+		if (labels?.hue?.field && !constant.has(labels.hue.field)) out.picks["labels:hue"] = reason
+		if (labels?.size?.field && !constant.has(labels.size.field)) out.picks["labels:size"] = reason
+	}
 
 	if (canvas.flowGeometry !== undefined && flowEnds) {
 		const nodeFields = [...new Set([flowEnds.sourceField, flowEnds.targetField].filter((f): f is string => !!f))]
@@ -215,6 +243,8 @@ export const withoutNotInEffect = (
 	let cfg: ChannelConfigs = configs
 	for (const pick of picks) {
 		const [kind, key] = pick.split(":") as [string, string]
+		// The Data Labels row's, in `labelsWithoutNotInEffect`.
+		if (kind === "labels") continue
 		if (kind === "thickness") {
 			if (key === "line") cfg = { ...cfg, connection: { ...cfg.connection, thicknessField: null } as ChannelConfigs["connection"] }
 			else cfg = { ...cfg, shape: { ...cfg.shape, outlineWidthField: null } as ChannelConfigs["shape"] }
@@ -227,10 +257,28 @@ export const withoutNotInEffect = (
 	return { encodings: enc, configs: cfg }
 }
 
+/** The Data Labels row's encodings with its Color or Size taken out where
+ *  they are not in effect. */
+export const labelsWithoutNotInEffect = <L extends Partial<Pick<DataLabelsEncodings, "hue" | "size">>>(
+	labels: L,
+	off: NotInEffect
+): L => {
+	const hue = off.picks["labels:hue"] !== undefined
+	const size = off.picks["labels:size"] !== undefined
+	if (!hue && !size) return labels
+	return {
+		...labels,
+		...(hue ? { hue: { field: null } } : {}),
+		...(size ? { size: { field: null } } : {}),
+	}
+}
+
 /** What a row not in effect says, in plain words. */
 export const notInEffectText = (reason: NotInEffectReason, field: string): string => {
 	if (reason.kind === "flow")
 		return `Not in effect on a ${reason.geometry === "ring" ? "chord" : "sankey"}: its nodes are named by ${reason.nodeFields.join(" and ")}, not ${field}.`
+	if (reason.kind === "labelled")
+		return `Not in effect: each ${reason.mark === "bar" ? "bar" : "slice"} has one label, and ${field} changes within one.`
 	if (reason.kind === "point")
 		return `Not in effect: an area draws one point per ${reason.splitFields.length > 0 ? "layer at each " : ""}${reason.categoryField}, and ${field} changes within one.`
 	if (reason.role === "layer")

@@ -15,6 +15,7 @@ import {
 import type { Encodings } from "../lib/types"
 import {
 	currentChannelConfigsAtom,
+	currentDataLabelsEncodingsAtom,
 	currentEncodingsAtom,
 	currentFieldOverridesAtom,
 	currentMapConfigAtom,
@@ -41,6 +42,7 @@ export const notInEffectAtom = atom((get): NotInEffect => {
 		rows: dataset.rows,
 		flowEnds: ends ? { sourceField: ends.sourceField, targetField: ends.targetField } : null,
 		typeOf,
+		labels: get(currentDataLabelsEncodingsAtom),
 	})
 })
 
