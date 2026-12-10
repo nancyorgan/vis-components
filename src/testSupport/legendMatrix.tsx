@@ -3,6 +3,8 @@ import { cleanup, render } from "@testing-library/react"
 import { Component, type ReactNode } from "react"
 
 import { composeVisual, editVisual } from "../contexts/chartBuilder/lib/chartSpec"
+import { getChartModeDef } from "../contexts/chartBuilder/lib/chartMode"
+import { slotVaryByFilter } from "../contexts/chartBuilder/lib/legend/canShow"
 import { PART_TAG, partPaint, type ModelPart } from "../contexts/chartBuilder/lib/legend/partTags"
 import { LIGHT_THEME_BASE } from "../contexts/chartBuilder/lib/systemThemes"
 import type { Visual } from "../contexts/chartBuilder/lib/types"
@@ -122,8 +124,23 @@ export const ownHue = (field: string) => (v: Visual) => {
 	const hue = cfg(v).hue
 	if (hue?.kind === "categorical") cfg(v).hue = { ...hue, colors: ownColors(field) }
 }
+/** A pick no menu offers (decision 12): the case doesn't build. */
+export class NotOffered extends Error {}
+
 export const setSlot = (key: string, field: string | null) => (v: Visual) => {
 	const c = cfg(v)
+	if (field) {
+		const typeOf = (name: string) => FIELDS.find((f) => f.name === name)?.inferredType ?? "categorical"
+		const mode = getChartModeDef(v.encodings, typeOf, v.channelConfigs, v.mapConfig)
+		const offered = slotVaryByFilter({
+			slot: key,
+			canvas: mode.canvas,
+			encodings: v.encodings,
+			rows: ROWS,
+			fields: FIELDS.map((f) => f.name),
+		})
+		if (!offered(field)) throw new NotOffered(`${key} by ${field}`)
+	}
 	c.colorSlots = {
 		...(c.colorSlots ?? {}),
 		[key]: {
@@ -425,7 +442,12 @@ export const compose = (base: Visual, c: Case): { visual: Visual | null; problem
 		}
 	}
 	const out = structuredClone(v)
-	c.post?.(out)
+	try {
+		c.post?.(out)
+	} catch (e) {
+		if (e instanceof NotOffered) return { visual: null, problems: `not offered: ${e.message}` }
+		throw e
+	}
 	return { visual: out, problems: "" }
 }
 

@@ -1,4 +1,5 @@
 import { intervalEndsSourceOf } from "../../../lib/intervalEnds"
+import { useSlotVaryByFilter } from "../../../store/useSlotVaryByFilter"
 import { useAtom, useAtomValue } from "jotai"
 import {
 	DEFAULT_CATEGORICAL_HUE_CONFIG,
@@ -551,6 +552,9 @@ const ColorSlotSubsection = ({
 			}
 		: undefined
 	const bandPart = def.key === "intervalFill" && band.band
+	// Decision 12: a part drawn one look per series (a line, an area's points)
+	// offers only variables constant along each series.
+	const perSeries = useSlotVaryByFilter(def.key)
 
 	return (
 		<CollapsibleSubsection
@@ -570,7 +574,7 @@ const ColorSlotSubsection = ({
 				paletteKind={paletteKind}
 				updateSlot={updateSlot}
 				derived={derived}
-				canVary={bandPart ? band.canVary : undefined}
+				canVary={bandPart ? band.canVary : perSeries}
 				drawnLevels={bandPart ? band.drawnLevels : undefined}
 				levelNote={bandPart ? band.note : undefined}
 			/>

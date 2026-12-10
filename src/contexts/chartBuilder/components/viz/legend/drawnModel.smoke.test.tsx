@@ -81,14 +81,9 @@ const MAY_BE_EMPTY: readonly string[] = ["label"]
  *  its menu stops offering that pick (the case then no longer builds the
  *  same way) or the chart learns to draw it. */
 const CANT_SHOW: Record<string, readonly string[]> = {
-	// A line is one series: its color takes one value per line, so a variable
-	// that changes along the line (sex, inside each group's line) draws one.
-	"a line's color can't vary inside one line": [
-		"line › color=A+line color=B › line › color",
-		"combo-bars-line › color=A+line color=B › line › color",
-		"radar-polygon › color=A+line color=B › line › color",
-		"radar-filled › color=A+line color=B › line › color",
-	],
+	// (A line's color by a variable that changes inside one line, and an area
+	// layer's points by one that changes inside a layer, are no longer
+	// offered: lib/legend/canShow, decision 12.)
 	// An area chart draws each layer from one row naming its Color level: a
 	// layer's Line, points, their glyph, size and ring vary only by the
 	// variable that splits the layers. On a chart with nothing on Color, by
@@ -101,9 +96,7 @@ const CANT_SHOW: Record<string, readonly string[]> = {
 		"area-stacked › line thickness=A › line › thickness",
 		"area-stacked › stale line slot=A (from a line chart) › line › color",
 		"area-stacked › stale line slot=A (from a line chart) › pointFill › color",
-		"area-stacked › color=A+point color=B › pointFill › color",
 		"area-overlay › color=A+shape=B › pointFill › glyph",
-		"area-overlay › color=A+point color=B › pointFill › color",
 	],
 	// A treemap paints only its leaves: on a hierarchy whose leaves all sit at
 	// one depth, Nesting depth colors every tile alike. (The legend should list
