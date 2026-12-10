@@ -876,9 +876,12 @@ export const BarPlot = (props: BarPlotProps = {}) => {
 			const connectionColor = liveTheme.connectionColor
 			// Point fill: a point belongs to the LINE it sits on, so it takes
 			// the line's color (or the Point fill slot's), not the bars' Color
-			// mapping the shared mark pipeline resolved. The per-shape fill /
-			// stroke follow when they were derived from that fill; explicit
-			// per-category shape overrides and pattern fills stay.
+			// mapping the shared mark pipeline resolved. The per-shape fill
+			// follows unless its Shape category has a fill of its own; pattern
+			// fills stay. The ring never came from the fill (`resolveShapeColors`:
+			// a category's outline, a rule, the Outline variable, the single
+			// outline color), so it stays as resolved — swapping one that merely
+			// EQUALS the bars' fill recolored a real Outline color level.
 			const pointFill = comboPointFillResolver({
 				rows: rowsForChart,
 				encodings,
@@ -914,12 +917,11 @@ export const BarPlot = (props: BarPlotProps = {}) => {
 					: built
 				if (m.patternId !== null) return m
 				const fill = pointShade(pointFill(m.row), m.row)
-				return {
-					...m,
-					fill,
-					shapeFill: m.shapeFill === m.fill ? fill : m.shapeFill,
-					shapeStroke: m.shapeStroke === m.fill ? fill : m.shapeStroke,
-				}
+				const shapeField = encodings.shape?.field
+				const ownFill =
+					shapeField != null &&
+					channelConfigs.shape?.fillOverrides?.[String(m.row[shapeField] ?? "")] !== undefined
+				return { ...m, fill, shapeFill: ownFill ? m.shapeFill : fill }
 			})
 			if (marks.length === 0) return null
 			const connectionField = encodings.connection?.field ?? null

@@ -1,9 +1,7 @@
 {
-	"area-stacked › outlineColor=A › swatch-color-not-drawn › grp: pointOutline stroke": "swatch strokes #ffd166, #0ad6a0 are not painted on the chart by pointOutline",
-	"area-stacked › stale line slot=A (from a line chart) › swatch-color-not-drawn › grp: line stroke": "swatch strokes #d81b60, #1e88e5, #43a047 are not painted on the chart by line",
-	"area-stacked › stale line slot=A (from a line chart) › swatch-color-not-drawn › grp: pointFill fill": "swatch fills #d81b60, #1e88e5, #43a047 are not painted on the chart by pointFill",
+	"area-stacked › outlineColor=A › swatch-color-not-drawn › grp: pointOutline stroke": "swatch strokes #0ad6a0, #ffd166 are not painted on the chart by pointOutline",
+	"area-stacked › stale line slot=A (from a line chart) › swatch-color-not-drawn › grp: line stroke": "swatch strokes #43a047, #1e88e5, #d81b60 are not painted on the chart by line",
+	"area-stacked › stale line slot=A (from a line chart) › swatch-color-not-drawn › grp: pointFill fill": "swatch fills #43a047, #1e88e5, #d81b60 are not painted on the chart by pointFill",
 	"bar-labels › labels by A › swatch-color-not-drawn › grp: label fill": "swatch fills #0ad6a0 are not painted on the chart by label",
-	"combo-bars-line › outlineColor=A › swatch-color-not-drawn › grp: pointOutline stroke": "swatch strokes #ef476f are not painted on the chart by pointOutline",
-	"combo-bars-points › outlineColor=A › swatch-color-not-drawn › grp: pointOutline stroke": "swatch strokes #ef476f are not painted on the chart by pointOutline",
 	"treemap › color=Nesting depth › swatch-color-not-drawn › Nesting depth: markFill fill": "swatch fills #f8b4c4 are not painted on the chart by markFill"
 }
