@@ -230,8 +230,10 @@ export const makeVisual = async (
 	return id
 }
 
-/** Duplicate visual `name` in the library. Resolves to the copy's id. */
-export const duplicateInLibrary = async (page: Page, name: string): Promise<string> => {
+/** Duplicate visual `name` from its library card, through the Duplicate
+ *  dialog, until the copy's card shows. Resolves to the copy's name. The
+ *  one place the specs drive that dialog (browser-local and server mode). */
+export const duplicateFromCard = async (page: Page, name: string): Promise<string> => {
 	await goToLibrary(page)
 	const card = libraryCard(page, name)
 	await expect(card).toHaveCount(1)
@@ -244,6 +246,12 @@ export const duplicateInLibrary = async (page: Page, name: string): Promise<stri
 	await expect(dialog).toHaveCount(0)
 	const copyName = `${name} (copy)`
 	await expect(libraryCard(page, copyName)).toHaveCount(1)
+	return copyName
+}
+
+/** Duplicate visual `name` in the library. Resolves to the copy's id. */
+export const duplicateInLibrary = async (page: Page, name: string): Promise<string> => {
+	const copyName = await duplicateFromCard(page, name)
 	await waitForStored(page, copyName, (v) => v !== undefined, "the duplicate")
 	return (await storedOrFail(page, copyName)).id
 }

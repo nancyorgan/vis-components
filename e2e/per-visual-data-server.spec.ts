@@ -48,6 +48,7 @@ import {
 	FILE_C,
 	badge,
 	csv,
+	duplicateFromCard,
 	encodings,
 	expectChartDraws,
 	expectVersionList,
@@ -487,16 +488,7 @@ const makeServerVisual = async (
 /** Duplicate `name` in the library; resolves once the server holds the
  *  copy, to its id. */
 const duplicateOnServer = async (page: Page, vis: VisServer, name: string): Promise<string> => {
-	await goToLibrary(page)
-	const card = libraryCard(page, name)
-	await expect(card).toHaveCount(1)
-	await card.hover()
-	await card.getByRole("button", { name: `Duplicate ${name}`, exact: true }).click()
-	const dialog = page.getByRole("dialog").filter({ hasText: "Duplicate 1 visualization" })
-	await dialog.getByRole("button", { name: "Duplicate", exact: true }).click()
-	await expect(dialog).toHaveCount(0)
-	const copyName = `${name} (copy)`
-	await expect(libraryCard(page, copyName)).toHaveCount(1)
+	const copyName = await duplicateFromCard(page, name)
 	return (await waitForServer(vis, copyName, (v) => v !== undefined, "the duplicate")).id
 }
 
