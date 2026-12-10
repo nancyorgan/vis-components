@@ -24,6 +24,11 @@ export type SweepChart = {
 	/** Stored settings applied last, nested by the paths of
 	 *  `settingCatalog.json`. */
 	settings?: Record<string, unknown>
+	/** The system theme it is styled under (absent = the light one). */
+	themeId?: "system-light" | "system-dark"
+	/** False: none of the sweep-wide settings (`SWEEP_DEFAULT_SETTINGS`) —
+	 *  the chart as the editor would make it. */
+	sweepDefaults?: false
 }
 
 export const SWEEP_CHARTS: readonly SweepChart[] = [
@@ -424,7 +429,10 @@ const deepMerge = (
 }
 
 /** `chart` with the sweep-wide settings merged under its own. */
-export const withSweepDefaults = (chart: SweepChart): SweepChart => ({
-	...chart,
-	settings: deepMerge(SWEEP_DEFAULT_SETTINGS, chart.settings ?? {}),
-})
+export const withSweepDefaults = (chart: SweepChart): SweepChart =>
+	chart.sweepDefaults === false
+		? chart
+		: {
+				...chart,
+				settings: deepMerge(SWEEP_DEFAULT_SETTINGS, chart.settings ?? {}),
+			}

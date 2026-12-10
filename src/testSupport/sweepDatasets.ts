@@ -291,6 +291,37 @@ const fromCsv = (
 	}
 }
 
+/** A survey shaped like Nancy's (2026-12-10): ratings by day, how many
+ *  people gave each, which half of the scale it sits in, and its step out
+ *  from the middle — Angle, Shape and Size on one chart. */
+const survey = (): SweepDataset => {
+	const RATINGS = ["Awful", "Poor", "Fair", "Fine", "Good", "Great"] as const
+	const DAYS = ["Saturday evening", "Sunday afternoon", "Sunday evening"] as const
+	const rnd = prng(23)
+	const rows: Array<Record<string, string>> = []
+	for (const day of DAYS)
+		for (const [ri, rating] of RATINGS.entries())
+			rows.push({
+				Day: day,
+				Rating: rating,
+				Number: String(Math.round(1 + rnd() * 10)),
+				Facet: ri < 3 ? "Negative" : "Positive",
+				level: String(ri < 3 ? 3 - ri : ri - 2),
+			})
+	return {
+		id: "ds-sweep-survey",
+		name: "sweep-survey",
+		fields: [
+			{ name: "Day", inferredType: "categorical" },
+			{ name: "Rating", inferredType: "categorical" },
+			{ name: "Number", inferredType: "quantitative" },
+			{ name: "Facet", inferredType: "categorical" },
+			{ name: "level", inferredType: "quantitative" },
+		],
+		rows,
+	}
+}
+
 const states = (): SweepDataset =>
 	fromCsv("ds-sweep-states", "states-rate.csv", { state: "categorical", rate: "quantitative" })
 
@@ -312,6 +343,7 @@ export const SWEEP_DATASETS = {
 	trade: trade(),
 	states: states(),
 	cities: cities(),
+	survey: survey(),
 } as const satisfies Record<string, SweepDataset>
 
 export type SweepDatasetKey = keyof typeof SWEEP_DATASETS

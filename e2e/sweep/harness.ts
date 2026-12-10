@@ -103,6 +103,7 @@ const composeScript = (chart: SweepChart): string => {
 		variation: chart.variation,
 		encodings: chart.encodings,
 		settings: withSweepDefaults(chart).settings,
+		...(chart.themeId ? { themeId: chart.themeId } : {}),
 	}
 	return `(async () => {
 		const spec = ${toJson(spec)};
@@ -115,7 +116,7 @@ const composeScript = (chart: SweepChart): string => {
 		]);
 		const res = composeVisual(spec, {
 			fields: dataset.fields.map((f) => ({ name: f.name, type: f.inferredType })),
-			theme: themes.themeOf(themes.SYSTEM_LIGHT_THEME),
+			theme: themes.themeOf(spec.themeId === "system-dark" ? themes.SYSTEM_DARK_THEME : themes.SYSTEM_LIGHT_THEME),
 			latestVersionId: "v1",
 			rows: dataset.rows,
 		});
