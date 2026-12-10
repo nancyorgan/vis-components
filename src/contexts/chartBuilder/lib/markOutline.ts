@@ -1,4 +1,5 @@
 import type { AestheticScales } from "../store/useAestheticScales"
+import { numericThicknessWidth, type NumericThickness } from "./thicknessVaryBy"
 
 import { DEFAULT_SHAPE_CONFIG, type ChannelConfigs } from "./channelConfig"
 import { resolveConnectionThickness } from "./connectionThickness"
@@ -24,11 +25,15 @@ export type MarkOutline = {
  *  the one outline thickness. The same lookup a line's thickness uses, off
  *  the mark's row (its first row, for a mark built from many). */
 export const outlineWidthResolver = (
-	channelConfigs: ChannelConfigs
+	channelConfigs: ChannelConfigs,
+	/** A NUMBER on the "Vary by" (`AestheticScales.thickness.outline`). */
+	numeric?: NumericThickness | null
 ): ((row: Record<string, unknown> | undefined) => number) => {
 	const shape = channelConfigs.shape
 	const thickness = shape?.outlineWidth ?? DEFAULT_SHAPE_CONFIG.outlineWidth
 	const field = shape?.outlineWidthField ?? null
+	if (field && numeric?.field === field)
+		return (row) => (row ? (numericThicknessWidth(numeric, row[field]) ?? thickness) : thickness)
 	const byValue = shape?.outlineWidthByValue
 	if (!field || !byValue) return () => thickness
 	return (row) => resolveConnectionThickness({ groupKey: null, thickness, byValue, field, row })
@@ -72,7 +77,7 @@ export const markOutlineResolver = (
 	const rules = channelConfigs.shape?.outlineColorRules
 	const opacityFor = slotOpacityResolver("border", channelConfigs, aestheticScales)
 	const shade = slotModulationResolver("outline", channelConfigs, aestheticScales)
-	const widthFor = outlineWidthResolver(channelConfigs)
+	const widthFor = outlineWidthResolver(channelConfigs, aestheticScales.thickness?.outline)
 
 	const colorFromRow = (
 		row: Record<string, unknown>,

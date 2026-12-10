@@ -981,7 +981,7 @@ const buildAreas = ({
 	)
 	// The thickness of the ring around each point: one value, or the
 	// layer's level's ("Vary by", off the layer's representative row).
-	const pointOutlineWidthFor = outlineWidthResolver(channelConfigs)
+	const pointOutlineWidthFor = outlineWidthResolver(channelConfigs, aestheticScales.thickness?.outline)
 	// The points' glyph and turn (Shape, Angle), as on a line chart.
 	const pointStyle = pointStyleResolver(channelConfigs, aestheticScales)
 	const pointRotation = channelConfigs.defaultAngle ?? 0

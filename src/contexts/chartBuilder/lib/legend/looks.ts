@@ -299,7 +299,7 @@ export const makeLooks = (ctx: LookContext): Looks => {
 					return outline(row).strokeWidth || (configs.shape?.outlineWidth ?? DEFAULT_SHAPE_CONFIG.outlineWidth)
 				// A segment's stroke, as the segment marks draw it.
 				case "segment":
-					return resolveSegmentThickness(configs.length, row)
+					return resolveSegmentThickness(configs.length, row, scales.thickness?.segment)
 				// The Interval line: its variable's level, or — varying by the
 				// Intervals — the interval's own (a thick error bar's 2.5 ×
 				// included), as the interval layer strokes it.

@@ -7837,6 +7837,22 @@
 				"string"
 			]
 		},
+		"channelConfigs.length.segmentThicknessRange": {
+			"doc": "The widths a NUMBER on the \"Vary by\" spans: its smallest value draws at `min`, its largest at `max`, linearly between (`lib/thicknessVaryBy`). Absent = `DEFAULT_LINE_THICKNESS_RANGE`.",
+			"kinds": [
+				"object"
+			]
+		},
+		"channelConfigs.length.segmentThicknessRange.max": {
+			"kinds": [
+				"number"
+			]
+		},
+		"channelConfigs.length.segmentThicknessRange.min": {
+			"kinds": [
+				"number"
+			]
+		},
 		"channelConfigs.opacity": {
 			"kinds": [
 				"object"
@@ -12324,6 +12340,22 @@
 			],
 			"values": [
 				"intervalEnds"
+			]
+		},
+		"channelConfigs.shape.outlineWidthRange": {
+			"doc": "The widths a NUMBER on the outline thickness's \"Vary by\" spans, like `LengthConfig.segmentThicknessRange`. Absent = `DEFAULT_OUTLINE_THICKNESS_RANGE`.",
+			"kinds": [
+				"object"
+			]
+		},
+		"channelConfigs.shape.outlineWidthRange.max": {
+			"kinds": [
+				"number"
+			]
+		},
+		"channelConfigs.shape.outlineWidthRange.min": {
+			"kinds": [
+				"number"
 			]
 		},
 		"channelConfigs.shape.overrides": {

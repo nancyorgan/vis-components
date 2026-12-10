@@ -4496,7 +4496,22 @@ Interval line's two more (`shape.intervalLineWidthField` /
 Every thickness "Vary by" draws a legend once its levels differ (§8,
 "Thickness legends") — the marks' outline, the line, segments and the
 Interval line alike; a "Vary by" just picked, its levels seeded at the
-single value, draws none. The panels the
+single value, draws none.
+
+**A number on a thickness "Vary by"** (Nancy's parked request,
+2026-12-09: a vector field's segments, a scatter's rings): the segments'
+and the marks' outline "Vary by" also list the quantitative variables.
+A number draws as a range of widths — its lowest value at **Lowest
+value**, its highest at **Highest value** (px, two inputs with one reset,
+in place of the per-level rows), linearly between, over the whole data
+set's values so every panel and the legend agree
+(`AestheticScales.thickness`, `lib/thicknessVaryBy`). Stored as
+`length.segmentThicknessRange` / `shape.outlineWidthRange` (`{ min, max
+}`; absent = 1 to 6 px for segments, 0.5 to 4 px for outlines); nothing
+is seeded per value. A settings patch picking a number seeds the same
+range (`thicknessVaryByPick`, which the panel calls too). Its legend lists
+breaks along the number, each swatch at the width its value draws at.
+A connected line's thickness still takes only a category. The panels the
 thicknesses used to sit in — Connection → Line properties, Shape, Length
 → Segment properties, Color → Regression line — each carry a link to the
 Size section instead, and the "edited" dot for a thickness lights the
@@ -5544,7 +5559,9 @@ properties** subsection, modeled on Connection → Line properties:
   shows one **Thickness** input (px, default 3; 0 hides the segments).
   Picking a categorical / ordinal variable under **Vary by** swaps it
   for one thickness row per level (in the Fields panel's level order),
-  each seeded at the single thickness with a per-row reset. The stored
+  each seeded at the single thickness with a per-row reset; a number, for
+  a range of widths (Lowest value / Highest value, §4 "A number on a
+  thickness Vary by"). The stored
   `segmentThicknessField` IS the mode — no separate flag; "— none —"
   clears the field and the per-level map. Levels key on the stringified
   cell, like connection thickness.

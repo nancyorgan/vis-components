@@ -781,7 +781,7 @@ export const renderIntervalMarks = (args: IntervalLayerArgs): React.ReactNode =>
 			base: aestheticScales,
 		})
 		const pointStyle = pointStyleResolver(end.configs, end.scales)
-		const outlineWidthFor = outlineWidthResolver(end.configs)
+		const outlineWidthFor = outlineWidthResolver(end.configs, aestheticScales.thickness?.outline)
 		const borderOpacity = slotOpacityResolver("border", end.configs, end.scales)
 		// A legend hover on Interval ends lights the ends of its variable and
 		// fades the others; any other highlight acts on the whole row, as the

@@ -41,6 +41,8 @@ export const renderMarkPaths = (args: {
 	marks: Mark[]
 	markedIndices: Set<number> | null
 	channelConfigs: ChannelConfigs
+	/** A number on a thickness "Vary by" (`AestheticScales.thickness`). */
+	thickness?: AestheticScales["thickness"]
 	hoveredIdx: number | null
 	/** Per-row border (stroke) opacity from the Border opacity slot. */
 	borderOpacity: (row: Record<string, unknown>) => number
@@ -65,9 +67,10 @@ export const renderMarkPaths = (args: {
 		highlight,
 		publishHover,
 		nodeKeyOf,
+		thickness,
 	} = args
 	// The outline's thickness: one value, or the mark's level's ("Vary by").
-	const outlineWidthFor = outlineWidthResolver(channelConfigs)
+	const outlineWidthFor = outlineWidthResolver(channelConfigs, thickness?.outline)
 	return (
 		<g>
 			{marks.map((m) => {
@@ -126,7 +129,7 @@ export const renderMarkPaths = (args: {
 							? segment.gapColor
 							: null
 					const strokeProps = {
-						strokeWidth: resolveSegmentThickness(channelConfigs.length, m.row),
+						strokeWidth: resolveSegmentThickness(channelConfigs.length, m.row, thickness?.segment),
 						strokeLinecap: segmentStrokeLinecap(channelConfigs.length),
 					}
 					if (gapColor !== null) {
@@ -425,7 +428,7 @@ export const buildMarks = ({
 			if (line !== null && segmentCtx) {
 				const mode = resolveSegmentPatternMode({
 					configured: channelConfigs.pattern?.segmentPattern,
-					thickness: resolveSegmentThickness(channelConfigs.length, row),
+					thickness: resolveSegmentThickness(channelConfigs.length, row, aestheticScales.thickness?.segment),
 					tileSide: segmentCtx.tileSide,
 				})
 				if (mode === "fill") {

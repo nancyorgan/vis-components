@@ -332,7 +332,7 @@ export const useGeoMapScaffold = (
 	// every mark falls back to the user's base outline color.
 	const outlineWidth = channelConfigs.shape?.outlineWidth ?? 1
 	// Per mark: the same value unless the outline varies by a variable.
-	const outlineWidthFor = outlineWidthResolver(channelConfigs)
+	const outlineWidthFor = outlineWidthResolver(channelConfigs, aestheticScales.thickness?.outline)
 	const outlineHue = aestheticScales.outlineHue
 	const baseOutlineColor =
 		channelConfigs.shape?.outlineColor ?? DEFAULT_OUTLINE_COLOR

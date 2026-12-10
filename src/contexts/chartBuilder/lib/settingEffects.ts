@@ -122,7 +122,13 @@ import { levelOrderFromSpec, withoutSelfScope } from "./orderLevelsByField"
 import { paletteIdsOf, pickHuePalette, pickLabelPalette, pickSlotPalette } from "./paletteEdits"
 import { seedColorSlot, seedQuantHue } from "./seedColorSlot"
 import { OUTLINE_THICKNESS_MAX, OVERLAY_LINE_THICKNESS_MAX } from "./thicknessRanges"
-import { fieldLevels, thicknessByLevel } from "./thicknessVaryBy"
+import {
+	DEFAULT_LINE_THICKNESS_RANGE,
+	DEFAULT_OUTLINE_THICKNESS_RANGE,
+	fieldLevels,
+	thicknessByLevel,
+	thicknessVaryByPick,
+} from "./thicknessVaryBy"
 import { customHtmlPatch } from "./tooltipDefaults"
 import type { FieldLevelOrderSpec, FieldType, Theme, Visual } from "./types"
 import { uniqueFieldValues } from "./uniqueFieldValues"
@@ -384,8 +390,12 @@ Object.assign(CLAMPS, {
 	"channelConfigs.connection.stemThickness": lineThickness,
 	"channelConfigs.length.segmentThickness": lineThickness,
 	"channelConfigs.length.segmentThicknessByValue.*": lineThickness,
+	"channelConfigs.length.segmentThicknessRange.min": lineThickness,
+	"channelConfigs.length.segmentThicknessRange.max": lineThickness,
 	"channelConfigs.shape.outlineWidth": outlineThickness,
 	"channelConfigs.shape.outlineWidthByValue.*": outlineThickness,
+	"channelConfigs.shape.outlineWidthRange.min": outlineThickness,
+	"channelConfigs.shape.outlineWidthRange.max": outlineThickness,
 	"channelConfigs.shape.distributionOutlineWidth": outlineThickness,
 	"channelConfigs.shape.regionOutlineWidth": outlineThickness,
 	"channelConfigs.shape.densityCurveOutlineWidth": overlayLineThickness,
@@ -656,9 +666,19 @@ export const applySettingEffects = (
 		const l = { ...DEFAULT_LENGTH_CONFIG, ...configs().length }
 		const field = l.segmentThicknessField ?? null
 		const thickness = l.segmentThickness ?? DEFAULT_SEGMENT_THICKNESS
+		// As the Size panel seeds it: a category's levels, a number's range.
+		const seeded = field
+			? thicknessVaryByPick({
+					type: typeOf(field),
+					levels: () => levelsOf(field),
+					thickness,
+					range: l.segmentThicknessRange,
+					defaultRange: DEFAULT_LINE_THICKNESS_RANGE,
+				})
+			: { byValue: {} }
 		setConfigs({
 			...configs(),
-			length: { ...l, segmentThicknessByValue: field ? thicknessByLevel(levelsOf(field), thickness) : {} },
+			length: { ...l, segmentThicknessByValue: seeded.byValue, ...(seeded.range ? { segmentThicknessRange: seeded.range } : {}) },
 		})
 	}
 	// Interval ends on a point-outline part's own "Vary by"
@@ -730,11 +750,22 @@ export const applySettingEffects = (
 		!has(patch, "channelConfigs", "shape", "outlineWidthByValue")
 	) {
 		const field = outlined.outlineWidthField ?? null
+		// As the Size panel seeds it: a category's levels, a number's range.
+		const seeded = field
+			? thicknessVaryByPick({
+					type: typeOf(field),
+					levels: () => levelsOf(field),
+					thickness: outlined.outlineWidth,
+					range: outlined.outlineWidthRange,
+					defaultRange: DEFAULT_OUTLINE_THICKNESS_RANGE,
+				})
+			: { byValue: {} }
 		setConfigs({
 			...configs(),
 			shape: {
 				...outlined,
-				outlineWidthByValue: field ? thicknessByLevel(levelsOf(field), outlined.outlineWidth) : {},
+				outlineWidthByValue: seeded.byValue,
+				...(seeded.range ? { outlineWidthRange: seeded.range } : {}),
 			},
 		})
 	}

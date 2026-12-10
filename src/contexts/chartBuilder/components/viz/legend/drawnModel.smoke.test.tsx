@@ -127,3 +127,58 @@ describe("a flow's Saturation legend", () => {
 		expect(sat?.levels).toEqual(["F", "M"])
 	})
 })
+
+/** A number on a thickness Vary by (Nancy's parked request, 2026-12-09): a
+ *  range of widths over the data's values. Its legend lists breaks along
+ *  the number, each swatch drawn at the width its value draws at. */
+describe("a number on a thickness Vary by", () => {
+	const widthsOf = (chartId: string, post: (v: Visual) => void, field: string) => {
+		const chart = CHARTS.find((c) => c.id === chartId)!
+		const { visual } = compose(composeBase(chart).visual!, { id: "num", post })
+		const container = mountCanvas(visual!)
+		const section = [...container.querySelectorAll("[data-legend-root] [data-legend-section-key]")].find(
+			(s) => s.querySelector("[data-legend-title]")?.textContent?.trim() === field
+		)
+		const labels = [...(section?.querySelectorAll("[data-legend-label]") ?? [])].map((l) => l.getAttribute("data-legend-label"))
+		const widths = [...(section?.querySelectorAll("[data-legend-label]") ?? [])].map((l) =>
+			Number(l.parentElement?.querySelector("[stroke-width]")?.getAttribute("stroke-width"))
+		)
+		cleanup()
+		return { labels, widths }
+	}
+	const ascending = (xs: number[]) => xs.every((x, i) => i === 0 || x > (xs[i - 1] ?? 0))
+
+	it("a vector field's segments: thicker as the number grows", () => {
+		const { labels, widths } = widthsOf(
+			"vector-field",
+			(v) => {
+				;(v.channelConfigs as unknown as Record<string, unknown>).length = {
+					...((v.channelConfigs as unknown as Record<string, Record<string, unknown>>).length ?? {}),
+					segmentThicknessField: "value_upper",
+					segmentThicknessRange: { min: 1, max: 6 },
+				}
+			},
+			"value_upper"
+		)
+		expect(labels.length).toBeGreaterThanOrEqual(3)
+		expect(labels.every((l) => !Number.isNaN(Number(l)))).toBe(true)
+		expect(ascending(widths)).toBe(true)
+	})
+
+	it("a scatter's point rings: thicker as the number grows", () => {
+		const { widths } = widthsOf(
+			"scatter",
+			(v) => {
+				;(v.channelConfigs as unknown as Record<string, unknown>).shape = {
+					...((v.channelConfigs as unknown as Record<string, Record<string, unknown>>).shape ?? {}),
+					outlineWidth: 1,
+					outlineWidthField: "value_upper",
+					outlineWidthRange: { min: 0.5, max: 4 },
+				}
+			},
+			"value_upper"
+		)
+		expect(widths.length).toBeGreaterThanOrEqual(3)
+		expect(ascending(widths)).toBe(true)
+	})
+})

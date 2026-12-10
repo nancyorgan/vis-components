@@ -21,6 +21,10 @@ import type { FontConfig, LabelAlignment } from "./labelsConfig"
  *    white = ink, black = background.
  *  - `size` / `bits`: an early on/off grid (row-major, `"1"` = ink) — still
  *    rendered so patterns uploaded before the mask format keep working. */
+/** A thickness "Vary by" on a number: the widths (px) its smallest and
+ *  largest values draw at. */
+export type ThicknessRange = { min: number; max: number }
+
 export type CustomPattern =
 	| { svg: string }
 	| { mask: string }
@@ -1016,6 +1020,10 @@ export type ShapeConfig = {
 	/** Per-level outline thickness (px) for `outlineWidthField`, keyed by
 	 * the stringified cell. A level with no entry takes `outlineWidth`. */
 	outlineWidthByValue?: Record<string, number>
+	/** The widths a NUMBER on the outline thickness's "Vary by" spans, like
+	 * `LengthConfig.segmentThicknessRange`. Absent =
+	 * `DEFAULT_OUTLINE_THICKNESS_RANGE`. */
+	outlineWidthRange?: ThicknessRange
 	/** Stroke width (px) of the violin outline and all box strokes (body,
 	 * whiskers, caps, outlier circles) when a distribution overlay is on; the
 	 * median line draws at 1.5× this for emphasis. Its own knob, deliberately
@@ -1361,6 +1369,10 @@ export type LengthConfig = {
 	/** Per-level segment thickness, keyed by `String(row[field])`. Seeded
 	 * with every level when a Vary-by field is picked. */
 	segmentThicknessByValue?: Record<string, number>
+	/** The widths a NUMBER on the "Vary by" spans: its smallest value draws
+	 * at `min`, its largest at `max`, linearly between
+	 * (`lib/thicknessVaryBy`). Absent = `DEFAULT_LINE_THICKNESS_RANGE`. */
+	segmentThicknessRange?: ThicknessRange
 	/** Segment end caps. "square" ends flush at the endpoints (SVG butt),
 	 * matching Connection's Line cap. Absent = "round". */
 	segmentLineCap?: "round" | "square"

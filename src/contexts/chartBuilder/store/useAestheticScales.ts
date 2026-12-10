@@ -1,3 +1,10 @@
+import type { ThicknessRange } from "../lib/channelConfig"
+import {
+	DEFAULT_LINE_THICKNESS_RANGE,
+	DEFAULT_OUTLINE_THICKNESS_RANGE,
+	numericThicknessOf,
+	type NumericThickness,
+} from "../lib/thicknessVaryBy"
 import { atom, useAtomValue } from "jotai"
 import type {
 	ChannelConfigs,
@@ -105,6 +112,12 @@ export type AestheticScales = {
 	 * Optional so fixture scales in tests don't have to supply them. */
 	saturationSlots?: ModulationSlotScales
 	brightnessSlots?: ModulationSlotScales
+	/** A NUMBER on a thickness "Vary by" (a vector field's segments, a
+	 *  point's outline): its values' extent over the whole data set, mapped
+	 *  onto the stored widths (`lib/thicknessVaryBy`). Null / absent: none,
+	 *  or a category (per level). Optional so fixture scales in tests don't
+	 *  have to supply it. */
+	thickness?: { segment: NumericThickness | null; outline: NumericThickness | null }
 	/** Cross-palette pattern-ink table for the current theme (hex → paired
 	 * ink, see `buildThemeInkFallback`). Rides here because every pattern
 	 * resolution site already receives the scales bundle; optional so tests
@@ -187,6 +200,15 @@ const buildAestheticScales = ({
 	// channel's domain + clamp setting once and feed it into each
 	// scale builder below.
 	const legendChannelCfgs = legendCfg.channels ?? {}
+	// A thickness "Vary by" on a number: its widths over the data set.
+	const numericThickness = (
+		field: string | null | undefined,
+		range: ThicknessRange | undefined,
+		fallback: ThicknessRange
+	): NumericThickness | null =>
+		field && effectiveType(dataset, field, overrides) === "quantitative"
+			? numericThicknessOf(rows, field, range ?? fallback)
+			: null
 
 	const build = (channel: keyof AestheticScales) => {
 		// Every key of AestheticScales is also a valid EncodingChannel
@@ -472,6 +494,10 @@ const buildAestheticScales = ({
 		opacitySlots: opacitySlotsScales,
 		saturationSlots: buildModulationSlots("saturationSlots"),
 		brightnessSlots: buildModulationSlots("brightnessSlots"),
+		thickness: {
+			segment: numericThickness(channelConfigs.length?.segmentThicknessField, channelConfigs.length?.segmentThicknessRange, DEFAULT_LINE_THICKNESS_RANGE),
+			outline: numericThickness(channelConfigs.shape?.outlineWidthField, channelConfigs.shape?.outlineWidthRange, DEFAULT_OUTLINE_THICKNESS_RANGE),
+		},
 		themeInkFallback,
 	}
 }

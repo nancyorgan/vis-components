@@ -25,7 +25,14 @@ import {
 	shapeConfigFromTheme,
 	valueChanged,
 } from "../../../lib/themeConfig"
-import { fieldLevels, thicknessByLevel } from "../../../lib/thicknessVaryBy"
+import {
+	DEFAULT_LINE_THICKNESS_RANGE,
+	DEFAULT_OUTLINE_THICKNESS_RANGE,
+	fieldLevels,
+	thicknessByLevel,
+	thicknessVaryByPick,
+} from "../../../lib/thicknessVaryBy"
+import type { ThicknessRange } from "../../../lib/channelConfig"
 import type { FieldType } from "../../../lib/types"
 import {
 	currentChannelConfigsAtom,
@@ -77,6 +84,10 @@ export const sizeJumpId = (kind: SizeSection["kind"]): string => `size:${kind}`
 /** Variable types a thickness "Vary by" offers: discrete levels only — a
  *  quantitative column would list one row per distinct number. */
 const VARY_BY_TYPES: ReadonlySet<FieldType> = new Set<FieldType>(["categorical", "ordinal"])
+/** A segment's and a point outline's "Vary by" also take a NUMBER: its values
+ *  span a range of widths (Nancy's parked request, 2026-12-09: a vector
+ *  field's segments, a scatter's rings). */
+const VARY_BY_TYPES_WITH_NUMBERS: ReadonlySet<FieldType> = new Set<FieldType>(["categorical", "ordinal", "quantitative"])
 
 /** One stroke's thickness, wherever it is stored. */
 type ThicknessModel = {
@@ -131,8 +142,18 @@ type ThicknessModel = {
 		/** Why the pick is not in effect on this chart (`notInEffectAtom`),
 		 *  or null. */
 		offNote?: string | null
+		/** A NUMBER picked: the widths its lowest and highest values draw at
+		 *  (no per-level rows). */
+		numeric?: {
+			range: ThicknessRange
+			set: (range: ThicknessRange) => void
+			reset: () => void
+			changed: boolean
+		}
 	}
 }
+
+const rangeIs = (a: ThicknessRange, b: ThicknessRange) => a.min === b.min && a.max === b.max
 
 /** Field types and levels of the data set being charted. */
 const useFieldLevels = () => {
@@ -247,6 +268,8 @@ const useSegmentThickness = (noun: string): ThicknessModel => {
 		}))
 	const stored = length.segmentThicknessField ?? null
 	const field = stored && fields.has(stored) ? stored : null
+	const isNumber = field !== null && fields.typeOf(field) === "quantitative"
+	const range = length.segmentThicknessRange ?? DEFAULT_LINE_THICKNESS_RANGE
 	return {
 		noun,
 		value: thickness,
@@ -259,18 +282,35 @@ const useSegmentThickness = (noun: string): ThicknessModel => {
 		},
 		varyBy: {
 			field,
-			fields: fields.names.filter((name) => VARY_BY_TYPES.has(fields.typeOf(name))),
-			levels: field ? fields.levelsOf(field) : [],
+			fields: fields.names.filter((name) => VARY_BY_TYPES_WITH_NUMBERS.has(fields.typeOf(name))),
+			levels: field && !isNumber ? fields.levelsOf(field) : [],
 			byValue: length.segmentThicknessByValue ?? {},
-			pick: (next) =>
-				update(
-					next === null
-						? { segmentThicknessField: null, segmentThicknessByValue: {} }
-						: {
-								segmentThicknessField: next,
-								segmentThicknessByValue: thicknessByLevel(fields.levelsOf(next), thickness),
-							}
-				),
+			numeric: isNumber
+				? {
+						range,
+						set: (segmentThicknessRange) => update({ segmentThicknessRange }),
+						reset: () => update({ segmentThicknessRange: DEFAULT_LINE_THICKNESS_RANGE }),
+						changed: !rangeIs(range, DEFAULT_LINE_THICKNESS_RANGE),
+					}
+				: undefined,
+			pick: (next) => {
+				if (next === null) {
+					update({ segmentThicknessField: null, segmentThicknessByValue: {} })
+					return
+				}
+				const seeded = thicknessVaryByPick({
+					type: fields.typeOf(next),
+					levels: () => fields.levelsOf(next),
+					thickness,
+					range: length.segmentThicknessRange,
+					defaultRange: DEFAULT_LINE_THICKNESS_RANGE,
+				})
+				update({
+					segmentThicknessField: next,
+					segmentThicknessByValue: seeded.byValue,
+					...(seeded.range ? { segmentThicknessRange: seeded.range } : {}),
+				})
+			},
 			setFor: (level, n) => {
 				if (n >= 0)
 					update({
@@ -316,6 +356,8 @@ const useOutlineThickness = (noun: string): ThicknessModel => {
 	const stored = cfg.outlineWidthField ?? null
 	const field = stored && fields.has(stored) ? stored : null
 	const byValue = cfg.outlineWidthByValue ?? {}
+	const isNumber = field !== null && fields.typeOf(field) === "quantitative"
+	const range = cfg.outlineWidthRange ?? DEFAULT_OUTLINE_THICKNESS_RANGE
 	return {
 		noun,
 		value: cfg.outlineWidth,
@@ -343,20 +385,36 @@ const useOutlineThickness = (noun: string): ThicknessModel => {
 					),
 			},
 			fields: fields.names.filter(
-				(name) => VARY_BY_TYPES.has(fields.typeOf(name)) && canVary(name, field)
+				(name) => VARY_BY_TYPES_WITH_NUMBERS.has(fields.typeOf(name)) && canVary(name, field)
 			),
-			levels: endsVaries ? intervalEnds.levels : field ? fields.levelsOf(field) : [],
+			levels: endsVaries ? intervalEnds.levels : field && !isNumber ? fields.levelsOf(field) : [],
 			byValue,
+			numeric: isNumber
+				? {
+						range,
+						set: (outlineWidthRange) => update({ outlineWidthRange }),
+						reset: () => update({ outlineWidthRange: DEFAULT_OUTLINE_THICKNESS_RANGE }),
+						changed: !rangeIs(range, DEFAULT_OUTLINE_THICKNESS_RANGE),
+					}
+				: undefined,
 			pick: (next) => {
 				if (endsPicked) setConfigs((prev) => withoutIntervalEndsPart(prev, "outlineWidth"))
-				update(
-					next === null
-						? { outlineWidthField: null, outlineWidthByValue: {} }
-						: {
-								outlineWidthField: next,
-								outlineWidthByValue: thicknessByLevel(fields.levelsOf(next), cfg.outlineWidth),
-							}
-				)
+				if (next === null) {
+					update({ outlineWidthField: null, outlineWidthByValue: {} })
+					return
+				}
+				const seeded = thicknessVaryByPick({
+					type: fields.typeOf(next),
+					levels: () => fields.levelsOf(next),
+					thickness: cfg.outlineWidth,
+					range: cfg.outlineWidthRange,
+					defaultRange: DEFAULT_OUTLINE_THICKNESS_RANGE,
+				})
+				update({
+					outlineWidthField: next,
+					outlineWidthByValue: seeded.byValue,
+					...(seeded.range ? { outlineWidthRange: seeded.range } : {}),
+				})
 			},
 			setFor: (level, n) => update({ outlineWidthByValue: { ...byValue, [level]: n } }),
 		},
@@ -618,6 +676,37 @@ const ThicknessControl = ({
 			)}
 			{varyBy.field === null && !derived?.varies ? (
 				single
+			) : varyBy.numeric ? (
+				// A number: its lowest value draws at the one width, its highest
+				// at the other, linearly between.
+				<div className="flex flex-col gap-1.5">
+					{(["min", "max"] as const).map((end) => (
+						<div key={end} className="flex items-center gap-2 text-sm">
+							<NumberInput
+								label={end === "min" ? "Lowest value" : "Highest value"}
+								labelClassName={LABEL_COL}
+								changed={varyBy.numeric?.changed}
+								value={varyBy.numeric?.range[end] ?? 0}
+								min={model.min}
+								max={model.max}
+								step={0.5}
+								clamp={model.clamp}
+								onChange={(n) => {
+									const r = varyBy.numeric?.range
+									if (r && n >= 0) varyBy.numeric?.set({ ...r, [end]: n })
+								}}
+								inputClassName="w-16"
+								suffix="px"
+							/>
+							{end === "max" && varyBy.numeric?.changed && (
+								<ResetLink
+									ariaLabel={`Reset ${model.noun.toLowerCase()} thickness range`}
+									onClick={() => varyBy.numeric?.reset()}
+								/>
+							)}
+						</div>
+					))}
+				</div>
 			) : (
 				<div className="flex flex-col gap-1.5">
 					{varyBy.levels.map((level) => {

@@ -612,6 +612,18 @@ describe("applySettings: a part's own color, opacity, saturation, brightness and
 		expect(own.channelConfigs.shape?.outlineWidthByValue).toEqual({ West: 3 })
 	})
 
+	it("a number on a thickness Vary by seeds a range of widths, no level per value", () => {
+		const v = ok({ channelConfigs: { shape: { outlineWidthField: "sales" } } }, scatter())
+		expect(v.channelConfigs.shape?.outlineWidthByValue).toEqual({})
+		expect(v.channelConfigs.shape?.outlineWidthRange).toEqual({ min: 0.5, max: 4 })
+		// A range sent with it, or stored, is kept; a width past the menu's is clamped.
+		const own = ok({ channelConfigs: { shape: { outlineWidthField: "sales", outlineWidthRange: { min: 1, max: 99 } } } }, scatter())
+		expect(own.channelConfigs.shape?.outlineWidthRange).toEqual({ min: 1, max: OUTLINE_THICKNESS_MAX })
+		const seg = ok({ channelConfigs: { length: { segmentThicknessField: "sales" } } }, scatter())
+		expect(seg.channelConfigs.length?.segmentThicknessByValue).toEqual({})
+		expect(seg.channelConfigs.length?.segmentThicknessRange).toEqual({ min: 1, max: 6 })
+	})
+
 	describe("the Interval line's own Vary bys, as Size and Pattern pick them", () => {
 		/** Error bars on a strip plot: each row one interval mark. */
 		const errorBars = (drawAs?: "box"): Visual => {

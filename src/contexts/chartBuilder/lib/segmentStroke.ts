@@ -1,5 +1,6 @@
 import { DEFAULT_SEGMENT_THICKNESS, type LengthConfig } from "./channelConfig"
 import { MIN_LINE_THICKNESS } from "./connectionThickness"
+import { numericThicknessWidth, type NumericThickness } from "./thicknessVaryBy"
 
 /** Single source of truth for a scatter line segment's stroke width.
  *  Precedence:
@@ -11,11 +12,15 @@ import { MIN_LINE_THICKNESS } from "./connectionThickness"
  *  cell), so the sidebar's level rows and the drawn marks agree. */
 export const resolveSegmentThickness = (
 	cfg: LengthConfig | undefined,
-	row: Record<string, unknown>
+	row: Record<string, unknown>,
+	/** A NUMBER on the "Vary by" (`AestheticScales.thickness.segment`): its
+	 *  range of widths over the data set's values. */
+	numeric?: NumericThickness | null
 ): number => {
 	const single = cfg?.segmentThickness ?? DEFAULT_SEGMENT_THICKNESS
 	const field = cfg?.segmentThicknessField
 	if (!field) return single
+	if (numeric?.field === field) return numericThicknessWidth(numeric, row[field]) ?? single
 	const raw = row[field]
 	if (raw === undefined || raw === null) return single
 	const override = cfg?.segmentThicknessByValue?.[String(raw)]

@@ -158,9 +158,10 @@ describe("Size panel — one section per stroke", () => {
 		expect(sectionTitles(q)).toEqual(["Segment"])
 		const segment = await openSection(q, "Segment")
 		expect((segment.getByLabelText("Thickness") as HTMLInputElement).value).toBe("3")
-		// Vary by lists the discrete variables only.
+		// Vary by lists the discrete variables and the numbers (a number is a
+		// range of widths).
 		const varyBy = segment.getByLabelText("Vary by") as HTMLSelectElement
-		expect([...varyBy.options].map((o) => o.value)).toEqual(["", "region", "segment"])
+		expect([...varyBy.options].map((o) => o.value)).toEqual(["", "month", "sales", "region", "segment"])
 	})
 
 	it("segments, vary by: one thickness row per level replaces the single input", async () => {
@@ -412,11 +413,11 @@ describe("Size panel — Interval line Vary by", () => {
 })
 
 describe("Size panel — outline thickness Vary by", () => {
-	it("a bar's outline can vary by any discrete variable", async () => {
+	it("a bar's outline can vary by any discrete variable, or a number", async () => {
 		seed(BARS)
 		const outline = await openSection(await mount(), "Bar outline")
 		const varyBy = outline.getByLabelText("Vary by") as HTMLSelectElement
-		expect([...varyBy.options].map((o) => o.value)).toEqual(["", "region", "segment"])
+		expect([...varyBy.options].map((o) => o.value)).toEqual(["", "month", "sales", "region", "segment"])
 		expect(varyBy.value).toBe("")
 	})
 

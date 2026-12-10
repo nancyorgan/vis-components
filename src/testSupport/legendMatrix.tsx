@@ -318,7 +318,22 @@ export const CHARTS: Chart[] = [
 		B: "sex",
 		extra: AREA_PARTS("grp", "sex"),
 	},
-	{ id: "scatter", variation: "Scatter", base: { x: "value", y: "value2" }, A: "grp", B: "sex" },
+	{
+		id: "scatter",
+		variation: "Scatter",
+		base: { x: "value", y: "value2" },
+		A: "grp",
+		B: "sex",
+		extra: [
+			// A number on the points' outline thickness: a range of widths.
+			{
+				id: "outline thickness=number",
+				post: (v) => {
+					cfg(v).shape = { ...(cfg(v).shape ?? {}), outlineWidth: 1, outlineWidthField: "value2", outlineWidthByValue: {}, outlineWidthRange: { min: 0.5, max: 4 } }
+				},
+			},
+		],
+	},
 	{
 		id: "scatter-regression",
 		variation: "Scatter",
@@ -405,7 +420,22 @@ export const CHARTS: Chart[] = [
 		A: "grp",
 		B: "sex",
 	},
-	{ id: "vector-field", variation: "Vector field", base: { x: "value", y: "value2", length: "value", angle: "value2" }, A: "grp", B: "sex" },
+	{
+		id: "vector-field",
+		variation: "Vector field",
+		base: { x: "value", y: "value2", length: "value", angle: "value2" },
+		A: "grp",
+		B: "sex",
+		extra: [
+			// A number on the segments' thickness: a range of widths.
+			{
+				id: "segment thickness=number",
+				post: (v) => {
+					cfg(v).length = { ...(cfg(v).length ?? {}), segmentThicknessField: "value2", segmentThicknessByValue: {}, segmentThicknessRange: { min: 1, max: 6 } }
+				},
+			},
+		],
+	},
 	{ id: "error-bars", variation: "Points with error bars", base: {}, A: "grp", B: "sex" },
 	{
 		id: "range-bars",

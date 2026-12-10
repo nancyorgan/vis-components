@@ -514,7 +514,7 @@ export const RadarPlot = (props: RadarPlotProps = {}) => {
 			: null
 
 		// The points' outline thickness: one value, or the point's level's.
-		const outlineWidthFor = outlineWidthResolver(channelConfigs)
+		const outlineWidthFor = outlineWidthResolver(channelConfigs, aestheticScales.thickness?.outline)
 		// Per-point outline (stroke) opacity from the Border slot — the POINTS'
 		// outline only; the polygon outline reads the Line slot (buildPolygons).
 		const pointBorderOpacity = slotOpacityResolver(

@@ -510,6 +510,7 @@ export const ScatterPlot = (props: ScatterPlotProps = {}) => {
 		meanMarks.length === 0 ? null : (
 			<g aria-hidden data-box-mean="">
 				{renderMarkPaths({
+					thickness: aestheticScales.thickness,
 					marks: meanMarks,
 					markedIndices: null,
 					channelConfigs,
@@ -870,6 +871,7 @@ export const ScatterPlot = (props: ScatterPlotProps = {}) => {
 					{densityNode}
 					{densityRugNode}
 					{renderMarkPaths({
+						thickness: aestheticScales.thickness,
 						marks: sortByDrawOrder(
 							marks,
 							(m) => m.row,
@@ -1131,7 +1133,7 @@ export const ScatterPlot = (props: ScatterPlotProps = {}) => {
 					const ownWidths = intervalsActiveParts(channelConfigs, plan).includes("lineWidth")
 						? intervalStrokeWidthsResolver(plan, channelConfigs, liveTheme)
 						: null
-					const pointOutline = outlineWidthResolver(channelConfigs)
+					const pointOutline = outlineWidthResolver(channelConfigs, aestheticScales.thickness?.outline)
 					/** A point glyph's drawn radius: its size plus half its outline. */
 					const glyphReach = (r: number, outline: number) => r + outline / 2
 					return {
@@ -1165,7 +1167,7 @@ export const ScatterPlot = (props: ScatterPlotProps = {}) => {
 									lineWidth,
 									widths ? { widths, specs: ends.map((e) => e.specIndex) } : undefined
 								)
-							const endOutline = outlineWidthResolver(end.configs)
+							const endOutline = outlineWidthResolver(end.configs, aestheticScales.thickness?.outline)
 							let r = 0
 							for (const e of ends) {
 								const endRow = intervalEndRow(row, e.field)
@@ -1234,6 +1236,7 @@ export const ScatterPlot = (props: ScatterPlotProps = {}) => {
 					lineAxis === "y" ? { axis: "y", scale: yScale, type: yType } : undefined
 				)}
 				{renderMarkPaths({
+					thickness: aestheticScales.thickness,
 					marks: sortByDrawOrder(
 						jitteredMarks,
 						(m) => m.row,

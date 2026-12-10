@@ -972,6 +972,7 @@ export const BarPlot = (props: BarPlotProps = {}) => {
 								.preModulationHue
 					)}
 					{renderMarkPaths({
+						thickness: aestheticScales.thickness,
 						marks: sortByDrawOrder(
 							marks,
 							(m) => m.row,
