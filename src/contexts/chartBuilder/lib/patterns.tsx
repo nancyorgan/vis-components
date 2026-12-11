@@ -2,10 +2,17 @@ import {
 	DEFAULT_PATTERN_CONFIG,
 	DEFAULT_PATTERN_ROTATION,
 	DEFAULT_PATTERN_SCALE,
-	PATTERN_SCALE_MAX,
 	type ChannelConfigs,
 	type PatternConfig,
 } from "./channelConfig"
+import {
+	DEFAULT_PATTERN_INK,
+	effectivePatternScale,
+	inkForHueColor,
+	PATTERN_TILES,
+	type PatternTileSpec,
+	type ThemeInkFallback,
+} from "./patternsCore"
 import type { FieldType, Theme } from "./types"
 import { uniqueValues } from "./uniqueFieldValues"
 
@@ -29,7 +36,8 @@ import { uniqueValues } from "./uniqueFieldValues"
  * ink for the color under the tile.
  */
 
-export const DEFAULT_PATTERN_INK = "#0f172a"
+// The ink lookup is pure too (`patternsCore`).
+export { DEFAULT_PATTERN_INK, inkForHueColor, type ThemeInkFallback } from "./patternsCore"
 
 /** Stored in `PatternConfig.overrides[category]` to mark a category as
  * rendering with no pattern overlay — useful when the user wants to highlight
@@ -47,17 +55,9 @@ export type PatternTileGeometry = {
 	mark: number
 }
 
-export type PatternDef = {
-	id: string
-	/** Tile side at ×1. */
-	size: number
-	/** How the tile — the SPACING between marks — grows with the Scale
-	 * pick: `size × scale^spacingExponent`, while the marks themselves
-	 * always grow by the full `scale`. 1 = pure zoom (crosshatch, checker:
-	 * the whole texture magnifies uniformly). Below 1 the marks outgrow
-	 * their spacing a little, so zoomed-in dots and stripes don't drift
-	 * apart as fast as they swell. */
-	spacingExponent: number
+/** A palette entry: its tile (`PatternTileSpec`, pure in `patternsCore`:
+ *  id, size at ×1, spacing exponent) and its drawing. */
+export type PatternDef = PatternTileSpec & {
 	/** Returns the SVG children rendered inside a `<pattern>` of side
 	 * `geom.side`, with mark dimensions multiplied by `geom.mark`. At
 	 * `{ side: size, mark: 1 }` this is the palette's native drawing. The
@@ -65,10 +65,13 @@ export type PatternDef = {
 	render: (inkColor: string, geom: PatternTileGeometry) => React.ReactNode
 }
 
-/** Spacing exponent for the dot and stripe patterns (see
- * `PatternDef.spacingExponent`): at ×2 the marks are 2× and the spacing
- * ≈1.8×; at ×4, 4× and ≈3.25×. */
-export const MARK_WEIGHTED_SPACING_EXPONENT = 0.85
+// The tile geometry (sizes, spacing, the Scale clamp) is pure, in
+// `patternsCore`; re-exported here for the renderers.
+export {
+	effectivePatternScale,
+	MARK_WEIGHTED_SPACING_EXPONENT,
+	PATTERN_SCALE_RENDER_MIN,
+} from "./patternsCore"
 
 /** Attribute-ready number: 3 decimals, so scaled geometry (1.4 × 0.1)
  * doesn't leak float noise into the SVG. */
@@ -166,9 +169,7 @@ const zigzagBand = (L: number): string => {
 // can grow marks and spacing at different rates.
 export const PATTERN_PALETTE: PatternDef[] = [
 	{
-		id: "vc-pat-dots",
-		size: 10,
-		spacingExponent: MARK_WEIGHTED_SPACING_EXPONENT,
+		...PATTERN_TILES[0],
 		render: (ink, { side: L, mark: m }) => (
 			<>
 				<circle cx={px(L / 4)} cy={px(L / 4)} r={px(1.4 * m)} fill={ink} />
@@ -182,9 +183,7 @@ export const PATTERN_PALETTE: PatternDef[] = [
 		),
 	},
 	{
-		id: "vc-pat-diag",
-		size: 10,
-		spacingExponent: MARK_WEIGHTED_SPACING_EXPONENT,
+		...PATTERN_TILES[1],
 		render: (ink, { side: L, mark: m }) => (
 			<path d={antiDiagonal(L, m)} stroke={ink} strokeWidth={px(1.5 * m)} />
 		),
@@ -199,21 +198,15 @@ export const PATTERN_PALETTE: PatternDef[] = [
 	// (spacingExponent 1): the band heights are fractions of the tile, so
 	// Scale keeps the ink / background ratio.
 	{
-		id: "vc-pat-wave",
-		size: 10,
-		spacingExponent: 1,
+		...PATTERN_TILES[2],
 		render: (ink, { side: L }) => <path d={waveBand(L)} fill={ink} />,
 	},
 	{
-		id: "vc-pat-zigzag",
-		size: 10,
-		spacingExponent: 1,
+		...PATTERN_TILES[3],
 		render: (ink, { side: L }) => <path d={zigzagBand(L)} fill={ink} />,
 	},
 	{
-		id: "vc-pat-cross",
-		size: 10,
-		spacingExponent: 1,
+		...PATTERN_TILES[4],
 		render: (ink, { side: L, mark: m }) => (
 			<>
 				<path d={antiDiagonal(L, m)} stroke={ink} strokeWidth={px(1.2 * m)} />
@@ -222,9 +215,7 @@ export const PATTERN_PALETTE: PatternDef[] = [
 		),
 	},
 	{
-		id: "vc-pat-checker",
-		size: 10,
-		spacingExponent: 1,
+		...PATTERN_TILES[5],
 		render: (ink, { side: L }) => (
 			<>
 				<rect x={0} y={0} width={px(L / 2)} height={px(L / 2)} fill={ink} />
@@ -246,18 +237,6 @@ export const PATTERN_PALETTE: PatternDef[] = [
 const colorSlug = (color: string): string =>
 	color.replaceAll(/[^a-zA-Z0-9]/g, "").slice(0, 12)
 
-/** Smallest tile zoom the renderer will draw. The Pattern menu's Scale box
- * accepts 0 (see `PATTERN_SCALE_MIN`), but a zero-size `<pattern>` paints
- * nothing per the SVG spec — the mark would vanish — so 0 renders as the
- * finest step instead. */
-export const PATTERN_SCALE_RENDER_MIN = 0.1
-
-/** The tile zoom a stored scale actually renders at: absent / non-numeric →
- * ×1, otherwise clamped to [PATTERN_SCALE_RENDER_MIN, PATTERN_SCALE_MAX]. */
-export const effectivePatternScale = (raw: number | null | undefined): number => {
-	if (typeof raw !== "number" || !Number.isFinite(raw)) return DEFAULT_PATTERN_SCALE
-	return Math.min(PATTERN_SCALE_MAX, Math.max(PATTERN_SCALE_RENDER_MIN, raw))
-}
 
 /** Id-safe spelling of a scale ("1.5" → "1p5"); empty at ×1 so ids of
  * unscaled patterns stay exactly as before the Scale control existed. */
@@ -341,17 +320,7 @@ export const inkPaletteForHue = (
 				inks: configs.categoricalPalettePatternInks,
 			}
 
-/** Flattened hex → paired-ink lookup across ALL of a theme's palettes
- * (categorical + ordinal), for colors the ACTIVE palette lookup misses.
- * A mark whose hue is overridden with a swatch borrowed from another theme
- * palette (the palette popover's "other palettes" section) isn't in the
- * palette the hue scale used — without this table its pattern ink would
- * silently fall back to the default near-black even though the borrowed
- * swatch has a paired ink in Settings. Keys are lowercased; when the same
- * hex appears in several palettes the first palette (theme list order,
- * categorical before ordinal) wins. */
-export type ThemeInkFallback = Readonly<Record<string, string>>
-
+/** The cross-palette ink table (`ThemeInkFallback`) for a theme. */
 export const buildThemeInkFallback = (
 	theme: Pick<Theme, "categoricalPalettes" | "ordinalPalettes">
 ): ThemeInkFallback => {
@@ -368,23 +337,6 @@ export const buildThemeInkFallback = (
 	return table
 }
 
-export const inkForHueColor = (
-	hueColor: string,
-	palette: readonly string[] | undefined,
-	patternInks: ReadonlyArray<string | null> | undefined,
-	/** Cross-palette fallback (see `buildThemeInkFallback`), consulted when
-	 * the active palette has no paired ink for `hueColor` — a per-value hue
-	 * override borrowed from another theme palette still finds its ink. */
-	themeInkFallback?: ThemeInkFallback
-): string | null => {
-	const target = hueColor.toLowerCase()
-	if (palette && patternInks && patternInks.length > 0) {
-		const idx = palette.findIndex((c) => c.toLowerCase() === target)
-		const paired = idx === -1 ? null : (patternInks[idx] ?? null)
-		if (paired) return paired
-	}
-	return themeInkFallback?.[target] ?? null
-}
 
 /** The ink for the no-variable DEFAULT pattern on a mark whose tile sits on
  * `tileKeyColor` — the PRE-modulation color under the pattern: the mark's

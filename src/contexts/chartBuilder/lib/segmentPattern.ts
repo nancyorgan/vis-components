@@ -10,8 +10,7 @@ import {
 	dashSpecForPatternValue,
 	sanitizeCustomDasharray,
 } from "./dashPatterns"
-import { patternTileSide } from "./patternDefs"
-import { effectivePatternScale, PATTERN_PALETTE } from "./patterns"
+import { effectivePatternScale, PATTERN_TILES, patternTileSide } from "./patternsCore"
 import { segmentsDrawn } from "./segmentsDrawn"
 import type { Encodings } from "./types"
 
@@ -53,7 +52,7 @@ export const chartLevelTileSide = (
 			maxScale = Math.max(maxScale, effectivePatternScale(s))
 		}
 		let side = 0
-		for (let i = 0; i < PATTERN_PALETTE.length; i++) {
+		for (let i = 0; i < PATTERN_TILES.length; i++) {
 			side = Math.max(side, patternTileSide(i, maxScale))
 		}
 		return side

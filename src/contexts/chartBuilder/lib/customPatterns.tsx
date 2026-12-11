@@ -46,10 +46,8 @@ export { CUSTOM_PATTERN_BASE, isCustomPatternIdx }
  * a few KB. */
 export const CUSTOM_PATTERN_MASK_PX = 256
 
-/** Side (px) a custom pattern's tile draws at ×1 — the Scale control
- * zooms from here. Larger than the built-ins' 8–10 px because an upload
- * usually carries more detail per tile. */
-export const CUSTOM_PATTERN_TILE_PX = 32
+// The tile side a custom pattern draws at ×1 lives with the slots (pure).
+export { CUSTOM_PATTERN_TILE_PX } from "./customPatternSlots"
 
 /** Image types the upload accepts. */
 export const CUSTOM_PATTERN_ACCEPT = "image/svg+xml,image/png,image/jpeg"

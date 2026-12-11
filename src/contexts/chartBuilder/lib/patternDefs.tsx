@@ -1,5 +1,4 @@
 import {
-	CUSTOM_PATTERN_TILE_PX,
 	customPatternPath,
 	isCustomPatternIdx,
 	resolveCustomPattern,
@@ -48,20 +47,10 @@ export const dedupPatternDefs = (specs: PatternDefSpec[]): PatternDefSpec[] => {
 /** Side (px) of the palette tile at `paletteIdx` zoomed by `scale` — the
  * repeat distance between marks, exactly as `PatternTile` sizes its
  * `<pattern>`. The segment-pattern auto rule compares a segment's thickness
- * against it (one full repeat must fit across the stroke). */
-export const patternTileSide = (
-	paletteIdx: number,
-	scale?: number | null
-): number => {
-	const s = effectivePatternScale(scale)
-	// Custom (uploaded) patterns are a fixed grid that zooms uniformly.
-	if (isCustomPatternIdx(paletteIdx)) {
-		return Number((CUSTOM_PATTERN_TILE_PX * s).toFixed(3))
-	}
-	const def = PATTERN_PALETTE[paletteIdx % PATTERN_PALETTE.length]
-	// Rounded so float noise (10 × 0.3) doesn't leak into the attribute.
-	return Number((def.size * s ** def.spacingExponent).toFixed(3))
-}
+ * against it (one full repeat must fit across the stroke). Pure, in
+ * `patternsCore`. */
+export { patternTileSide } from "./patternsCore"
+import { patternTileSide } from "./patternsCore"
 
 
 /** Inverts RGB and keeps alpha — turns an upload's black-on-white drawing

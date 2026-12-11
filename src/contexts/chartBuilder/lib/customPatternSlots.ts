@@ -19,6 +19,11 @@ import type { MapConfig } from "./mapConfig"
 /** First pattern index that refers into `customPatterns`. A fixed constant
  * far past the built-in palette, so appending a built-in pattern never
  * shifts saved custom references. */
+/** Side (px) a custom pattern's tile draws at ×1 — the Scale control
+ * zooms from here. Larger than the built-ins' 8–10 px because an upload
+ * usually carries more detail per tile. */
+export const CUSTOM_PATTERN_TILE_PX = 32
+
 export const CUSTOM_PATTERN_BASE = 1000
 
 export const isCustomPatternIdx = (idx: number): boolean =>

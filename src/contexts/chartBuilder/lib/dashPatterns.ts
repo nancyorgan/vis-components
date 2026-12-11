@@ -3,7 +3,7 @@ import {
 	DEFAULT_PATTERN_INK,
 	inkForHueColor,
 	type ThemeInkFallback,
-} from "./patterns"
+} from "./patternsCore"
 
 /** Auto-cycle of dash styles applied to lines when a `pattern` field is
  *  mapped to a connection (line chart). Categories cycle through this
