@@ -351,7 +351,7 @@ describe("installEphemeralExamples", () => {
 		).toBe(11)
 	})
 
-	it("keeps the old swatch start for a visual an older build wrote, whatever the seed's stamp", async () => {
+	it("adds no old-chart swatch flag: every chart's legends start as the mark (Nancy, 2026-12-11)", async () => {
 		// An older build stored the backgrounds as theme copies.
 		const seed = makeSeed({
 			exportedAt: "2026-12-11T00:00:00.000Z",
@@ -363,7 +363,7 @@ describe("installEphemeralExamples", () => {
 		await installEphemeralExamples(seed)
 		const start = (id: string) =>
 			(loadVisuals().find((v) => v.id === id)?.legendConfig as Record<string, unknown> | undefined)?.swatchStart
-		expect(start("old")).toBe("theme")
+		expect(start("old")).toBeUndefined()
 		expect(start("new")).toBeUndefined()
 	})
 

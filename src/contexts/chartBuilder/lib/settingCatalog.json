@@ -34541,7 +34541,7 @@
 			]
 		},
 		"legendConfig.swatchStart": {
-			"doc": "INTERNAL, never a setting: a chart saved before swatches started as a copy of the chart's mark (2026-12) keeps the rule it was made under — every swatch starting from the theme's swatch shape (a mark legend's body from the rectangle), whatever the marks are.",
+			"doc": "INTERNAL, never a setting: a chart saved before swatches started as a copy of the chart's mark (2026-12) was stamped \"theme\" by the content migration (visuals v19 → v20, legend v4 → v5).",
 			"kinds": [
 				"string"
 			],

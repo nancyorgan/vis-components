@@ -637,13 +637,12 @@ describe("mergeBundleIntoLibrary — legend background copied from the theme", (
 
 	it("a white copy becomes Theme default; transparent stays see-through; another color stays Custom", () => {
 		// (An export this old keeps its swatches' old start too: the pin.)
-		expect(legendAfter("#ffffff")).toEqual({ columns: 2, swatchStart: "theme" })
+		expect(legendAfter("#ffffff")).toEqual({ columns: 2 })
 		// Its theme unknown: it keeps what it drew (Nancy, 2026-12-10).
-		expect(legendAfter(null)).toEqual({ columns: 2, background: { color: "#ffffff", opacity: 0 }, swatchStart: "theme" })
+		expect(legendAfter(null)).toEqual({ columns: 2, background: { color: "#ffffff", opacity: 0 } })
 		expect(legendAfter("#EFEFEF")).toEqual({
 			columns: 2,
 			background: { color: "#EFEFEF", opacity: 1 },
-			swatchStart: "theme",
 		})
 	})
 
@@ -666,25 +665,13 @@ describe("mergeBundleIntoLibrary — where swatches start", () => {
 		return (out.visuals[0]!.legendConfig as Record<string, unknown>).swatchStart
 	}
 
-	it("an export from before swatches started as the chart's mark keeps the old rule", () => {
-		expect(startAfter("2026-12-03T02:01:33.137Z")).toBe("theme")
-	})
-
-	it("one exported since, or with no stamp, takes the current rule", () => {
+	it("an import adds no old-chart flag, whenever it was exported: every chart's legends start as the mark (Nancy, 2026-12-11)", () => {
+		expect(startAfter("2026-12-03T02:01:33.137Z")).toBeUndefined()
 		expect(startAfter("2026-12-11T00:00:00.000Z")).toBeUndefined()
 		expect(startAfter(null)).toBeUndefined()
-	})
-
-	it("a visual an older build wrote keeps the old rule, whenever it was exported", () => {
-		// Such a build stored the backgrounds as theme copies; it can still
-		// export after the stamp until this one replaces it.
-		const pinOf = (v: Record<string, unknown>, exportedAt: string | null) => {
-			const out = merge(bundle({ exportedAt, visuals: [vis({ id: "a", ...v } as never)] }), library())
-			return (out.visuals[0]!.legendConfig as Record<string, unknown>).swatchStart
-		}
-		expect(pinOf({ legendConfig: { backgroundColor: null } }, "2026-12-11T00:00:00.000Z")).toBe("theme")
-		expect(pinOf({ legendConfig: {}, channelConfigs: { backgroundColor: "#ffffff" } }, null)).toBe("theme")
-		expect(pinOf({ legendConfig: { background: { color: "#eeeeee", opacity: 1 } } }, "2026-12-11T00:00:00.000Z")).toBeUndefined()
+		// Written by an older build (its theme-copied background) too.
+		const out = merge(bundle({ exportedAt: null, visuals: [vis({ id: "a", legendConfig: { backgroundColor: null } } as never)] }), library())
+		expect((out.visuals[0]!.legendConfig as Record<string, unknown>).swatchStart).toBeUndefined()
 	})
 })
 

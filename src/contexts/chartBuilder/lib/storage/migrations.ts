@@ -541,10 +541,10 @@ export const pinLegacyAngleSpreadInVisual = <T>(visual: T): T => {
 /** Swatches start as a copy of how the chart's mark draws its level (a
  *  line, the line with its point, the marks' glyph — `lib/legendSwatch`);
  *  before, every swatch started from the theme's swatch shape (a mark
- *  legend's body from the rectangle). A legend config saved before keeps
- *  the rule it was made under: `swatchStart: "theme"`, an internal flag the
- *  resolver reads. Idempotent: a pinned config comes back as is (same
- *  reference). */
+ *  legend's body from the rectangle). This step stamped configs saved
+ *  before with `swatchStart: "theme"`. Frozen history: since 2026-12-11
+ *  nothing reads the flag (one rule, no old-chart mode). Idempotent: a
+ *  pinned config comes back as is (same reference). */
 export const pinLegacySwatchStart = (cfg: unknown): unknown => {
 	if (cfg === undefined || cfg === null) return { swatchStart: "theme" }
 	if (typeof cfg !== "object" || Array.isArray(cfg)) return cfg

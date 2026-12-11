@@ -9,10 +9,10 @@
  *  - a swatch STARTS AS THE MARK (Nancy, 2026-12-08): a point is the
  *    marks' glyph; a line stays a line; a patch (a bar, a cell, a slice, an
  *    area's body) the theme's swatch shape;
- *  - a chart saved before that (`swatchStart: "theme"`) keeps the rule it
- *    was made under: a legend of the shelf's channels (Color, Opacity, …)
- *    starts as the theme's swatch shape, and the chart's line through it
- *    — only Color's again — is left out;
+ *  - a chart saved before the rebuild starts the same way: one rule, no
+ *    old-chart mode (Nancy, 2026-12-11: "make sure you're not going out of
+ *    your way to preserve a behavior we improved"); the `swatchStart` flag
+ *    the visuals v20 step stored is no longer read;
  *  - the older per-legend maps (`swatchShapes`, `swatchSizes`,
  *    `swatchColors`, `swatchOutlineColors`, `swatchOutlineWidths`) and the
  *    legacy single fields (`hueLegendSwatchShape`, `auxLegendSwatchColor`,
@@ -27,7 +27,6 @@
 
 import { DEFAULT_RADIUS, DEFAULT_SHAPE_CONFIG, type ChannelConfigs } from "../channelConfig"
 import {
-	resolveLegendNeutralStroke,
 	type LegendConfig,
 	type LegendSwatchShapeChoice,
 	type SwatchElementSettings,
@@ -65,7 +64,6 @@ export type SwatchSettingsConfig = Pick<
 	| "shapeLegendFillColor"
 	| "shapeLegendStrokeColor"
 	| "shapeLegendStrokeWidth"
-	| "swatchStart"
 	| "patternLegendBgColor"
 	| "patternLegendInkColor"
 >
@@ -110,11 +108,8 @@ export type SwatchElementResolved = {
 
 /** What the composition draws with (`composeSwatch`'s `settings`). */
 export type SwatchDraw = {
-	/** The lead re-formed (a stored shape, or the theme's under the old
-	 *  start); absent = as the chart draws it. */
+	/** The lead re-formed (a stored shape); absent = as the chart draws it. */
 	leadForm?: SwatchForm
-	/** Leave out what only repeats the lead's color (the old start). */
-	dropRepeats?: boolean
 	/** Riders switched off (`SwatchElementResolved.shown`). */
 	omit?: ModelPart[]
 	patch?: { size?: number; color?: string; outline?: { width: number; color: string } }
@@ -230,10 +225,8 @@ export const resolveLegendSwatch = (args: ResolveSwatchArgs): LegendSwatchSettin
 	const mark = !shelfLed
 	const auxLed = AUX_LED.has(key)
 	const auxPainted = AUX_PAINTED.has(key)
-	const legacyStart = cfg.swatchStart === "theme"
 	const marksShape = configs.defaultShape ?? 0
 	const themeSize = theme.legendSwatchSize ?? 5
-	const neutralStroke = resolveLegendNeutralStroke(theme as Theme)
 	const marksOutline = configs.shape?.outlineColor ?? theme.outlineColor ?? "#cccccc"
 	const has = (p: ModelPart) => parts.includes(p)
 	const shapeDecoded = isDecoded("pointFill", "shape")
@@ -281,32 +274,10 @@ export const resolveLegendSwatch = (args: ResolveSwatchArgs): LegendSwatchSettin
 
 	// --- Defaults ---
 	// Where the lead starts: its point the marks' glyph, its line a line,
-	// its patch the theme's swatch shape; under the old start, a shelf
-	// legend's lead as the old resolver started it (`legacyShelfStart`).
+	// its patch the theme's swatch shape.
 	const theme0: SwatchForm = theme.legendSwatchShape ?? null
-	const legacyShelfStart = (): SwatchForm => {
-		// The old resolver's rule (`resolveSectionSwatchShape`, before the
-		// rebuild): the theme's shape, but a legend carrying a size or a turn
-		// (Size or Angle in it, no Length) took the marks' glyph, which a
-		// rectangle can't carry; and one with a line through it (the Line's
-		// color decoded here) or a varying outline never took the
-		// rectangle: the circle, the marks' glyph for an outline.
-		if ((allKeys.includes("area") || allKeys.includes("angle")) && !allKeys.includes("length")) return marksShape
-		if (theme0 !== null) return theme0
-		if (allKeys.includes("outlineHue") && !allKeys.includes("shape")) return marksShape
-		if (groups.includes("line") && !joinedOnly("line")) return 0
-		return null
-	}
 	const leadStart: SwatchForm =
-		legacyStart && shelfLed && (lead === "point" || lead === "line")
-			? legacyShelfStart()
-			: lead === "point"
-				? marksShape
-				: lead === "line"
-					? "line"
-					: lead === "label"
-						? "text"
-						: theme0
+		lead === "point" ? marksShape : lead === "line" ? "line" : lead === "label" ? "text" : theme0
 	// A patch carrying its line along its top (an area's layer, a filled
 	// radar's polygon, a density curve): it starts as that rectangle; drawn
 	// as a shape, the line is the shape's border (Nancy, 2026-12-09). Not
@@ -320,22 +291,6 @@ export const resolveLegendSwatch = (args: ResolveSwatchArgs): LegendSwatchSettin
 	const patchPick = edgedPatch && !edgeDashed && lead === "patch" ? own("patch").shape : undefined
 	const pointLeftOut =
 		typeof patchPick === "number" && ridingPointRepeats(legend, has("body") ? "body" : "densityFill")
-	// The old start's outline, as each kind of legend drew it: a Shape
-	// legend's gray glyphs the theme's dark neutral stroke; glyphs Color
-	// paints too (a Color · Shape legend) the marks' outline color, as the
-	// chart rings them ("Marina's grades").
-	const leadOutlineAuto = (): { width: number; color: string } =>
-		!mark && shapeDecoded
-			? { width: 1, color: isDecoded("pointFill", "color") ? marksOutline : neutralStroke }
-			: auxLed
-				? { width: 1, color: theme.legendSwatchStroke ?? DEFAULT_SWATCH_STROKE }
-				: mark
-					? { width: 0, color: theme.legendSwatchOutlineColor ?? marksOutline }
-					: {
-							width: theme.legendSwatchOutlineWidth ?? 0,
-							color: theme.legendSwatchOutlineColor ?? (auxPainted ? (theme.legendSwatchStroke ?? DEFAULT_SWATCH_STROKE) : marksOutline),
-						}
-
 	const elements: SwatchElementResolved[] = []
 	const draw: SwatchDraw = {}
 	const setColor = (g: SwatchGroupKey, color: string) => {
@@ -355,10 +310,9 @@ export const resolveLegendSwatch = (args: ResolveSwatchArgs): LegendSwatchSettin
 		const fills = gParts.filter((p) => !OUTLINE_PARTS.has(p))
 		const st = own(g)
 		const el: SwatchElementResolved = { group: g, lead: isLead, parts: gParts }
-		// A rider: shown by default, its switch first; under the old start
-		// off, so a saved chart keeps its look.
+		// A rider: shown by default, its switch first.
 		if (joinedOnly(g)) {
-			const auto = !legacyStart
+			const auto = true
 			const s = settingOf<boolean>(st.shown, null, auto)
 			el.shown = { ...s, auto }
 			if (!s.value) {
@@ -411,13 +365,12 @@ export const resolveLegendSwatch = (args: ResolveSwatchArgs): LegendSwatchSettin
 				// 2026-12-10), the segment but where it would drop a pattern's
 				// tiles.
 				options: g === "label" ? "withText" : fills.some((p) => isDecoded(p, "pattern")) ? "filled" : "all",
-				note: edged ? "mark" : g === "patch" || (legacyStart && shelfLed) ? "theme" : "mark",
+				note: edged ? "mark" : g === "patch" ? "theme" : "mark",
 			}
 			// Re-formed wherever it isn't the form the composition draws: a
 			// patch's rectangle, a point's glyph, a line, "Aa".
 			const natural: SwatchForm = g === "patch" ? null : g === "point" ? marksShape : g === "line" ? "line" : "text"
 			if (value !== natural) draw.leadForm = value
-			if (legacyStart && shelfLed && pick == null && (g === "point" || g === "line")) draw.dropRepeats = true
 		} else if (g === "point" && !shapeDecoded) {
 			const pick = st.shape
 			el.shape = {
@@ -473,28 +426,25 @@ export const resolveLegendSwatch = (args: ResolveSwatchArgs): LegendSwatchSettin
 			// swatchSpec) — a neutral fill in the theme's swatch stroke, never a
 			// dark border the marks don't have. A theme that
 			// asks for a swatch outline (a width above 0) sets it for every
-			// lead. Under the old start the lead keeps the outline its kind of
-			// legend always had.
+			// lead.
 			const fillPart: ModelPart = g === "point" ? "pointFill" : (fills[0] ?? "markFill")
 			const colorProp = model.elements.find((e) => e.part === fillPart)?.properties.find((p) => p.property === "color")
 			const inkNeutral = !isDecoded(fillPart, "color") && colorProp !== undefined && colorProp.resolved.kind !== "constant"
 			const chartWidth = configs.shape?.outlineWidth ?? DEFAULT_SHAPE_CONFIG.outlineWidth
 			const themeOutline = (theme.legendSwatchOutlineWidth ?? 0) > 0
 			const auto =
-				isLead && legacyStart
-					? leadOutlineAuto()
-					: isLead && themeOutline
-						? { width: theme.legendSwatchOutlineWidth ?? 0, color: theme.legendSwatchOutlineColor ?? marksOutline }
-						: inkNeutral
-							? { width: chartWidth > 0 ? chartWidth : 1, color: theme.legendSwatchStroke ?? DEFAULT_SWATCH_STROKE }
-							: { width: chartWidth, color: marksOutline }
+				isLead && themeOutline
+					? { width: theme.legendSwatchOutlineWidth ?? 0, color: theme.legendSwatchOutlineColor ?? marksOutline }
+					: inkNeutral
+						? { width: chartWidth > 0 ? chartWidth : 1, color: theme.legendSwatchStroke ?? DEFAULT_SWATCH_STROKE }
+						: { width: chartWidth, color: marksOutline }
 			const w = settingOf(st.outlineWidth, isLead ? legacyOf.outlineWidth() : null, auto.width)
 			const c = settingOf(st.outlineColor, isLead ? legacyOf.outlineColor() : null, auto.color)
 			el.outlineWidth = { ...w, auto: auto.width }
 			if (w.value > 0) el.outlineColor = { ...c, auto: auto.color }
-			// Drawn from the settings only where stored (or the theme's, or the
-			// old start's); else the swatch takes the chart's own.
-			if (w.stored || st.outlineColor !== undefined || (isLead && (legacyStart || themeOutline))) {
+			// Drawn from the settings only where stored (or the theme's); else
+			// the swatch takes the chart's own.
+			if (w.stored || st.outlineColor !== undefined || (isLead && themeOutline)) {
 				const outline = { width: w.value, color: c.value }
 				if (g === "patch") draw.patch = { ...draw.patch, outline }
 				else draw.point = { ...draw.point, outline }

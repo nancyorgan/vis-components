@@ -702,12 +702,11 @@ export type LegendConfig = {
 	 *  otherwise show through. */
 	swatchColors?: Partial<Record<SwatchShapeChannel, string | null>>
 	/** INTERNAL, never a setting: a chart saved before swatches started as a
-	 *  copy of the chart's mark (2026-12) keeps the rule it was made under —
-	 *  every swatch starting from the theme's swatch shape (a mark legend's
-	 *  body from the rectangle), whatever the marks are. Stamped by the
-	 *  content migration (visuals v19 → v20, legend v4 → v5) and the intake
-	 *  of older bundles and seeds; absent = the current rule
-	 *  (`lib/legendSwatch`). */
+	 *  copy of the chart's mark (2026-12) was stamped "theme" by the content
+	 *  migration (visuals v19 → v20, legend v4 → v5). NO LONGER READ
+	 *  (Nancy, 2026-12-11: one rule, no old-chart mode): every chart's
+	 *  swatches start as the mark; kept on the type so old stored configs
+	 *  type-check, and stripped from template diffs. */
 	swatchStart?: "theme"
 	/** LEGACY, read-only (fallback of `swatchOutlineColors`).
 	 *  Outline drawn around each COLOR swatch in the legend (hue / rug /

@@ -38,7 +38,6 @@ import {
 	migrateLegacyLegendBackgroundInVisual,
 	rebaseCustomGlyphRefs,
 	retireStraightStripesInVisual,
-	pinLegacySwatchStartInVisual,
 	STRAIGHT_STRIPES_RETIRED_AT,
 	importedFromBeforeRebuild,
 	pinLegacyAngleSpreadInVisual,
@@ -821,9 +820,10 @@ export const mergeBundleIntoLibrary = (
 			bundle.exportedAt !== null && bundle.exportedAt < STRAIGHT_STRIPES_RETIRED_AT
 		const exportedBeforeVaryByLegends =
 			bundle.exportedAt !== null && bundle.exportedAt < VARY_BY_LEGENDS_ADDED_AT
-		// Nor are the v19 → v20 swatch pin and the v21 → v22 angle pin (an
-		// absent flag means the current rule in a chart saved since): visuals
-		// made before the legend rebuild only.
+		// Nor is the v21 → v22 angle pin (an absent flag means the current
+		// rule in a chart saved since): visuals made before the legend rebuild
+		// only. (The v19 → v20 swatch pin is no longer read: old charts' legends
+		// start as the mark too; Nancy, 2026-12-11.)
 		const madeBeforeRebuild = importedFromBeforeRebuild(bundle.exportedAt, v)
 		const structured = foldFlowNodeTitles(
 			structureVisualKeys(
@@ -847,7 +847,7 @@ export const mergeBundleIntoLibrary = (
 			? retireStraightStripesInVisual(structured)
 			: structured
 		const stripesRetired = madeBeforeRebuild
-			? pinLegacyAngleSpreadInVisual(pinLegacySwatchStartInVisual(stripesRetiredOnly))
+			? pinLegacyAngleSpreadInVisual(stripesRetiredOnly)
 			: stripesRetiredOnly
 		imported.push({
 			...(exportedBeforeVaryByLegends

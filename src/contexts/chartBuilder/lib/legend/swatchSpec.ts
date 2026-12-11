@@ -466,25 +466,8 @@ export const composeSwatch = (args: ComposeArgs): LegendSwatchSpec => {
 	if (has("rug")) layers.push({ kind: "tick", part: "rug", stroke: colorOf("rug"), opacity: opacityOf("rug") })
 	if (has("label")) layers.push({ kind: "text", part: "label", color: colorOf("label"), opacity: 1 })
 
-	// The old start: what only repeats the lead's color is left out (a line
-	// chart's line in Color's colors through a Color legend's swatch).
-	const leadIdx = layers.findIndex((l) => l.kind === "patch" || l.kind === "glyph") >= 0
-		? layers.findIndex((l) => l.kind === "patch" || l.kind === "glyph")
-		: layers.findIndex((l) => l.kind === "line")
-	if (set.dropRepeats && leadIdx >= 0) {
-		const leadLayer = layers[leadIdx]
-		const decodedOn = (part: ModelPart) =>
-			legend.entries.flatMap((e) => e.targets.filter((t) => t.part === part).map((t) => `${e.key}|${t.property}`))
-		const leadDecoded = new Set(leadLayer ? decodedOn(leadLayer.part) : [])
-		layers = layers.filter((l, i) => {
-			if (i === leadIdx) return true
-			const d = legend.entries.flatMap((e) => e.targets.filter((t) => t.part === l.part).map((t) => ({ key: e.key, property: t.property })))
-			const repeats = d.length > 0 && d.every((x) => COLOR_FAMILY.has(x.property) && leadDecoded.has(`${x.key}|${x.property}`))
-			return !repeats
-		})
-	}
-	// The lead re-formed: a stored Swatch shape, or the theme's under the
-	// old start — the same paint, drawn as that form.
+	// The lead re-formed: a stored Swatch shape — the same paint, drawn as
+	// that form.
 	if (set.leadForm !== undefined) {
 		// The lead is what the legend decodes; a rider never leads.
 		const riders = ridersOf(legend, model)

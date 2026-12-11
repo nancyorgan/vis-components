@@ -8783,8 +8783,8 @@ each element the swatch draws — **Patch**, **Line**, **Point**,
   scales with it and its segment lengthens.
 - A group the swatch draws only because it rides on what the legend
   decodes (below) leads with **Show the points** / **Show the line**
-  (`swatchGroups[…][element].shown`; absent = shown, under the old start
-  not shown); off, its other rows aren't offered. A line drawn as a shape
+  (`swatchGroups[…][element].shown`; absent = shown); off, its other rows
+  aren't offered. A line drawn as a shape
   drops what rode on it, and those rows go too.
 - **Label**: Swatch shape ("Aa", or another form) and color.
 
@@ -8799,24 +8799,15 @@ every older per-legend setting live:
   the rectangle out of the box). The picker marks that form "(as the
   mark)" or "(theme default)"; picking it clears the setting. A form
   picked redraws the lead in its paint.
-- **Saved before the rule.** Charts saved before 2026-12 keep the rule
-  they were made under: visuals content version 20
-  (`pinLegacySwatchStartInVisual`, the legend draft's version 5) stamps
-  `legendConfig.swatchStart: "theme"` on every existing visual, and
-  older bundles and stock example seeds are stamped on import when
-  exported before `SWATCH_START_AS_MARK_AT`, or when the visual itself
-  was written by an older build, whatever its export date
-  (`importedFromBeforeRebuild`: it still carries the theme-copied
-  `backgroundColor` the v18 / v19 steps take out). Under it a legend of the
-  shelf's channels starts as the old resolver started it
-  (`legacyShelfStart`): the theme's swatch shape, except that a legend
-  carrying a size or a turn (Size or Angle in it, no Length) takes the
-  marks' glyph, and one with the Line's color through it, or a varying
-  outline, never takes the rectangle (the circle; the marks' glyph for an
-  outline). A Shape legend's gray glyphs keep the dark neutral ring;
-  glyphs Color paints too keep the marks' ring color. The chart's line
-  through it is left out unless it is drawn in Color's colors.
-  The flag is internal: no control shows it; template diffs ignore it.
+- **Saved before the rule: the same rule, no old-chart mode** (Nancy,
+  2026-12-11: "make sure you're not going out of your way to preserve a
+  behavior we improved"). A chart saved before the rebuild starts its
+  swatches as the mark too; nothing it SET is lost — its stored swatch
+  shapes, sizes, colors and outlines (the per-legend maps and the legacy
+  single fields) still read as the lead's. Visuals content version 20
+  (`pinLegacySwatchStartInVisual`) still stamps `legendConfig.swatchStart:
+  "theme"` (upgrade steps are frozen history), but nothing reads the flag,
+  and bundles and seeds no longer add it on import. Template diffs ignore it.
 - **Its box** (`swatchGeometry`, read by the renderer and the legend's
   width estimate alike) is main's, so a legend takes the room it always
   did: a glyph alone draws in its square (`swatchGlyphBox`: (r + 3) × 2,
@@ -8848,10 +8839,7 @@ every older per-legend setting live:
     stays empty.
 - **Defaults**: the theme sets the lead's size; its outline is the
   mark's (a theme with a "Legend swatches" outline width above 0 sets it
-  for every lead). Under the old start the lead keeps the outline its
-  kind of legend always had (Shape glyphs 1 px in the dark legend
-  stroke; Size glyphs 1 px in the theme's swatch stroke) and riders stay
-  out. A color left unset is the one the chart draws (rule 7), shown as
+  for every lead). A color left unset is the one the chart draws (rule 7), shown as
   the row's placeholder; a stored outline color or width replaces the
   mark's.
 

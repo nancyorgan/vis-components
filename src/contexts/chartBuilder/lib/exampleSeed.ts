@@ -47,7 +47,6 @@ import {
 	measureFacetGapsFromPlotEdges,
 	rebaseCustomGlyphRefs,
 	resetVisualFontSizesV1ToV2,
-	pinLegacySwatchStartInVisual,
 	retireStraightStripesInVisual,
 	STRAIGHT_STRIPES_RETIRED_AT,
 	importedFromBeforeRebuild,
@@ -174,10 +173,10 @@ const seedVisualsAtCurrentFontUnit = (seed: SeedBundle): Visual[] => {
 		const stripes = exportedBeforeStripesRetired
 			? retireStraightStripesInVisual(structured)
 			: structured
-		// A seed made before the legend rebuild keeps the look it was made
-		// with (the visuals v19 → v20 swatch and v21 → v22 angle pins; not
-		// idempotent in meaning, so only visuals made before it).
-		return madeBeforeRebuild ? pinLegacyAngleSpreadInVisual(pinLegacySwatchStartInVisual(stripes)) : stripes
+		// A seed made before the legend rebuild keeps its Angle spread (the
+		// visuals v21 → v22 pin; not idempotent in meaning, so only visuals
+		// made before it). Its legends start as the mark, as every chart's do.
+		return madeBeforeRebuild ? pinLegacyAngleSpreadInVisual(stripes) : stripes
 	})
 	if (seed.exportedAt === null || seed.exportedAt >= FONT_PT_CUTOVER) {
 		return visuals
