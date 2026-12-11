@@ -21,6 +21,18 @@ describe("radarSeriesShading", () => {
 		expect(reach).toEqual({ saturation: true, brightness: false })
 	})
 
+	it("a series counts once per facet panel: a shading the same along each panel's series reaches it", () => {
+		// Series "A" in two panels, its shading naming the panel.
+		const rows = [
+			{ panel: "p", grp: "A", tone: "p" },
+			{ panel: "p", grp: "A", tone: "p" },
+			{ panel: "q", grp: "A", tone: "q" },
+		]
+		const shading = { saturation: { field: "tone" }, brightness: { field: null } }
+		expect(radarSeriesShading({ seriesField: "grp", encodings: { ...shading, facet: { field: "panel" } }, rows }).saturation).toBe(true)
+		expect(radarSeriesShading({ seriesField: "grp", encodings: shading, rows }).saturation).toBe(false)
+	})
+
 	it("no shading, or no series, reaches everything", () => {
 		expect(radarSeriesShading({ seriesField: "grp", encodings: NONE, rows: ROWS })).toEqual({ saturation: true, brightness: true })
 		expect(

@@ -271,3 +271,77 @@ describe("not in effect: a pick the chart can't show stays, and draws as unset",
 		expect(flowRibbonShaded({ field: "region", canvas: chord, flowEnds: ends })).toBe(false)
 	})
 })
+
+describe("each panel draws its own series", () => {
+	// The stock "Lines by State and Region": lines by state, a panel per
+	// region, and a "Regional Average" line in every panel whose Line color
+	// variable names its region — the same along each line, panel by panel.
+	const PANELS = ["Midwest", "Plains"].flatMap((region) =>
+		[`${region} state`, "Regional Average"].flatMap((state) =>
+			[1, 2].map((week) => ({
+				region,
+				state,
+				week,
+				LineColor: state === "Regional Average" ? region : "state",
+			}))
+		)
+	)
+	const LINE_X = { connectionRole: "line" as const, measureAxis: null, mark: "point" as const }
+	const lineColorBy = configs({ colorSlots: { line: { field: "LineColor" } } })
+	const offOn = (facets: Partial<Record<keyof Encodings, string>>) =>
+		findNotInEffect({
+			canvas: LINE_X,
+			encodings: encodings({ x: "week", connection: "state", ...facets }),
+			configs: lineColorBy,
+			rows: PANELS,
+			flowEnds: null,
+		}).picks
+
+	it("a line's color by a category that stays the same along each panel's line is in effect", () => {
+		expect(offOn({ facet: "region" })).toEqual({})
+		expect(offOn({ facetRow: "region" })).toEqual({})
+		expect(offOn({ facetCol: "region" })).toEqual({})
+		// Unfaceted, the nine averages are one line and the color changes along it.
+		expect(Object.keys(offOn({}))).toEqual(["color:line"])
+	})
+
+	it("the Line color menu offers it", () => {
+		const ok = (facet: string | null) =>
+			slotVaryByFilter({
+				slot: "line",
+				canvas: LINE,
+				encodings: { connection: { field: "state" }, facet: { field: facet } },
+				rows: PANELS,
+				fields: ["LineColor"],
+			})("LineColor")
+		expect(ok("region")).toBe(true)
+		expect(ok(null)).toBe(false)
+	})
+
+	it("a bar's label and an area's point count per panel too", () => {
+		const BARS_X = { connectionRole: "none" as const, measureAxis: "y" as const, mark: "bar" as const }
+		// Bars by week, a panel per region: each panel's bar holds one LineColor per state…
+		const rows = PANELS.filter((r) => r.state === "Regional Average")
+		const label = (facet: string | null) =>
+			labelVaryByFilter({
+				canvas: BARS_X,
+				encodings: encodings({ x: "week", ...(facet ? { facet } : {}) }),
+				configs: configs({}),
+				rows,
+				fields: ["LineColor"],
+			})("LineColor")
+		expect(label("region")).toBe(true)
+		expect(label(null)).toBe(false)
+		const AREA_X = { connectionRole: "layer" as const, measureAxis: "y" as const, mark: "area" as const }
+		const point = (facet: string | null) =>
+			findNotInEffect({
+				canvas: AREA_X,
+				encodings: encodings({ x: "week", shape: "LineColor", ...(facet ? { facet } : {}) }),
+				configs: configs({}),
+				rows,
+				flowEnds: null,
+			}).shelf
+		expect(point("region")).toEqual({})
+		expect(Object.keys(point(null))).toEqual(["shape"])
+	})
+})

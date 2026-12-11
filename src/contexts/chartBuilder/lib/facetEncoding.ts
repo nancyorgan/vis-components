@@ -24,6 +24,29 @@ export const facetPairMapped = (
 	encodings: Pick<Encodings, "facetRow" | "facetCol">
 ): boolean => !!encodings.facetRow?.field || !!encodings.facetCol?.field
 
+/** The variables a chart's panels split by: the pair where either side is
+ *  mapped (it wins, as in `resolveFacetPanels`), else the wrap channel's;
+ *  none unfaceted. Each panel draws its own lines, layers, bars and slices
+ *  from its own rows, so a rule about what stays the same along a series
+ *  (`lib/legend/canShow`, `lib/bandVaryBy`) counts a series once per panel:
+ *  a "Regional Average" line in every region's panel is nine lines. */
+export const facetPanelFields = (
+	encodings: Partial<Pick<Encodings, "facet" | "facetRow" | "facetCol">>
+): string[] => {
+	const row = encodings.facetRow?.field
+	const col = encodings.facetCol?.field
+	if (row || col) return [row, col].filter((f): f is string => !!f)
+	const wrap = encodings.facet?.field
+	return wrap ? [wrap] : []
+}
+
+/** `unit` (the variables one drawn series, bar or point is split by) with
+ *  the panel's added: what it is drawn per on a faceted chart. */
+export const perPanel = (
+	unit: readonly string[],
+	encodings: Partial<Pick<Encodings, "facet" | "facetRow" | "facetCol">>
+): string[] => [...unit, ...facetPanelFields(encodings).filter((f) => !unit.includes(f))]
+
 /** One variable (or none) on the wrap channel; the pair is cleared. */
 export const withSingleFacet = (
 	encodings: Encodings,

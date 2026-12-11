@@ -2,6 +2,7 @@ import { useMemo } from "react"
 import { useAtomValue } from "jotai"
 
 import { bandDrawnLevels, bandVaryingNote, fieldsConstantPerSeries } from "../lib/bandVaryBy"
+import { facetPanelFields } from "../lib/facetEncoding"
 import {
 	intervalsOptions,
 	intervalsPartLapsed,
@@ -12,7 +13,7 @@ import {
 	type IntervalLevel,
 	type IntervalsPart,
 } from "../lib/intervalsVariable"
-import { currentChannelConfigsAtom } from "./atoms"
+import { currentChannelConfigsAtom, currentEncodingsAtom } from "./atoms"
 import { useCurrentDatasetView } from "./useCurrentDatasetView"
 import { useIntervalPlan } from "./useIntervalPlan"
 
@@ -61,20 +62,27 @@ export const useBandVaryBy = (
 	const { plan } = useIntervalPlan()
 	const dataset = useCurrentDatasetView()
 	const series = enabled && plan?.drawAs === "band" ? plan.seriesField : null
+	// Each facet panel draws its own bands.
+	const encodings = useAtomValue(currentEncodingsAtom)
+	const facet = encodings.facet?.field ?? null
+	const facetRow = encodings.facetRow?.field ?? null
+	const facetCol = encodings.facetCol?.field ?? null
 	return useMemo(() => {
 		if (!series || !dataset)
 			return { band: false, canVary: () => true, drawnLevels: () => null, note: () => null }
 		const rows = dataset.rows
+		const panels = facetPanelFields({ facet: { field: facet }, facetRow: { field: facetRow }, facetCol: { field: facetCol } })
 		const constant = fieldsConstantPerSeries(
 			rows,
 			series,
-			dataset.fields.map((f) => f.name)
+			dataset.fields.map((f) => f.name),
+			panels
 		)
 		return {
 			band: true,
 			canVary: (name, current) => constant.has(name) || name === current,
-			drawnLevels: (field) => (constant.has(field) ? null : bandDrawnLevels(rows, series, field)),
+			drawnLevels: (field) => (constant.has(field) ? null : bandDrawnLevels(rows, series, field, panels)),
 			note: (field) => (constant.has(field) ? null : bandVaryingNote(field, series)),
 		}
-	}, [series, dataset])
+	}, [series, dataset, facet, facetRow, facetCol])
 }

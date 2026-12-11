@@ -3270,6 +3270,16 @@ way under its "Vary by". The picks:
   every number there; the legend's ramp includes the line. A category
   that changes along a line, a radar's outline and an area's edge still
   draw one color per series, so those stay off.
+- **Each facet panel draws its own.** Every unit above — a series, an
+  area's point, a bar's label — is counted per panel (`perPanel`,
+  `facetPanelFields` in `lib/facetEncoding.ts`): a series named the same
+  in every panel is one series per panel. So a "Regional Average" line in
+  each region's panel can take its region's color ("Lines by State and
+  Region"); counted across panels it was one line whose color changed,
+  and the Line's color was wrongly off. The interval band's "Vary by"
+  (`lib/bandVaryBy.ts`) and a radar's shading reach (`radarSeriesShading`)
+  count the same way. Guarded by `embedRuntime/stockExamplesInEffect.smoke.test.tsx`:
+  every pick a bundled stock example holds must be in effect.
 - **An area's points.** One point per layer at each category, its glyph
   and its size off the first of the rows it gathers: Shape or Size by a
   variable that changes within one point is off, a number on Size too (it

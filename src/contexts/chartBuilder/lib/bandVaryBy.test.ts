@@ -25,3 +25,18 @@ describe("a band's Vary by", () => {
 		expect(bandVaryingNote("service", "region")).toMatch(/service changes along each region line/)
 	})
 })
+
+describe("each facet panel draws its own bands", () => {
+	// A "Total" series in every panel, its color naming the panel.
+	const rows = ["N", "S"].flatMap((region) =>
+		[1, 2].map((t) => ({ region, series: "Total", tint: region, t: String(t) }))
+	)
+	it("a variable the same along each panel's series is constant", () => {
+		expect(fieldsConstantPerSeries(rows, "series", ["tint"], ["region"]).has("tint")).toBe(true)
+		expect(fieldsConstantPerSeries(rows, "series", ["tint"]).has("tint")).toBe(false)
+	})
+	it("each panel's band draws its own first row's level", () => {
+		expect(bandDrawnLevels(rows, "series", "tint", ["region"])).toEqual(["N", "S"])
+		expect(bandDrawnLevels(rows, "series", "tint")).toEqual(["N"])
+	})
+})

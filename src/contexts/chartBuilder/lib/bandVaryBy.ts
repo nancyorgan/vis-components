@@ -22,19 +22,30 @@ type Row = Readonly<Record<string, unknown>>
 const keyOf = (v: unknown): string | null =>
 	v === undefined || v === null || String(v) === "" ? null : String(v)
 
+/** A row's series, per facet panel (`panelFields`, `facetPanelFields`: each
+ *  panel draws its own): null where the row has no series value. In memory
+ *  only, never stored. */
+const seriesKeyOf = (row: Row, seriesField: string, panelFields: readonly string[]): string | null => {
+	const series = keyOf(row[seriesField])
+	if (series === null || panelFields.length === 0) return series
+	return [series, ...panelFields.map((f) => keyOf(row[f]) ?? "\u0000")].join("\u0001")
+}
+
 /** Every variable in `fields` holding one value within each series of
  * `seriesField` (blank cells count as a value of their own; rows with no
- * series value are no series). The series variable itself always does. One
- * pass over the rows. */
+ * series value are no series), a series counted once per facet panel
+ * (`panelFields`). The series variable itself always does. One pass over
+ * the rows. */
 export const fieldsConstantPerSeries = (
 	rows: ReadonlyArray<Row>,
 	seriesField: string,
-	fields: readonly string[]
+	fields: readonly string[],
+	panelFields: readonly string[] = []
 ): Set<string> => {
 	const first = new Map<string, Row>()
 	const varying = new Set<string>()
 	for (const row of rows) {
-		const series = keyOf(row[seriesField])
+		const series = seriesKeyOf(row, seriesField, panelFields)
 		if (series === null) continue
 		const head = first.get(series)
 		if (!head) {
@@ -89,12 +100,13 @@ export const fieldsConstantPerSplit = (
 export const bandDrawnLevels = (
 	rows: ReadonlyArray<Row>,
 	seriesField: string,
-	field: string
+	field: string,
+	panelFields: readonly string[] = []
 ): string[] => {
 	const seen = new Set<string>()
 	const out: string[] = []
 	for (const row of rows) {
-		const series = keyOf(row[seriesField])
+		const series = seriesKeyOf(row, seriesField, panelFields)
 		if (series === null || seen.has(series)) continue
 		seen.add(series)
 		const level = keyOf(row[field])

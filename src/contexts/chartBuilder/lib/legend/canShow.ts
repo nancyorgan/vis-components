@@ -26,6 +26,9 @@
  *  - an area chart's point (one per layer at each category) by a Shape or
  *    a Size, a number too, that changes within the point;
  *  - any Line pick on a chart that draws no line.
+ *  Every unit is counted per facet panel (`perPanel`): a panel draws its
+ *  own series and bars, so a line named the same in every panel is one
+ *  line per panel.
  *
  *  The SHELF's lists leave out a variable the chart can't show (Nancy,
  *  2026-12-10, reversing the morning's "never trim"): `shelfVaryByFilter`,
@@ -39,6 +42,7 @@ import { fieldsConstantPerSplit } from "../bandVaryBy"
 import type { ChannelConfigs } from "../channelConfig"
 import type { ChartModeDef } from "../chartModes/types"
 import { COLOR_SLOT_DEFS } from "../colorSlots"
+import { perPanel } from "../facetEncoding"
 import { MODULATION_SLOT_REGISTRY } from "../modulationSlots"
 import { OPACITY_SLOT_DEFS } from "../opacitySlots"
 import { GROUP_CHANNEL_ORDER } from "../groupEncodings"
@@ -139,7 +143,10 @@ const labelUnitOf = (canvas: Canvas, encodings: Encodings, configs: ChannelConfi
 				? encodings.y?.field
 				: encodings.x?.field
 			: (encodings.x?.field ?? encodings.y?.field)
-	return [category, ...GROUP_CHANNEL_ORDER.map((ch) => encodings[ch]?.field)].filter((f): f is string => !!f)
+	return perPanel(
+		[category, ...GROUP_CHANNEL_ORDER.map((ch) => encodings[ch]?.field)].filter((f): f is string => !!f),
+		encodings
+	)
 }
 
 /** Which variables the Data Labels' Color and Size rows offer (decision 12,
@@ -185,11 +192,14 @@ const shelfRulesOf = (
 		// apply on these dots"). Its ring's color is the layer's.
 		const categoryField = canvas.measureAxis === "x" ? encodings.y?.field : encodings.x?.field
 		if (categoryField) {
-			const point: ShelfRule = { unit: [...split, categoryField], reason: { kind: "point", splitFields: split, categoryField } }
+			const point: ShelfRule = {
+				unit: perPanel([...split, categoryField], encodings),
+				reason: { kind: "point", splitFields: split, categoryField },
+			}
 			rules.shape = point
 			rules.area = point
 		}
-		rules.outlineHue = { unit: split, reason: { kind: "series", role: "layer", splitFields: split } }
+		rules.outlineHue = { unit: perPanel(split, encodings), reason: { kind: "series", role: "layer", splitFields: split } }
 	}
 	return rules
 }
@@ -312,7 +322,8 @@ export const findNotInEffect = (args: {
 	if (split === null || (role !== "layer" && role !== "line" && role !== "polygon")) return settle()
 	const parts = PER_SERIES_PARTS[role] ?? new Set<string>()
 	const reason: NotInEffectReason = { kind: "series", role, splitFields: split }
-	const held = { add: (f: string | null | undefined, mark: () => void) => hold(split, f, mark) }
+	const unitOfSeries = perPanel(split, encodings)
+	const held = { add: (f: string | null | undefined, mark: () => void) => hold(unitOfSeries, f, mark) }
 	const slotKinds = [
 		["color", configs.colorSlots, COLOR_SLOT_DEFS],
 		["opacity", configs.opacitySlots, OPACITY_SLOT_DEFS],
@@ -416,7 +427,9 @@ export const notInEffectText = (reason: NotInEffectReason, field: string): strin
 export const slotVaryByFilter = (args: {
 	slot: string
 	canvas: Pick<Canvas, "connectionRole">
-	encodings: Partial<Pick<Encodings, "hue" | "saturation" | "brightness" | "pattern" | "opacity" | "connection">>
+	encodings: Partial<
+		Pick<Encodings, "hue" | "saturation" | "brightness" | "pattern" | "opacity" | "connection" | "facet" | "facetRow" | "facetCol">
+	>
 	rows: ReadonlyArray<Row>
 	fields: readonly string[]
 	/** A variable's type: a line chart's Line color offers every number
@@ -430,7 +443,7 @@ export const slotVaryByFilter = (args: {
 	const role = args.canvas.connectionRole
 	const split = seriesSplitOf(args.canvas, args.encodings)
 	if (!part || split === null || !role || !PER_SERIES_PARTS[role]?.has(part)) return () => true
-	const constant = fieldsConstantPerSplit(args.rows, split, args.fields)
+	const constant = fieldsConstantPerSplit(args.rows, perPanel(split, args.encodings), args.fields)
 	const along = (args.property ?? "color") === "color"
 	return (name, current) =>
 		constant.has(name) || name === current || (along && colorsAlongLine(role, args.slot, args.typeOf?.(name)))
