@@ -8812,6 +8812,13 @@ every older per-legend setting live:
   glyphs Color paints too keep the marks' ring color. The chart's line
   through it is left out unless it is drawn in Color's colors.
   The flag is internal: no control shows it; template diffs ignore it.
+- **Its box** (`swatchGeometry`, read by the renderer and the legend's
+  width estimate alike) is main's, so a legend takes the room it always
+  did: a glyph alone draws in its square (`swatchGlyphBox`: (r + 3) × 2,
+  grown only to fit its ink); a line through a glyph runs 4px past that
+  square each side; a rectangle alone is its own size (18 × 12 at the
+  theme's size). Rows of different widths center in the widest one's
+  column, so glyphs line up.
 - **A swatch draws what its legend decodes, as the chart draws it**
   (Nancy's review, 2026-12-10; `lib/legend/swatchSpec.ts`):
   - *Its riders* (`RIDES_ON`): what the chart draws ON a part the swatch

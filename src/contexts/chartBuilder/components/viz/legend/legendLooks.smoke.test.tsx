@@ -250,16 +250,16 @@ describe("entry layout", () => {
 })
 
 describe("glyphs, hover, pattern tiles", () => {
-	it("a big star's tips fit its swatch box", () => {
+	it("every big glyph's tips fit its swatch box", () => {
 		const c = mount({ shape: { field: "cat" } }, { legend: { swatchGroups: { shape: { point: { size: 18 } } } } })
-		for (const g of swatchNodes(c, "pointFill")) {
-			const svg = g.closest("svg")
-			const r = 18
-			// The widest glyph (the star) reaches ~1.67 r; every box holds it.
-			expect(Number(svg?.getAttribute("width"))).toBeGreaterThanOrEqual(2 * r)
-		}
 		const widths = swatchNodes(c, "pointFill").map((g) => Number(g.closest("svg")?.getAttribute("width")))
-		expect(Math.max(...widths)).toBeGreaterThanOrEqual(2 * symbolExtent(5, 18))
+		// Levels A, B, C take the first three symbols (circle, square,
+		// triangle); each box is main's square, grown to its glyph's ink
+		// (`swatchGlyphBox`), and the rows center in the widest one's column.
+		expect(widths).toHaveLength(3)
+		widths.forEach((w, i) => expect(w).toBeGreaterThanOrEqual(2 * symbolExtent(i, 18)))
+		// The triangle's tip reaches past its radius: its box grows to hold it.
+		expect(Math.max(...widths)).toBeGreaterThan(2 * (18 + 3))
 	})
 
 	it("hovering a Shape entry publishes its level", () => {

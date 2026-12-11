@@ -34,6 +34,7 @@
  *  Pure. */
 
 import { glyphExtent, type ResolvedGlyph } from "../customGlyphs"
+import { SWATCH_BOX_PAD } from "../swatchBox"
 import type { SwatchForm } from "../labelsConfig"
 import type { PatternDefSpec } from "../patternDefs"
 import type { DrawnModel } from "./drawnModel"
@@ -705,10 +706,34 @@ export const swatchGeometry = (spec: LegendSwatchSpec): SwatchGeometry => {
 	// Turned, it needs its diagonal's room.
 	const bodyTurned = patch?.kind === "patch" && patch.angle !== undefined
 	const bodyDiag = bodyTurned ? Math.ceil(Math.hypot(bodyW, bodyH)) : 0
+	// A glyph alone (a point, a Shape level) draws in the square main drew
+	// it in (`swatchGlyphBox`: (r + 3) × 2, grown only to fit its ink, turned
+	// or not); a rectangle alone, at its own size. Main's boxes, so a legend
+	// takes the room it always did (Nancy, 2026-12-11: saved charts unchanged).
+	// The glyph's square (`swatchGlyphBox`); with a line through it, the line
+	// runs 4px past it each side, as main drew a line's point.
+	const glyphBox = glyph?.kind === "glyph" ? Math.ceil(2 * Math.max(glyph.r + SWATCH_BOX_PAD, glyphR) - 1e-6) : 0
+	const glyphAlone = glyph?.kind === "glyph" && !patch && lines.length === 0
+	const patchAlone = patch?.kind === "patch" && !glyph && lines.length === 0
+	if (glyphAlone || patchAlone) {
+		const side = glyphBox
+		const markW = glyphAlone ? side : bodyDiag > 0 ? bodyDiag + stroke(patch) : bodyW + stroke(patch)
+		const markH = glyphAlone ? side : bodyDiag > 0 ? bodyDiag + stroke(patch) : bodyH + stroke(patch)
+		const cx = markW / 2
+		const cy = markH / 2
+		return {
+			w: markW + (tick ? TICK_W : 0) + (text ? TEXT_W : 0),
+			h: markH,
+			markW,
+			body: { x: cx - bodyW / 2, y: cy - bodyH / 2, w: bodyW, h: bodyH },
+			glyphAt: { x: cx, y: cy },
+			midY: cy,
+		}
+	}
 	const markW = Math.ceil(
 		Math.max(
 			BASE_W * s,
-			glyphR * 2 + 8,
+			glyphBox + 8,
 			patch ? bodyW + stroke(patch) + 4 + 2 * EDGE_OVERHANG : 0,
 			bodyDiag > 0 ? bodyDiag + stroke(patch) + 4 : 0,
 			lines.length > 0 ? Math.max(lineW + 20, (spec.lineLength ?? 0) + lineW + 2) : 0,
@@ -718,7 +743,7 @@ export const swatchGeometry = (spec: LegendSwatchSpec): SwatchGeometry => {
 	const markH = Math.ceil(
 		Math.max(
 			BASE_H * s,
-			glyphR * 2 + (stem ? STEM_LENGTH : 0),
+			(patch ? glyphR * 2 : glyphBox) + (stem ? STEM_LENGTH : 0),
 			lineW + 4,
 			turned ? segLen + lineW + 4 : 0,
 			patch ? bodyH + stroke(patch) + 2 + (topLine ? Math.max(glyphR, lineW / 2) : 0) : 0,
