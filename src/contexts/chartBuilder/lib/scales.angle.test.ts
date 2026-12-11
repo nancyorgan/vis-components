@@ -21,6 +21,12 @@ describe("Angle on a category (Nancy, 2026-12-10)", () => {
 		expect(angleCategories(["1", "2"], "ordinal")).toBeNull()
 	})
 
+	it("a chart saved before keeps the spread it was made with: first at Min, last at Max (Nancy's round 4: keep)", () => {
+		expect([0, 1, 2].map((i) => angleLevelDegrees(i, 3, -180, 180, "ends"))).toEqual([-180, 0, 180])
+		const scale = makeAngleScale(["a", "b", "c"], "categorical", { ...FULL, levelSpread: "ends" })
+		expect(["a", "b", "c"].map((v) => deg(scale(v)))).toEqual([-180, 0, 180])
+	})
+
 	it("a level's own angle wins over the spread", () => {
 		const scale = makeAngleScale(["a", "b", "c"], "categorical", { ...FULL, overrides: { b: 90 } })
 		expect(["a", "b", "c"].map((v) => deg(scale(v)))).toEqual([-180, 90, 60])

@@ -40,7 +40,8 @@ import {
 	retireStraightStripesInVisual,
 	pinLegacySwatchStartInVisual,
 	STRAIGHT_STRIPES_RETIRED_AT,
-	importPinsSwatchStart,
+	importedFromBeforeRebuild,
+	pinLegacyAngleSpreadInVisual,
 	VARY_BY_LEGENDS_ADDED_AT,
 } from "./storage/migrations"
 import { getStorageAdapter } from "./storage/registry"
@@ -820,9 +821,10 @@ export const mergeBundleIntoLibrary = (
 			bundle.exportedAt !== null && bundle.exportedAt < STRAIGHT_STRIPES_RETIRED_AT
 		const exportedBeforeVaryByLegends =
 			bundle.exportedAt !== null && bundle.exportedAt < VARY_BY_LEGENDS_ADDED_AT
-		// Nor is the v19 → v20 swatch pin (an absent flag means the current
-		// rule in a chart saved since): visuals made before it only.
-		const madeBeforeSwatchStart = importPinsSwatchStart(bundle.exportedAt, v)
+		// Nor are the v19 → v20 swatch pin and the v21 → v22 angle pin (an
+		// absent flag means the current rule in a chart saved since): visuals
+		// made before the legend rebuild only.
+		const madeBeforeRebuild = importedFromBeforeRebuild(bundle.exportedAt, v)
 		const structured = foldFlowNodeTitles(
 			structureVisualKeys(
 				foldRadarSpineSlotsInVisual(
@@ -844,8 +846,8 @@ export const mergeBundleIntoLibrary = (
 		const stripesRetiredOnly = exportedBeforeStripesRetired
 			? retireStraightStripesInVisual(structured)
 			: structured
-		const stripesRetired = madeBeforeSwatchStart
-			? pinLegacySwatchStartInVisual(stripesRetiredOnly)
+		const stripesRetired = madeBeforeRebuild
+			? pinLegacyAngleSpreadInVisual(pinLegacySwatchStartInVisual(stripesRetiredOnly))
 			: stripesRetiredOnly
 		imported.push({
 			...(exportedBeforeVaryByLegends

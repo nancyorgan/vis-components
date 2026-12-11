@@ -50,7 +50,8 @@ import {
 	pinLegacySwatchStartInVisual,
 	retireStraightStripesInVisual,
 	STRAIGHT_STRIPES_RETIRED_AT,
-	importPinsSwatchStart,
+	importedFromBeforeRebuild,
+	pinLegacyAngleSpreadInVisual,
 	themeFontSizesFromListV2,
 } from "./storage/migrations"
 import { foldFlowNodeTitles } from "./foldFlowNodeTitles"
@@ -156,7 +157,7 @@ const seedVisualsAtCurrentFontUnit = (seed: SeedBundle): Visual[] => {
 	const chartBackgroundOf = bundleChartBackgrounds(seed.themes)
 	const legendBackgroundOf = bundleLegendBackgrounds(seed.themes)
 	const visuals = seed.visuals.map((v) => {
-		const madeBeforeSwatchStart = importPinsSwatchStart(seed.exportedAt, v)
+		const madeBeforeRebuild = importedFromBeforeRebuild(seed.exportedAt, v)
 		const backgrounds = migrateLegacyChartBackgroundInVisual(
 			migrateLegacyLegendBackgroundInVisual(v, legendBackgroundOf),
 			chartBackgroundOf
@@ -173,10 +174,10 @@ const seedVisualsAtCurrentFontUnit = (seed: SeedBundle): Visual[] => {
 		const stripes = exportedBeforeStripesRetired
 			? retireStraightStripesInVisual(structured)
 			: structured
-		// A seed made before swatches started as the chart's mark keeps the
-		// look it was made with (the visuals v19 → v20 pin; not idempotent
-		// in meaning, so only visuals made before it).
-		return madeBeforeSwatchStart ? pinLegacySwatchStartInVisual(stripes) : stripes
+		// A seed made before the legend rebuild keeps the look it was made
+		// with (the visuals v19 → v20 swatch and v21 → v22 angle pins; not
+		// idempotent in meaning, so only visuals made before it).
+		return madeBeforeRebuild ? pinLegacyAngleSpreadInVisual(pinLegacySwatchStartInVisual(stripes)) : stripes
 	})
 	if (seed.exportedAt === null || seed.exportedAt >= FONT_PT_CUTOVER) {
 		return visuals

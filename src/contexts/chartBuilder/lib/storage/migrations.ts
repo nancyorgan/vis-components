@@ -31,9 +31,9 @@ import { entryLegendKeys, entryLegendKeysInVisual, entryLegendTitleKeys } from "
  *   v0 = pre-versioning (unwrapped JSON; no `_v` field). Existing user
  *        data lives here, so the v0→v1 migration must be tolerant of
  *        the existing on-disk shape. */
-export const VISUALS_VERSION = 21
+export const VISUALS_VERSION = 22
 export const DATASETS_VERSION = 1
-export const CHANNEL_CONFIGS_VERSION = 9
+export const CHANNEL_CONFIGS_VERSION = 10
 export const LABELS_VERSION = 2
 export const LEGEND_VERSION = 6
 export const TOOLTIP_VERSION = 1
@@ -504,7 +504,38 @@ export const visualsMigrations: Migration[] = [
 		if (!Array.isArray(raw)) return raw
 		return raw.map((v) => entryLegendKeysInVisual(v))
 	},
+	// v21 -> v22: a category's angles stop one step short of a full turn;
+	// charts saved before keep their spread — see `pinLegacyAngleSpread`.
+	(raw) => {
+		if (!Array.isArray(raw)) return raw
+		return raw.map((v) => pinLegacyAngleSpreadInVisual(v))
+	},
 ]
+
+/** A category on Angle spreads its levels over a full turn stopping one
+ *  step short of Max (2026-12-10), so the last level never points where
+ *  the first does; before, the first sat at Min and the last at Max. A
+ *  chart saved before keeps its spread (Nancy, 2026-12-10: "keep"):
+ *  `angle.levelSpread: "ends"`, an internal flag the angle scale reads. On
+ *  a channel-configs record with an angle config of its own (a draft's,
+ *  whose encodings it can't see); idempotent, the same reference when
+ *  there is nothing to pin. */
+export const pinLegacyAngleSpread = (raw: unknown): unknown => {
+	const cc = recordOrNull(raw)
+	const angle = recordOrNull(cc?.angle)
+	if (!cc || !angle || angle.levelSpread !== undefined) return raw
+	return { ...cc, angle: { ...angle, levelSpread: "ends" } }
+}
+
+/** The same pin over a whole visual, where a variable is on Angle (a
+ *  chart that maps one later takes today's spread). */
+export const pinLegacyAngleSpreadInVisual = <T>(visual: T): T => {
+	const vis = recordOrNull(visual)
+	const field = recordOrNull(recordOrNull(vis?.encodings)?.angle)?.field
+	if (!vis || typeof field !== "string" || field === "") return visual
+	const next = pinLegacyAngleSpread(vis.channelConfigs)
+	return next === vis.channelConfigs ? visual : ({ ...vis, channelConfigs: next } as T)
+}
 
 
 /** Swatches start as a copy of how the chart's mark draws its level (a
@@ -550,12 +581,14 @@ const writtenBeforeBackgroundsFollowedTheme = (visual: unknown): boolean => {
 	return has(vis.legendConfig) || has(vis.channelConfigs)
 }
 
-/** Whether an imported visual (a bundle's, a seed's) takes the visuals
- *  v19 → v20 swatch pin: its export is stamped before swatches started as
- *  the mark, or the visual itself was written by a build from before (a
- *  build that old can export after the stamp, until this one replaces it).
- *  The one rule both intakes ask (`libraryBundle`, `exampleSeed`). */
-export const importPinsSwatchStart = (exportedAt: string | null, visual: unknown): boolean =>
+/** Whether an imported visual (a bundle's, a seed's) was made before the
+ *  legend rebuild, and so takes its pins (the visuals v19 → v20 swatch
+ *  start, the v21 → v22 angle spread): its export is stamped before
+ *  swatches started as the mark, or the visual itself was written by a
+ *  build from before (a build that old can export after the stamp, until
+ *  this one replaces it). The one rule both intakes ask (`libraryBundle`,
+ *  `exampleSeed`). */
+export const importedFromBeforeRebuild = (exportedAt: string | null, visual: unknown): boolean =>
 	(exportedAt !== null && exportedAt < SWATCH_START_AS_MARK_AT) ||
 	writtenBeforeBackgroundsFollowedTheme(visual)
 
@@ -1415,6 +1448,9 @@ export const channelConfigsMigrations: Migration[] = [
 	// v8 -> v9: the visuals v18→v19 step, for the draft slice (its theme
 	// unknown here).
 	(raw) => migrateLegacyChartBackground(raw),
+	// v9 -> v10: the visuals v21→v22 step, for the draft slice (pinned
+	// wherever it carries an angle config: it can't see the encodings).
+	(raw) => pinLegacyAngleSpread(raw),
 ]
 /** mapConfig v0 (pre-versioning) shape matched the original `MapConfig`, so
  *  the v0→v1 promotion is the identity. v1→v2 backfills `showNoDataRegions`

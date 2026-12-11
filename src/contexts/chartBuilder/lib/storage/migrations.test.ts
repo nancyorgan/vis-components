@@ -32,6 +32,7 @@ import {
 	themesMigrations,
 	visualsMigrations,
 	pinLegacySwatchStart,
+	pinLegacyAngleSpreadInVisual,
 	pinLegacySwatchStartInVisual,
 	LEGEND_VERSION,
 	VISUALS_VERSION,
@@ -1265,6 +1266,27 @@ describe("migrateLegacyLegendBackground (visuals v17 → v18, legend v3 → v4)"
 	})
 })
 
+describe("pinLegacyAngleSpread (visuals v21 → v22, channel configs v9 → v10)", () => {
+	const angle = { minAngle: -180, maxAngle: 180 }
+	it("a saved chart with a variable on Angle keeps its spread; one without takes today's", () => {
+		const on = { id: "a", encodings: { angle: { field: "rating" } }, channelConfigs: { angle } }
+		const off = { id: "b", encodings: { angle: { field: null } }, channelConfigs: { angle } }
+		const [pinned, left] = visualsMigrations[21]!([on, off]) as Array<{ channelConfigs: { angle: Record<string, unknown> } }>
+		expect(pinned!.channelConfigs.angle).toEqual({ ...angle, levelSpread: "ends" })
+		expect(left).toBe(off)
+		// Idempotent; a chart with no angle config is left alone.
+		expect(pinLegacyAngleSpreadInVisual(pinned)).toBe(pinned)
+		const bare = { encodings: { angle: { field: "r" } }, channelConfigs: {} }
+		expect(pinLegacyAngleSpreadInVisual(bare)).toBe(bare)
+	})
+
+	it("the draft slice is pinned wherever it carries an angle config", () => {
+		expect(channelConfigsMigrations[9]!({ angle })).toEqual({ angle: { ...angle, levelSpread: "ends" } })
+		const none = { defaultRadius: 3 }
+		expect(channelConfigsMigrations[9]!(none)).toBe(none)
+	})
+})
+
 describe("migrateLegacyChartBackground (visuals v18 → v19, channel configs v8 → v9)", () => {
 	type Cc = Record<string, unknown> & { background?: unknown }
 	const run = (cc: unknown, themeColor?: string | null) =>
@@ -1427,9 +1449,9 @@ describe("one legend key per Vary by (visuals v20 → v21, legend v5 → v6, lab
 		expect(out.labelsConfig.legendTitles).toEqual({ "thickness:line": "W" })
 	})
 
-	it("is the last step of the visuals and both draft slices", () => {
+	it("is the visuals v21 step and the last step of both draft slices", () => {
 		expect(visualsMigrations).toHaveLength(VISUALS_VERSION)
-		expect(VISUALS_VERSION).toBe(21)
+		expect(VISUALS_VERSION).toBe(22)
 		expect(legendMigrations).toHaveLength(LEGEND_VERSION)
 		expect(LEGEND_VERSION).toBe(6)
 		expect(labelsMigrations).toHaveLength(LABELS_VERSION)

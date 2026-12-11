@@ -1408,6 +1408,12 @@ export type AngleConfig = {
 	 *  The Angle panel's "Angle per category" rows, as Size's per-category
 	 *  sizes (`AreaConfig.overrides`). */
 	overrides?: Record<string, number>
+	/** How a category's levels spread over a full turn: `"ends"` = the first
+	 *  at Min and the last at Max, so over a full turn they point one way
+	 *  (the rule before 2026-12-10, kept for charts saved under it: the
+	 *  visuals v21 → v22 pin); absent = they stop one step short of Max
+	 *  (`angleLevelDegrees`). Internal: no control shows it. */
+	levelSpread?: "ends"
 	// --- Radar-mode axis chrome (only consulted when the active mode is
 	// radar). Each defaults at render-time when absent, so existing
 	// angle configs (which only carried min/max) keep rendering with

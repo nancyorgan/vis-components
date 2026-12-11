@@ -1036,11 +1036,19 @@ export const angleCategories = (
 /** Where a category's level turns (degrees) with no angle of its own:
  *  evenly from Min toward Max in rank order. Over a full turn (Max − Min
  *  ≥ 360°) the levels stop one step short of Max, so the last never
- *  points where the first does (−180° and 180° are one direction). */
-export const angleLevelDegrees = (idx: number, n: number, minDeg: number, maxDeg: number): number => {
+ *  points where the first does (−180° and 180° are one direction) — but
+ *  where `spread` is "ends" (a chart saved before, `AngleConfig.levelSpread`):
+ *  the first at Min and the last at Max. */
+export const angleLevelDegrees = (
+	idx: number,
+	n: number,
+	minDeg: number,
+	maxDeg: number,
+	spread?: "ends"
+): number => {
 	if (n <= 1) return minDeg
 	const span = maxDeg - minDeg
-	const steps = Math.abs(span) >= 360 ? n : n - 1
+	const steps = spread !== "ends" && Math.abs(span) >= 360 ? n : n - 1
 	return minDeg + (idx / steps) * span
 }
 
@@ -1052,7 +1060,7 @@ export const angleLevelDegrees = (idx: number, n: number, minDeg: number, maxDeg
 export const makeAngleScale = (
 	rawValues: unknown[],
 	type: FieldType,
-	config?: { minAngle: number; maxAngle: number; overrides?: Record<string, number> },
+	config?: { minAngle: number; maxAngle: number; overrides?: Record<string, number>; levelSpread?: "ends" },
 	domainOverride?: [number, number],
 	clamp = true,
 	/** User-pinned level order for the field (Fields reorder). */
@@ -1068,7 +1076,9 @@ export const makeAngleScale = (
 			if (v === null) return null
 			const key = String(v)
 			const idx = categories.indexOf(key)
-			const deg = overrides[key] ?? (idx === -1 ? null : angleLevelDegrees(idx, categories.length, minDeg, maxDeg))
+			const deg =
+				overrides[key] ??
+				(idx === -1 ? null : angleLevelDegrees(idx, categories.length, minDeg, maxDeg, config?.levelSpread))
 			return deg === null ? null : (deg * Math.PI) / 180
 		}
 	}

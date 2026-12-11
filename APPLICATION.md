@@ -5650,7 +5650,12 @@ headers (Nancy, 2026-12-10):
   first does (`angleLevelDegrees`; with the default −180° to 180°,
   three levels turn −180°, −60°, 60°). Stored as `angle.overrides`
   (degrees by level). Size's "Size per category" is the same control
-  (`LevelValueRows`).
+  (`LevelValueRows`). A chart saved before this (visuals v22, the
+  channel-configs draft v10, and a bundle or seed made before the legend
+  rebuild) keeps the spread it was made with, the first level at Min and
+  the last at Max (−180°, 0°, 180°): `angle.levelSpread: "ends"`, an
+  internal flag no control shows (Nancy, 2026-12-10; a level order set
+  since still ranks the levels).
 - The legend that decodes Angle draws each level's swatch as the
   chart's own glyph, turned by that level's angle. Picked as the
   rectangle or the line segment, each level's rectangle or segment is
@@ -8765,7 +8770,7 @@ every older per-legend setting live:
   older bundles and stock example seeds are stamped on import when
   exported before `SWATCH_START_AS_MARK_AT`, or when the visual itself
   was written by an older build, whatever its export date
-  (`importPinsSwatchStart`: it still carries the theme-copied
+  (`importedFromBeforeRebuild`: it still carries the theme-copied
   `backgroundColor` the v18 / v19 steps take out). Under it a legend of the
   shelf's channels starts as the theme's swatch shape, and the chart's
   line through it — drawn only in Color's colors again — is left out.

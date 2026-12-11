@@ -166,15 +166,17 @@ describe("composeVisual", () => {
 		const v = ok(s as Partial<ChartSpec>)
 		expect(structureVisualKeys(v)).toBe(v)
 		// Steps 1-2 are the one-time px→pt font resets against the stored
-		// themes' sizes (fallbacks here), and step 19 pins a chart saved
-		// before swatches started as the chart's mark to the old rule
-		// (`pinLegacySwatchStart`) — not shape upgrades; every other step
-		// must leave a composed visual alone.
+		// themes' sizes (fallbacks here), step 19 pins a chart saved before
+		// swatches started as the chart's mark to the old rule
+		// (`pinLegacySwatchStart`), and step 21 one with a variable on
+		// Angle to its old spread (`pinLegacyAngleSpread`) — not shape
+		// upgrades; every other step must leave a composed visual alone.
 		CONTENT_MIGRATIONS.visuals.migrations.forEach((step, i) => {
-			if (i !== 1 && i !== 2 && i !== 19) expect(step([v]), `step ${i}`).toEqual([v])
+			if (i !== 1 && i !== 2 && i !== 19 && i !== 21) expect(step([v]), `step ${i}`).toEqual([v])
 		})
-		// A composed chart takes the current rule: no pin.
+		// A composed chart takes the current rules: no pins.
 		expect(v.legendConfig?.swatchStart).toBeUndefined()
+		expect(v.channelConfigs.angle?.levelSpread).toBeUndefined()
 	})
 })
 

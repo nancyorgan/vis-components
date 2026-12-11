@@ -1131,6 +1131,15 @@
 				"number"
 			]
 		},
+		"channelConfigs.angle.levelSpread": {
+			"doc": "How a category's levels spread over a full turn: `\"ends\"` = the first at Min and the last at Max, so over a full turn they point one way (the rule before 2026-12-10, kept for charts saved under it: the visuals v21 → v22 pin); absent = they stop one step short of Max (`angleLevelDegrees`).",
+			"kinds": [
+				"string"
+			],
+			"values": [
+				"ends"
+			]
+		},
 		"channelConfigs.angle.maxAngle": {
 			"kinds": [
 				"number"

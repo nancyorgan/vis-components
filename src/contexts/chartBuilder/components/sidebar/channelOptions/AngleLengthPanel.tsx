@@ -122,7 +122,9 @@ export const AngleOptionsPanel = () => {
 						<LevelValueRows
 							title="Angle per category"
 							levels={angleLevels}
-							spreadFor={(level) => angleLevelDegrees(angleLevels.indexOf(level), angleLevels.length, cfg.minAngle, cfg.maxAngle)}
+							spreadFor={(level) =>
+								angleLevelDegrees(angleLevels.indexOf(level), angleLevels.length, cfg.minAngle, cfg.maxAngle, cfg.levelSpread)
+							}
 							overrides={cfg.overrides ?? {}}
 							setOverride={(level, deg) => {
 								const { [level]: _gone, ...rest } = cfg.overrides ?? {}

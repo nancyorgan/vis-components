@@ -688,6 +688,25 @@ describe("mergeBundleIntoLibrary — where swatches start", () => {
 	})
 })
 
+describe("mergeBundleIntoLibrary — Angle's spread", () => {
+	it("a chart made before the rebuild keeps its category spread; a later one takes today's", () => {
+		const spreadOf = (exportedAt: string, legendConfig: Record<string, unknown>) => {
+			const v = vis({
+				id: "a",
+				encodings: { angle: { field: "rating" } },
+				channelConfigs: { angle: { minAngle: -180, maxAngle: 180 } },
+				legendConfig,
+			} as never)
+			const out = merge(bundle({ exportedAt, visuals: [v] }), library())
+			return (out.visuals[0]!.channelConfigs as { angle?: { levelSpread?: string } }).angle?.levelSpread
+		}
+		expect(spreadOf("2026-12-03T02:01:33.137Z", {})).toBe("ends")
+		// Exported later, but written by an older build (its theme-copied background).
+		expect(spreadOf("2026-12-11T00:00:00.000Z", { backgroundColor: "#ffffff" })).toBe("ends")
+		expect(spreadOf("2026-12-11T00:00:00.000Z", {})).toBeUndefined()
+	})
+})
+
 describe("mergeBundleIntoLibrary — data sets", () => {
 	it("dedupes byte-identical data and repoints the visual, versions included", () => {
 		const existing = library({ datasets: { "ds-mine": ds({ id: "ds-mine" }) } })
