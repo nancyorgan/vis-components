@@ -68,6 +68,11 @@ export type SwatchLayer =
 			 *  bar at the left, the ribbon a band from it, as the chart draws
 			 *  them. */
 			flow?: "node" | "ribbon"
+			/** A glyph's level drawn as the rectangle: its size (a point's
+			 *  radius; the body scales from the swatch size) where Size varies
+			 *  it, its turn (radians) where Angle does. */
+			size?: number
+			angle?: number
 	  }
 	| {
 			kind: "line"
@@ -489,14 +494,21 @@ export const composeSwatch = (args: ComposeArgs): LegendSwatchSpec => {
 		if (l?.kind === "line" && typeof set.leadForm === "number")
 			layers = layers.filter((x) => !(riders.has(x.part) && x.kind === "glyph"))
 		const lAt = l ? layers.indexOf(l) : -1
-		if (l && lAt >= 0) {
-			const formed = reform(l, set.leadForm, size, glyphOf, set)
-			// An area's layer or a polygon drawn as a shape: the line along its
-			// top becomes the shape's border, at the line's color and thickness.
-			const top =
-				l.kind === "patch" && EDGED.has(l.part)
-					? layers.find((x): x is Extract<SwatchLayer, { kind: "line" }> => x.kind === "line" && x.place === "top")
-					: undefined
+		// An area's layer or a polygon, and the line along its top.
+		const top =
+			l?.kind === "patch" && EDGED.has(l.part)
+				? layers.find((x): x is Extract<SwatchLayer, { kind: "line" }> => x.kind === "line" && x.place === "top")
+				: undefined
+		if (l && lAt >= 0 && top && set.leadForm === "line") {
+			// Drawn as a line segment: its line as the chart draws it (color,
+			// thickness, dash), the patch left out and what rides the line (its
+			// point) on it, as a line chart's swatch.
+			layers = layers.filter((x) => x !== l).map((x) => (x === top ? { ...top, place: "middle" as const } : x))
+		} else if (l && lAt >= 0) {
+			const decodes = (property: string) => legend.entries.some((e) => e.targets.some((t) => t.part === l.part && t.property === property))
+			const formed = reform(l, set.leadForm, size, glyphOf, set, { sized: decodes("size") })
+			// Drawn as a shape: the line along its top becomes the shape's
+			// border, at the line's color and thickness.
 			if (top && formed.kind === "glyph") {
 				// The point that rode the line: left out where it only repeats the
 				// shape's paint (as the sketch drew it); kept where it shows
@@ -507,7 +519,9 @@ export const composeSwatch = (args: ComposeArgs): LegendSwatchSpec => {
 						x.kind === "glyph" && x !== l && (x.part === "pointFill" || x.part === "pointOutline")
 				)
 				const pointOwn = point !== undefined && !ridingPointRepeats(legend, l.part)
-				const r = point && pointOwn ? Math.max(formed.r, point.r + top.width + 2) : formed.r
+				// Grown by the room the point needs at the theme's swatch size, so
+				// it holds the point there and Swatch size still moves it both ways.
+				const r = point && pointOwn ? formed.r + Math.max(0, point.r + top.width + 2 - args.size) : formed.r
 				layers[lAt] = { ...formed, r, stroke: { part: top.part, color: top.stroke, width: top.width, opacity: top.opacity } }
 				layers = layers.filter((x) => !(x.kind === "line" && x.place === "top") && !(x === point && !pointOwn))
 			} else layers[lAt] = formed
@@ -543,8 +557,16 @@ const reform = (
 	form: SwatchForm,
 	size: number,
 	glyphOf: (idx: number) => ResolvedGlyph,
-	set: SwatchDraw
+	set: SwatchDraw,
+	/** The legend decodes the glyph's size: a rectangle or a segment drawn
+	 *  for it scales with the level. */
+	opts: { sized: boolean } = { sized: false }
 ): SwatchLayer => {
+	// A glyph's level keeps what it shows in any form (Nancy, 2026-12-10:
+	// the rectangle and the line segment are always offered): its turn, and
+	// its size where this legend decodes it.
+	const turn = l.kind === "glyph" ? l.angle : undefined
+	const scaled = l.kind === "glyph" && opts.sized ? l.r : undefined
 	// A line drawn as a shape: its stroke is the shape's outline, at the
 	// line's own thickness (a thickness legend's levels stay readable).
 	const paint =
@@ -570,6 +592,8 @@ const reform = (
 			fillOpacity: paint.opacity,
 			...(paint.pattern ? { pattern: paint.pattern } : {}),
 			...(outline ? { stroke: outline } : {}),
+			...(scaled !== undefined ? { size: scaled } : {}),
+			...(turn !== undefined ? { angle: turn } : {}),
 		}
 	if (typeof form === "number")
 		return {
@@ -588,7 +612,22 @@ const reform = (
 	if (form === "line")
 		return l.kind === "line"
 			? l
-			: { kind: "line", part: l.part, stroke: paint.color, opacity: paint.opacity, width: 2, dash: null, cap: "round", place: "middle" }
+			: {
+					kind: "line",
+					part: l.part,
+					stroke: paint.color,
+					opacity: paint.opacity,
+					width: 2,
+					dash: null,
+					cap: "round",
+					place: "middle",
+					// Sized: its length grows with the level, from the turned
+					// segment's at the swatch size.
+					...(scaled !== undefined ? { length: (SEGMENT_LENGTH * scaled) / size } : {}),
+					// Turned as the glyph turns: upright at 0, clockwise (a
+					// segment's angle runs counterclockwise from the right).
+					...(turn !== undefined ? { angle: Math.PI / 2 - turn } : {}),
+				}
 	return {
 		kind: "text",
 		part: l.part,
@@ -604,6 +643,9 @@ const BASE_W = 24
 const BASE_H = 16
 const BODY_W = 18
 const BODY_H = 12
+/** The rectangle's corner radius, as a share of its short side: the legend
+ *  and the shape picker's chip draw it the same. */
+export const SWATCH_RECT_ROUNDING = 0.25
 /** How far a top-edge line runs past the body's ends. */
 export const EDGE_OVERHANG = 2
 /** A turned segment's length where Length doesn't vary it. */
@@ -656,13 +698,19 @@ export const swatchGeometry = (spec: LegendSwatchSpec): SwatchGeometry => {
 	// A rug's tick or the labels' "Aa" with no mark beside it: alone,
 	// centered in a box of its own.
 	const alone = (tick || text) && !patch && !glyph && lines.length === 0
-	const bodyW = Math.round(BODY_W * s)
-	const bodyH = Math.round(BODY_H * s)
+	// A rectangle standing for a sized level: at its size.
+	const bodyS = patch?.kind === "patch" && patch.size !== undefined ? patch.size / 5 : s
+	const bodyW = Math.round(BODY_W * bodyS)
+	const bodyH = Math.round(BODY_H * bodyS)
+	// Turned, it needs its diagonal's room.
+	const bodyTurned = patch?.kind === "patch" && patch.angle !== undefined
+	const bodyDiag = bodyTurned ? Math.ceil(Math.hypot(bodyW, bodyH)) : 0
 	const markW = Math.ceil(
 		Math.max(
 			BASE_W * s,
 			glyphR * 2 + 8,
 			patch ? bodyW + stroke(patch) + 4 + 2 * EDGE_OVERHANG : 0,
+			bodyDiag > 0 ? bodyDiag + stroke(patch) + 4 : 0,
 			lines.length > 0 ? Math.max(lineW + 20, (spec.lineLength ?? 0) + lineW + 2) : 0,
 			segLen + lineW + 4
 		)
@@ -673,7 +721,8 @@ export const swatchGeometry = (spec: LegendSwatchSpec): SwatchGeometry => {
 			glyphR * 2 + (stem ? STEM_LENGTH : 0),
 			lineW + 4,
 			turned ? segLen + lineW + 4 : 0,
-			patch ? bodyH + stroke(patch) + 2 + (topLine ? Math.max(glyphR, lineW / 2) : 0) : 0
+			patch ? bodyH + stroke(patch) + 2 + (topLine ? Math.max(glyphR, lineW / 2) : 0) : 0,
+			bodyDiag > 0 ? bodyDiag + stroke(patch) + 2 : 0
 		)
 	)
 	const cx = markW / 2

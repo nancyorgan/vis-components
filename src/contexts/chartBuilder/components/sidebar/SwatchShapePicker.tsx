@@ -1,3 +1,4 @@
+import { SWATCH_RECT_ROUNDING } from "../../lib/legend/swatchSpec"
 import { CHIP_INK } from "../../lib/previewInk"
 import type { SwatchForm } from "../../lib/labelsConfig"
 import { SHAPE_PALETTE, symbolPath } from "../../lib/scales"
@@ -49,7 +50,7 @@ const SwatchShapeGlyph = ({
 					y={6}
 					width={12}
 					height={8}
-					rx={1.5}
+					rx={SWATCH_RECT_ROUNDING * 8}
 					fill={fill}
 					fillOpacity={0.9}
 				/>

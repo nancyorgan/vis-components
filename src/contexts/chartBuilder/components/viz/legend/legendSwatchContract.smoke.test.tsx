@@ -101,7 +101,10 @@ const lookOf = (label: Element): Look => {
 		// An svg's own box follows what it holds (a thicker stroke widens
 		// it), so it isn't read as the swatch's form.
 		const box = e.tagName.toLowerCase() === "svg" ? "" : `${a("width")}x${a("height")}:${st?.width}x${st?.height}`
-		form.push(`${e.tagName}:${a("d")}:${a("points")}:${a("r")}:${a("rx")}:${box}:${st?.borderRadius}`)
+		// A segment's own length and turn, and a shape's turn, are its form
+		// (a thicker line's ends move in by its cap, which is no form).
+		const turn = /rotate\([^)]*\)/.exec(a("transform"))?.[0] ?? ""
+		form.push(`${e.tagName}:${a("d")}:${a("points")}:${a("r")}:${a("rx")}:${box}:${st?.borderRadius}:${a("data-vc-swatch-segment")}:${turn}`)
 		fill.push(`${a("fill")}|${st?.backgroundColor ?? ""}`)
 		outline.push(`${a("stroke")}|${a("stroke-width")}|${st?.borderColor ?? ""}|${st?.borderWidth ?? ""}`)
 	}

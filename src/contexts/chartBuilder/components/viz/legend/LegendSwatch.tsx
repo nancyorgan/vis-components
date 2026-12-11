@@ -1,5 +1,13 @@
 import { GlyphMark, stripNudge } from "../../../lib/customGlyphs"
-import { EDGE_OVERHANG, SEGMENT_LENGTH, STEM_LENGTH, swatchGeometry, type LegendSwatchSpec, type SwatchLayer } from "../../../lib/legend/swatchSpec"
+import {
+	EDGE_OVERHANG,
+	SEGMENT_LENGTH,
+	STEM_LENGTH,
+	SWATCH_RECT_ROUNDING,
+	swatchGeometry,
+	type LegendSwatchSpec,
+	type SwatchLayer,
+} from "../../../lib/legend/swatchSpec"
 import { PatternTile } from "../../../lib/patternDefs"
 
 /** A flow node's bar width in a swatch. */
@@ -88,6 +96,9 @@ export const LegendSwatch = ({ spec }: { spec: LegendSwatchSpec }) => {
 								: l.flow === "ribbon"
 									? { x: g.body.x + FLOW_NODE_W, y: g.body.y + 2, w: g.body.w - FLOW_NODE_W, h: g.body.h - 4 }
 									: g.body
+						// The rounded rectangle; a flow's bar and band, and an area's
+						// body under its line, keep the chart's square corners.
+						const plain = l.flow === undefined && !spec.layers.some((x) => x.kind === "line" && x.place === "top")
 						return (
 							<rect
 								key={key}
@@ -97,7 +108,13 @@ export const LegendSwatch = ({ spec }: { spec: LegendSwatchSpec }) => {
 								y={box.y}
 								width={box.w}
 								height={box.h}
-								rx={1}
+								rx={plain ? SWATCH_RECT_ROUNDING * Math.min(box.w, box.h) : 1}
+								// A level's turn (Angle), about the rectangle's center.
+								transform={
+									l.angle !== undefined
+										? `rotate(${(l.angle * 180) / Math.PI} ${box.x + box.w / 2} ${box.y + box.h / 2})`
+										: undefined
+								}
 								fill={l.pattern ? `url(#${l.pattern.id})` : l.fill}
 								fillOpacity={l.fillOpacity}
 								{...strokeAttrs(l)}
@@ -121,6 +138,12 @@ export const LegendSwatch = ({ spec }: { spec: LegendSwatchSpec }) => {
 								)}
 								<line
 									data-vc-swatch-part={l.part}
+									// A segment at its own length and turn: what it shows.
+									data-vc-swatch-segment={
+										l.length !== undefined || l.angle !== undefined
+											? `${Math.round(l.length ?? SEGMENT_LENGTH)}@${Math.round(((l.angle ?? 0) * 180) / Math.PI)}`
+											: undefined
+									}
 									{...lineEnds(l)}
 									stroke={l.stroke}
 									strokeOpacity={l.opacity}

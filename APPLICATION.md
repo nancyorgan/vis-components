@@ -5652,11 +5652,12 @@ headers (Nancy, 2026-12-10):
   (degrees by level). Size's "Size per category" is the same control
   (`LevelValueRows`).
 - The legend that decodes Angle draws each level's swatch as the
-  chart's own glyph, turned by that level's angle (a swatch that decodes
-  a point's turn keeps to the glyphs; a line or rectangle form falls
-  back to the glyph). A circle shows no turn on the chart or in the
-  legend: give the marks a pointed default shape, or pick one for that
-  legend's swatch.
+  chart's own glyph, turned by that level's angle. Picked as the
+  rectangle or the line segment, each level's rectangle or segment is
+  turned the same way (the segment upright at 0°, turning clockwise);
+  only "Aa" can't turn and falls back to the glyph. A circle shows no
+  turn on the chart or in the legend: give the marks a pointed default
+  shape, or pick another form for that legend's swatch.
 
 The **Size** panel additionally carries a **Scale by** choice
 (`AreaConfig.sizeBy`) that applies everywhere the channel sizes marks
@@ -8706,21 +8707,31 @@ under Gradient legend style).
 each element the swatch draws — **Patch**, **Line**, **Point**,
 **Label** — under its own header; with one element, its rows alone
 (`lib/legend/swatchSettings.ts`, `resolveLegendSwatch`):
-- **Patch**: Swatch shape (rectangle or a glyph), Swatch size, Swatch
-  color, Outline thickness and color. A patch carrying its line along its
-  top (an area's, a filled radar's, a density curve's) offers the
-  rectangle and the glyphs, starting on the rectangle; drawn as a glyph,
-  its border is the line (set in the Line group), so it has no Outline
-  rows. A flow's node and ribbon, or a patch whose line's dash this
-  legend decodes, keeps its rectangle: no shape row.
+- **Patch**: Swatch shape (the rounded rectangle, the line segment or a
+  glyph), Swatch size, Swatch color, Outline thickness and color. The
+  rectangle and the line segment are offered on every swatch shape row
+  (Nancy, 2026-12-10), the segment but where it would drop a pattern's
+  tiles; the rectangle's corners are rounded by a quarter of its short
+  side, as the picker's chip draws it (`SWATCH_RECT_ROUNDING`). A patch
+  carrying its line along its top (an area's, a filled radar's, a
+  density curve's) starts on its rectangle, square-cornered as the
+  chart's body; drawn as a glyph, its border is the line (set in the
+  Line group), so it has no Outline rows, and a point riding the line
+  with a look of its own sits inside it; drawn as the line segment, it
+  is that line as the chart draws it (color, thickness, dash) with its
+  point on it, as a line chart's swatch. A flow's node and ribbon, or a
+  patch whose line's dash this legend decodes, keeps its rectangle: no
+  shape row.
 - **Line**: Line length, Swatch color. A line that leads the swatch (a
   line chart's legend, a thickness) also takes a Swatch shape: drawn as a
   rectangle or glyph its stroke becomes the outline, at the line's own
   thickness, so a thickness legend can be a square outlined at each
   level's thickness.
-- **Point**: Swatch shape (unless Shape decodes it; glyphs only while
-  Size or Angle does), Swatch size (unless Size decodes it), Swatch
-  color, Outline thickness and color.
+- **Point**: Swatch shape (unless Shape decodes it), Swatch size
+  (unless Size decodes it), Swatch color, Outline thickness and color.
+  Where Size or Angle decodes the point, the rectangle and the line
+  segment keep each level's size and turn: a sized level's rectangle
+  scales with it and its segment lengthens.
 - A group the swatch draws only because it rides on what the legend
   decodes (below) leads with **Show the points** / **Show the line**
   (`swatchGroups[…][element].shown`; absent = shown, under the old start

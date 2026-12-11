@@ -282,6 +282,56 @@ describe("the ordinary swatch settings apply", () => {
 		expect(points(mount("legend", { ...opts, legend: { swatchGroups: { pattern: { point: { shown: false } } } } }))).toBe(0)
 	})
 
+	it("an area's legend offers the line segment; picked, it draws the area's line, not the patch", () => {
+		// Nancy, 2026-12-10: the line segment is always a swatch shape to pick,
+		// except where it would erase what the legend shows.
+		const AREA = { x: { field: "day" }, length: { field: "value" }, connection: { field: "region" }, hue: { field: "region" } }
+		const filled = { connection: { ...EMPTY_CHANNEL_CONFIGS.connection, fill: "area" } } as Partial<ChannelConfigs>
+		const panel = mount("legendPanel", { encodings: AREA, configs: filled })
+		fireEvent.click(within(panel).getByText("Swatch"))
+		const segment = within(panel).getAllByRole("button", { name: /^Line segment/ })
+		expect(segment.length).toBeGreaterThan(0)
+		fireEvent.click(segment[0]!)
+		expect(snap?.get(currentLegendConfigAtom).swatchGroups?.hue?.patch?.shape).toBe("line")
+		cleanup()
+		const c = mount("legend", { encodings: AREA, configs: filled, legend: { swatchGroups: { hue: { patch: { shape: "line" } } } } })
+		expect(swatchNodes(c, "body")).toHaveLength(0)
+		expect(swatchNodes(c, "line").length).toBeGreaterThan(0)
+	})
+
+	it("a Size or Angle legend offers the rectangle and the line segment, which keep each level's size and turn", () => {
+		// Nancy, 2026-12-10: the rounded rectangle and the segment are always
+		// swatch shapes to pick.
+		const TURNED = { x: { field: "day" }, y: { field: "value" }, angle: { field: "tier" }, shape: { field: null }, hue: { field: "tier" } }
+		const panel = mount("legendPanel", { encodings: TURNED, configs: { defaultShape: 2 } })
+		fireEvent.click(within(panel).getByText("Swatch"))
+		expect(within(panel).getAllByRole("button", { name: /^Rectangle/ }).length).toBeGreaterThan(0)
+		expect(within(panel).getAllByRole("button", { name: /^Line segment/ }).length).toBeGreaterThan(0)
+		fireEvent.click(within(panel).getAllByRole("button", { name: /^Rectangle/ })[0]!)
+		expect(snap?.get(currentLegendConfigAtom).swatchGroups?.hue?.point?.shape).toBe("rect")
+		cleanup()
+		const key = "hue"
+		const turned = (shape: "rect" | "line") =>
+			mount("legend", { encodings: TURNED, configs: { defaultShape: 2 }, legend: { swatchGroups: { [key]: { point: { shape } } } } })
+		// The rectangle: rounded, and turned by each level's angle.
+		const rects = [...turned("rect").querySelectorAll("[data-part-swatch] rect[data-vc-swatch-part]")]
+		expect(rects.length).toBe(2)
+		expect(new Set(rects.map((r) => r.getAttribute("transform"))).size).toBe(2)
+		expect(Number(rects[0]!.getAttribute("rx"))).toBeGreaterThan(1)
+		cleanup()
+		// The segment: turned by each level's angle.
+		const lines = [...turned("line").querySelectorAll("[data-part-swatch] line[data-vc-swatch-part]")]
+		expect(lines.length).toBe(2)
+		expect(new Set(lines.map((l) => `${l.getAttribute("x2")},${l.getAttribute("y2")}`)).size).toBe(2)
+		cleanup()
+		// A Size legend: each level's rectangle at its size.
+		const SIZED = { x: { field: "day" }, y: { field: "value" }, area: { field: "value" } }
+		const sized = mount("legend", { encodings: SIZED, legend: { swatchGroups: { area: { point: { shape: "rect" } } } } })
+		const widths = [...sized.querySelectorAll("[data-part-swatch] rect[data-vc-swatch-part]")].map((r) => r.getAttribute("width"))
+		expect(widths.length).toBeGreaterThan(1)
+		expect(new Set(widths).size).toBe(widths.length)
+	})
+
 	it("a fill drawn only to carry a decoded outline is hollow where its color shows another variable", () => {
 		// Nancy's review: "the gray fill is not necessary."
 		const c = mount("legend", {

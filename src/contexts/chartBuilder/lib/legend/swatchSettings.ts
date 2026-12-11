@@ -356,14 +356,14 @@ export const resolveLegendSwatch = (args: ResolveSwatchArgs): LegendSwatchSettin
 		}
 
 		// Shape: the lead's form, or a point's own glyph. Never where a form
-		// would erase what this legend decodes: a line's thickness, dash,
-		// length or turn; a point's glyph (Size keeps to the glyphs); a
-		// point's turn (Angle keeps to the glyphs and starts as the chart's
-		// own, turned: Nancy, 2026-12-10).
+		// would erase what this legend decodes: a line's dash, length or
+		// turn; a point's glyph (a Shape legend). The rectangle and the line
+		// segment are always offered besides (Nancy, 2026-12-10): a point's
+		// size and turn carry over to them (`reform`), and an Angle legend
+		// starts as the chart's own glyph, turned.
 		// (A thickness keeps: a shape takes it as its outline.)
 		const lineDecodes =
 			g === "line" && gParts.some((p) => ["dash", "length", "angle"].some((prop) => isDecoded(p, prop)))
-		const sizeDecoded = g === "point" && isDecoded("pointFill", "size")
 		const turnDecoded = g === "point" && isDecoded("pointFill", "angle")
 		if (isLead && !(g === "patch" && patchArranged) && !(g === "point" && shapeDecoded) && !lineDecodes) {
 			// An edged patch starts as its rectangle whatever the theme's shape,
@@ -374,22 +374,18 @@ export const resolveLegendSwatch = (args: ResolveSwatchArgs): LegendSwatchSettin
 			const pick = st.shape !== undefined ? st.shape : legacy
 			const auto: SwatchForm = edged ? null : turnDecoded ? marksShape : leadStart
 			const chosen = pick != null ? formOfChoice(pick) : auto
-			// A turn shows only on a glyph: any other form (a line, a
-			// rectangle, "Aa") falls back to the chart's own.
-			const value: SwatchForm = turnDecoded && typeof chosen !== "number" ? marksShape : chosen
+			// "Aa" can't turn: a turned legend's text form falls back to the
+			// chart's own glyph.
+			const value: SwatchForm = turnDecoded && chosen === "text" ? marksShape : chosen
 			el.shape = {
 				value,
 				auto,
 				stored: pick != null,
 				legacy: legacy != null,
-				options:
-					g === "label"
-						? "withText"
-						: sizeDecoded || turnDecoded
-							? "glyphs"
-							: edged || fills.some((p) => isDecoded(p, "pattern"))
-								? "filled"
-								: "all",
+				// The rectangle and the line segment are always offered (Nancy,
+				// 2026-12-10), the segment but where it would drop a pattern's
+				// tiles.
+				options: g === "label" ? "withText" : fills.some((p) => isDecoded(p, "pattern")) ? "filled" : "all",
 				note: edged ? "mark" : g === "patch" || (legacyStart && shelfLed) ? "theme" : "mark",
 			}
 			// Re-formed wherever it isn't the form the composition draws: a
@@ -482,10 +478,11 @@ export const resolveLegendSwatch = (args: ResolveSwatchArgs): LegendSwatchSettin
 
 		// A line's run: where it runs across the swatch — drawn as a line,
 		// not along a patch's top edge (or round it as a border), not a stem.
+		// An area drawn as the line segment: its line runs across, as a line's.
+		const patchAsLine = edgedPatch && lead === "patch" && leadForm === "line"
 		const runs =
 			g === "line" &&
-			!patchArranged &&
-			!edgedPatch &&
+			(patchAsLine || (!patchArranged && !edgedPatch)) &&
 			gParts.some((p) => p !== "rug" && p !== "stem" && p !== "densityOutline") &&
 			!gParts.some((p) => isDecoded(p, "length") || isDecoded(p, "angle")) &&
 			(!isLead || el.shape === undefined || leadValue === "line")
