@@ -3,7 +3,7 @@ import { expect, test, type Page } from "@playwright/test"
 import { SINGLE_PANEL, seedFixtureScript } from "./seed"
 
 // The header's Info tips toggle (src/tips/InfoTipsToggle.tsx) steps
-// paced → all → paced → off. "All" (src/tips/TipBoard.tsx) puts a "?"
+// paced → all → off → paced. "All" (src/tips/TipBoard.tsx) puts a "?"
 // marker on every control in the view that has a helper tip; clicking a
 // marker opens that tip's bubble, one at a time. "Off" hides every
 // helper bubble, and the setting survives a reload.
@@ -55,11 +55,11 @@ test.describe("Info tips board", () => {
 		await expect(bubbles(page)).toHaveCount(0)
 
 		await toggle.click()
-		await expect(toggle).toHaveAttribute("data-mode", "paced")
+		await expect(toggle).toHaveAttribute("data-mode", "off")
 		await expect(markers(page)).toHaveCount(0)
 	})
 
-	test("third click turns every tip off, and it stays off after a reload", async ({ page }) => {
+	test("second click turns every tip off, and it stays off after a reload", async ({ page }) => {
 		// `?tips=fast` lets the paced tips run under automation (this tab).
 		await page.goto("/?tips=fast")
 		const toggle = page.locator("[data-info-tips-toggle]")
@@ -70,11 +70,6 @@ test.describe("Info tips board", () => {
 		await expect(toggle).toHaveAttribute("data-mode", "all")
 		await expect(markers(page).first()).toBeVisible()
 		await expect(pacedTip).toHaveCount(0)
-
-		await toggle.click()
-		await expect(toggle).toHaveAttribute("data-mode", "paced")
-		await expect(markers(page)).toHaveCount(0)
-		await expect(pacedTip).toBeVisible()
 
 		await toggle.click()
 		await expect(toggle).toHaveAttribute("data-mode", "off")

@@ -7,7 +7,7 @@ import { TestProvider, type TestStore } from "../testSupport/TestProvider"
 import { InfoTipsToggle } from "./InfoTipsToggle"
 
 /** The header's Info tips toggle: one icon button that steps through the
- *  three settings — paced → all → paced → off → paced → … — named for the
+ *  three settings — paced → all → off → paced → … — named for the
  *  setting it's on, and kept in localStorage across sessions. */
 
 /** The fresh localStorage's backing map, to seed and read saved keys. */
@@ -33,7 +33,7 @@ const button = () => screen.getByRole("button")
 const crossedOut = () => button().querySelector("svg circle[r='10.6']") !== null
 
 describe("InfoTipsToggle", () => {
-	it("steps paced → all → paced → off → paced → all", () => {
+	it("steps paced → all → off → paced → all → off", () => {
 		const mode = mount()
 		expect(mode()).toBe("paced")
 		expect(button().getAttribute("title")).toBe("Info tips")
@@ -47,10 +47,6 @@ describe("InfoTipsToggle", () => {
 		expect(button().className).toContain("vc-toggle-on")
 
 		fireEvent.click(button())
-		expect(mode()).toBe("paced")
-		expect(button().className).not.toContain("vc-toggle-on")
-
-		fireEvent.click(button())
 		expect(mode()).toBe("off")
 		expect(button().getAttribute("title")).toBe("Info tips off")
 		expect(button().className).not.toContain("vc-toggle-on")
@@ -62,6 +58,9 @@ describe("InfoTipsToggle", () => {
 
 		fireEvent.click(button())
 		expect(mode()).toBe("all")
+
+		fireEvent.click(button())
+		expect(mode()).toBe("off")
 	})
 
 	it("saves the setting and starts from the saved one", () => {

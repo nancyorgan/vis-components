@@ -2,12 +2,7 @@ import { useId } from "react"
 import { useAtom } from "jotai"
 
 import { infoTipsModeAtom } from "../contexts/chartBuilder/store/atoms"
-import {
-	INFO_TIPS_TOGGLE_ATTR,
-	infoTipsLastTripAtom,
-	nextInfoTipsMode,
-	type InfoTipsMode,
-} from "./infoTips"
+import { INFO_TIPS_TOGGLE_ATTR, nextInfoTipsMode, type InfoTipsMode } from "./infoTips"
 
 /** Name per setting: the hover label and the accessible name, so the
  *  three settings are told apart without seeing the icon. */
@@ -64,23 +59,18 @@ const OffIcon = () => {
 }
 
 /** Header toggle (speech bubble with three dots), three settings in turn:
- *  paced → all → paced → off → paced → …  "All" puts a "?" marker on
+ *  paced → all → off → paced → …  "All" puts a "?" marker on
  *  every control in the current view that has a helper tip (TipBoard);
  *  "off" hides every helper bubble and draws the icon crossed out. The
  *  setting is kept across sessions. On every page; hidden on phones,
  *  where the header has to stay one line. */
 export const InfoTipsToggle = () => {
 	const [mode, setMode] = useAtom(infoTipsModeAtom)
-	const [lastTrip, setLastTrip] = useAtom(infoTipsLastTripAtom)
 	const label = LABEL[mode]
 	return (
 		<button
 			type="button"
-			onClick={() => {
-				const next = nextInfoTipsMode(mode, lastTrip)
-				if (next !== "paced") setLastTrip(next)
-				setMode(next)
-			}}
+			onClick={() => setMode(nextInfoTipsMode(mode))}
 			title={label}
 			data-vc-title-instant=""
 			aria-label={label}

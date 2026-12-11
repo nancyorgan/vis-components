@@ -18,11 +18,10 @@ const view = (over: Partial<TipView> = {}): TipView => ({
 })
 
 describe("nextInfoTipsMode", () => {
-	it("goes out from paced to all first, back to paced, then out to off", () => {
-		expect(nextInfoTipsMode("paced", "off")).toBe("all")
-		expect(nextInfoTipsMode("all", "all")).toBe("paced")
-		expect(nextInfoTipsMode("paced", "all")).toBe("off")
-		expect(nextInfoTipsMode("off", "off")).toBe("paced")
+	it("goes round in order: paced, all, off, and back to paced", () => {
+		expect(nextInfoTipsMode("paced")).toBe("all")
+		expect(nextInfoTipsMode("all")).toBe("off")
+		expect(nextInfoTipsMode("off")).toBe("paced")
 	})
 })
 

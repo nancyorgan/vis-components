@@ -9291,9 +9291,7 @@ at the element carrying `data-tip="<anchor>"`.
 
 **Info tips** (header button, speech bubble with three dots;
 `infoTipsModeAtom`) has three settings, one click each, in the order
-**paced → all → paced → off → paced → …** (from "paced" a click goes to
-whichever of "all" / "off" it didn't visit last; a fresh page goes to
-"all" first):
+**paced → all → off → paced → …**:
 
 - **Paced** (title "Info tips", plain icon) — the default: helper tips
   show on their own, as the catalog paces them.
