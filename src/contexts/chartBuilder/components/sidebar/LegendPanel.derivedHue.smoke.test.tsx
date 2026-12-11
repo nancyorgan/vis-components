@@ -120,7 +120,7 @@ describe("LegendPanel — hierarchy-derived Color (Top-level group / Nesting dep
 /** The sub-headings under the open "Swatch" subsection, in order (untitled
  *  entries are the swatch shape pickers' own disclosures). */
 const swatchHeadings = (container: HTMLElement): string[] => {
-	const swatch = within(container).getByText("Swatch").closest(".vc-jump-target") as HTMLElement
+	const swatch = within(container).getByText(/^Swatch(es)?$/).closest(".vc-jump-target") as HTMLElement
 	return [...swatch.querySelectorAll("button[aria-expanded]")]
 		.slice(1)
 		.map((b) => b.textContent?.trim() ?? "")
@@ -135,7 +135,7 @@ describe("LegendPanel — hierarchy-derived swatch subsections", () => {
 		it(`a ${layout} colored by Top-level group gets Color swatch rows that store its size`, () => {
 			seed({ source: "rootGroup", connection: true, layout })
 			const { container, getByText, getByLabelText, cfg } = mount()
-			fireEvent.click(getByText("Swatch"))
+			fireEvent.click(getByText(/^Swatch(es)?$/))
 			// The only legend with swatch settings: no sub-heading.
 			expect(swatchHeadings(container)).toEqual([])
 			expect(getByText("Swatch shape")).toBeTruthy()
@@ -148,14 +148,14 @@ describe("LegendPanel — hierarchy-derived swatch subsections", () => {
 	it("channels on one derived source share one subsection; another source gets its own", () => {
 		seed({ source: "rootGroup", connection: true, also: { saturation: "rootGroup", opacity: "depth" } })
 		const { container, getByText } = mount()
-		fireEvent.click(getByText("Swatch"))
+		fireEvent.click(getByText(/^Swatch(es)?$/))
 		expect(swatchHeadings(container)).toEqual(["Color · Saturation", "Opacity"])
 	})
 
 	it("a derived Pattern · Opacity section is keyed by Pattern, the legend's lead", () => {
 		seed({ source: null, connection: true, also: { pattern: "depth", opacity: "depth" } })
 		const { container, getByText, getByLabelText, cfg } = mount()
-		fireEvent.click(getByText("Swatch"))
+		fireEvent.click(getByText(/^Swatch(es)?$/))
 		// One section for both: its rows straight away.
 		expect(swatchHeadings(container)).toEqual([])
 		const size = getByLabelText("Swatch size") as HTMLInputElement
@@ -168,6 +168,6 @@ describe("LegendPanel — hierarchy-derived swatch subsections", () => {
 		const { container, getByLabelText, queryByText } = mount()
 		openShown(container)
 		fireEvent.click(getByLabelText("Color"))
-		expect(queryByText("Swatch")).toBeNull()
+		expect(queryByText(/^Swatch(es)?$/)).toBeNull()
 	})
 })

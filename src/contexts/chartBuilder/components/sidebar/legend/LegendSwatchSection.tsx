@@ -13,13 +13,14 @@ const entryChanged = (m: LegendPanelModel, entry: SwatchEntryPlan): boolean =>
  *  draw — the "Legends shown" arrows' order), one sub-heading per legend as
  *  Box and Position and arrangement have while legends are formatted
  *  separately, named as its "Legends shown" row is. With one such legend,
- *  it opens straight onto that legend's rows. */
+ *  it opens straight onto that legend's rows; with more, it is "Swatches"
+ *  (Nancy, 2026-12-10). */
 export const LegendSwatchSection = ({ m }: { m: LegendPanelModel }) => {
 	const entries = m.swatchEntries
 	if (entries.length === 0) return null
 	const only = entries.length === 1 ? entries[0] : null
 	return (
-		<CollapsibleSubsection title="Swatch" changed={entries.some((e) => entryChanged(m, e))}>
+		<CollapsibleSubsection title={only ? "Swatch" : "Swatches"} changed={entries.some((e) => entryChanged(m, e))}>
 			{/* data-swatch-entry-key: the drawn section's own key
 			 *  (`data-legend-section-key`), for the swatch contract test. */}
 			{only ? (

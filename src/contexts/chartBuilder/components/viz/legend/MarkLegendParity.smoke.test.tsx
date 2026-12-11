@@ -150,7 +150,7 @@ describe("combined or not, each mark legend is offered separately", () => {
 		expect((within(panel).getByLabelText("Line color") as HTMLInputElement).checked).toBe(true)
 		// The one legend's swatch rows: Swatch opens straight onto them, with
 		// no sub-heading of its own (and none for the Line color part).
-		fireEvent.click(within(panel).getByText("Swatch"))
+		fireEvent.click(within(panel).getByText(/^Swatch(es)?$/))
 		expect(within(panel).getByText("Swatch shape")).toBeTruthy()
 		for (const name of ["Color", "Line color", "Color · Line color"])
 			expect(subsections(panel)).not.toContain(name)
@@ -171,7 +171,7 @@ describe("combined or not, each mark legend is offered separately", () => {
 		expect(titles(mount("legend", off))).toEqual(["region", "region"])
 		cleanup()
 		const panel = mount("legendPanel", off)
-		fireEvent.click(within(panel).getByText("Swatch"))
+		fireEvent.click(within(panel).getByText(/^Swatch(es)?$/))
 		expect(subsections(panel)).toEqual(expect.arrayContaining(["Color", "Line color"]))
 		cleanup()
 		const labels = mount("labels", off)
@@ -197,7 +197,7 @@ describe("the ordinary swatch settings apply", () => {
 	it("a thickness legend: starts as the line, the mark's own form; a square outlines at each level's thickness", () => {
 		const opts = { encodings: LINE, configs: thickness("region", { North: 2, South: 30 }) }
 		const panel = mount("legendPanel", opts)
-		fireEvent.click(within(panel).getByText("Swatch"))
+		fireEvent.click(within(panel).getByText(/^Swatch(es)?$/))
 		// The Line group (the points riding on the line have a group of their own).
 		const lineGroup = () => panel.querySelector<HTMLElement>('[data-swatch-group="line"]') ?? panel
 		const line = within(lineGroup()).getByLabelText("Line segment (as the mark)")
@@ -226,7 +226,7 @@ describe("the ordinary swatch settings apply", () => {
 		cleanup()
 		// The row shows that color as its placeholder, and is unchanged.
 		const panel = mount("legendPanel", opts)
-		fireEvent.click(within(panel).getByText("Swatch"))
+		fireEvent.click(within(panel).getByText(/^Swatch(es)?$/))
 		fireEvent.click(within(panel).getByText("Line thickness"))
 		const row = within(panel).getByLabelText("Swatch color").closest("div")
 		const hex = row?.parentElement?.querySelector("input[type=text]") as HTMLInputElement | null
@@ -275,7 +275,7 @@ describe("the ordinary swatch settings apply", () => {
 		expect(points(mount("legend", opts))).toBeGreaterThan(0)
 		cleanup()
 		const panel = mount("legendPanel", opts)
-		fireEvent.click(within(panel).getByText("Swatch"))
+		fireEvent.click(within(panel).getByText(/^Swatch(es)?$/))
 		fireEvent.click(within(panel).getByLabelText("Show the points"))
 		expect(snap?.get(currentLegendConfigAtom).swatchGroups?.pattern?.point?.shown).toBe(false)
 		cleanup()
@@ -288,7 +288,7 @@ describe("the ordinary swatch settings apply", () => {
 		const AREA = { x: { field: "day" }, length: { field: "value" }, connection: { field: "region" }, hue: { field: "region" } }
 		const filled = { connection: { ...EMPTY_CHANNEL_CONFIGS.connection, fill: "area" } } as Partial<ChannelConfigs>
 		const panel = mount("legendPanel", { encodings: AREA, configs: filled })
-		fireEvent.click(within(panel).getByText("Swatch"))
+		fireEvent.click(within(panel).getByText(/^Swatch(es)?$/))
 		const segment = within(panel).getAllByRole("button", { name: /^Line segment/ })
 		expect(segment.length).toBeGreaterThan(0)
 		fireEvent.click(segment[0]!)
@@ -304,7 +304,7 @@ describe("the ordinary swatch settings apply", () => {
 		// swatch shapes to pick.
 		const TURNED = { x: { field: "day" }, y: { field: "value" }, angle: { field: "tier" }, shape: { field: null }, hue: { field: "tier" } }
 		const panel = mount("legendPanel", { encodings: TURNED, configs: { defaultShape: 2 } })
-		fireEvent.click(within(panel).getByText("Swatch"))
+		fireEvent.click(within(panel).getByText(/^Swatch(es)?$/))
 		expect(within(panel).getAllByRole("button", { name: /^Rectangle/ }).length).toBeGreaterThan(0)
 		expect(within(panel).getAllByRole("button", { name: /^Line segment/ }).length).toBeGreaterThan(0)
 		fireEvent.click(within(panel).getAllByRole("button", { name: /^Rectangle/ })[0]!)
@@ -348,7 +348,7 @@ describe("the ordinary swatch settings apply", () => {
 			dataLabels: { encodings: { value: { field: "value" }, hue: { field: "tier" } } },
 		}
 		const panel = mount("legendPanel", opts)
-		fireEvent.click(within(panel).getByText("Swatch"))
+		fireEvent.click(within(panel).getByText(/^Swatch(es)?$/))
 		expect(within(panel).getByLabelText("Text (as the mark)").getAttribute("aria-pressed")).toBe("true")
 		fireEvent.click(within(panel).getByLabelText("Rectangle"))
 		expect(snap?.get(currentLegendConfigAtom).swatchGroups?.["label:color"]?.label?.shape).toBe("rect")

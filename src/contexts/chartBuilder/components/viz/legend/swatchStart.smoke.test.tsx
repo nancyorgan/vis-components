@@ -98,7 +98,7 @@ const mount = (
 		},
 		/** The Swatch entry's element groups, as the panel lists them. */
 		swatchGroups: (): string[] => {
-			fireEvent.click(within(panel).getByText("Swatch"))
+			fireEvent.click(within(panel).getByText(/^Swatch(es)?$/))
 			return [...panel.querySelectorAll<HTMLElement>("[data-swatch-group]")].map((g) => g.dataset.swatchGroup ?? "")
 		},
 		/** The first level's swatch. */
@@ -111,7 +111,7 @@ const mount = (
 		/** The swatch-shape chip the panel shows pressed (its label names the
 		 *  default: "as the mark" / "theme default"). */
 		pressedChip: (): string | null => {
-			fireEvent.click(within(panel).getByText("Swatch"))
+			fireEvent.click(within(panel).getByText(/^Swatch(es)?$/))
 			return panel.querySelector('button[aria-pressed="true"]')?.getAttribute("aria-label") ?? null
 		},
 	}

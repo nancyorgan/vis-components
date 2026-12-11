@@ -124,11 +124,11 @@ describe("LegendPanel — Gradient legend style", () => {
 			{ hue: { field: "Score" } },
 			"Gradient legend style"
 		)
-		expect(queryByText("Swatch")).toBeNull()
+		expect(queryByText(/^Swatch(es)?$/)).toBeNull()
 		fireEvent.click(getByLabelText("Show swatches"))
 		expect(cfg()?.gradientLegendStyle).toBe("swatches")
 		expect(queryByLabelText("Bar thickness")).toBeNull()
-		expect(queryByText("Swatch")).toBeTruthy()
+		expect(queryByText(/^Swatch(es)?$/)).toBeTruthy()
 	})
 
 	it("a lone Opacity ramp gets its own bar / swatches choice and the shared Bar color", () => {

@@ -152,7 +152,7 @@ const check = (c: HTMLElement, row: string, act: () => void, erase = true): stri
 /** Opens Swatch and every entry under it, by key. */
 const openEntries = (panel: HTMLElement): Map<string, HTMLElement> => {
 	const out = new Map<string, HTMLElement>()
-	const swatch = within(panel).queryByText("Swatch")
+	const swatch = within(panel).queryByText(/^Swatch(es)?$/)
 	if (!swatch) return out
 	fireEvent.click(swatch)
 	for (const el of panel.querySelectorAll<HTMLElement>("[data-swatch-entry-key]")) {

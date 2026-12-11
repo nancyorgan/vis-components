@@ -8720,7 +8720,8 @@ turn; add a chart there whenever a legend learns a new way to draw.
 something to set, read off the content the Legend draws, in the legends'
 order and named as their "Legends shown" rows are ("Color", "Color ·
 Pattern", "Line thickness"), each a collapsible sub-heading; with only
-one, Swatch opens straight onto its rows. A gradient bar has no entry
+one, Swatch opens straight onto its rows. The subsection reads **Swatch**
+while it holds one legend and **Swatches** while it holds more. A gradient bar has no entry
 (an Opacity, Saturation or Brightness bar's color is its "Bar color"
 under Gradient legend style).
 

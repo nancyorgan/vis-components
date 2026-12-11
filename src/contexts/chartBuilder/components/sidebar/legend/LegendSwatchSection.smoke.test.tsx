@@ -80,7 +80,7 @@ const mount = (
 	/** The sub-headings inside the open "Swatch" subsection, in order
 	 *  (untitled entries are the swatch shape pickers' own disclosures). */
 	const swatchHeadings = (): string[] => {
-		const swatch = utils.getByText("Swatch").closest(".vc-jump-target") as HTMLElement
+		const swatch = utils.getByText(/^Swatch(es)?$/).closest(".vc-jump-target") as HTMLElement
 		return [...swatch.querySelectorAll("button[aria-expanded]")]
 			.slice(1)
 			.map((b) => b.textContent?.trim() ?? "")
@@ -90,15 +90,15 @@ const mount = (
 }
 
 describe("LegendPanel — swatch subsections", () => {
-	it("one legend: Swatch opens straight onto its rows, with no sub-heading", () => {
+	it("one legend: Swatch (singular) opens straight onto its rows, with no sub-heading", () => {
 		const { input, swatchHeadings } = mount({ hue: { field: "Tier" } }, "Swatch")
 		expect(swatchHeadings()).toEqual([])
 		expect(input("Swatch size")).toBeTruthy()
 	})
 
-	it("several legends: one sub-heading each under Swatch, in the legends' order", () => {
+	it("several legends: one sub-heading each under Swatches, in the legends' order", () => {
 		const mapped = { hue: { field: "Tier" }, pattern: { field: "Kind" } }
-		const { swatchHeadings, queryByLabelText, openSection, input, unmount } = mount(mapped, "Swatch")
+		const { swatchHeadings, queryByLabelText, openSection, input, unmount } = mount(mapped, "Swatches")
 		expect(swatchHeadings()).toEqual(["Color", "Pattern"])
 		// Closed until opened, as Box's per-legend sub-headings are.
 		expect(queryByLabelText("Swatch size")).toBeNull()
@@ -106,7 +106,7 @@ describe("LegendPanel — swatch subsections", () => {
 		expect(input("Swatch size")).toBeTruthy()
 		unmount()
 		// The "Legends shown" arrows' order is the sub-headings' order too.
-		const moved = mount(mapped, "Swatch", { order: ["pattern", "hue"] })
+		const moved = mount(mapped, "Swatches", { order: ["pattern", "hue"] })
 		expect(moved.swatchHeadings()).toEqual(["Pattern", "Color"])
 	})
 
@@ -131,7 +131,7 @@ describe("LegendPanel — swatch subsections", () => {
 	it("channels sharing a variable fold into one sub-heading named for both", () => {
 		const { swatchHeadings } = mount(
 			{ hue: { field: "Tier" }, pattern: { field: "Tier" }, shape: { field: "Kind" } },
-			"Swatch"
+			"Swatches"
 		)
 		expect(swatchHeadings()).toEqual(["Color · Pattern", "Shape"])
 	})
@@ -223,7 +223,7 @@ describe("LegendPanel — swatch subsections", () => {
 				area: { field: "Tier" },
 				pattern: { field: "Kind" },
 			},
-			"Swatch",
+			"Swatches",
 			{ hidden: { area: false } }
 		)
 		expect(swatchHeadings()).toContain("Shape · Size")
