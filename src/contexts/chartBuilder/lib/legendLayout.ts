@@ -223,10 +223,11 @@ const HORIZONTAL_INTER_SWATCH_GAP = 12
 const AUTO_BAR_LENGTH = 128
 
 /** The widest swatch a legend draws (its gradient bar's thickness and
- *  ticks for a bar). */
+ *  ticks for a bar; the border rides inside main's 22px column, as it
+ *  always has, so a legend takes the room it did — a thicker bar grows it). */
 export const legendSwatchWidth = (c: LegendContent, bar: GradientBarStyle): number =>
 	c.body.kind === "gradient"
-		? Math.max(MIN_SWATCH_W, bar.thickness + Math.max(0, bar.tickLength) + 2 * bar.borderWidth)
+		? Math.max(MIN_SWATCH_W, bar.thickness + Math.max(0, bar.tickLength))
 		: c.body.entries.reduce((m, e) => Math.max(m, swatchSpecSize(e.spec).w), MIN_SWATCH_W)
 
 /** A legend's labels, as they draw. */

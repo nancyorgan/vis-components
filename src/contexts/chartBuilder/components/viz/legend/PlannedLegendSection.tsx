@@ -27,6 +27,9 @@ export type PlannedLegendSectionProps = {
 	gradientBarStyle: GradientBarStyle
 }
 
+/** The shelf channels main's plain color legend drew. */
+const PLAIN_COLOR_KEYS: ReadonlySet<string> = new Set(["hue", "outlineHue", "saturation", "brightness"])
+
 /** One legend: its title, then its levels (each its swatch and label) or
  *  its gradient bar, as `lib/legend/content` planned them. */
 export const PlannedLegendSection = ({
@@ -61,6 +64,12 @@ export const PlannedLegendSection = ({
 				: 0
 		)
 	}, [titleAlignment, swatchKey, orientation, entryColumns, alignEntriesStart])
+	// A plain color legend of a column (Color, Outline color, Saturation or
+	// Brightness alone) starts its title at the swatch, as main's color
+	// legend drew it; every other legend (a hierarchy's top-level group too)
+	// lines its title up with the labels, as main's did (Nancy, 2026-12-11:
+	// saved charts unchanged).
+	const plainColor = legend.variable.kind === "field" && legend.entries.every((e) => PLAIN_COLOR_KEYS.has(e.key))
 	// Children hug their width, so the alignment also places the entries
 	// under a wider title.
 	const alignItems = titleAlignment === "left" ? "flex-start" : titleAlignment === "right" ? "flex-end" : "center"
@@ -136,7 +145,7 @@ export const PlannedLegendSection = ({
 						color: titleFont.color,
 						textAlign: titleAlignment,
 						whiteSpace: "pre-line",
-						paddingLeft: titleAlignment === "left" && titleIndent > 0 ? titleIndent : undefined,
+						paddingLeft: titleAlignment === "left" && !plainColor && titleIndent > 0 ? titleIndent : undefined,
 						fontWeight: titleFont.weight ?? undefined,
 						fontStyle: titleFont.italic ? "italic" : undefined,
 						textDecoration: titleFont.underline ? "underline" : undefined,
