@@ -8319,7 +8319,15 @@ theme's look (opaque, when the theme's is transparent). There is no
 separate Transparent choice: a transparent box is opacity 0, in the
 theme or in Custom. While legends are formatted separately each legend
 picks its own; one that picks Theme default under a Custom shared box
-stores `background: null` so it doesn't inherit the shared pick. Then
+stores `background: null` so it doesn't inherit the shared pick. Charts
+saved before this (visuals v18) converted their stored copy: white
+became Theme default; a transparent one (the neutral base's copy, or a
+"Transparent" pick — the two can't be told apart) became Theme default
+only where its theme draws no box (System (Dark), a bundle's theme
+without one), and elsewhere (System (Light), which draws a white box
+since 2026-12-04, or a theme not known) stays see-through as a Custom at
+opacity 0, so it keeps what it drew (Nancy, 2026-12-10;
+`legacyLegendBackground`); any other color stayed as a Custom. Then
 the **Border** toggle (`showBorder`; a 1px
 solid border), and — only while Border is on, since the radius rounds
 the border — **Corner radius** and **Border color**. Last comes

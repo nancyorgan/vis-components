@@ -33,6 +33,7 @@ import {
 	keepNewLegendSectionsHiddenInVisual,
 	measureFacetGapsFromPlotEdges,
 	bundleChartBackgrounds,
+	bundleLegendBackgrounds,
 	migrateLegacyChartBackgroundInVisual,
 	migrateLegacyLegendBackgroundInVisual,
 	rebaseCustomGlyphRefs,
@@ -740,6 +741,7 @@ export const mergeBundleIntoLibrary = (
 	// A visual's legacy chart background is compared with the bundle's own
 	// copy of its theme (`migrateLegacyChartBackgroundInVisual`).
 	const chartBackgroundOf = bundleChartBackgrounds(bundle.themes)
+	const legendBackgroundOf = bundleLegendBackgrounds(bundle.themes)
 	for (const [i, v] of bundle.visuals.entries()) {
 		const id = importedIds[i]
 		// The template a visual was started from: follows a re-minted id when
@@ -829,7 +831,7 @@ export const mergeBundleIntoLibrary = (
 							measureFacetGapsFromPlotEdges(
 								clearLegacyAutoTickLabelAngle(
 									migrateLegacyChartBackgroundInVisual(
-										migrateLegacyLegendBackgroundInVisual(incoming),
+										migrateLegacyLegendBackgroundInVisual(incoming, legendBackgroundOf),
 										chartBackgroundOf
 									)
 								)

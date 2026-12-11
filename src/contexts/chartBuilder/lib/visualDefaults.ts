@@ -21,6 +21,7 @@ import { DEFAULT_MAP_CONFIG } from "./mapConfig"
 import { DEFAULT_RESHAPE_CONFIG } from "./reshape"
 import {
 	migrateLegacyChartBackgroundInVisual,
+	legacyLegendThemeOf,
 	migrateLegacyLegendBackground,
 } from "./storage/migrations"
 import {
@@ -120,7 +121,7 @@ export const hydrateVisual = (visual: Visual): VisualDraft => ({
 	// copy or an older draft may not have been).
 	legendConfig: {
 		...DEFAULT_LEGEND_CONFIG,
-		...(migrateLegacyLegendBackground(visual.legendConfig) as Visual["legendConfig"]),
+		...(migrateLegacyLegendBackground(visual.legendConfig, legacyLegendThemeOf(visual.themeId)) as Visual["legendConfig"]),
 	},
 	tooltipConfig: {
 		...DEFAULT_TOOLTIP_CONFIG,

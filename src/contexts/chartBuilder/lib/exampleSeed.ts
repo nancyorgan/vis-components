@@ -39,6 +39,7 @@ import {
 } from "./storage/idb"
 import {
 	bundleChartBackgrounds,
+	bundleLegendBackgrounds,
 	clearLegacyAutoTickLabelAngle,
 	foldRadarSpineSlotsInVisual,
 	migrateLegacyChartBackgroundInVisual,
@@ -153,10 +154,11 @@ const seedVisualsAtCurrentFontUnit = (seed: SeedBundle): Visual[] => {
 	const exportedBeforeStripesRetired =
 		seed.exportedAt !== null && seed.exportedAt < STRAIGHT_STRIPES_RETIRED_AT
 	const chartBackgroundOf = bundleChartBackgrounds(seed.themes)
+	const legendBackgroundOf = bundleLegendBackgrounds(seed.themes)
 	const visuals = seed.visuals.map((v) => {
 		const madeBeforeSwatchStart = importPinsSwatchStart(seed.exportedAt, v)
 		const backgrounds = migrateLegacyChartBackgroundInVisual(
-			migrateLegacyLegendBackgroundInVisual(v),
+			migrateLegacyLegendBackgroundInVisual(v, legendBackgroundOf),
 			chartBackgroundOf
 		)
 		const structured = foldFlowNodeTitles(

@@ -635,15 +635,27 @@ describe("mergeBundleIntoLibrary — legend background copied from the theme", (
 		return out.visuals[0]!.legendConfig as Record<string, unknown>
 	}
 
-	it("a white or transparent copy becomes Theme default; another color stays Custom", () => {
+	it("a white copy becomes Theme default; transparent stays see-through; another color stays Custom", () => {
 		// (An export this old keeps its swatches' old start too: the pin.)
 		expect(legendAfter("#ffffff")).toEqual({ columns: 2, swatchStart: "theme" })
-		expect(legendAfter(null)).toEqual({ columns: 2, swatchStart: "theme" })
+		// Its theme unknown: it keeps what it drew (Nancy, 2026-12-10).
+		expect(legendAfter(null)).toEqual({ columns: 2, background: { color: "#ffffff", opacity: 0 }, swatchStart: "theme" })
 		expect(legendAfter("#EFEFEF")).toEqual({
 			columns: 2,
 			background: { color: "#EFEFEF", opacity: 1 },
 			swatchStart: "theme",
 		})
+	})
+
+	it("a transparent copy on a theme the bundle carries: Theme default where that theme draws no box", () => {
+		const on = (legendBackgroundColor: string | null) => {
+			const v = vis({ id: "a", themeId: "th-b", legendConfig: { backgroundColor: null } } as unknown as Partial<Visual> & { id: string })
+			const theme = { id: "th-b", name: "B", legendBackgroundColor } as unknown as SavedTheme
+			const out = merge(bundle({ exportedAt: "2026-12-03T02:01:33.137Z", visuals: [v], themes: [theme] }), library())
+			return (out.visuals[0]!.legendConfig as Record<string, unknown>).background
+		}
+		expect(on(null)).toBeUndefined()
+		expect(on("#ffffff")).toEqual({ color: "#ffffff", opacity: 0 })
 	})
 })
 

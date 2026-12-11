@@ -1184,13 +1184,31 @@ describe("keepNewLegendSectionsHidden (visuals v15 → v16, legend v2 → v3)", 
 
 describe("migrateLegacyLegendBackground (visuals v17 → v18, legend v3 → v4)", () => {
 	type Cfg = { background?: unknown; perLegend?: Record<string, Record<string, unknown>> }
-	const run = (cfg: unknown) => migrateLegacyLegendBackground(cfg) as Cfg & Record<string, unknown>
+	const run = (cfg: unknown, themeLegend?: string | null) =>
+		migrateLegacyLegendBackground(cfg, themeLegend) as Cfg & Record<string, unknown>
 
-	it("a copied-in white or transparent background becomes Theme default (no key)", () => {
-		for (const backgroundColor of ["#ffffff", "#FFFFFF", "#fff", null]) {
+	it("a copied-in white background becomes Theme default (no key)", () => {
+		for (const backgroundColor of ["#ffffff", "#FFFFFF", "#fff"]) {
 			const out = run({ position: "right", backgroundColor })
 			expect(out, String(backgroundColor)).toEqual({ position: "right" })
 		}
+	})
+
+	it("a transparent one keeps what it drew (Nancy, 2026-12-10): Theme default only on a theme that draws no box", () => {
+		const seeThrough = { position: "right", background: { color: "#ffffff", opacity: 0 } }
+		// The theme draws none: the same look, and it follows the theme.
+		expect(run({ position: "right", backgroundColor: null }, null)).toEqual({ position: "right" })
+		// The theme draws a box (System (Light) since 2026-12-04), or isn't known.
+		expect(run({ position: "right", backgroundColor: null }, "#ffffff")).toEqual(seeThrough)
+		expect(run({ position: "right", backgroundColor: null })).toEqual(seeThrough)
+		// By the visual's theme.
+		const on = (themeId: string) =>
+			migrateLegacyLegendBackgroundInVisual({ themeId, legendConfig: { backgroundColor: null } }).legendConfig
+		expect(on("system-light")).toEqual({ background: { color: "#ffffff", opacity: 0 } })
+		expect(on("system-dark")).toEqual({})
+		expect(
+			migrateLegacyLegendBackgroundInVisual({ themeId: "th-mine", legendConfig: { backgroundColor: null } }, () => null).legendConfig
+		).toEqual({})
 	})
 
 	it("any other color was picked: an opaque Custom", () => {
@@ -1216,7 +1234,7 @@ describe("migrateLegacyLegendBackground (visuals v17 → v18, legend v3 → v4)"
 	})
 
 	it("under a Theme-default shared box, a legend's own white just inherits it", () => {
-		const out = run({ backgroundColor: null, perLegend: { hue: { backgroundColor: "#fff" } } })
+		const out = run({ backgroundColor: null, perLegend: { hue: { backgroundColor: "#fff" } } }, null)
 		expect(out.perLegend?.hue).toEqual({})
 	})
 
@@ -1242,7 +1260,8 @@ describe("migrateLegacyLegendBackground (visuals v17 → v18, legend v3 → v4)"
 			{ id: "v", legendConfig: { backgroundColor: "#eeeeee" } },
 		]) as Array<{ legendConfig: Cfg }>
 		expect(visuals[0]!.legendConfig.background).toEqual({ color: "#eeeeee", opacity: 1 })
-		expect(legendMigrations[3]!({ backgroundColor: null })).toEqual({})
+		// The draft's theme isn't known: a transparent one stays see-through.
+		expect(legendMigrations[3]!({ backgroundColor: null })).toEqual({ background: { color: "#ffffff", opacity: 0 } })
 	})
 })
 

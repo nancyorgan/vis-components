@@ -561,18 +561,49 @@ export const importPinsSwatchStart = (exportedAt: string | null, visual: unknown
 
 /** A stored legend background from before it followed the theme
  *  (`LegendConfig.backgroundColor`, copied from the theme when a chart was
- *  made or re-themed; `null` = transparent). The two values those copies
- *  always carried — white (the built-in default, System (Light)'s, and
- *  every theme lifted from it) and `null` (the neutral base's) — were the
- *  theme's, not picks: they become "Theme default" (`undefined`). Any other
- *  color was picked, and stays as an opaque Custom. Frozen here per this
- *  file's conventions. */
-export const legacyLegendBackground = (stored: unknown): LegendBackground | undefined => {
+ *  made or re-themed; `null` = transparent). White (the built-in default,
+ *  System (Light)'s, and every theme lifted from it) was the theme's copy:
+ *  it becomes "Theme default" (`undefined`). `null` was the neutral base's
+ *  copy OR a "Transparent" pick, which can't be told apart: it becomes
+ *  "Theme default" only where the chart's theme is known to draw no box
+ *  (`themeLegend` null), so it looks the same and follows the theme; where
+ *  the theme draws one (System (Light) since 2026-12-04) or isn't known it
+ *  stays see-through, a Custom at opacity 0 (Nancy, 2026-12-10: "keep what
+ *  it drew"). Any other color was picked, and stays as an opaque Custom.
+ *  `themeLegend`: the theme's legend background where known (a color, or
+ *  `null` = none), `undefined` = not known. Frozen here per this file's
+ *  conventions. */
+export const legacyLegendBackground = (
+	stored: unknown,
+	themeLegend?: string | null
+): LegendBackground | undefined => {
+	if (stored === null) return themeLegend === null ? undefined : { color: "#ffffff", opacity: 0 }
 	if (typeof stored !== "string") return undefined
 	const c = stored.trim().toLowerCase()
 	if (c === "#ffffff" || c === "#fff" || c === "white") return undefined
 	return { color: stored, opacity: 1 }
 }
+
+/** The legend backgrounds the two system themes draw (System (Light)'s
+ *  white box since 2026-12-04; System (Dark) none). Frozen here per this
+ *  file's conventions. */
+const SYSTEM_LEGEND_BACKGROUNDS_V18 = new Map<string, string | null>([
+	["system-light", "#ffffff"],
+	["system-dark", null],
+])
+
+/** A visual's theme's legend background for `legacyLegendBackground`: a
+ *  system theme's, else `themeLegendOf`'s (a bundle's own themes);
+ *  `undefined` = not known. */
+export const legacyLegendThemeOf = (
+	themeId: unknown,
+	themeLegendOf?: (themeId: string) => string | null | undefined
+): string | null | undefined =>
+	typeof themeId !== "string"
+		? undefined
+		: SYSTEM_LEGEND_BACKGROUNDS_V18.has(themeId)
+			? SYSTEM_LEGEND_BACKGROUNDS_V18.get(themeId)
+			: themeLegendOf?.(themeId)
 
 /** One `LegendConfig` record, v3 → v4 of the draft slice (the visuals
  *  v17→v18 step): the legacy `backgroundColor` becomes `background`
@@ -581,7 +612,7 @@ export const legacyLegendBackground = (stored: unknown): LegendBackground | unde
  *  "Theme default" under a Custom shared box says so outright (`null`)
  *  instead of inheriting the Custom. Idempotent: a record without the old
  *  key comes back as the same reference. */
-export const migrateLegacyLegendBackground = (raw: unknown): unknown => {
+export const migrateLegacyLegendBackground = (raw: unknown, themeLegend?: string | null): unknown => {
 	const cfg0 = recordOrNull(raw)
 	if (!cfg0) return raw
 	const step = (
@@ -591,7 +622,7 @@ export const migrateLegacyLegendBackground = (raw: unknown): unknown => {
 		if (!("backgroundColor" in o)) return o
 		const { backgroundColor, ...rest } = o
 		if (rest.background !== undefined) return rest
-		const bg = legacyLegendBackground(backgroundColor) ?? themed
+		const bg = legacyLegendBackground(backgroundColor, themeLegend) ?? themed
 		return bg === undefined ? rest : { ...rest, background: bg }
 	}
 	const cfg = step(cfg0, undefined)
@@ -610,12 +641,17 @@ export const migrateLegacyLegendBackground = (raw: unknown): unknown => {
 	return { ...cfg, perLegend: nextPer }
 }
 
-/** The same step over a whole visual (its `legendConfig`). Returns the
- *  input reference when nothing changed. */
-export const migrateLegacyLegendBackgroundInVisual = <T>(visual: T): T => {
+/** The same step over a whole visual (its `legendConfig`), its theme's
+ *  legend background known for a system theme or through `themeLegendOf`
+ *  (a bundle's own themes). Returns the input reference when nothing
+ *  changed. */
+export const migrateLegacyLegendBackgroundInVisual = <T>(
+	visual: T,
+	themeLegendOf?: (themeId: string) => string | null | undefined
+): T => {
 	const vis = recordOrNull(visual)
 	if (!vis) return visual
-	const next = migrateLegacyLegendBackground(vis.legendConfig)
+	const next = migrateLegacyLegendBackground(vis.legendConfig, legacyLegendThemeOf(vis.themeId, themeLegendOf))
 	return next === vis.legendConfig ? visual : ({ ...vis, legendConfig: next } as T)
 }
 
@@ -693,6 +729,22 @@ export const migrateLegacyChartBackgroundInVisual = <T>(
 				: themeColorOf?.(id)
 	const next = migrateLegacyChartBackground(vis.channelConfigs, themeColor)
 	return next === vis.channelConfigs ? visual : ({ ...vis, channelConfigs: next } as T)
+}
+
+/** `themeLegendOf` for a bundle: each carried theme's legend background (a
+ *  theme saved without the field has the base's: none). */
+export const bundleLegendBackgrounds = (
+	themes: readonly unknown[] | undefined
+): ((themeId: string) => string | null | undefined) => {
+	const byId = new Map<string, string | null>()
+	for (const t of themes ?? []) {
+		const theme = recordOrNull(t)
+		if (!theme || typeof theme.id !== "string") continue
+		const c = theme.legendBackgroundColor
+		const o = theme.legendBackgroundOpacity
+		byId.set(theme.id, typeof c === "string" && o !== 0 ? c : null)
+	}
+	return (themeId) => byId.get(themeId)
 }
 
 /** `themeColorOf` for a bundle: each carried theme's chart background (a
