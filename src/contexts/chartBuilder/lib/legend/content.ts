@@ -21,7 +21,7 @@ import { levelRow, type Looks } from "./looks"
 import type { ModelPart } from "./partTags"
 import type { LegendPlanV2, PlannedLegend } from "./plan"
 import type { VariableRef } from "./sources"
-import { composeSwatch, type LegendSwatchSpec } from "./swatchSpec"
+import { composeSwatch, type LegendSwatchSpec, type NeutralPaints } from "./swatchSpec"
 import {
 	resolveLegendSwatch,
 	type LegendSwatchSettings,
@@ -122,7 +122,7 @@ export type LegendContentArgs = {
 	storedTitle: (key: EntryKey) => string | undefined
 	/** The field hover highlights by, for a legend of levels. */
 	highlightOf: (l: PlannedLegend, type: FieldType) => string | undefined
-	neutral: { fill: string; stroke: string }
+	neutral: NeutralPaints
 	size: number
 	glyphOf: (idx: number) => ResolvedGlyph
 	/** Parts drawn at no mark of a level (a flow's receive-only node has no

@@ -14,7 +14,8 @@
  *  - one look on the chart → the chart's own (blue points give blue Size
  *    dots; a Saturation legend shades the chart's fill);
  *  - a variable this legend doesn't show → one neutral (the theme's swatch
- *    color for a fill, the legend's dark stroke for a stroke).
+ *    color for a fill, ringed in the theme's swatch stroke; the legend's
+ *    neutral stroke for a line).
  *
  *  THE ARRANGEMENT (one table, every chart):
  *  - point + line: the point on the line;
@@ -45,6 +46,12 @@ import type { SwatchDraw } from "./swatchSettings"
 
 /** A stroke drawn around a patch or a glyph: its own part, or — the
  *  swatch's own outline (a setting) — none. */
+/** The paints a legend draws where a color shows another variable (rule
+ *  7's third row), all the theme's: `fill`, a fill's (its "Legend swatches"
+ *  color); `ring`, that fill's outline (its "Legend swatches" stroke);
+ *  `stroke`, a line's (its legend neutral stroke). */
+export type NeutralPaints = { fill: string; stroke: string; ring: string }
+
 export type SwatchStroke = { part?: ModelPart; color: string; width: number; opacity: number }
 
 export type SwatchLayer =
@@ -86,8 +93,8 @@ export type SwatchLayer =
 			kind: "glyph"
 			part: ModelPart
 			/** Its fill is the neutral: ink for what this legend decodes, the
-			 *  chart's color showing another variable (its ring is the neutral
-			 *  stroke, not the chart's). */
+			 *  chart's color showing another variable (its ring is the theme's
+			 *  swatch stroke, `NeutralPaints.ring`). */
 			neutral?: true
 			idx: number
 			glyph: ResolvedGlyph
@@ -154,7 +161,7 @@ export type ComposeArgs = {
 	model: DrawnModel
 	looks: Looks
 	/** The neutral paints (rule 7's third row). */
-	neutral: { fill: string; stroke: string }
+	neutral: NeutralPaints
 	/** The swatch size, and a point's radius where Size doesn't vary it. */
 	size: number
 	glyphOf: (idx: number) => ResolvedGlyph
@@ -312,9 +319,12 @@ export const composeSwatch = (args: ComposeArgs): LegendSwatchSpec => {
 	 *  own where it is one look (none where the chart draws none, or where
 	 *  it shows a variable this legend doesn't). A fill drawn in the neutral
 	 *  — ink for something this legend decodes, the chart's color showing
-	 *  another variable — takes the neutral stroke instead: the chart's ring
-	 *  was chosen against its plot, not against a neutral gray, and on a
-	 *  dark theme both would be the background. */
+	 *  another variable — is ringed in the theme's swatch stroke
+	 *  (`neutral.ring`, "Legend swatches" in the theme): never a dark border
+	 *  the marks don't have (Nancy, 2026-12-10: "it should be controlled by
+	 *  the theme and not automatic"). The theme's swatch fill and stroke are
+	 *  chosen as a pair (white on the light theme's gray; the dark theme's
+	 *  light ring on its dark fill), so the swatch reads on both. */
 	const outlineFor = (fill: ModelPart, stored: { width: number; color: string } | undefined): SwatchStroke | undefined => {
 		const o = FILL_OUTLINE[fill]
 		if (o && has(o)) return strokeOf(o)
@@ -322,7 +332,7 @@ export const composeSwatch = (args: ComposeArgs): LegendSwatchSpec => {
 		if (!o) return undefined
 		const chartWidth = drawnOnChart(o) && rowFor(o, "thickness") !== null ? (looks.width(o, {}) ?? 0) : 0
 		if (rowFor(fill, "color") === null && colorSet(fill) === undefined)
-			return { part: o, color: neutral.stroke, width: chartWidth > 0 ? chartWidth : 1, opacity: 1 }
+			return { part: o, color: neutral.ring, width: chartWidth > 0 ? chartWidth : 1, opacity: 1 }
 		if (!(chartWidth > 0) || rowFor(o, "color") === null) return undefined
 		return { part: o, color: colorOf(o), width: chartWidth, opacity: opacityOf(o) }
 	}

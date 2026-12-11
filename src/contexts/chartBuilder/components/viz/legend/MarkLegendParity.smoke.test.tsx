@@ -248,8 +248,9 @@ describe("the ordinary swatch settings apply", () => {
 		cleanup()
 		expect(outlines(mount("legend", { ...opts, themeId: SYSTEM_DARK_THEME.id }))).toEqual(new Set([DEFAULT_SHAPE_CONFIG.outlineColor]))
 		cleanup()
-		// Glyphs in the neutral (their color shows another variable) take the
-		// neutral stroke: the chart's ring is chosen against its plot.
+		// Glyphs in the neutral (their color shows another variable) are ringed
+		// in the theme's swatch stroke, paired with its swatch fill: never a
+		// dark border the marks don't have (Nancy, 2026-12-10).
 		const neutral = { encodings: { ...opts.encodings, hue: { field: "day" } } }
 		const shapeRings = (c: HTMLElement) =>
 			new Set(
@@ -257,7 +258,12 @@ describe("the ordinary swatch settings apply", () => {
 					l.parentElement?.querySelector("svg [stroke]")?.getAttribute("stroke")
 				)
 			)
-		expect(shapeRings(mount("legend", neutral))).toEqual(new Set([DEFAULT_LEGEND_NEUTRAL_STROKE]))
+		expect(shapeRings(mount("legend", neutral))).toEqual(new Set([SYSTEM_LIGHT_THEME.legendSwatchStroke]))
+		expect(shapeRings(mount("legend", neutral))).not.toContain(DEFAULT_LEGEND_NEUTRAL_STROKE)
+		cleanup()
+		expect(shapeRings(mount("legend", { ...neutral, themeId: SYSTEM_DARK_THEME.id }))).toEqual(
+			new Set([SYSTEM_DARK_THEME.legendSwatchStroke])
+		)
 	})
 
 	it("a line's points ride along in its swatch by default; Show the points turns them off", () => {

@@ -449,7 +449,8 @@ export const resolveLegendSwatch = (args: ResolveSwatchArgs): LegendSwatchSettin
 		if (!thin && outlinePart && !outlineDecoded && !(g === "patch" && (patchArranged || edgedPatch))) {
 			// The outline is part of the mark (Nancy, 2026-12-10): unset, the
 			// swatch strokes its fill as the chart does (`outlineFor` in
-			// swatchSpec) — the neutral stroke on a neutral fill. A theme that
+			// swatchSpec) — a neutral fill in the theme's swatch stroke, never a
+			// dark border the marks don't have. A theme that
 			// asks for a swatch outline (a width above 0) sets it for every
 			// lead. Under the old start the lead keeps the outline its kind of
 			// legend always had.
@@ -464,7 +465,7 @@ export const resolveLegendSwatch = (args: ResolveSwatchArgs): LegendSwatchSettin
 					: isLead && themeOutline
 						? { width: theme.legendSwatchOutlineWidth ?? 0, color: theme.legendSwatchOutlineColor ?? marksOutline }
 						: inkNeutral
-							? { width: chartWidth > 0 ? chartWidth : 1, color: neutralStroke }
+							? { width: chartWidth > 0 ? chartWidth : 1, color: theme.legendSwatchStroke ?? DEFAULT_SWATCH_STROKE }
 							: { width: chartWidth, color: marksOutline }
 			const w = settingOf(st.outlineWidth, isLead ? legacyOf.outlineWidth() : null, auto.width)
 			const c = settingOf(st.outlineColor, isLead ? legacyOf.outlineColor() : null, auto.color)

@@ -16,7 +16,7 @@ import type { ModelPart } from "../../../lib/legend/partTags"
 import type { PlannedLegend } from "../../../lib/legend/plan"
 import type { VariableRef } from "../../../lib/legend/sources"
 import { intervalsLevels, decodesNodes, variableValues } from "../../../lib/legend/values"
-import { DEFAULT_SWATCH_FILL } from "../../../lib/legend/swatchSettings"
+import { DEFAULT_SWATCH_FILL, DEFAULT_SWATCH_STROKE } from "../../../lib/legend/swatchSettings"
 import { hierarchyHighlightField } from "../../../lib/packedMeasure"
 import type { FieldType } from "../../../lib/types"
 import { currentFieldLevelOrdersAtom, currentFieldOverridesAtom } from "../../../store/atoms"
@@ -97,7 +97,11 @@ export const useLegendContent = (ctx: LegendContextBase | null): LegendContent[]
 		channelCfgOf,
 		storedTitle: (key) => shownLegendTitle(labels, key as LegendChannel),
 		highlightOf,
-		neutral: { fill: theme.legendSwatchColor ?? DEFAULT_SWATCH_FILL, stroke: themeNeutralStroke },
+		neutral: {
+			fill: theme.legendSwatchColor ?? DEFAULT_SWATCH_FILL,
+			stroke: themeNeutralStroke,
+			ring: theme.legendSwatchStroke ?? DEFAULT_SWATCH_STROKE,
+		},
 		size: theme.legendSwatchSize ?? 5,
 		glyphOf: (idx) => resolveGlyph(idx, configs.shape?.customGlyphs),
 		swatchCfg: legendCfg,

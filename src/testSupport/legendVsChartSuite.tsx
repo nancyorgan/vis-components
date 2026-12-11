@@ -110,8 +110,8 @@ export const legendVsChartSuite = (mt: MatrixTheme = LIGHT) => {
 		 *  rebuilt swatch names them: `data-vc-swatch-part`). */
 		part?: ModelPart
 		strokePart?: ModelPart
-		/** Drawn in the neutral: ink for what the legend decodes, its ring the
-		 *  neutral stroke by design. */
+		/** Drawn in the neutral: ink for what the legend decodes, ringed in
+		 *  the theme's swatch stroke. */
 		neutral?: boolean
 	}
 
@@ -360,25 +360,31 @@ export const legendVsChartSuite = (mt: MatrixTheme = LIGHT) => {
 
 		// The outline is part of the mark (Nancy's review, 2026-12-10): a fill
 		// the chart rings in one color is ringed so in the legend, unless this
-		// legend decodes the ring or the fill is the neutral.
+		// legend decodes the ring. A fill in the neutral (its color shows
+		// another variable) is ringed in the theme's swatch stroke, never a
+		// border the marks don't have (2026-12-10: dark rings on Size, Opacity
+		// and Pattern swatches over white-ringed marks).
+		const swatchRing = color(mt.theme.legendSwatchStroke ?? "#ffffff")
 		for (const [fill, ring] of [
 			["pointFill", "pointOutline"],
 			["markFill", "markOutline"],
 		] as const) {
 			const rings = [...(chart.parts.get(ring) ?? [])]
-			const want = rings[0]
-			if (rings.length !== 1 || want === undefined) continue
+			const chartRing = rings.length === 1 ? rings[0] : undefined
 			for (const s of sections) {
 				if (s.targets.some((t) => t.startsWith(`${ring}.`))) continue
-				const got = new Set(
-					s.swatches.flatMap((w) => w.els.filter((e) => e.part === fill && !e.neutral && e.fill !== null).map((e) => e.stroke ?? "none"))
-				)
-				const wrong = [...got].filter((c) => c !== want)
-				if (wrong.length > 0)
+				const wrong = new Set<string>()
+				for (const w of s.swatches)
+					for (const e of w.els) {
+						if (e.part !== fill || e.fill === null) continue
+						const want = e.neutral ? swatchRing : chartRing
+						if (want !== undefined && want !== null && (e.stroke ?? "none") !== want) wrong.add(e.stroke ?? "none")
+					}
+				if (wrong.size > 0)
 					out.push({
 						check: "outline",
 						subject: fill,
-						message: `the chart rings ${fill} ${want}; the ${s.title} swatches ${wrong.join(", ")}`,
+						message: `the chart rings ${fill} ${chartRing ?? "in several colors"} (a neutral fill: ${swatchRing}); the ${s.title} swatches ${[...wrong].join(", ")}`,
 					})
 			}
 		}
