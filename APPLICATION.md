@@ -8815,6 +8815,11 @@ every older per-legend setting live:
   square each side; a rectangle alone is its own size (18 × 12 at the
   theme's size). Rows of different widths center in the widest one's
   column, so glyphs line up.
+- **An interval's line outlines its body** where the interval draws one
+  (a box's, a bar's outline), in the line's color, thickness, opacity and
+  dash, as the chart draws a candle and main's legend did (Nancy,
+  2026-12-11: "go with prod's border"); with no body (error bars, a
+  segment, ticks) the line runs across the swatch.
 - **A level's pattern and dash are its marks'**, read with the chart's
   own resolvers (`lib/legend/looks.ts`): a radar's polygons and an area's
   points their own picks (`resolvePolygonPatternDef`,

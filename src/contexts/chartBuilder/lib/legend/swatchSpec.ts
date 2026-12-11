@@ -53,7 +53,14 @@ import type { SwatchDraw } from "./swatchSettings"
  *  `stroke`, a line's (its legend neutral stroke). */
 export type NeutralPaints = { fill: string; stroke: string; ring: string }
 
-export type SwatchStroke = { part?: ModelPart; color: string; width: number; opacity: number }
+export type SwatchStroke = {
+	part?: ModelPart
+	color: string
+	width: number
+	opacity: number
+	/** An interval line outlining its body keeps its dash. */
+	dash?: string | null
+}
 
 export type SwatchLayer =
 	| {
@@ -435,6 +442,26 @@ export const composeSwatch = (args: ComposeArgs): LegendSwatchSpec => {
 			...(gap !== null ? { gap } : {}),
 			place: part === "stem" ? "stem" : edged && (part === "line" || part === "densityOutline") ? "top" : "middle",
 		})
+	}
+
+	// An interval's line outlines its body where the interval draws one (a
+	// box's or a bar's outline: `intervalDrawsLine` with a body), as the
+	// chart draws it and main's legend did (Nancy, 2026-12-11: "go with
+	// prod's border" for OHLC's candles); with no body (error bars, a
+	// segment, ticks) it runs across the swatch.
+	const intervalBody = layers.find((l) => l.kind === "patch" && l.part === "intervalFill")
+	const intervalLine = layers.find((l) => l.kind === "line" && l.part === "intervalLine")
+	if (intervalBody?.kind === "patch" && intervalLine?.kind === "line") {
+		const border: SwatchStroke = {
+			part: "intervalLine",
+			color: intervalLine.stroke,
+			width: intervalLine.width,
+			opacity: intervalLine.opacity,
+			dash: intervalLine.dash,
+		}
+		layers = layers
+			.filter((l) => l !== intervalLine)
+			.map((l) => (l === intervalBody ? { ...intervalBody, stroke: border } : l))
 	}
 
 	if (has("pointFill") || has("pointOutline")) {

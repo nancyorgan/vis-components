@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from "vitest"
 
 import { TestProvider, type TestStore } from "../../../../../testSupport/TestProvider"
 import { buildDataset } from "../../../../../testSupport/fixtures"
-import { attrs, legendSection, swatchNodes } from "../../../../../testSupport/legendSwatches"
+import { attrs, legendSection, swatchNodes, swatchStrokes } from "../../../../../testSupport/legendSwatches"
 import { installInMemoryLocalStorage } from "../../../../../testSupport/localStorageShim"
 import {
 	DEFAULT_CATEGORICAL_HUE_CONFIG,
@@ -258,10 +258,13 @@ describe("Color's legend shows only while something draws in Color's colors", ()
 		const c = mount("legend", { hue: "division", drawAs: "box", configs: BOTH_OWN })
 		expect(titles(c)).toEqual(["division"])
 		expect(labels(c)).toEqual(["Medical", "Surgical"])
-		// One legend: the box's fill and its line, each in its own colors.
+		// One legend: the box's fill and its line, each in its own colors —
+		// the line outlining the box, as the chart draws it (Nancy,
+		// 2026-12-11: prod's border).
 		expect(legendSection(c, "hue")).toBeNull()
 		expect(attrs(swatchNodes(c, "intervalFill"), "fill")).toEqual(["#aaaaaa", "#bbbbbb"])
-		expect(attrs(swatchNodes(c, "intervalLine"), "stroke")).toEqual(["#111111", "#222222"])
+		expect(attrs(swatchStrokes(c, "intervalLine"), "stroke")).toEqual(["#111111", "#222222"])
+		expect(swatchNodes(c, "intervalLine")).toEqual([])
 	})
 
 	it("its Legends shown list drops Color with it", () => {
@@ -282,10 +285,10 @@ describe("Color's legend shows only while something draws in Color's colors", ()
 			drawAs: "box",
 			configs: { colorSlots: { intervalLine: BOTH_OWN.colorSlots!.intervalLine! } },
 		})
-		// Color's section, the line drawn through each of its swatches.
+		// Color's section, the line outlining each of its boxes.
 		expect(titles(c)).toEqual(["division"])
 		expect(c.querySelector("[data-interval-swatch]")).toBeNull()
-		expect(c.querySelector("[data-legend-root] svg line")?.getAttribute("stroke")).toBe("#111111")
+		expect(swatchStrokes(c, "intervalLine")[0]?.getAttribute("stroke")).toBe("#111111")
 	})
 
 	it("points drawn beside the intervals keep it too: one legend on the variable", () => {

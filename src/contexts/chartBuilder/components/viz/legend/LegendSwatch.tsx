@@ -30,6 +30,7 @@ export const LegendSwatch = ({ spec }: { spec: LegendSwatchSpec }) => {
 					stroke: l.stroke.color,
 					strokeWidth: l.stroke.width,
 					strokeOpacity: l.stroke.opacity,
+					...(l.stroke.dash ? { strokeDasharray: l.stroke.dash } : {}),
 					"data-vc-swatch-stroke-part": l.stroke.part,
 				}
 			: { stroke: "none" }
