@@ -13,6 +13,7 @@ import { seriesSplitOf } from "../lib/legend/canShow"
 import { buildDrawnModel, NO_FACTS, type DrawnModel, type ModelFacts } from "../lib/legend/drawnModel"
 import { levelRow, makeLooks, type Looks } from "../lib/legend/looks"
 import { isShelfEntry, planLegends, type LegendPlanV2, type PlanEntry } from "../lib/legend/plan"
+import { CONTINUOUS_DERIVED } from "../lib/legend/visualLegends"
 import type { VariableRef } from "../lib/legend/sources"
 import { decodesNodes, flowNodes, hierarchyLevels, variableValues, type VariableValuesContext } from "../lib/legend/values"
 import { resolveFlowEndpoints } from "../lib/buildFlowGraph"
@@ -114,9 +115,6 @@ export const drawnModelAtom = atom((get): DrawnModel | null => {
 	})
 })
 
-/** The derived variables that are numbers: a bar's Count or Density, a hex
- *  cell's Point count. */
-const CONTINUOUS_DERIVED: ReadonlySet<string> = new Set(["count", "density", "hexCount"])
 
 /** What a variable's values are read from (`lib/legend/values`): the data
  *  set, the chart's configs, its flow and its intervals. Null while there

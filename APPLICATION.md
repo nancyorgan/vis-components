@@ -7938,7 +7938,15 @@ titles** row, see §4.5a; otherwise the single Facet title row), and
 **Legend titles** (present only when legend channels are active;
 one row per legend, a shared-field group counting as one). Title rows
 are one line each with no divider between them; a row opened to show its
-font settings ends them with a hairline before the next row.
+font settings ends them with a hairline before the next row. A row's
+edit reaches every key of its legend (`legendTitleKeys`: the shelf
+channels and the parts' "Vary by"s it combines, shown or hidden), which
+keeps a combined legend's titles equal. A settings patch does the same:
+`settingEffects` reads the legends the chart draws off the visual and
+its data (`legendPlanOfVisual`, the pure twin of the editor's plan, held
+to it over the legend matrix), so a program that clears a combined
+legend's title clears it for every part; with no data at hand it falls
+back to the shelf channels on the same field.
 Each subsection header carries the standard changed dot (§4.6) when
 any row inside deviates in STYLING — a font override, a non-center
 alignment, a non-zero orientation, a side placement, wrapped text, a

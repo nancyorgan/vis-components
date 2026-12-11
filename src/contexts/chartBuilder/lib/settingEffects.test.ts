@@ -191,10 +191,17 @@ describe("applySettings: what the panels do beyond storing a value", () => {
 		expect(renamed.name).toBe("My chart")
 	})
 
-	it("writes a legend title to every channel sharing the field", () => {
-		const v = bars({ encodings: { ...bars().encodings, hue: { field: "region" }, shape: { field: "region" } } })
-		const out = ok({ labelsConfig: { legendTitles: { hue: "Region" } } }, v)
+	it("writes a legend title to every key of the legend it heads, as the sidebar's row does", () => {
+		// Points: Color and Shape on one variable draw one combined legend.
+		const points = base({ encodings: { ...base().encodings, x: { field: "year" }, y: { field: "sales" }, hue: { field: "region" }, shape: { field: "region" } } })
+		const out = ok({ labelsConfig: { legendTitles: { hue: "Region" } } }, points)
 		expect(out.labelsConfig.legendTitles).toMatchObject({ hue: "Region", shape: "Region" })
+		// Bars draw no Shape: no legend of its own to title (the sidebar has no row).
+		const v = bars({ encodings: { ...bars().encodings, hue: { field: "region" }, shape: { field: "region" } } })
+		expect(ok({ labelsConfig: { legendTitles: { hue: "Region" } } }, v).labelsConfig.legendTitles).toEqual({ hue: "Region" })
+		// With no data at hand: the shelf channels on the same field.
+		const blind = apply({ labelsConfig: { legendTitles: { hue: "Region" } } }, v, { theme, fields })
+		expect(blind.visual.labelsConfig.legendTitles).toMatchObject({ hue: "Region", shape: "Region" })
 	})
 
 	it("keeps an axis side to its own axis and stores the default side as unset", () => {

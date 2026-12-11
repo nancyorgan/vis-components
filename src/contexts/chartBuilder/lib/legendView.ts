@@ -10,6 +10,7 @@ import type { LegendChannel } from "./labelsConfig"
 import { variableName } from "./legend/content"
 import { legendKeyName } from "./legend/entryNames"
 import { legendKeys, type LegendPlanV2, type PlannedLegend, type PlanEntry } from "./legend/plan"
+import { legendTitleKeys } from "./legend/visualLegends"
 import { sameVariable } from "./legend/sources"
 import { sizeSections, type PartsContext } from "./markParts"
 
@@ -99,14 +100,11 @@ export const legendView = (args: {
 	// --- Titles ----------------------------------------------------------------
 	// The key the title is read from leads, so a row writes and reads the
 	// title the legend heads with; every other key it holds follows.
-	const titles: LegendTitleRow[] = legends.map((l) => {
-		const keys = legendKeys(l)
-		return {
-			keys: [l.titleKey, ...keys.filter((k) => k !== l.titleKey)] as LegendChannel[],
-			legend: l,
-			fallback: variableName(l.variable),
-		}
-	})
+	const titles: LegendTitleRow[] = legends.map((l) => ({
+		keys: legendTitleKeys(l),
+		legend: l,
+		fallback: variableName(l.variable),
+	}))
 
 	// --- Combining -------------------------------------------------------------
 	const perVariable: { v: PlannedLegend["variable"]; n: number }[] = []

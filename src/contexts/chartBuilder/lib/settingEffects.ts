@@ -98,6 +98,8 @@ import {
 	type TooltipBoxKey,
 } from "./labelsConfig"
 import { themeChartBackground, withCustomBackground, type BackgroundFill } from "./backgroundFill"
+import { legendPlanOfVisual, legendTitleGroups } from "./legend/visualLegends"
+import { LIGHT_THEME_BASE } from "./systemThemes"
 import {
 	legendCoordinatePatch,
 	legendHiddenPatch,
@@ -967,10 +969,24 @@ export const applySettingEffects = (
 	if (isObj(titlesSent)) {
 		const titles = { ...v.labelsConfig.legendTitles } as Partial<Record<LegendChannel, string>>
 		const combine = v.legendConfig?.combineSameVariable !== false
-		for (const ch of Object.keys(titlesSent) as EncodingLegendChannel[]) {
-			if (!LEGEND_CHANNELS.includes(ch)) continue
-			for (const other of legendTitleChannels(v.encodings, ch, combine))
-				if (!(other in titlesSent)) titles[other] = titles[ch]
+		// The keys a legend's title covers, as the sidebar's title row writes
+		// them (`legendTitleKeys`): every key of the legend the chart draws —
+		// a part's Vary by (`color:line`) and a follower too — read off the
+		// legends it draws where the data is at hand; with none, the shelf
+		// channels on the same field.
+		const groups =
+			deps.rows && deps.fields
+				? legendTitleGroups(
+						legendPlanOfVisual(v, { rows: deps.rows, fields: deps.fields, theme: theme ?? LIGHT_THEME_BASE })
+					)
+				: null
+		for (const ch of Object.keys(titlesSent) as LegendChannel[]) {
+			const group = groups
+				? (groups.find((g) => g.includes(ch)) ?? [ch])
+				: LEGEND_CHANNELS.includes(ch as EncodingLegendChannel)
+					? legendTitleChannels(v.encodings, ch as EncodingLegendChannel, combine)
+					: [ch]
+			for (const other of group) if (!(other in titlesSent)) titles[other] = titles[ch]
 		}
 		v.labelsConfig = { ...v.labelsConfig, legendTitles: titles }
 	}
