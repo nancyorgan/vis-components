@@ -12,7 +12,7 @@ import { DEFAULT_LEGEND_CONFIG, resolveRampLegendStyle, type RampLegendChannel }
 import { seriesSplitOf } from "../lib/legend/canShow"
 import { buildDrawnModel, NO_FACTS, type DrawnModel, type ModelFacts } from "../lib/legend/drawnModel"
 import { levelRow, makeLooks, type Looks } from "../lib/legend/looks"
-import { isShelfEntry, planLegends, type LegendPlanV2, type PlanEntry } from "../lib/legend/plan"
+import { entryShown, isShelfEntry, planLegends, shelfVariables, type LegendPlanV2, type PlanEntry } from "../lib/legend/plan"
 import { CONTINUOUS_DERIVED } from "../lib/legend/visualLegends"
 import type { VariableRef } from "../lib/legend/sources"
 import { decodesNodes, flowNodes, hierarchyLevels, variableValues, type VariableValuesContext } from "../lib/legend/values"
@@ -384,6 +384,7 @@ const planRun = (
 		order: run.order === false ? undefined : cfg.order,
 		combine: run.combine === false ? false : cfg.combineSameVariable !== false,
 		titles: get(renderedLabelsAtom).legendTitles,
+		shelf: shelfVariables(get(effectiveEncodingsAtom)),
 		continuous,
 		rampStyle,
 		// A variable with no values draws nothing: a derived one the chart
@@ -410,3 +411,14 @@ export const legendPlanOpenAtom = atom((get) => planRun(get, { hidden: false, or
 /** As drawn, uncombined: what "Combine legends with same variables" has to
  *  combine. */
 export const legendPlanSeparateAtom = atom((get) => planRun(get, { combine: false }))
+
+/** Each entry's "Legends shown" box as the plan decides it (`entryShown`):
+ *  its own pick, else its shelf channel's legend's, else its default. The
+ *  Legend panel's boxes read it, so a box never says other than the legend
+ *  draws. Hidden = true. */
+export const legendEntryHiddenAtom = atom((get): Partial<Record<string, boolean>> => {
+	const open = get(legendPlanOpenAtom)
+	const hidden = { ...DEFAULT_LEGEND_CONFIG, ...get(renderLegendConfigAtom) }.hidden ?? {}
+	const shelf = shelfVariables(get(effectiveEncodingsAtom))
+	return Object.fromEntries((open?.entries ?? []).map((e) => [e.key, !entryShown(e, hidden, shelf)]))
+})

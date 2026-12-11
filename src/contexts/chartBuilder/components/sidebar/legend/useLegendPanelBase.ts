@@ -33,6 +33,7 @@ import {
 	currentLegendConfigAtom,
 	legendSizeProbeWantedAtom,
 } from "../../../store/atoms"
+import { legendEntryHiddenAtom } from "../../../store/legendPlan"
 import { renderChannelConfigsAtom } from "../../../store/renderConfigs"
 import { useChartModeDef } from "../../../store/useChartModeDef"
 import { useCurrentDatasetView } from "../../../store/useCurrentDatasetView"
@@ -147,12 +148,15 @@ export const useLegendPanelBase = () => {
 		return () => setProbeWanted(false)
 	}, [setProbeWanted])
 	const modeDef = useChartModeDef()
-	// EFFECTIVE per-channel visibility for every read below: the raw sparse
-	// map plus the mode's default-hidden channels (e.g. Size starts off in
-	// flow / hierarchy modes). Reads use `effHidden`; writes keep spreading
-	// `merged.hidden` so mode defaults never get baked into the saved visual
-	// (which would light the "changed" dot on a fresh chart).
-	const effHidden = resolveLegendHidden(merged.hidden, modeDef.legend)
+	// EFFECTIVE per-channel visibility for every read below: each legend
+	// entry's box as the plan decides it (`legendEntryHiddenAtom`: its own
+	// pick, else its shelf channel's legend's, else its default), over the
+	// raw sparse map with the defaults folded in for any other key. Reads use
+	// `effHidden`; writes keep spreading `merged.hidden` so defaults never get
+	// baked into the saved visual (which would light the "changed" dot on a
+	// fresh chart).
+	const entryHidden = useAtomValue(legendEntryHiddenAtom)
+	const effHidden = { ...resolveLegendHidden(merged.hidden, modeDef.legend), ...entryHidden }
 	const setHidden = (channel: LegendChannel, hidden: boolean) =>
 		update(legendHiddenPatch(merged, channel, hidden, modeDef.legend))
 	// A combined legend's own box: every part it shows, in one write.

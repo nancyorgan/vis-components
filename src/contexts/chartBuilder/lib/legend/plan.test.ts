@@ -92,6 +92,35 @@ describe("show or hide (step 2)", () => {
 		expect(entryShown(size, {})).toBe(false)
 		expect(entryShown(size, { area: false })).toBe(true)
 	})
+
+	// A box plot by Color: its boxes' fill and line take Color's look through
+	// their own parts, and Color's own points aren't drawn — saved on main,
+	// the chart hid its Color legend under `hue` (Nancy, 2026-12-11).
+	const BOXES = model(
+		el("intervalFill", [prop("color", "color:intervalFill", v(A))]),
+		el("intervalLine", [prop("color", "color:intervalLine", v(A))])
+	)
+	const COLOR_IS_A = { hue: "A" }
+
+	it("an entry with no box of its own hides with the legend of the shelf channel showing its variable", () => {
+		const [fill] = legendEntries(BOXES)
+		if (!fill) throw new Error("entries")
+		expect(entryShown(fill, { hue: true }, COLOR_IS_A)).toBe(false)
+		// Its own pick wins.
+		expect(entryShown(fill, { hue: true, "color:intervalFill": false }, COLOR_IS_A)).toBe(true)
+		// Color showing another variable, or not hidden: shown.
+		expect(entryShown(fill, { hue: true }, { hue: "B" })).toBe(true)
+		expect(entryShown(fill, {}, COLOR_IS_A)).toBe(true)
+		expect(plan(BOXES, { hidden: { hue: true }, shelf: COLOR_IS_A }).legends).toEqual([])
+	})
+
+	it("the data labels' Color legend starts off; its box turns it on", () => {
+		const m = model(el("label", [prop("color", "label:color", v(A), v(A), "label:color", "offByDefault")]))
+		const [label] = legendEntries(m)
+		if (!label) throw new Error("entries")
+		expect(entryShown(label, {})).toBe(false)
+		expect(entryShown(label, { "label:color": false })).toBe(true)
+	})
 })
 
 describe("planLegends", () => {
@@ -133,6 +162,15 @@ describe("planLegends", () => {
 		expect(plan(LINE).legends[0]?.titleKey).toBe("hue")
 		// Titles never split a legend.
 		expect(plan(LINE, { titles: { hue: "Region", "color:line": "Lines" } }).legends).toHaveLength(2)
+	})
+
+	it("titles: else one stored under the shelf channel its entries belong to (a ridgeline's Color)", () => {
+		const m = model(el("densityFill", [prop("color", "color:densityCurveFill", v(A))]))
+		const l = plan(m, { titles: { hue: "Group" }, shelf: { hue: "A" } }).legends[0]
+		expect(l?.titleKey).toBe("hue")
+		// The legend's own stored title wins.
+		const own = plan(m, { titles: { hue: "Group", "color:densityCurveFill": "Mine" }, shelf: { hue: "A" } }).legends[0]
+		expect(own?.titleKey).toBe("color:densityCurveFill")
 	})
 
 	it("orders by the user's order, by any of a legend's entries", () => {

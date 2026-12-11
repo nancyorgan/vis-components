@@ -22,7 +22,7 @@ import { radarSeriesShading } from "../radarLineSlot"
 import { emptyDataLabelsEncodings, type Encodings, type FieldType, type Theme, type Visual } from "../types"
 import { findNotInEffect, labelsWithoutNotInEffect, seriesSplitOf, withoutNotInEffect } from "./canShow"
 import { buildDrawnModel } from "./drawnModel"
-import { legendKeys, planLegends, type LegendPlanV2, type PlannedLegend } from "./plan"
+import { legendKeys, planLegends, shelfVariables, type LegendPlanV2, type PlannedLegend } from "./plan"
 import type { VariableRef } from "./sources"
 
 /** The derived variables that are numbers: a bar's Count or Density, a hex
@@ -125,6 +125,7 @@ export const legendPlanOfVisual = (
 		hidden: {},
 		combine: visual.legendConfig?.combineSameVariable !== false,
 		titles: visual.labelsConfig?.legendTitles,
+		shelf: shelfVariables(effective.encodings),
 		continuous,
 		live: () => true,
 		showAll: true,

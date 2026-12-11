@@ -8478,16 +8478,28 @@ chart DRAWS (`lib/legend/drawnModel.ts`):
   ends while no Segment draws (`lib/legend/values.ts`: a variable with no
   values to list). The menus don't offer a "Vary by" the chart can't draw
   (decision 12, `lib/legend/canShow.ts`).
-- **Shown or hidden** by its box (`legendConfig.hidden`); a layout's
-  Size starts off (`modeDef.legend`); Length on bars and Angle on pies
-  never draw a legend.
+- **Shown or hidden** by its box (`legendConfig.hidden`), decided in one
+  place (`entryShown`, `lib/legend/plan.ts`; the Legend panel's boxes read
+  the same answer, `legendEntryHiddenAtom`): the entry's own pick wins;
+  else it hides with the legend of the shelf channel showing its variable
+  in the look it styles (`shelfKeysOf`: a box plot's boxes, a regression
+  line, a violin's outline in Color's colors are Color's — a chart that
+  hid Color keeps them hidden, and a part that joins a hidden legend stays
+  hidden; Nancy, 2026-12-11); else its default. The data labels' Color
+  starts off in every chart, its box there to turn it on
+  (`legendChannelHiddenByDefault`; Nancy, 2026-12-11: "we almost never
+  use the data label legend"); a layout's Size starts off
+  (`modeDef.legend`); Length on bars and Angle on pies never draw a
+  legend.
 - **Combined**: with "Combine legends with same variables" on (the
   default), one legend per variable, holding every shown entry on it —
   Color, Shape, the Line's color, a thickness, an interval's parts, the
   data labels' color alike. Off: one legend per shown entry. Titles never
   split a legend: it heads with the first title stored among its entries
-  (hidden ones too), else its variable's name ("Interval ends",
-  "Intervals", "Count", "Top-level group", a column's name).
+  (hidden ones too), else one stored under the shelf channel its entries
+  belong to (a ridgeline's Color, whose curves carry it), else its
+  variable's name ("Interval ends", "Intervals", "Count", "Top-level
+  group", a column's name).
 - **Order**: the shelf's channels first (Color, Outline color,
   Saturation, Brightness, Pattern, Opacity, Shape, Length, Angle, Size),
   then each part's own "Vary by" in the drawn order; the user's order

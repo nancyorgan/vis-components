@@ -317,7 +317,13 @@ export type LegendDefaultTraits = { areaHiddenByDefault?: boolean }
 export const legendChannelHiddenByDefault = (
 	channel: LegendChannel,
 	traits: LegendDefaultTraits
-): boolean => channel === "area" && traits.areaHiddenByDefault === true
+): boolean => HIDDEN_IN_EVERY_CHART.has(channel) || (channel === "area" && traits.areaHiddenByDefault === true)
+
+/** Legends that start hidden in every chart, each with its "Legends shown"
+ *  box to turn it on: the data labels' Color (Nancy, 2026-12-11: "we almost
+ *  never use the data label legend" — and main never drew it, so saved
+ *  charts keep their look). */
+const HIDDEN_IN_EVERY_CHART: ReadonlySet<string> = new Set(["label:color"])
 
 /** Fold the mode's default-hidden channels into a sparse `hidden` map,
  * producing the EFFECTIVE per-channel visibility: an explicit user choice
@@ -329,10 +335,12 @@ export const legendChannelHiddenByDefault = (
 export const resolveLegendHidden = (
 	hidden: Partial<Record<LegendChannel, boolean>>,
 	traits: LegendDefaultTraits
-): Partial<Record<LegendChannel, boolean>> =>
-	traits.areaHiddenByDefault === true && hidden.area === undefined
-		? { ...hidden, area: true }
-		: hidden
+): Partial<Record<LegendChannel, boolean>> => {
+	let out = hidden
+	for (const k of [...HIDDEN_IN_EVERY_CHART, "area"] as LegendChannel[])
+		if (out[k] === undefined && legendChannelHiddenByDefault(k, traits)) out = { ...out, [k]: true }
+	return out
+}
 
 /** Channels whose legends represent quantitative encodings (gradient bar,
  * sized swatches, etc.). These are the channels that accept break-count

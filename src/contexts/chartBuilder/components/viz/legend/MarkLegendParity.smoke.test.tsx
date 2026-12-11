@@ -343,9 +343,11 @@ describe("the ordinary swatch settings apply", () => {
 	})
 
 	it("the data labels' color starts as Aa, and offers it among the shapes", () => {
+		// Its legend starts off (Nancy, 2026-12-11); switched on here.
 		const opts = {
 			encodings: { x: { field: "day" }, y: { field: "value" } },
 			dataLabels: { encodings: { value: { field: "value" }, hue: { field: "tier" } } },
+			legend: { hidden: { "label:color": false } },
 		}
 		const panel = mount("legendPanel", opts)
 		fireEvent.click(within(panel).getByText(/^Swatch(es)?$/))
@@ -353,7 +355,7 @@ describe("the ordinary swatch settings apply", () => {
 		fireEvent.click(within(panel).getByLabelText("Rectangle"))
 		expect(snap?.get(currentLegendConfigAtom).swatchGroups?.["label:color"]?.label?.shape).toBe("rect")
 		cleanup()
-		const legend = mount("legend", { ...opts, legend: { swatchShapes: { "label:color": "rect" } } })
+		const legend = mount("legend", { ...opts, legend: { ...opts.legend, swatchShapes: { "label:color": "rect" } } })
 		expect(legend.querySelectorAll("[data-part-swatch] text")).toHaveLength(0)
 		expect(legend.querySelectorAll("[data-part-swatch] rect").length).toBeGreaterThan(0)
 	})

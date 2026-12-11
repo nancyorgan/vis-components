@@ -356,8 +356,15 @@ describe("the data labels' color", () => {
 		expect(titles(c)).toEqual(["region"])
 	})
 
-	it("by another variable: a text-color section, its swatches the text in each level's color", () => {
-		const c = mount("legend", labelled("tier", { palette: [...OTHER], paletteId: "custom" }))
+	it("by another variable: no legend until its box is on (Nancy, 2026-12-11)", () => {
+		expect(titles(mount("legend", labelled("tier")))).toEqual(["region"])
+	})
+
+	it("by another variable, its box on: a text-color section, its swatches the text in each level's color", () => {
+		const c = mount("legend", {
+			...labelled("tier", { palette: [...OTHER], paletteId: "custom" }),
+			legend: { hidden: { "label:color": false } },
+		})
 		expect(titles(c)).toEqual(["region", "tier"])
 		const texts = [...c.querySelectorAll("[data-part-swatch] text")]
 		expect(texts.map((t) => t.textContent)).toEqual(["Aa", "Aa"])

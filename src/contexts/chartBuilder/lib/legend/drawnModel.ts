@@ -42,6 +42,7 @@ import {
 	type PartsContext,
 	type SizeSection,
 } from "../markParts"
+import { legendChannelHiddenByDefault } from "../labelsConfig"
 import type { FollowedPart, TargetContext } from "../partTargets"
 import { patternMenu } from "../patternMenu"
 import { ALL_SHADING, RADAR_LINE_INHERIT, type SeriesShading } from "../radarLineSlot"
@@ -474,7 +475,7 @@ export const buildDrawnModel = ({ parts: ctx, render, labels, facts = NO_FACTS }
 		set(own.fill, "size", {
 			source: encodingSource(encodings.area),
 			varyBy: "area",
-			policy: legend.areaHiddenByDefault ? "offByDefault" : "on",
+			policy: legendChannelHiddenByDefault("area", legend) ? "offByDefault" : "on",
 		})
 	if (encodings.length?.field)
 		set(ownFill, "length", {
@@ -559,7 +560,12 @@ export const buildDrawnModel = ({ parts: ctx, render, labels, facts = NO_FACTS }
 	const value = labels?.value
 	const userLabels = !!value?.field || (value?.multiField === true && (value.fields?.length ?? 0) > 0)
 	if (layoutLabels(modeDef.canvas) || userLabels)
-		set("label", "color", { source: encodingSource(labels?.hue), varyBy: "label:color" })
+		set("label", "color", {
+			source: encodingSource(labels?.hue),
+			varyBy: "label:color",
+			// Starts off in every chart (`legendChannelHiddenByDefault`).
+			policy: legendChannelHiddenByDefault("label:color", modeDef.legend) ? "offByDefault" : "on",
+		})
 
 	// --- The elements --------------------------------------------------------
 	const lookup = (part: ModelPart, property: Property): Source | undefined => rows.get(keyOf(part, property))?.source

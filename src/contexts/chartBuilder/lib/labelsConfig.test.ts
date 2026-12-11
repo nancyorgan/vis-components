@@ -322,27 +322,31 @@ describe("migrateLabelsConfig bold → weight", () => {
 describe("resolveLegendHidden", () => {
 	it("hides the area legend by default when the mode says so", () => {
 		expect(resolveLegendHidden({}, { areaHiddenByDefault: true })).toEqual({
+			"label:color": true,
 			area: true,
 		})
 	})
 
-	it("leaves the map untouched when the mode has no default-hidden channels", () => {
-		const hidden = { hue: true }
-		expect(resolveLegendHidden(hidden, {})).toBe(hidden)
-		expect(resolveLegendHidden(hidden, { areaHiddenByDefault: false })).toBe(
-			hidden
-		)
+	it("hides the data labels' Color legend in every chart (Nancy, 2026-12-11), else only what's stored", () => {
+		expect(resolveLegendHidden({ hue: true }, {})).toEqual({ hue: true, "label:color": true })
+		expect(resolveLegendHidden({ hue: true }, { areaHiddenByDefault: false })).toEqual({
+			hue: true,
+			"label:color": true,
+		})
+		// Already decided: the map as it is.
+		const decided = { hue: true, "label:color": false }
+		expect(resolveLegendHidden(decided, {})).toBe(decided)
 	})
 
 	it("respects an explicit user choice over the mode default", () => {
 		// The user re-checked "Size" in a flow mode: stored `area: false`
 		// must survive resolution (that's the whole point of storing false).
 		expect(
-			resolveLegendHidden({ area: false }, { areaHiddenByDefault: true })
-		).toEqual({ area: false })
+			resolveLegendHidden({ area: false, "label:color": false }, { areaHiddenByDefault: true })
+		).toEqual({ area: false, "label:color": false })
 		expect(
-			resolveLegendHidden({ area: true }, { areaHiddenByDefault: true })
-		).toEqual({ area: true })
+			resolveLegendHidden({ area: true, "label:color": false }, { areaHiddenByDefault: true })
+		).toEqual({ area: true, "label:color": false })
 	})
 
 	it("reports the per-channel default so the sidebar can keep the stored map sparse", () => {

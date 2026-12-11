@@ -160,11 +160,54 @@ const SHELF_ORDER: readonly string[] = [
  *  (`color:line`, `thickness:outline`, …). */
 export const isShelfEntry = (e: Pick<PlanEntry, "key">): boolean => SHELF_ORDER.includes(e.key)
 
-/** Step 2: the entry's box is on. An explicit pick wins; a layout's Size
- *  starts off. */
-export const entryShown = (e: PlanEntry, hidden: Partial<Record<string, boolean>>): boolean => {
+/** The shelf channels' variables (`shelfVariables`): which variable each
+ *  of Color, Opacity, … shows. */
+export type ShelfVariables = Partial<Record<string, string | null | undefined>>
+
+/** The shelf channels of `encodings` as `ShelfVariables`. */
+export const shelfVariables = (encodings: Partial<Record<string, { field?: string | null } | undefined>>): ShelfVariables =>
+	Object.fromEntries(SHELF_ORDER.map((ch) => [ch, encodings[ch]?.field ?? null]))
+
+/** The shelf channel whose legend a property belongs to. */
+const SHELF_OF_PROPERTY: Partial<Record<Property, string>> = {
+	color: "hue",
+	opacity: "opacity",
+	saturation: "saturation",
+	brightness: "brightness",
+	pattern: "pattern",
+	shape: "shape",
+	size: "area",
+}
+
+/** The shelf channels whose legend an entry belongs to: those showing its
+ *  variable in the look it styles (a box's fill, a regression line, a
+ *  violin's outline in Color's colors are Color's; Nancy, 2026-12-11: the
+ *  legend they always were one with on main). Itself excluded. */
+export const shelfKeysOf = (e: Pick<PlanEntry, "key" | "variable" | "targets">, shelf: ShelfVariables): string[] => {
+	if (e.variable.kind !== "field") return []
+	const name = e.variable.name
+	const keys = new Set<string>()
+	for (const t of e.targets) {
+		const ch = SHELF_OF_PROPERTY[t.property]
+		if (ch && ch !== e.key && shelf[ch] === name) keys.add(ch)
+	}
+	return [...keys]
+}
+
+/** Step 2: the entry's box is on. Its own pick wins; else it is hidden with
+ *  the shelf channel's legend it belongs to (`shelfKeysOf`: a chart that
+ *  hid Color keeps its boxes' and regression lines' colors hidden too, and
+ *  a part that joins a hidden legend stays hidden); else its default (a
+ *  layout's Size and the data labels' Color start off: `offByDefault`). */
+export const entryShown = (
+	e: PlanEntry,
+	hidden: Partial<Record<string, boolean>>,
+	shelf: ShelfVariables = {}
+): boolean => {
 	const pick = hidden[e.key]
-	return pick === undefined ? e.policy !== "offByDefault" : !pick
+	if (pick !== undefined) return !pick
+	if (shelfKeysOf(e, shelf).some((ch) => hidden[ch] === true)) return false
+	return e.policy !== "offByDefault"
 }
 
 const variableKey = (v: VariableRef): string => (v.kind === "field" ? `field:${v.name}` : `derived:${v.source}`)
@@ -193,13 +236,17 @@ export type PlanLegendsArgs = {
 	/** Every entry shown, those that start off too: the run "Legends shown"
 	 *  lists its rows from. */
 	showAll?: boolean
+	/** Which variable each shelf channel shows (`shelfVariables`): an entry
+	 *  with no box or title of its own takes its shelf channel's. */
+	shelf?: ShelfVariables
 }
 
 /** Steps 1–5: the legends the chart draws. */
 export const planLegends = (args: PlanLegendsArgs): LegendPlanV2 => {
 	const { model, hidden, order, combine, titles = {}, continuous, rampStyle = () => "bar", live } = args
 	const entries = legendEntries(model, live)
-	const shown = args.showAll ? entries : entries.filter((e) => entryShown(e, hidden))
+	const shelf = args.shelf ?? {}
+	const shown = args.showAll ? entries : entries.filter((e) => entryShown(e, hidden, shelf))
 
 	// Step 3: group.
 	type Group = { id: LegendId; variable: VariableRef; entries: PlanEntry[]; all: PlanEntry[] }
@@ -228,6 +275,11 @@ export const planLegends = (args: PlanLegendsArgs): LegendPlanV2 => {
 
 	const legends: PlannedLegend[] = groups.map((g) => {
 		const stored = g.all.find((e) => (titles[e.key] ?? "").trim() !== "")
+		// Else a title stored under the shelf channel it belongs to, which
+		// draws no entry of its own here (a ridgeline's Color: its curves).
+		const shelfTitled = stored
+			? undefined
+			: g.all.flatMap((e) => shelfKeysOf(e, shelf)).find((ch) => (titles[ch] ?? "").trim() !== "")
 		const only = g.entries.length === 1 ? g.entries[0] : undefined
 		const gradient =
 			only !== undefined &&
@@ -240,7 +292,7 @@ export const planLegends = (args: PlanLegendsArgs): LegendPlanV2 => {
 			variable: g.variable,
 			entries: g.entries,
 			all: g.all,
-			titleKey: (stored ?? g.entries[0] ?? g.all[0])?.key ?? "",
+			titleKey: stored?.key ?? shelfTitled ?? (g.entries[0] ?? g.all[0])?.key ?? "",
 			gradient,
 		}
 	})
