@@ -28,12 +28,12 @@ import {
 } from "../channelConfig"
 import { resolveConnectionStroke } from "../connectionStroke"
 import { resolveConnectionThickness } from "../connectionThickness"
-import { dashArrayFor, dashSpecForPatternValue } from "../dashPatterns"
 import { resolveIntervalLineWidth, type IntervalPlan, type IntervalThicknessTheme } from "../intervals"
 import { intervalLineDashResolver, intervalLineGapResolver } from "../intervalLineDash"
 import { intervalLineWidthResolver, resolveIntervalLineCap } from "../intervalLineStyle"
 import { connectionStrokeLinecap } from "../lineEndTicks"
 import { resolveLineStyle } from "../lineStyle"
+import { segmentDashArray } from "../segmentPattern"
 import { applyHueScale } from "../scales"
 import { resolveSegmentThickness, segmentStrokeLinecap } from "../segmentStroke"
 import { markOutlineResolver } from "../markOutline"
@@ -43,7 +43,9 @@ import { resolvePatternForMark } from "../patterns"
 import { pointStyleResolver } from "../pointStyle"
 import {
 	pairedPatternInk,
+	resolveAreaPointPatternDef,
 	resolveIntervalPatternDef,
+	resolvePolygonPatternDef,
 	resolveViolinPatternDef,
 	resolveGroupFill,
 	resolveSlotColor,
@@ -77,7 +79,15 @@ export type LookContext = {
 	 *  interval's role and width), and the theme's thickness defaults;
 	 *  absent = no intervals. */
 	intervals?: { plan: Pick<IntervalPlan, "drawAs" | "specs" | "roles">; theme: IntervalThicknessTheme | null } | null
+	/** A hierarchy's derived variable's levels (its top-level groups or its
+	 *  depths), in the order its marks index them (`hierarchyLevels`): a
+	 *  Pattern by one tiles each level by its place there. */
+	derivedLevels?: (source: "rootGroup" | "depth") => readonly string[]
 }
+
+/** Where a derived variable's level rides in a stand-in row (in memory
+ *  only, never stored): what reads it needs no scale keyed by it. */
+const derivedLevelKey = (source: string): string => `\u0000derived:${source}`
 
 export type Looks = {
 	/** A part's paint: the fill of a patch, a glyph or the label text; the
@@ -124,9 +134,11 @@ export const levelRow = (variable: VariableRef, level: unknown, scales: Aestheti
 	// (`intervalRow`, `intervalEndRow`).
 	if (variable.source === "intervals") return { [INTERVALS_KEY]: level }
 	if (variable.source === "intervalEnds") return { [INTERVAL_ENDS_KEY]: level }
-	// A derived variable: the scale that colors by it reads its own key.
+	// A derived variable: the scale that colors by it reads its own key,
+	// and the level rides under the variable's own key for what reads it
+	// with no scale (a hierarchy's Pattern by its top-level group).
 	const derivedKey = scales.hue?.field.name
-	return derivedKey ? { [derivedKey]: level } : {}
+	return { ...(derivedKey ? { [derivedKey]: level } : {}), [derivedLevelKey(variable.source)]: level }
 }
 
 export const makeLooks = (ctx: LookContext): Looks => {
@@ -339,22 +351,23 @@ export const makeLooks = (ctx: LookContext): Looks => {
 		dash: (part, row) => {
 			if (part === "intervalLine") return intervalDash(row) ?? null
 			if (part !== "line" && part !== "segment") return null
-			const c = { ...DEFAULT_CONNECTION_CONFIG, ...configs.connection }
+			// As the chart draws it: the line's and the segments' own resolvers,
+			// which read the Pattern menu's LINE picks (`dashOverrides`), not
+			// its fill picks (a bus line dashed on the chart drew solid here).
 			const pat = scales.pattern
-			if (pat) {
-				const v = row[pat.field.name]
-				if (v === undefined) return null
-				const spec = dashSpecForPatternValue(
-					String(v),
-					configs.pattern?.overrides ?? {},
-					configs.pattern?.customDashOverrides ?? {},
-					pat.categories
-				)
-				return spec ? (spec.kind === "custom" ? spec.dasharray : dashArrayFor(spec.pattern)) : null
-			}
+			const v = pat ? row[pat.field.name] : undefined
+			const patternValue = v === undefined || v === null ? null : String(v)
+			if (part === "segment")
+				return segmentDashArray({
+					patternValue,
+					domain: pat?.categories ?? [],
+					patternCfg: configs.pattern,
+					connectionCfg: configs.connection,
+				})
+			const c = { ...DEFAULT_CONNECTION_CONFIG, ...configs.connection }
 			const groupKey = seriesField && row[seriesField] != null ? String(row[seriesField]) : null
-			const pick = groupKey ? c.dashPatterns?.[groupKey] : undefined
-			return pick ? dashArrayFor(pick) : null
+			const override = groupKey ? c.dashPatterns?.[groupKey] : undefined
+			return lineStyle.dashFor({ patternValue, override }).dashArray
 		},
 		cap: (part) => {
 			if (part === "line") return connectionStrokeLinecap(configs.connection?.lineCap)
@@ -402,8 +415,30 @@ export const makeLooks = (ctx: LookContext): Looks => {
 					? resolveViolinPatternDef(item, bodyScales, configs, bgOverride)
 					: resolveIntervalPatternDef(item, bodyScales, configs, bgOverride)
 			}
+			// A radar's polygon and an area's points have picks of their own
+			// (`polygonOverrides`, `areaPointOverrides`), tiled as their layers
+			// tile them (`resolvePolygonPatternDef`, `resolveAreaPointPatternDef`).
+			const fillTarget = propOf(part, "pattern")?.target
+			if (scales.pattern && (fillTarget === "polygonFill" || fillTarget === "areaPointFill")) {
+				const item = { patternValue: row[scales.pattern.field.name], fill: bg, preModulationHue: inkKey }
+				const resolve = fillTarget === "polygonFill" ? resolvePolygonPatternDef : resolveAreaPointPatternDef
+				return resolve(item, scales, configs, configs.pattern?.backgroundColor ?? null)
+			}
 			const pat = scales.pattern
-			if (!pat) return null
+			if (!pat) {
+				// A hierarchy's Pattern by a derived variable (its top-level group
+				// or depth): the level tiled by its place in that variable's
+				// levels, as the chart tiles its marks (`useHierarchyScaffold`'s
+				// `resolveNodePattern`).
+				const resolved = propOf(part, "pattern")?.resolved
+				const source = resolved?.kind === "variable" && resolved.variable.kind === "derived" ? resolved.variable.source : null
+				if ((source !== "rootGroup" && source !== "depth") || !ctx.derivedLevels) return null
+				const level = row[derivedLevelKey(source)]
+				if (level === undefined || level === null) return null
+				const idx = ctx.derivedLevels(source).indexOf(String(level))
+				if (idx === -1) return null
+				return resolvePatternForMark(String(level), idx, bg, configs.pattern, pairedPatternInk(inkKey, scales, configs))
+			}
 			const v = row[pat.field.name]
 			if (v === undefined) return null
 			const category = String(v)

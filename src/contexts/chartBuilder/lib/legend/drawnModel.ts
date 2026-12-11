@@ -521,12 +521,19 @@ export const buildDrawnModel = ({ parts: ctx, render, labels, facts = NO_FACTS }
 				set("segment", "dash", { source: patternSource, varyBy: "pattern" })
 				break
 			case "polygonFill":
-				set("body", "pattern", { source: pattern && picked(pat?.polygonOverrides) ? patternSource : CONSTANT, varyBy: "pattern" })
+				// Its own picks (`polygonOverrides`): the legend tiles it with the
+				// polygon's resolver (`target`).
+				set("body", "pattern", {
+					source: pattern && picked(pat?.polygonOverrides) ? patternSource : CONSTANT,
+					varyBy: "pattern",
+					target: "polygonFill",
+				})
 				break
 			case "areaPointFill":
 				set("pointFill", "pattern", {
 					source: pattern && picked(pat?.areaPointOverrides) ? patternSource : CONSTANT,
 					varyBy: "pattern",
+					target: "areaPointFill",
 				})
 				break
 			case "violinFill": {

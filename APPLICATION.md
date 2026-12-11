@@ -8815,6 +8815,15 @@ every older per-legend setting live:
   square each side; a rectangle alone is its own size (18 × 12 at the
   theme's size). Rows of different widths center in the widest one's
   column, so glyphs line up.
+- **A level's pattern and dash are its marks'**, read with the chart's
+  own resolvers (`lib/legend/looks.ts`): a radar's polygons and an area's
+  points their own picks (`resolvePolygonPatternDef`,
+  `resolveAreaPointPatternDef`, as violins and intervals already did), a
+  line its Pattern menu's LINE picks (`resolveLineStyle(…).dashFor`, a
+  scatter's segments `segmentDashArray`) — never the fill picks — and a
+  hierarchy's Pattern by its top-level group or depth (no column) each
+  level by its place in `hierarchyLevels`. Found drawing differently from
+  prod (2026-12-11); `legendPatterns.smoke.test.tsx` holds each.
 - **A swatch draws what its legend decodes, as the chart draws it**
   (Nancy's review, 2026-12-10; `lib/legend/swatchSpec.ts`):
   - *Its riders* (`RIDES_ON`): what the chart draws ON a part the swatch

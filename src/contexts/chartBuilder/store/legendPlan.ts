@@ -281,6 +281,7 @@ export const legendLooksAtom = atom((get): LegendLooks | null => {
 		slotTheme: () => theme.connectionColor,
 		lineColor: theme.connectionColor,
 		intervals: valuesCtx.intervalPlan ? { plan: valuesCtx.intervalPlan, theme } : null,
+		derivedLevels: (source) => hierarchyLevels(valuesCtx, source),
 		...(labelColor ? { labelColor } : {}),
 		comboPointFill: comboPointFillResolver({
 			rows: dataset.rows,
