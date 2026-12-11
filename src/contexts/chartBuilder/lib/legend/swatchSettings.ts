@@ -282,10 +282,31 @@ export const resolveLegendSwatch = (args: ResolveSwatchArgs): LegendSwatchSettin
 	// --- Defaults ---
 	// Where the lead starts: its point the marks' glyph, its line a line,
 	// its patch the theme's swatch shape; under the old start, a shelf
-	// legend's lead the theme's shape whatever it is.
+	// legend's lead as the old resolver started it (`legacyShelfStart`).
 	const theme0: SwatchForm = theme.legendSwatchShape ?? null
+	const legacyShelfStart = (): SwatchForm => {
+		// The old resolver's rule (`resolveSectionSwatchShape`, before the
+		// rebuild): the theme's shape, but a legend carrying a size or a turn
+		// (Size or Angle in it, no Length) took the marks' glyph, which a
+		// rectangle can't carry; and one with a line through it (the Line's
+		// color decoded here) or a varying outline never took the
+		// rectangle: the circle, the marks' glyph for an outline.
+		if ((allKeys.includes("area") || allKeys.includes("angle")) && !allKeys.includes("length")) return marksShape
+		if (theme0 !== null) return theme0
+		if (allKeys.includes("outlineHue") && !allKeys.includes("shape")) return marksShape
+		if (groups.includes("line") && !joinedOnly("line")) return 0
+		return null
+	}
 	const leadStart: SwatchForm =
-		lead === "point" ? (legacyStart && shelfLed ? theme0 : marksShape) : lead === "line" ? (legacyStart && shelfLed ? theme0 : "line") : lead === "label" ? "text" : theme0
+		legacyStart && shelfLed && (lead === "point" || lead === "line")
+			? legacyShelfStart()
+			: lead === "point"
+				? marksShape
+				: lead === "line"
+					? "line"
+					: lead === "label"
+						? "text"
+						: theme0
 	// A patch carrying its line along its top (an area's layer, a filled
 	// radar's polygon, a density curve): it starts as that rectangle; drawn
 	// as a shape, the line is the shape's border (Nancy, 2026-12-09). Not
@@ -299,9 +320,13 @@ export const resolveLegendSwatch = (args: ResolveSwatchArgs): LegendSwatchSettin
 	const patchPick = edgedPatch && !edgeDashed && lead === "patch" ? own("patch").shape : undefined
 	const pointLeftOut =
 		typeof patchPick === "number" && ridingPointRepeats(legend, has("body") ? "body" : "densityFill")
+	// The old start's outline, as each kind of legend drew it: a Shape
+	// legend's gray glyphs the theme's dark neutral stroke; glyphs Color
+	// paints too (a Color · Shape legend) the marks' outline color, as the
+	// chart rings them ("Marina's grades").
 	const leadOutlineAuto = (): { width: number; color: string } =>
 		!mark && shapeDecoded
-			? { width: 1, color: neutralStroke }
+			? { width: 1, color: isDecoded("pointFill", "color") ? marksOutline : neutralStroke }
 			: auxLed
 				? { width: 1, color: theme.legendSwatchStroke ?? DEFAULT_SWATCH_STROKE }
 				: mark

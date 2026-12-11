@@ -8791,8 +8791,14 @@ every older per-legend setting live:
   was written by an older build, whatever its export date
   (`importedFromBeforeRebuild`: it still carries the theme-copied
   `backgroundColor` the v18 / v19 steps take out). Under it a legend of the
-  shelf's channels starts as the theme's swatch shape, and the chart's
-  line through it — drawn only in Color's colors again — is left out.
+  shelf's channels starts as the old resolver started it
+  (`legacyShelfStart`): the theme's swatch shape, except that a legend
+  carrying a size or a turn (Size or Angle in it, no Length) takes the
+  marks' glyph, and one with the Line's color through it, or a varying
+  outline, never takes the rectangle (the circle; the marks' glyph for an
+  outline). A Shape legend's gray glyphs keep the dark neutral ring;
+  glyphs Color paints too keep the marks' ring color. The chart's line
+  through it is left out unless it is drawn in Color's colors.
   The flag is internal: no control shows it; template diffs ignore it.
 - **A swatch draws what its legend decodes, as the chart draws it**
   (Nancy's review, 2026-12-10; `lib/legend/swatchSpec.ts`):

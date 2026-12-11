@@ -326,4 +326,28 @@ describe("a swatch starts as the chart's mark draws its level", () => {
 		cleanup()
 		expect(mount(SCATTER, { legend: pinned }).pressedChip()).toBe("Rectangle (theme default)")
 	})
+
+	it("…as the old resolver had it: never the rectangle where it can't show what the swatch carries", () => {
+		const pinned = { swatchStart: "theme" as const }
+		// A line through it (the Line in Color's colors): the circle, the line kept.
+		expect(mount(LINE, { configs: LINE_FOLLOWS, legend: pinned }).form()).toBe("line+glyph")
+		cleanup()
+		// A size: the marks' glyph ("Lines by State and Region"'s PointSize).
+		expect(mount({ x: { field: "value" }, y: { field: "value" }, area: { field: "value" } }, { legend: pinned }).form()).toBe(
+			"glyph"
+		)
+		cleanup()
+		// Color and Shape on one variable: the glyph ringed as the chart rings
+		// it, never the dark stroke of a gray Shape legend ("Marina's grades").
+		const ringed = mount(
+			{ x: { field: "value" }, y: { field: "value" }, hue: { field: "cat" }, shape: { field: "cat" } },
+			{ configs: { shape: { outlineColor: "#ffffff", outlineWidth: 1.5 } as never }, legend: pinned }
+		)
+		expect(ringed.legendSvg()?.querySelector("path")?.getAttribute("stroke")).toBe("#ffffff")
+		cleanup()
+		// A varying outline: the marks' glyph.
+		expect(mount({ x: { field: "value" }, y: { field: "value" }, outlineHue: { field: "cat" } }, { legend: pinned }).form()).toBe(
+			"glyph"
+		)
+	})
 })
